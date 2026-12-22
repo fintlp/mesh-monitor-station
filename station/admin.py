@@ -475,7 +475,7 @@ def flash_job(*args):
     try:
         run("systemd-run", f"--unit={FLASH_JOB}", "--collect", "--wait", "--quiet", "--property=User=mesh-flash", "--property=SupplementaryGroups=dialout",
             "--property=NoNewPrivileges=yes", "--property=CapabilityBoundingSet=", "--property=ProtectSystem=strict", "--property=ProtectHome=yes",
-            "--property=PrivateTmp=yes", f"--property=ReadWritePaths={FLASH}", "--property=DevicePolicy=closed",
+            "--property=PrivateTmp=yes", "--property=TimeoutStopSec=15min", f"--property=ReadWritePaths={FLASH}", "--property=DevicePolicy=closed",
             "--property=DeviceAllow=char-ttyACM rw", "--property=DeviceAllow=char-ttyUSB rw",
             str(OPT / "venv/bin/python"), "-I", str(Path(__file__).resolve().with_name("flash.py")), *args, timeout=3 * 60 * 60, check=False)
     finally:
