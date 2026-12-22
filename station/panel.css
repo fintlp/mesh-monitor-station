@@ -82,8 +82,12 @@ svg text { font: 14px var(--mono); fill: var(--muted); }
 .low { margin-top: 2px; }
 .count { font: 600 16px var(--mono); color: var(--muted); white-space: nowrap; }
 .choices.low { grid-auto-rows: 52px; margin-bottom: 10px; }
-.about { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 12px 28px; align-content: start; }
-.qr { display: block; width: 210px; margin-top: 14px; }
+.about { display: grid; grid-template-columns: minmax(0, 1fr) 308px; gap: 12px 24px; align-content: start; }
+.qr { display: block; margin: 14px 0 8px; }
+.ready { display: grid; grid-template-columns: minmax(0, 1fr) 156px; gap: 0 24px; }
+.codes { display: grid; grid-template-columns: 140px 156px; gap: 0 12px; align-content: start; }
+.codes .address { grid-column: 1 / -1; margin-top: 12px; }
+.codes .k { font-size: 13px; margin: 0; }
 .address { font: 500 14px/1.4 var(--mono); margin: 8px 0; overflow-wrap: anywhere; }
 .licence { font: 14px/1.5 var(--mono); white-space: pre-wrap; margin-top: 12px; }
 /* Upright displays, 480 wide */
