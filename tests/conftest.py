@@ -23,6 +23,7 @@ def admin(tmp_path, monkeypatch):
         monkeypatch.setattr(module, name, folder)
     monkeypatch.setattr(module, "DATA", tmp_path / "data.json")
     monkeypatch.setattr(module, "HOST_KEY", tmp_path / "host.pub")
+    monkeypatch.setattr(module, "SIGNERS", tmp_path / "signers")
     (tmp_path / "host.pub").write_text("ssh-ed25519 " + "H" * 68 + " root@station\n")
     module.commands = []
 

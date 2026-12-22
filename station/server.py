@@ -29,8 +29,17 @@ STATIC = {
     "/panel.js": ("panel.js", "text/javascript; charset=utf-8"),
     "/panel.css": ("panel.css", "text/css; charset=utf-8"),
     "/inter.woff2": ("inter.woff2", "font/woff2"),
+    "/licences.json": ("licences.json", "application/json"),
+    "/licence.txt": ("licence.txt", "text/plain; charset=utf-8"),
+    "/ofl-inter.txt": ("ofl-inter.txt", "text/plain; charset=utf-8"),
+    "/ofl-jetbrains-mono.txt": ("ofl-jetbrains-mono.txt", "text/plain; charset=utf-8"),
     "/jetbrains-mono.woff2": ("jetbrains-mono.woff2", "font/woff2"),
 }
+
+
+def version():
+    """The installer names the program folder after the release."""
+    return HERE.name if HERE.name.startswith("v20") else ""
 
 
 def receive(data_file):
@@ -106,7 +115,8 @@ def handler(data_file, addon_dir, port, settings):
                 name, kind = STATIC[path]
                 return self.answer(200, kind, (HERE / name).read_bytes())
             if path == "/data.json":
-                return self.answer(200, "application/json", json.dumps({"networks": networks(self.json_file(data_file), self.json_file(data_file.with_name("direct.json"))), "settings": settings}).encode())
+                found = networks(self.json_file(data_file), self.json_file(data_file.with_name("direct.json")))
+                return self.answer(200, "application/json", json.dumps({"networks": found, "settings": settings, "version": version()}).encode())
             if path == "/addon.js":
                 file = addon_dir / "addon.js" if addon_dir else None
                 return self.answer(200, "text/javascript; charset=utf-8", file.read_bytes() if file and file.is_file() else b"")

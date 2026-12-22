@@ -1,5 +1,6 @@
 import hashlib
 import json
+import subprocess
 import time
 
 import pytest
@@ -94,15 +95,35 @@ def test_wifi_list(admin, monkeypatch):
 
 # ---- updates
 
-def release(admin, monkeypatch, tag, files, manifest=None):
+@pytest.fixture(scope="session")
+def release_key(tmp_path_factory):
+    key = tmp_path_factory.mktemp("key") / "release"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
+    return key
+
+
+@pytest.fixture(autouse=True)
+def signer(admin, release_key):
+    admin.SIGNERS.write_text("release " + release_key.with_suffix(".pub").read_text())
+
+    def sign(message):
+        cmd = ["ssh-keygen", "-Y", "sign", "-q", "-f", release_key, "-n", "mesh-monitor-station"]
+        return subprocess.run(cmd, input=message, capture_output=True, check=True).stdout
+
+    admin.sign = sign
+
+
+def release(admin, monkeypatch, tag, files, manifest=None, signed=None):
     lines = "".join(f"{hashlib.sha256(d).hexdigest()} {n}\n" for n, d in files.items())
     seen = []
 
-    def download(url, **_):
+    def download(url, *_):
         seen.append(url)
         if url.endswith("/releases/latest"):
             return json.dumps({"tag_name": tag}).encode()
         name = url.rsplit("/", 1)[1]
+        if name == "MANIFEST.sig":
+            return admin.sign((signed or f"{tag}\n" + (manifest or lines)).encode())
         return (manifest or lines).encode() if name == "MANIFEST" else files[name]
 
     monkeypatch.setattr(admin, "download", download)
@@ -154,6 +175,21 @@ def test_bad_update_changes_nothing(admin, monkeypatch, files, manifest):
     assert [p.name for p in (admin.OPT / "releases").iterdir()] == ["v2026.12.2"]
 
 
+def test_update_needs_the_right_signature(admin, monkeypatch):
+    install(admin, "v2026.12.2")
+    lines = "".join(f"{hashlib.sha256(d).hexdigest()} {n}\n" for n, d in GOOD.items())
+    for signed in ("something else", "v2026.12.1\n" + lines, lines):
+        release(admin, monkeypatch, "v2026.12.3", GOOD, signed=signed)
+        with pytest.raises(admin.Problem, match="signature of v2026.12.3 is not valid"):
+            admin.panel_update()
+    release(admin, monkeypatch, "v2026.12.3", GOOD)
+    for signers, message in (("release ssh-ed25519 " + "A" * 68, "not valid"), ("# none yet\n", "no release key")):
+        admin.SIGNERS.write_text(signers)
+        with pytest.raises(admin.Problem, match=message):
+            admin.panel_update()
+    assert admin.installed() == "v2026.12.2"
+
+
 @pytest.mark.parametrize("tag", ["v2026.12.2", "v2026.12.1"])
 def test_no_downgrade(admin, monkeypatch, tag):
     install(admin, "v2026.12.2")
@@ -197,3 +233,10 @@ def test_a_mesh_that_openclaw_uses_cannot_be_read_directly(admin):
     admin.source_set("meshtastic", "direct", "192.0.2.31", 4403)
     admin.unbind()
     admin.source_set("meshcore", "direct", "192.0.2.30", 5000)
+
+
+def test_the_assistant_is_offered_until_it_is_done(admin):
+    ask = lambda action: admin.request(admin.json.dumps({"action": action, "pin": "123456"}))  # noqa: E731
+    assert ask("info")["setUp"] is False
+    ask("setup-done")
+    assert ask("info")["setUp"] is True

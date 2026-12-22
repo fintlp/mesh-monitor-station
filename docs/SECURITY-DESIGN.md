@@ -11,7 +11,9 @@
 - **PIN:** stored as a salted scrypt hash. Five wrong tries lock it for five minutes. The PIN protects against people who can touch the display. It does not protect against someone who takes the memory card.
 - **Binding:** the code has 59 random bits, works once, for five minutes and three tries. Both sides prove that they know it, so neither can be replaced by another device in the network. After that, SSH accepts only the exchanged keys, and sshd allows that key exactly one command.
 - **Open ports:** SSH, and port 8138 only while a code is on the display.
-- **Updates:** only from the published releases of this repository, over HTTPS, never to an older version. The address is fixed in the program. The checksums find damaged downloads. They do not help if the repository itself is taken over, because they come from the same place.
+- **Updates:** only from the published releases of this repository, over HTTPS, never to an older version. The address is fixed in the program. The list of files with their checksums must be signed with the maintainer's release key, which is not on GitHub. The signature covers the version, so an old release cannot return under a new number. Somebody who takes over the repository can therefore not send an update to stations that are already running. The first installation trusts the copy you download.
+- **Libraries:** pinned by version and checksum. A station update does not change them, `install.sh` does.
+- **Before the PIN:** the station's version, the help and the licences can be read without the PIN. They hold nothing private.
 - **Jobs:** updates, WiFi changes and restarts never run at the same time.
 - **Text from the mesh** is never treated as HTML, and the page allows no inline script.
 

@@ -8,6 +8,7 @@ A small touch display on the wall that shows how your LoRa mesh is doing: one [M
 - **History:** the last 24 hours and 30 days, per network.
 - **Warnings:** open and past radio warnings, when the numbers come through OpenClaw.
 - **Settings behind a PIN:** WiFi, node addresses, pairing with OpenClaw, system updates, station updates, restart.
+- **Setup assistant, help and licences** on the display itself.
 
 **Status: not released yet.** It is tested with automated tests, with pretend nodes and with a real SSH login. It is **not** tested on a Raspberry Pi or with real nodes yet.
 
@@ -42,11 +43,13 @@ sudo bash install.sh
 
 It asks you for the PIN of the settings screen (6 to 12 digits) and starts the display. Run it again after a release that says so; your settings stay.
 
-Then tap the cog wheel and **Mesh setup**. For OpenClaw, follow [docs/OPENCLAW.md](docs/OPENCLAW.md).
+Then tap **SET UP** on the display. The assistant asks for the PIN, checks the network, asks how to read each node, pairs with OpenClaw and shows whether the numbers arrive. You can start it again under the cog wheel. For OpenClaw, follow [docs/OPENCLAW.md](docs/OPENCLAW.md).
+
+![The setup assistant](docs/images/setup.png)
 
 ## Updates
 
-- **Station update** gets the latest published release of this repository, checks the files, and goes back by itself if the new version does not start. **Earlier version** undoes it.
+- **Station update** gets the latest published release of this repository, checks its signature and files, and goes back by itself if the new version does not start. **Earlier version** undoes it.
 - **System update** installs all waiting updates of the operating system. Security updates install themselves every day.
 - Nothing else is ever installed by itself.
 
@@ -61,4 +64,6 @@ python3 -m venv .venv
 
 Run `python3 scripts/make-manifest.py` after a change in `station/`.
 
-The fonts Inter and JetBrains Mono come under the SIL Open Font License, see `station/ofl-inter.txt` and `station/ofl-jetbrains-mono.txt`.
+## Licence
+
+[MIT](LICENSE). The fonts Inter and JetBrains Mono come under the SIL Open Font License, see `station/ofl-inter.txt` and `station/ofl-jetbrains-mono.txt`. The installer downloads the libraries in `requirements-direct.txt` from PyPI; they keep their own licences, and [meshtastic](https://pypi.org/project/meshtastic/) is under GPL-3.0. This is an independent project, not made or endorsed by Meshtastic or MeshCore.

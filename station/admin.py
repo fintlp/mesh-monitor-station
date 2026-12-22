@@ -24,6 +24,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -46,6 +47,8 @@ CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0 O 1 I L
 HOST_KEY = Path(os.environ.get("MESH_STATION_HOST_KEY", "/etc/ssh/ssh_host_ed25519_key.pub"))
 # The only place updates come from. Not a setting, so that nothing on the station can point it elsewhere.
 SOURCE = ("fintlp/mesh-monitor-station", "station")
+# The maintainer's public key. Every update must be signed with it, see scripts/sign-release.sh.
+SIGNERS = Path(__file__).resolve().with_name("release-signers")
 MESHES = {"meshtastic": 4403, "meshcore": 5000}
 MAX_TRIES = 5
 LOCKED_S = 5 * 60
@@ -416,6 +419,19 @@ def latest_release():
     return tag, f"https://raw.githubusercontent.com/{repo}/{tag}/{folder}"
 
 
+def check_signature(tag, manifest, signature):
+    """The signature covers the version too, so an old signed file list cannot return under a new number."""
+    if not any(line.startswith("release ") for line in SIGNERS.read_text().splitlines()):
+        raise Problem("This version has no release key yet, so it cannot check updates")
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "sig"
+        file.write_bytes(signature)
+        done = subprocess.run(["ssh-keygen", "-Y", "verify", "-f", str(SIGNERS), "-I", "release", "-n", "mesh-monitor-station", "-s", str(file)],
+                              input=f"{tag}\n".encode() + manifest, capture_output=True, timeout=30)
+    if done.returncode != 0:
+        raise Problem(f"The signature of {tag} is not valid. Nothing was installed.")
+
+
 def switch_to(version):
     temp = OPT / ".current"
     temp.unlink(missing_ok=True)
@@ -440,16 +456,18 @@ def panel_update():
     if version_key(tag) <= version_key(before):
         return f"The station is up to date ({before})"
     try:
-        manifest = download(f"{base}/MANIFEST").decode()
+        manifest = download(f"{base}/MANIFEST")
+        signature = download(f"https://github.com/{SOURCE[0]}/releases/download/{tag}/MANIFEST.sig", 10_000)
     except urllib.error.HTTPError as error:
         if error.code == 404:
-            raise Problem(f"Release {tag} has no station files") from None
+            raise Problem(f"Release {tag} has no signed station files") from None
         raise
+    check_signature(tag, manifest, signature)
     new = OPT / "releases" / f".{tag}"
     shutil.rmtree(new, ignore_errors=True)
     new.mkdir(parents=True)
     try:
-        for line in manifest.splitlines():
+        for line in manifest.decode().splitlines():
             want, name = line.split()
             if not FILE_NAME.fullmatch(name):
                 raise Problem("The file list is not valid")
@@ -548,7 +566,13 @@ def info():
         "job": job_state(),
         "binding": bind_state(),
         "sources": sources(),
+        "setUp": (ETC / "setup-done").exists(),
     }
+
+
+def setup_done():
+    save(ETC / "setup-done", "", 0o644)
+    return {"message": "You find the assistant here when you need it again"}
 
 
 def restart():
@@ -583,6 +607,8 @@ def request(raw):
         return unbind()
     if action == "source-set":
         return source_set(ask.get("mesh"), ask.get("mode"), ask.get("host", ""), ask.get("port"))
+    if action == "setup-done":
+        return setup_done()
     raise Problem("Unknown action")
 
 

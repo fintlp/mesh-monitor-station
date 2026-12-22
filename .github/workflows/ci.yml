@@ -20,5 +20,5 @@ jobs:
       - run: .venv/bin/ruff check .
       - run: .venv/bin/pytest -q
       - run: node --check station/panel.js
-      - run: bash -n install.sh
+      - run: bash -n install.sh scripts/sign-release.sh
       - run: sudo visudo -cf system/sudoers
