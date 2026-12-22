@@ -47,17 +47,21 @@ Then tap **SET UP** on the display. The assistant asks for the PIN, checks the n
 
 ![The setup assistant](docs/images/setup.png)
 
+## Nodes on USB: backup and firmware
+
+Optional, for spare and test nodes: with `sudo bash install.sh --flash` the station can also save a node, install an approved firmware and go back to a backup. See [docs/FLASHING.md](docs/FLASHING.md).
+
 ## Updates
 
 - **Station update** gets the latest published release of this repository, checks its signature and files, and goes back by itself if the new version does not start. **Earlier version** undoes it.
 - **System update** installs all waiting updates of the operating system. Security updates install themselves every day.
-- Nothing else is ever installed by itself.
+- Nothing else is ever installed by itself, and never anything on a node.
 
 ## Development
 
 ```sh
 python3 -m venv .venv
-.venv/bin/pip install --require-hashes -r requirements-direct.txt -r requirements-dev.txt
+.venv/bin/pip install --require-hashes -r requirements-direct.txt -r requirements-dev.txt -r requirements-build.txt
 .venv/bin/pytest
 .venv/bin/ruff check .
 ```
@@ -66,4 +70,4 @@ Run `python3 scripts/make-manifest.py` after a change in `station/`.
 
 ## Licence
 
-[MIT](LICENSE). The fonts Inter and JetBrains Mono come under the SIL Open Font License, see `station/ofl-inter.txt` and `station/ofl-jetbrains-mono.txt`. The installer downloads the libraries in `requirements-direct.txt` from PyPI; they keep their own licences, and [meshtastic](https://pypi.org/project/meshtastic/) is under GPL-3.0. This is an independent project, not made or endorsed by Meshtastic or MeshCore.
+[MIT](LICENSE). The fonts Inter and JetBrains Mono come under the SIL Open Font License, see `station/ofl-inter.txt` and `station/ofl-jetbrains-mono.txt`. The installer downloads the libraries in `requirements-direct.txt` from PyPI; they keep their own licences, and [meshtastic](https://pypi.org/project/meshtastic/) is under GPL-3.0. With `--flash` it also downloads [esptool](https://pypi.org/project/esptool/), which is under GPL-2.0 or later. This is an independent project, not made or endorsed by Meshtastic or MeshCore.

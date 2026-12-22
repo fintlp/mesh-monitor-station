@@ -1,10 +1,14 @@
 #!/bin/bash
 # Installs the mesh monitor station on Raspberry Pi OS (64-bit, Lite). Safe to run again.
-# Usage: sudo bash install.sh
+# Usage: sudo bash install.sh           screen, status and settings
+#        sudo bash install.sh --flash   also backs up and flashes nodes on USB
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 VERSION="v$(tr -d '[:space:]' < "$HERE/VERSION")"
+
+FLASH=""
+if [ "${1:-}" = "--flash" ] || [ -d /var/lib/mesh-flash ]; then FLASH="yes"; fi
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "Run this with sudo."
@@ -16,6 +20,10 @@ if [ "$(dpkg --print-architecture)" != "arm64" ] && [ "${ANY_ARCH:-}" != "yes" ]
 fi
 if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 13))'; then
   echo "This needs Raspberry Pi OS based on Debian 13 (Trixie) or newer."
+  exit 1
+fi
+if systemctl is-active --quiet mesh-station-job.service mesh-station-flash.service; then
+  echo "The station is working on something. Wait until it is done."
   exit 1
 fi
 (cd "$HERE/station" && sha256sum --quiet --check <(sed 's/ /  /' MANIFEST))
@@ -46,6 +54,15 @@ ln -sfn "$NEW" /opt/mesh-station/current
 
 [ -x /opt/mesh-station/venv/bin/python ] || python3 -m venv /opt/mesh-station/venv
 /opt/mesh-station/venv/bin/pip install --quiet --require-hashes --only-binary :all: -r "$HERE/requirements-direct.txt"
+
+if [ -n "$FLASH" ]; then
+  id mesh-flash > /dev/null 2>&1 || useradd --system --home-dir /var/lib/mesh-flash --shell /usr/sbin/nologin mesh-flash
+  install -d -o mesh-flash -g mesh-flash -m 755 /var/lib/mesh-flash
+  install -d -o mesh-flash -g mesh-flash -m 700 /var/lib/mesh-flash/backups /var/lib/mesh-flash/firmware
+  # esptool comes only as source, so the tool that builds it is pinned too.
+  /opt/mesh-station/venv/bin/pip install --quiet --require-hashes --only-binary :all: -r "$HERE/requirements-build.txt"
+  /opt/mesh-station/venv/bin/pip install --quiet --require-hashes --only-binary :all: --no-binary esptool --no-build-isolation -r "$HERE/requirements-flash.txt"
+fi
 
 cat > /usr/local/sbin/mesh-station-admin <<'EOF'
 #!/bin/sh

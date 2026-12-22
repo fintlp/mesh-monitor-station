@@ -82,7 +82,7 @@ def networks(gateway, direct):
     return sorted(found, key=lambda n: n.get("id") != "meshtastic")
 
 
-def handler(data_file, addon_dir, port, settings):
+def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh-flash/status.json")):
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class Handler(BaseHTTPRequestHandler):
@@ -117,6 +117,8 @@ def handler(data_file, addon_dir, port, settings):
             if path == "/data.json":
                 found = networks(self.json_file(data_file), self.json_file(data_file.with_name("direct.json")))
                 return self.answer(200, "application/json", json.dumps({"networks": found, "settings": settings, "version": version()}).encode())
+            if path == "/flash.json":
+                return self.answer(200, "application/json", json.dumps(self.json_file(flash_file)).encode())
             if path == "/addon.js":
                 file = addon_dir / "addon.js" if addon_dir else None
                 return self.answer(200, "text/javascript; charset=utf-8", file.read_bytes() if file and file.is_file() else b"")

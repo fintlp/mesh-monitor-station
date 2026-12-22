@@ -1,0 +1,42 @@
+[
+  {
+    "id": "meshtastic-heltec-v4-2.7.26",
+    "mesh": "meshtastic",
+    "name": "Meshtastic 2.7.26",
+    "board": "Heltec V4 with the small display",
+    "version": "2.7.26.54e0d8d",
+    "tag": "v2.7.26.54e0d8d",
+    "asset": "firmware-esp32s3-2.7.26.54e0d8d.zip",
+    "assetSha256": "339650ced8b8c859751f04be69c6af845fea96baca1327518f199afd2595a9d4",
+    "member": "firmware-heltec-v4-2.7.26.54e0d8d.bin",
+    "sha256": "ea2c9dd5c14f215b634dacbf1abbe2d17e77b96140e290901652e4c9c63e94ab",
+    "marker": "/libdeps/heltec-v4/",
+    "answersOnUsb": true
+  },
+  {
+    "id": "meshcore-heltec-v4-ble-1.19.0",
+    "mesh": "meshcore",
+    "name": "MeshCore 1.19.0, Bluetooth and WiFi",
+    "board": "Heltec V4 with the small display",
+    "version": "v1.19.0-a292187",
+    "tag": "companion-v1.19.0",
+    "asset": "heltec_v4_companion_radio_ble-v1.19.0-a292187.bin",
+    "assetSha256": "271faa8fafc075193054697aa982db2592937ec3d4f9c4194bd44aa9e3643c8a",
+    "sha256": "271faa8fafc075193054697aa982db2592937ec3d4f9c4194bd44aa9e3643c8a",
+    "marker": "Heltec V4.3 OLED",
+    "answersOnUsb": false
+  },
+  {
+    "id": "meshcore-heltec-v4-usb-1.19.0",
+    "mesh": "meshcore",
+    "name": "MeshCore 1.19.0, USB",
+    "board": "Heltec V4 with the small display",
+    "version": "v1.19.0-a292187",
+    "tag": "companion-v1.19.0",
+    "asset": "heltec_v4_companion_radio_usb-v1.19.0-a292187.bin",
+    "assetSha256": "7fc8328e2f4986824b474da1c216f90d97d27ce67d36d61e45a3084bbc0116da",
+    "sha256": "7fc8328e2f4986824b474da1c216f90d97d27ce67d36d61e45a3084bbc0116da",
+    "marker": "Heltec V4.3 OLED",
+    "answersOnUsb": true
+  }
+]

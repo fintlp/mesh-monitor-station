@@ -363,15 +363,15 @@
     draw();
   }
 
-  async function runJob(action) {
+  async function runJob(action, extra) {
     settings.view = "menu";
-    const answer = await ask(action);
+    const answer = await ask(action, extra);
     if (answer.ok && action !== "restart") await reloadInfo();
     draw();
   }
 
-  const confirmFirst = (question, action) => () => {
-    Object.assign(settings, { view: "confirm", question, action, message: "" });
+  const confirmFirst = (question, action, extra = {}) => () => {
+    Object.assign(settings, { view: "confirm", question, action, extra, message: "" });
     draw();
   };
 
@@ -500,6 +500,79 @@
       el("div", "code", s.code), el("p", "text", `Valid once, for ${duration(left)}. Do not share the code.`)];
   }
 
+  /* Nodes on USB: backup, firmware, restore. The list comes from the command line, see admin.py. */
+
+  /** "test-1-aabbccddeeff-20261201-120000-before-restore.bin" as date and time. */
+  function backupTime(file) {
+    const [, y, m, d, h, min] = /-(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)\d\d(-before-restore)?\.bin$/.exec(file) || [];
+    return y ? moment(`${y}-${m}-${d}T${h}:${min}:00`) : file;
+  }
+
+  function flashScreen(s, back, message) {
+    const nodes = s.info.flash.nodes;
+    return [head("Flash nodes", back("menu")), message, el("div", "list",
+      nodes.map((node) => {
+        const button = key(node.name, () => { Object.assign(s, { view: "flash-node", node: node.name, message: "" }); draw(); }, "wide");
+        button.append(el("small", node.usb ? "" : "warn", `${MESHES[node.mesh]}, ${node.usb ? "on USB" : "not on USB"}`));
+        return button;
+      }),
+      el("p", "text", nodes.length ? "To add a node, log in to this station with SSH and type:" : "No node is on the list yet. Plug it in here, log in to this station with SSH and type:"),
+      el("p", "command", "sudo mesh-station-admin flash-node"),
+      el("p", "text warn", "Never add a node that OpenClaw or anything else depends on."))];
+  }
+
+  function flashNodeScreen(s, back, message) {
+    const { nodes, firmware } = s.info.flash;
+    const node = nodes.find((n) => n.name === s.node);
+    const line = (title, detail, question, task, item) => {
+      const button = key(title, () => { if (!s.waiting) confirmFirst(question, "flash-start", { task, node: node.name, item })(); }, "wide");
+      button.append(el("small", "", detail));
+      button.disabled = !node.usb;
+      return button;
+    };
+    const offered = node.allowed ? firmware.filter((f) => f.mesh === node.mesh) : [];
+    return [head(node.name, back("flash")), message, el("div", "list",
+      node.usb ? null : el("p", "text warn", "The node is not on USB. Use a cable that carries data."),
+      line("Back up", "the full memory", `Save the full memory of ${node.name} now? The node is off the air for a few minutes.`, "backup"),
+      offered.map((f) => line(`Install ${f.name}`, f.board, `Install ${f.name} on ${node.name}? A full backup is saved first. If the node does not come back, the backup is written back.`, "install", f.id)),
+      node.allowed ? node.backups.map((file) => line("Restore", `${backupTime(file)}${file.includes("before-restore") ? ", before a restore" : ""}`,
+        `Put ${node.name} back to ${backupTime(file)}, firmware and settings? The current state is saved first.`, "restore", file))
+        : el("p", "text", `Backups only. To allow updates and restore, run the command flash-node again and answer yes. Backups so far: ${node.backups.length}.`))];
+  }
+
+  let flash = { ageS: null, data: null };
+  let flashShown = false;
+  const flashAlive = () => Boolean(flash.data && flash.data.busy && flash.ageS !== null && flash.ageS < 30);
+  const flashCut = () => Boolean(flash.data && flash.data.busy && !flashAlive());
+  const TASKS = { backup: "Backup", install: "New firmware", restore: "Restore" };
+
+  /** Covers the display while a node is written, so that nobody pulls the cable. */
+  function progressScreen() {
+    const job = flash.data;
+    const title = `${TASKS[job.action] || "Job"}: ${job.node}`;
+    if (flashAlive()) {
+      const parts = [head(title, el("span", "state off", "WORKING")), el("p", "question", job.step)];
+      if (isNumber(job.percent)) {
+        const bar = el("progress", "");
+        bar.max = 100;
+        bar.value = job.percent;
+        parts.push(bar, el("div", "v", `${job.percent} %`));
+      }
+      return [...parts, el("div", "stop", "DO NOT UNPLUG")];
+    }
+    const done = key("OK", () => { flashShown = false; current = "overview"; draw(); }, "word main");
+    return [head(title, job.ok ? el("span", "state", "DONE") : el("span", "state off", flashCut() ? "INTERRUPTED" : "NOT DONE")),
+      el("p", job.ok ? "question" : "question warn", flashCut() ? `It stopped at: ${job.step}. Restore the last backup if the node does not work.` : job.step), el("div", "choices", done)];
+  }
+
+  async function refreshFlash() {
+    const before = flashAlive();
+    flash = await load("/flash.json", flash);
+    if (flashAlive() && !before) { leaveSettings(); flashShown = true; current = "flash"; }
+    if (before && !flashAlive()) lastTouch = Date.now();
+    if (current === "flash" || before !== flashAlive()) draw();
+  }
+
   /* Setup assistant: the same screens as Mesh setup, one after the other. */
 
   const throughOpenClaw = () => Object.values(settings.info.sources).some((source) => source.mode === "gateway");
@@ -600,6 +673,11 @@
     ["No history or warnings", [
       "Over the network or USB: the history starts with the first full hour. Warnings need OpenClaw.",
       "Through OpenClaw: ask your agent to turn on the station history and to set up radio warnings."]],
+    ["Flash a node", [
+      "Settings, Flash nodes. Only over a USB cable, and only nodes that you put on the list with SSH.",
+      "Every change starts with a full backup. If the node does not come back, the backup is written back.",
+      "The firmware comes from the official projects. This station installs only versions on its approved list, and checks each file.",
+      "Backups hold the private keys and the WiFi password of the node. They stay on the memory card of this station."]],
     ["PIN forgotten", ["Log in to this station with SSH and type:", "sudo mesh-station-admin set-pin"]],
     ["An update went wrong", [
       "A station update that does not start goes back by itself. To go back by hand: Settings, Earlier version.",
@@ -684,6 +762,8 @@
     if (s.view === "guide") return guideScreen(s, message);
     if (s.view === "mesh") return meshScreen(s, back, message);
     if (s.view === "source") return sourceScreen(s, back, message);
+    if (s.view === "flash") return flashScreen(s, back, message);
+    if (s.view === "flash-node") return flashNodeScreen(s, back, message);
     if (s.view === "usb") return usbScreen(s, back, message);
     if (s.view === "address") return addressScreen(s, back, message);
     if (s.view === "bind") return bindScreen(s);
@@ -717,7 +797,7 @@
             }, "word main")))];
     }
     if (s.view === "confirm") {
-      return [head("Settings", null), el("p", "question", s.question), el("div", "choices", key("CANCEL", () => { s.view = "menu"; draw(); }, "word"), key("YES", () => runJob(s.action), "word main"))];
+      return [head("Settings", null), el("p", "question", s.question), el("div", "choices", key("CANCEL", () => { s.view = "menu"; draw(); }, "word"), key("YES", () => runJob(s.action, s.extra), "word main"))];
     }
     const info = s.info || {};
     const job = info.job;
@@ -728,7 +808,7 @@
       button.disabled = busy;
       return button;
     };
-    const names = { "system-update": "System update", "station-update": "Station update", "station-rollback": "Earlier version" };
+    const names = { "system-update": "System update", "station-update": "Station update", "station-rollback": "Earlier version", flash: "Flash nodes" };
     const jobLine = job ? `${names[job.name] || job.name}: ${job.message}` : "";
     return [head("Settings", key("LOCK", () => { leaveSettings(); draw(); }, "small")),
       el("div", "menu",
@@ -739,8 +819,9 @@
         choice("Station update", `now ${info.panel || "unknown"}`, confirmFirst("Get the latest published version of this station from GitHub?", "station-update")),
         choice("Earlier version", "undo the last station update", confirmFirst("Go back to the version before the last update?", "station-rollback")),
         choice("Restart", "takes about a minute", confirmFirst("Restart this computer now?", "restart")),
-        choice("Help", "what it means, what to do", () => openInfo("help")),
-        choice("About", "version and licences", () => openInfo("about"))),
+        info.flash ? choice("Flash nodes", "backup, firmware, restore", () => { Object.assign(s, { view: "flash", message: "" }); draw(); }) : null,
+        info.flash ? choice("Help and about", "what it means, licences", () => openInfo("help")) : choice("Help", "what it means, what to do", () => openInfo("help")),
+        info.flash ? null : choice("About", "version and licences", () => openInfo("about"))),
       el("div", "facts", el("div", "", "Address ", el("b", "", (info.address || [])[0] || "–")), el("div", "", "Free ", el("b", "", `${info.freeGb ?? "–"} GB`))),
       el("p", `message${job && !job.busy && !job.ok ? " warn" : ""}`, s.waiting ? "Working…" : s.message || jobLine)];
   }
@@ -769,6 +850,7 @@
       const count = networks().reduce((sum, n) => sum + openWarnings(n).length, 0);
       list.push({ id: "warnings", label: count ? `WARNINGS ${count}` : "WARNINGS", alert: count > 0, render: warningsScreen });
     }
+    if (flashShown && flash.data) list.push({ id: "flash", label: "FLASH", alert: true, render: progressScreen });
     if (addon) list.push({ id: "addon", label: addon.label, render: () => addon.render(addonStore, { el, head, row, value }) });
     if (store.settings) list.push({ id: "settings", label: "Settings", icon: cog, render: settingsScreen });
     return list;
@@ -828,7 +910,7 @@
 
   async function refresh() {
     store = await loadNetworks();
-    if (Date.now() - lastTouch > HOME_AFTER_MS && current !== "addon") {
+    if (Date.now() - lastTouch > HOME_AFTER_MS && current !== "addon" && !flashAlive()) {
       if (current === "settings") leaveSettings();
       current = "overview";
     }
@@ -858,4 +940,5 @@
   fit();
   refresh();
   setInterval(refresh, 10_000);
+  setInterval(() => { if (store.settings) refreshFlash(); }, 2000);
 })();

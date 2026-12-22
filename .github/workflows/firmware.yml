@@ -1,0 +1,19 @@
+name: firmware
+
+on:
+  pull_request:
+    paths: [station/firmware.json, station/flash.py, scripts/check-firmware.py, .github/workflows/firmware.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/check-firmware.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
