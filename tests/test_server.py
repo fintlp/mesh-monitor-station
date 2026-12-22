@@ -1,0 +1,74 @@
+import http.client
+import io
+import json
+import threading
+import time
+from types import SimpleNamespace
+
+import pytest
+
+
+@pytest.fixture
+def site(server, tmp_path, monkeypatch):
+    asked = []
+    monkeypatch.setattr(server, "ask_admin", lambda raw: asked.append(raw) or b'{"ok": true}')
+    httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), None)
+    port = httpd.server_address[1]
+    httpd.RequestHandlerClass = server.handler(tmp_path / "data.json", None, port, True)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+    def call(method, path, body=None, **headers):
+        link = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        link.request(method, path, body, {k.replace("_", "-"): v for k, v in headers.items()})
+        answer = link.getresponse()
+        return answer.status, answer.read(), answer.headers
+
+    yield SimpleNamespace(call=call, asked=asked, port=port, folder=tmp_path)
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def test_pages_are_served_with_a_strict_policy(site):
+    for path in ("/", "/panel.js", "/panel.css", "/inter.woff2", "/jetbrains-mono.woff2", "/addon.js"):
+        status, _, headers = site.call("GET", path)
+        assert status == 200
+        assert "default-src 'none'" in headers["Content-Security-Policy"]
+    assert site.call("GET", "/../admin.py")[0] == 404
+    assert site.call("GET", "/server.py")[0] == 404
+
+
+def test_other_host_names_are_refused(site):
+    assert site.call("GET", "/data.json", Host="evil.example")[0] == 403
+
+
+def test_settings_only_from_the_own_page(site):
+    good = {"Origin": f"http://127.0.0.1:{site.port}", "Content_Type": "application/json"}
+    assert site.call("POST", "/admin", "{}", **good)[0] == 200
+    for change in ({"Origin": "http://evil.example"}, {"Content_Type": "text/plain"}, {"Host": "evil.example"}):
+        assert site.call("POST", "/admin", "{}", **{**good, **change})[0] == 403
+    assert site.call("POST", "/admin", "x" * 5000, **good)[0] == 413
+    assert site.asked == [b"{}"]
+
+
+def test_direct_readings_fill_the_gaps(site):
+    now = time.time()
+    (site.folder / "data.json").write_text(json.dumps({"version": 1, "networks": [{"id": "meshcore", "heard1h": 1}]}))
+    (site.folder / "direct.json").write_text(json.dumps({"networks": [
+        {"id": "meshcore", "heard1h": 9, "readAt": now}, {"id": "meshtastic", "heard1h": 5, "readAt": now - 100}]}))
+    found = json.loads(site.call("GET", "/data.json")[1])["networks"]
+    assert [(n["id"], n["heard1h"]) for n in found] == [("meshtastic", 5), ("meshcore", 1)]
+    assert 99 <= found[0]["ageS"] <= 105
+
+
+def receive(server, monkeypatch, tmp_path, raw):
+    monkeypatch.setattr(server.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(raw)))
+    server.receive(tmp_path / "in" / "data.json")
+
+
+def test_receive_stores_panel_data_only(server, monkeypatch, tmp_path):
+    for raw in (b"", b"[]", b'{"version": 2, "networks": []}', b"x" * (server.MAX_BYTES + 1)):
+        with pytest.raises(SystemExit):
+            receive(server, monkeypatch, tmp_path, raw)
+    assert not (tmp_path / "in").exists()
+    receive(server, monkeypatch, tmp_path, b'{"version": 1, "networks": []}')
+    assert (tmp_path / "in" / "data.json").stat().st_mode & 0o777 == 0o600

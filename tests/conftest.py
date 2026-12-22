@@ -1,0 +1,53 @@
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def load(path, name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def admin(tmp_path, monkeypatch):
+    """admin.py with its folders in a temporary place, a PIN of 123456 and no system commands."""
+    module = load("station/admin.py", "station_admin")
+    for name in ("ETC", "OPT", "STATE", "NM_DIR"):
+        folder = tmp_path / name.lower()
+        folder.mkdir()
+        monkeypatch.setattr(module, name, folder)
+    monkeypatch.setattr(module, "DATA", tmp_path / "data.json")
+    monkeypatch.setattr(module, "HOST_KEY", tmp_path / "host.pub")
+    (tmp_path / "host.pub").write_text("ssh-ed25519 " + "H" * 68 + " root@station\n")
+    module.commands = []
+
+    def run(*cmd, **_):
+        module.commands.append(cmd)
+        return ""
+
+    monkeypatch.setattr(module, "run", run)
+    salt = b"0" * 16
+    module.save(module.ETC / "pin.json", module.json.dumps({"salt": salt.hex(), "hash": module.pin_hash("123456", salt)}))
+    return module
+
+
+@pytest.fixture
+def gateway(tmp_path, monkeypatch):
+    module = load("gateway/mesh-station.py", "gateway_part")
+    monkeypatch.setattr(module, "HOME", tmp_path / "gateway")
+    return module
+
+
+@pytest.fixture
+def server():
+    return load("station/server.py", "station_server")
+
+
+@pytest.fixture
+def direct():
+    return load("station/direct.py", "station_direct")

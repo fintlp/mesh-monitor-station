@@ -1,0 +1,16 @@
+[Unit]
+Description=Mesh monitor station: screen contents
+After=network.target
+
+[Service]
+User=mesh-station
+ExecStart=/usr/bin/python3 -I /opt/mesh-station/current/server.py serve --settings --addon-dir /etc/mesh-station/addon
+Restart=always
+RestartSec=5
+# No NoNewPrivileges here: the settings screen asks the root helper through sudo,
+# and everything below also has to leave that helper working.
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

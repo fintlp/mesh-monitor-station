@@ -1,2 +1,64 @@
-# mesh-monitor-station
-Touch display station that monitors a Meshtastic and a MeshCore node
+# Mesh monitor station
+
+A small touch display on the wall that shows how your LoRa mesh is doing: one [Meshtastic](https://meshtastic.org) node and one [MeshCore](https://meshcore.io) node, on a Raspberry Pi.
+
+![Overview with both networks](docs/images/overview.png)
+
+- **Overview:** stations heard, noise floor, channel load and airtime of both networks.
+- **History:** the last 24 hours and 30 days, per network.
+- **Warnings:** open and past radio warnings, when the numbers come through OpenClaw.
+- **Settings behind a PIN:** WiFi, node addresses, pairing with OpenClaw, system updates, station updates, restart.
+
+**Status: not released yet.** It is tested with automated tests, with pretend nodes and with a real SSH login. It is **not** tested on a Raspberry Pi or with real nodes yet.
+
+## Two ways to get the numbers
+
+You choose per network, on the display under **Mesh setup**.
+
+| | Through OpenClaw | Directly |
+| --- | --- | --- |
+| Use it when | [openclaw-meshtastic](https://github.com/fintlp/openclaw-meshtastic) or [openclaw-meshcore](https://github.com/fintlp/openclaw-meshcore) uses the node | nothing else uses the node |
+| You need | pairing with a code (below) | IP address and port of the node (Meshtastic 4403, MeshCore 5000) |
+| Warnings | yes, if [radio warnings](docs/OPENCLAW.md#history-and-warnings) are on | no |
+| History | yes, if the station history of the plugin is on | yes, starts with the first full hour |
+
+**A node serves one connection at a time.** If the station reads a node directly while an app or program uses it, they push each other off. The station refuses "directly" for a network that OpenClaw reports, and it tries again only slowly when it loses a node.
+
+One node per network is supported.
+
+## What you need
+
+- Raspberry Pi 3B or newer with a display. The layout is made for the official 7 inch touch display (800 x 480) and scales to others, also upright.
+- Raspberry Pi OS Lite, 64-bit, based on Debian 13 (Trixie) or newer.
+- SSH access for yourself. Use a key and switch password login off, see [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md#your-own-login).
+
+## Install
+
+On the Raspberry Pi, in a copy of this repository:
+
+```sh
+sudo bash install.sh
+```
+
+It asks you for the PIN of the settings screen (6 to 12 digits) and starts the display. Run it again after a release that says so; your settings stay.
+
+Then tap the cog wheel and **Mesh setup**. For OpenClaw, follow [docs/OPENCLAW.md](docs/OPENCLAW.md).
+
+## Updates
+
+- **Station update** gets the latest published release of this repository, checks the files, and goes back by itself if the new version does not start. **Earlier version** undoes it.
+- **System update** installs all waiting updates of the operating system. Security updates install themselves every day.
+- Nothing else is ever installed by itself.
+
+## Development
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install --require-hashes -r requirements-direct.txt -r requirements-dev.txt
+.venv/bin/pytest
+.venv/bin/ruff check .
+```
+
+Run `python3 scripts/make-manifest.py` after a change in `station/`.
+
+The fonts Inter and JetBrains Mono come under the SIL Open Font License, see `station/ofl-inter.txt` and `station/ofl-jetbrains-mono.txt`.

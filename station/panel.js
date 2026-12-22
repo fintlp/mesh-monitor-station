@@ -1,0 +1,642 @@
+/* Mesh monitor station. Reads /data.json from this computer and draws it. All text goes
+   in through textContent, because warnings can hold names. */
+"use strict";
+(() => {
+  const STALE_S = 5 * 60;
+  const HOME_AFTER_MS = 2 * 60 * 1000;
+  const SVG = "http://www.w3.org/2000/svg";
+
+  const $ = (id) => document.getElementById(id);
+  let current = "overview";
+  let range = "hours";
+  let store = { networks: [], settings: false };
+  let addon = null;
+  let addonStore = { ageS: null, data: null };
+  let addonWasActive = false;
+  let lastTouch = Date.now();
+
+  function el(tag, className, ...children) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    for (const child of children.flat(Infinity)) {
+      if (child !== null && child !== undefined) node.append(child);
+    }
+    return node;
+  }
+
+  function svg(tag, attributes, text) {
+    const node = document.createElementNS(SVG, tag);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
+
+  function value(number, unit, warn) {
+    return el("div", warn ? "v warn" : "v", isNumber(number) || typeof number === "string" ? String(number) : "–", unit ? el("small", "", ` ${unit}`) : null);
+  }
+
+  function duration(seconds) {
+    if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))} min`;
+    if (seconds < 48 * 3600) return `${Math.round(seconds / 3600)} h`;
+    return `${Math.round(seconds / 86400)} d`;
+  }
+
+  function moment(iso) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "";
+    return date.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  }
+
+  const networks = () => store.networks || [];
+  const isStale = (network) => !isNumber(network.ageS) || network.ageS > STALE_S;
+  const openWarnings = (network) => (network.warnings && network.warnings.enabled ? network.warnings.open || [] : []);
+  // Warnings about other nodes must not colour the values of the own radio.
+  const warned = (network, kind) => openWarnings(network).some((w) => w.kind === kind && !w.node);
+  const hasWarnings = () => networks().some((n) => n.warnings);
+
+  function linkState(network) {
+    if (isStale(network)) return el("span", "state off", "OLD DATA");
+    if (network.direct && !network.link.connected) return el("span", "state off", "NO LINK");
+    if (network.error) return el("span", "state off", "NO DATA");
+    if (!network.link) return null;
+    return network.link.connected ? el("span", "state", "LINK OK") : el("span", "state off", "LINK DOWN");
+  }
+
+  function head(title, state) {
+    return el("div", "head", el("h2", "", title), state);
+  }
+
+  function row(label, content) {
+    return el("div", "row", el("div", "k", label), content);
+  }
+
+  function tile(label, content) {
+    return el("div", "tile", el("div", "k", label), content);
+  }
+
+  function batteryValue(network) {
+    const battery = network.battery;
+    const warn = warned(network, "battery");
+    if (!battery) return value(null);
+    if (battery.usb) return value("USB", "", warn);
+    return isNumber(battery.volts) ? value(battery.volts.toFixed(2), "V", warn) : value(battery.percent, "%", warn);
+  }
+
+  function botAirtime(network) {
+    if (network.direct) return row("Own airtime", value(network.ownPercent, "%"));
+    return row("Bot airtime", value(network.botPercent, isNumber(network.botLimitPercent) ? `of ${network.botLimitPercent} %` : "%"));
+  }
+
+  /* Charts. rows are [time, noise, heard]; a gap in the data stays a gap. */
+
+  function spark(rows) {
+    const values = rows.map((r) => r[2]);
+    const top = Math.max(1, ...values.filter(isNumber));
+    const chart = svg("svg", { viewBox: "0 0 190 58", width: 190, height: 58 });
+    const step = 190 / Math.max(values.length, 24);
+    values.forEach((v, i) => {
+      if (!isNumber(v)) return;
+      const height = (v / top) * 58;
+      chart.append(svg("rect", { class: "bar", x: i * step, y: 58 - height, width: Math.max(1, step - 1.5), height }));
+    });
+    return chart;
+  }
+
+  function niceStep(span) {
+    const raw = span / 2;
+    const power = 10 ** Math.floor(Math.log10(raw));
+    return [1, 2, 5, 10].map((m) => m * power).find((s) => s >= raw);
+  }
+
+  function chart(rows, index, kind) {
+    const W = 368, H = 172, left = 46, bottom = 22, top = 9;
+    const values = rows.map((r) => r[index]);
+    const known = values.filter(isNumber);
+    const node = svg("svg", { viewBox: `0 0 ${W} ${H}` });
+    if (known.length === 0) {
+      node.append(svg("text", { x: left, y: H / 2 }, "no readings yet"));
+      return node;
+    }
+    let low = 0;
+    let step = Math.max(1, niceStep(Math.max(...known)));
+    if (kind === "line") {
+      step = 5;
+      while (Math.max(...known) > Math.floor(Math.min(...known) / step) * step + 2 * step) step += 5;
+      low = Math.floor(Math.min(...known) / step) * step;
+    }
+    const high = low + 2 * step;
+    const inner = H - bottom - top;
+    const y = (v) => top + ((high - v) / (high - low)) * inner;
+    for (const mark of [low, low + step, high]) {
+      node.append(svg("line", { class: "grid", x1: left, x2: W, y1: y(mark), y2: y(mark) }));
+      node.append(svg("text", { x: left - 8, y: y(mark) + 5, "text-anchor": "end" }, String(mark)));
+    }
+    const slot = (W - left) / rows.length;
+    if (kind === "bars") {
+      values.forEach((v, i) => {
+        if (isNumber(v)) node.append(svg("rect", { class: "bar", x: left + i * slot + 1, y: y(v), width: Math.max(1, slot - 2.5), height: y(low) - y(v) }));
+      });
+    } else {
+      let points = [];
+      const flush = () => {
+        if (points.length === 1) node.append(svg("circle", { class: "dot", cx: points[0][0], cy: points[0][1], r: 3 }));
+        if (points.length > 1) node.append(svg("polyline", { class: "line", points: points.map((p) => p.join(",")).join(" ") }));
+        points = [];
+      };
+      values.forEach((v, i) => (isNumber(v) ? points.push([left + (i + 0.5) * slot, y(v)]) : flush()));
+      flush();
+    }
+    const first = new Date(rows[0][0]);
+    const label = Number.isNaN(first.getTime())
+      ? ""
+      : range === "days"
+        ? first.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })
+        : first.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+    node.append(svg("text", { x: left, y: H - 4 }, label));
+    node.append(svg("text", { x: W, y: H - 4, "text-anchor": "end" }, "now"));
+    return node;
+  }
+
+  /** One slot per hour or day up to now, so that missing time shows as a gap. */
+  function slots(network, rows, count, stepMs) {
+    const end = Math.floor((Date.now() - (network.ageS || 0) * 1000) / stepMs);
+    const byTime = new Map(rows.map((r) => [Math.floor(Date.parse(r[0]) / stepMs), r]));
+    const out = [];
+    for (let i = end - count + 1; i <= end; i++) out.push(byTime.get(i) || [new Date(i * stepMs).toISOString(), null, null]);
+    return out;
+  }
+
+  const HOUR = 3600 * 1000;
+
+  function hourly(network) {
+    return network.history && network.history.hours ? slots(network, network.history.hours, 24, HOUR) : null;
+  }
+
+  function daily(network) {
+    return network.history && network.history.days ? slots(network, network.history.days, 30, 24 * HOUR) : null;
+  }
+
+  /* Screens */
+
+  function overview() {
+    const list = networks();
+    if (list.length === 0) {
+      return [head("Mesh status", el("span", "state off", "NO DATA")), el("p", "hint", store.settings ? "No node is set up yet. Tap the cog wheel, then Mesh setup." : "Waiting for data from the gateway.")];
+    }
+    const columns = list.map((network) => {
+      const hours = hourly(network);
+      return el("section", "",
+        head(network.label, linkState(network)),
+        el("div", "big", el("div", "", el("div", "k", "Heard 24 h"), el("b", "", isNumber(network.heard24h) ? String(network.heard24h) : "–")), hours ? spark(hours) : null),
+        row("Heard 1 h", value(network.heard1h)),
+        row("Noise", value(network.noiseDbm, "dBm", warned(network, "noise"))),
+        row("Channel busy", value(network.channelPercent, "%")),
+        botAirtime(network));
+    });
+    return [el("div", "cols", columns), note(list)];
+  }
+
+  function note(list) {
+    const stale = list.find(isStale);
+    if (stale) return el("div", "note", el("b", "warn", "WARNING "), `${stale.label}: no new data for ${duration(stale.ageS || 0)}`);
+    const broken = list.find((n) => n.error);
+    if (broken) return el("div", "note", el("b", "warn", "WARNING "), `${broken.label}: ${broken.error}`);
+    const open = list.flatMap((n) => openWarnings(n).map((w) => ({ ...w, label: n.label })));
+    if (open.length > 0) {
+      const more = open.length > 1 ? ` (+${open.length - 1} more)` : "";
+      return el("div", "note", el("b", "warn", "WARNING "), `${open[0].label}: ${open[0].text || open[0].kind}${more}`);
+    }
+    return list.some((n) => n.warnings && n.warnings.enabled) ? el("div", "note", "No open warnings") : null;
+  }
+
+  function detail(network) {
+    const since = network.link && network.link.connected && !isStale(network) ? Date.parse(network.link.since) : NaN;
+    const state = linkState(network);
+    if (state && Number.isFinite(since)) state.append(`, ${duration((Date.now() - since) / 1000)}`);
+    const parts = [
+      head(network.label, state),
+      el("div", "tiles",
+        tile("Heard 1 h", value(network.heard1h)),
+        tile("Noise", value(network.noiseDbm, "dBm", warned(network, "noise"))),
+        tile("Channel busy", value(network.channelPercent, "%")),
+        tile("Battery", batteryValue(network))),
+    ];
+    const views = { hours: hourly(network), days: daily(network) };
+    if (!views.hours && !views.days) {
+      if (network.direct) parts.push(el("p", "hint", network.error ? `This station ${network.error}.` : "The history starts with the first full hour."));
+      else parts.push(el("p", "hint", "History is off. To see how noise and stations change over time, ask your agent: ", el("b", "", "“Turn on the station history.”")));
+      return parts;
+    }
+    const shown = views[range] ? range : views.hours ? "hours" : "days";
+    const buttons = [["hours", "24 HOURS"], ["days", "30 DAYS"]].filter(([key]) => views[key]).map(([key, label]) => {
+      const button = el("button", key === shown ? "on" : "", label);
+      button.addEventListener("click", () => { range = key; draw(); });
+      return button;
+    });
+    const rows = views[shown];
+    const before = range;
+    range = shown;
+    parts.push(el("div", "range", buttons), el("div", "cols charts",
+      el("div", "", el("div", "k", "Noise floor, dBm"), chart(rows, 1, "line")),
+      el("div", "", el("div", "k", shown === "hours" ? "Stations heard per hour" : "Stations heard per day"), chart(rows, 2, "bars"))));
+    range = before;
+    return parts;
+  }
+
+  const CHECKS = { off: "off", waiting: "still collecting history", "low-traffic": "too little traffic to judge", ok: "ok", warning: "warning" };
+
+  function watching(network) {
+    const { checks = {}, checkedAt, nodes = [] } = network.warnings;
+    const old = !checkedAt || Date.now() - Date.parse(checkedAt) > 30 * 60 * 1000;
+    const state = (name, value) => `${name}: ${CHECKS[value] || value}`;
+    return [el("div", "k", `Watching on ${network.label}`),
+      old ? el("div", "item", "Checks are paused while the radio link is down") : null,
+      el("div", "item", [checks.noise && state("Noise", checks.noise), checks.reception && state("Reception", checks.reception)].filter(Boolean).join(", ") || "–"),
+      nodes.map((n) => el("div", "item", n.name, el("span", "when", [
+        isNumber(n.silentHours) ? `last heard ${n.silentHours < 1 ? "under 1" : Math.round(n.silentHours)} h ago` : "not heard yet",
+        isNumber(n.battery) ? `battery ${n.battery} ${n.unit}` : null].filter(Boolean).join(", "))))];
+  }
+
+  function warningsScreen() {
+    const list = networks().filter((n) => n.warnings);
+    const count = list.reduce((sum, n) => sum + openWarnings(n).length, 0);
+    const allOff = list.every((n) => !n.warnings.enabled);
+    const state = list.some(isStale) ? el("span", "state off", "OLD DATA")
+      : allOff ? null : count > 0 ? el("span", "state off", `${count} OPEN`) : el("span", "state", "ALL CLEAR");
+    const parts = [head("Warnings", state)];
+    if (allOff) {
+      parts.push(el("p", "hint", "Radio warnings are off. They tell you when noise rises, reception drops, or a node on your list goes quiet or runs low on battery. To switch them on, ask your agent: ", el("b", "", "“Set up radio warnings.”")));
+      return parts;
+    }
+    const on = list.filter((n) => n.warnings.enabled);
+    const gather = (key) => on.flatMap((n) => (n.warnings[key] || []).map((w) => ({ ...w, label: n.label })))
+      .sort((a, b) => (Date.parse(b.until || b.since) || 0) - (Date.parse(a.until || a.since) || 0));
+    const item = (w, open) => el("div", open ? "item open" : "item", `${w.label}: ${w.text || w.kind}`,
+      el("span", "when", open ? `since ${moment(w.since)}` : `${moment(w.since)} to ${moment(w.until)}`));
+    const open = gather("open");
+    const past = gather("past");
+    const box = el("div", "list",
+      el("div", "k", "Open now"), open.length ? open.map((w) => item(w, true)) : el("div", "item", "Nothing"),
+      el("div", "k", "Earlier"), past.length ? past.map((w) => item(w, false)) : el("div", "item", "Nothing yet"),
+      on.map(watching),
+      list.filter((n) => !n.warnings.enabled).map((n) => el("div", "item", `${n.label}: warnings are off`)));
+    parts.push(box);
+    return parts;
+  }
+
+  /* Settings: every request carries the PIN, and admin.py checks it. The
+     PIN is forgotten when the screen is left or after two minutes. */
+
+  const LAYERS = {
+    lower: ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm._@"],
+    upper: ["1234567890", "QWERTYUIOP", "ASDFGHJKL-", "ZXCVBNM._@"],
+    signs: ["!\"#$%&'()*+", ",-./:;<=>?@", "[\\]^_`{|}~"],
+  };
+  let settings = {};
+
+  const leaveSettings = () => { settings = { view: "pin", pin: "", message: "" }; };
+  leaveSettings();
+
+  function key(label, action, className = "") {
+    const button = el("button", `key ${className}`.trim(), label);
+    button.addEventListener("click", action);
+    return button;
+  }
+
+  async function ask(action, extra = {}) {
+    const session = settings;
+    session.waiting = true;
+    draw();
+    let answer;
+    try {
+      const response = await fetch("/admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, pin: session.pin, ...extra }),
+      });
+      answer = await response.json();
+    } catch {
+      answer = { ok: false, message: "No answer from the settings helper" };
+    }
+    session.waiting = false;
+    session.message = answer.message || "";
+    lastTouch = Date.now();
+    return settings === session ? answer : { ok: false, left: true };
+  }
+
+  async function unlock() {
+    const answer = await ask("info");
+    if (answer.left) return;
+    if (answer.ok) Object.assign(settings, { view: "menu", info: answer });
+    else settings.pin = "";
+    draw();
+  }
+
+  async function reloadInfo() {
+    const answer = await ask("info");
+    if (answer.ok) settings.info = answer;
+    draw();
+  }
+
+  async function openWifi() {
+    settings.view = "wifi";
+    const answer = await ask("wifi-list");
+    if (answer.ok) settings.wifi = answer.networks;
+    draw();
+  }
+
+  async function joinWifi(ssid, password) {
+    const answer = await ask("wifi-set", { ssid, password });
+    if (answer.left) return;
+    Object.assign(settings, { password: "", view: answer.ok ? "menu" : "wifi" });
+    const message = settings.message;
+    if (answer.ok) await reloadInfo();
+    settings.message = message;
+    draw();
+  }
+
+  async function runJob(action) {
+    settings.view = "menu";
+    const answer = await ask(action);
+    if (answer.ok && action !== "restart") await reloadInfo();
+    draw();
+  }
+
+  const confirmFirst = (question, action) => () => {
+    Object.assign(settings, { view: "confirm", question, action, message: "" });
+    draw();
+  };
+
+  /* Mesh setup: where the numbers of each mesh come from, and the pairing with OpenClaw. */
+
+  const MESHES = { meshtastic: "Meshtastic", meshcore: "MeshCore" };
+
+  async function setSource(mesh, mode, more = {}) {
+    const answer = await ask("source-set", { mesh, mode, ...more });
+    if (answer.left) return;
+    const message = settings.message;
+    if (answer.ok) { settings.view = "mesh"; await reloadInfo(); }
+    settings.message = message;
+    draw();
+  }
+
+  async function startBind() {
+    const answer = await ask("bind-start");
+    if (answer.left) return;
+    if (answer.ok) Object.assign(settings, { view: "bind", code: answer.code });
+    await reloadInfo();
+  }
+
+  async function stopBind(action) {
+    await ask(action);
+    const message = settings.message;
+    Object.assign(settings, { view: "mesh", code: "" });
+    await reloadInfo();
+    settings.message = message;
+    draw();
+  }
+
+  function meshScreen(s, back, message) {
+    const info = s.info || {};
+    const bound = info.binding && info.binding.bound;
+    const line = (mesh) => {
+      const source = info.sources[mesh];
+      const text = { gateway: "through OpenClaw", off: "off", direct: `directly, ${source.host}:${source.port}` }[source.mode];
+      const button = key(MESHES[mesh], () => { if (!s.waiting) { Object.assign(s, { view: "source", mesh, message: "" }); draw(); } }, "wide");
+      button.append(el("small", "", text));
+      return button;
+    };
+    const pair = key("OpenClaw", () => { if (!s.waiting) { if (bound) { Object.assign(s, { view: "bound", message: "" }); draw(); } else startBind(); } }, "wide");
+    pair.append(el("small", "", bound ? `bound to ${bound.name}` : "not bound, tap to bind"));
+    return [head("Mesh setup", back("menu")), message, el("div", "list", pair, Object.keys(MESHES).map(line),
+      el("p", "text", "One node per mesh. Read a mesh through OpenClaw when one of the OpenClaw plugins uses the node. Read it directly when nothing else does."))];
+  }
+
+  function sourceScreen(s, back, message) {
+    const source = s.info.sources[s.mesh];
+    const option = (mode, title, detail, action) => {
+      const button = key(title, () => { if (!s.waiting) action(); }, `wide${source.mode === mode ? " main" : ""}`);
+      button.append(el("small", "", detail));
+      return button;
+    };
+    return [head(MESHES[s.mesh], back("mesh")), message, el("div", "list",
+      option("gateway", "Through OpenClaw", "the plugin reads the node", () => setSource(s.mesh, "gateway")),
+      option("direct", "Directly", "over WiFi, with IP and port", () => { Object.assign(s, { view: "address", host: source.host, port: String(source.port), field: "host", message: "" }); draw(); }),
+      option("off", "Off", "do not show a direct reading", () => setSource(s.mesh, "off")),
+      el("p", "text warn", "A node serves one connection at a time. Directly takes the node away from an app or program that uses it."))];
+  }
+
+  function addressScreen(s, back, message) {
+    const field = (name, label) => {
+      const box = el("div", s.field === name ? "entry" : "entry idle", s[name] || " ");
+      box.addEventListener("click", () => { s.field = name; draw(); });
+      return el("div", "", el("div", "k", label), box);
+    };
+    const press = (c) => () => { if (s[s.field].length < (s.field === "port" ? 5 : 60)) s[s.field] += c; draw(); };
+    const digits = ["123", "456", "789"].map((l) => [...l].map((d) => key(d, press(d))));
+    const pad = el("div", "pad", digits, key(".", () => { if (s.field === "host") press(".")(); }), key("0", press("0")),
+      key("DELETE", () => { s[s.field] = s[s.field].slice(0, -1); draw(); }, "word"));
+    const save = key("SAVE", () => { if (!s.waiting) setSource(s.mesh, "direct", { host: s.host, port: Number(s.port) }); }, "word main");
+    return [head(MESHES[s.mesh], back("source")), el("div", "pinrow", el("div", "", field("host", "IP address of the node"), field("port", "Port"), message, el("div", "keys", save)), pad)];
+  }
+
+  function bindScreen(s) {
+    const info = s.info || {};
+    const left = info.binding ? info.binding.waitingS : 0;
+    const bound = info.binding && info.binding.bound;
+    const cancel = key(left ? "CANCEL" : "BACK", () => { if (!s.waiting) stopBind("bind-stop"); }, "small");
+    if (!left) {
+      return [head("Bind to OpenClaw", cancel), el("p", bound ? "question" : "question warn", bound ? `Bound to ${bound.name}. The numbers appear about a minute after the service is installed there.` : "The code has expired or was used up. Go back and start again.")];
+    }
+    return [head("Bind to OpenClaw", cancel), el("p", "text", "Type this on the computer that runs OpenClaw:"),
+      el("div", "command", `python3 mesh-station.py bind ${(info.address || [])[0] || "mesh-station.local"} ${s.code}`),
+      el("div", "code", s.code), el("p", "text", `Valid once, for ${duration(left)}. Do not share the code.`)];
+  }
+
+  function settingsScreen() {
+    const s = settings;
+    const back = (view) => key("BACK", () => { Object.assign(settings, { view, message: "", password: "" }); draw(); }, "small");
+    const message = el("p", "message", s.waiting ? "Working…" : s.message || "");
+    if (s.view === "pin") {
+      const press = (digit) => () => { if (!s.waiting && s.pin.length < 12) { s.pin += digit; s.message = ""; draw(); } };
+      const pad = el("div", "pad",
+        [..."123456789"].map((d) => key(d, press(d))),
+        key("DELETE", () => { s.pin = s.pin.slice(0, -1); draw(); }, "word"), key("0", press("0")),
+        key("OK", () => { if (!s.waiting && s.pin) unlock(); }, "word main"));
+      return [head("Settings", null), el("div", "pinrow", el("div", "", el("div", "k", "PIN"), el("div", "dots", "•".repeat(s.pin.length) || " "), message), pad)];
+    }
+    if (s.view === "mesh") return meshScreen(s, back, message);
+    if (s.view === "source") return sourceScreen(s, back, message);
+    if (s.view === "address") return addressScreen(s, back, message);
+    if (s.view === "bind") return bindScreen(s);
+    if (s.view === "bound") {
+      return [head("OpenClaw", back("mesh")), el("p", "question", `Bound to ${s.info.binding.bound.name} since ${moment(s.info.binding.bound.since)}.`), message,
+        el("div", "choices", key("BIND AGAIN", () => { if (!s.waiting) startBind(); }, "word"), key("UNBIND", () => { if (!s.waiting) stopBind("unbind"); }, "word"))];
+    }
+    if (s.view === "wifi") {
+      return [head("WiFi", back("menu")), message, el("div", "list", (s.wifi || []).map((n) => {
+        const button = key(n.ssid, () => {
+          if (s.waiting || n.active) return;
+          if (!n.secure) return void joinWifi(n.ssid, "");
+          Object.assign(settings, { view: "password", ssid: n.ssid, password: "", layer: "lower", message: "" });
+          draw();
+        }, "wide");
+        button.append(el("small", "", `${n.active ? "in use, " : ""}${n.secure ? "" : "open, "}${n.signal} %`));
+        return button;
+      }))];
+    }
+    if (s.view === "password") {
+      const type = (c) => () => { if (s.password.length < 63) s.password += c; if (s.layer === "upper") s.layer = "lower"; draw(); };
+      const layer = (name) => () => { s.layer = s.layer === name ? "lower" : name; draw(); };
+      return [head(s.ssid, back("wifi")), el("div", "entry", s.password || " "), message,
+        el("div", "keyboard", LAYERS[s.layer].map((line) => el("div", "keys", [...line].map((c) => key(c, type(c))))),
+          el("div", "keys", key("SHIFT", layer("upper"), `word${s.layer === "upper" ? " on" : ""}`), key("#+=", layer("signs"), `word${s.layer === "signs" ? " on" : ""}`),
+            key("SPACE", type(" "), "word"), key("DELETE", () => { s.password = s.password.slice(0, -1); draw(); }, "word"),
+            key("CONNECT", () => {
+              if (s.waiting) return;
+              if (s.password.length < 8) { s.message = "The password needs at least 8 characters"; return void draw(); }
+              joinWifi(s.ssid, s.password);
+            }, "word main")))];
+    }
+    if (s.view === "confirm") {
+      return [head("Settings", null), el("p", "question", s.question), el("div", "choices", key("CANCEL", () => { s.view = "menu"; draw(); }, "word"), key("YES", () => runJob(s.action), "word main"))];
+    }
+    const info = s.info || {};
+    const job = info.job;
+    const busy = Boolean(s.waiting || (job && job.busy));
+    const choice = (title, detail, action) => {
+      const button = key(title, () => { if (!busy) action(); }, "choice");
+      button.append(el("small", "", detail));
+      button.disabled = busy;
+      return button;
+    };
+    const names = { "system-update": "System update", "station-update": "Station update", "station-rollback": "Earlier version" };
+    const jobLine = job ? `${names[job.name] || job.name}: ${job.message}` : "";
+    return [head("Settings", key("LOCK", () => { leaveSettings(); draw(); }, "small")),
+      el("div", "menu",
+        choice("Mesh setup", "OpenClaw, node address", () => { Object.assign(s, { view: "mesh", message: "" }); draw(); }),
+        choice("WiFi", info.wifi || "not connected", openWifi),
+        choice("System update", "install all waiting updates", confirmFirst("Install all waiting system updates now? This can take a while. Leave the power on.", "system-update")),
+        choice("Station update", `now ${info.panel || "unknown"}`, confirmFirst("Get the latest published version of this station from GitHub?", "station-update")),
+        choice("Earlier version", "undo the last station update", confirmFirst("Go back to the version before the last update?", "station-rollback")),
+        choice("Restart", "takes about a minute", confirmFirst("Restart this computer now?", "restart"))),
+      el("div", "facts", el("div", "", "Address ", el("b", "", (info.address || [])[0] || "–")), el("div", "", "Free ", el("b", "", `${info.freeGb ?? "–"} GB`))),
+      el("p", `message${job && !job.busy && !job.ok ? " warn" : ""}`, s.waiting ? "Working…" : s.message || jobLine)];
+  }
+
+  // Follow a running job or a waiting code. A station update restarts this page, so a lost answer is normal.
+  setInterval(() => {
+    if (current !== "settings" || settings.waiting || !settings.info) return;
+    const following = settings.view === "menu" ? settings.info.job && settings.info.job.busy
+      : settings.view === "bind" && settings.info.binding && settings.info.binding.waitingS > 0;
+    if (following) reloadInfo();
+  }, 5000);
+
+  function cog() {
+    const icon = svg("svg", { viewBox: "0 0 24 24", width: 28, height: 28 });
+    for (let i = 0; i < 8; i++) icon.append(svg("rect", { x: 10.2, y: 1, width: 3.6, height: 5, fill: "currentColor", transform: `rotate(${i * 45} 12 12)` }));
+    icon.append(svg("circle", { cx: 12, cy: 12, r: 6, fill: "none", stroke: "currentColor", "stroke-width": 4 }));
+    return icon;
+  }
+
+  function screens() {
+    const list = [{ id: "overview", label: "OVERVIEW", render: overview }];
+    for (const network of networks()) {
+      list.push({ id: network.id, label: network.label.toUpperCase(), render: () => detail(network) });
+    }
+    if (hasWarnings()) {
+      const count = networks().reduce((sum, n) => sum + openWarnings(n).length, 0);
+      list.push({ id: "warnings", label: count ? `WARNINGS ${count}` : "WARNINGS", alert: count > 0, render: warningsScreen });
+    }
+    if (addon) list.push({ id: "addon", label: addon.label, render: () => addon.render(addonStore, { el, head, row, value }) });
+    if (store.settings) list.push({ id: "settings", label: "Settings", icon: cog, render: settingsScreen });
+    return list;
+  }
+
+  function draw() {
+    const list = screens();
+    if (!list.some((s) => s.id === current)) current = "overview";
+    const screen = list.find((s) => s.id === current);
+    const scroll = document.querySelector(".list");
+    const at = scroll ? scroll.scrollTop : 0;
+    $("main").replaceChildren(...screen.render().filter(Boolean));
+    const again = document.querySelector(".list");
+    if (again) again.scrollTop = at;
+    $("tabs").replaceChildren(...list.map((s) => {
+      const button = el("button", [s.id === current ? "on" : "", s.alert ? "alert" : "", s.icon ? "icon" : ""].join(" ").trim(), s.icon ? s.icon() : s.label);
+      button.setAttribute("aria-label", s.label);
+      button.addEventListener("click", () => {
+        if (current === "settings" && s.id !== "settings") leaveSettings();
+        current = s.id;
+        draw();
+      });
+      return button;
+    }));
+  }
+
+  /** Designed for 800 x 480; other sizes are scaled, upright displays get one column. */
+  function fit() {
+    const upright = innerHeight > innerWidth;
+    const scale = upright ? innerWidth / 480 : Math.min(innerWidth / 800, innerHeight / 480);
+    const stage = $("stage");
+    stage.className = upright ? "upright" : "";
+    stage.style.width = `${innerWidth / scale}px`;
+    stage.style.height = `${innerHeight / scale}px`;
+    stage.style.transform = `scale(${scale})`;
+  }
+
+  async function loadNetworks() {
+    try {
+      const response = await fetch("/data.json", { cache: "no-store" });
+      if (!response.ok) throw new Error(String(response.status));
+      return await response.json();
+    } catch {
+      return { ...store, networks: networks().map((n) => ({ ...n, ageS: isNumber(n.ageS) ? n.ageS + 10 : null })) };
+    }
+  }
+
+  async function load(path, before) {
+    try {
+      const response = await fetch(path, { cache: "no-store" });
+      if (!response.ok) throw new Error(String(response.status));
+      return await response.json();
+    } catch {
+      return { ...before, ageS: before.ageS === null ? null : before.ageS + 10 };
+    }
+  }
+
+  async function refresh() {
+    store = await loadNetworks();
+    if (Date.now() - lastTouch > HOME_AFTER_MS && current !== "addon") {
+      if (current === "settings") leaveSettings();
+      current = "overview";
+    }
+    if (current !== "settings") draw(); // a redraw must not swallow a tap on the keyboard
+  }
+
+  async function refreshAddon() {
+    addonStore = await load("/addon.json", addonStore);
+    const active = Boolean(addon.isActive && addon.isActive(addonStore));
+    if (active && !addonWasActive) { leaveSettings(); current = "addon"; }
+    if (!active && Date.now() - lastTouch > HOME_AFTER_MS && current === "addon" && !addonWasActive) current = "overview";
+    if (active !== addonWasActive) lastTouch = Date.now();
+    addonWasActive = active;
+    if (current === "addon") draw();
+  }
+
+  /** For addon.js: { label, render(store, helpers) => nodes, isActive?(store) }. */
+  window.statusPanelAddon = (definition) => {
+    addon = definition;
+    refreshAddon().then(draw);
+    setInterval(refreshAddon, 2000);
+  };
+
+  addEventListener("pointerdown", () => { lastTouch = Date.now(); });
+  addEventListener("contextmenu", (event) => event.preventDefault());
+  addEventListener("resize", fit);
+  fit();
+  refresh();
+  setInterval(refresh, 10_000);
+})();

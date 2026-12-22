@@ -1,0 +1,27 @@
+[Unit]
+Description=Mesh monitor station: direct connection to a node
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=mesh-station
+ExecStart=/opt/mesh-station/venv/bin/python -I /opt/mesh-station/current/direct.py
+Restart=always
+RestartSec=30
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mesh-station
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryMax=300M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,44 @@
+import re
+import shutil
+import subprocess
+
+import pytest
+from conftest import ROOT, load
+
+
+def test_manifest_is_up_to_date(admin):
+    text = (ROOT / "station" / "MANIFEST").read_text()
+    assert text == load("scripts/make-manifest.py", "make_manifest").manifest(), "run: python3 scripts/make-manifest.py"
+    assert all(admin.FILE_NAME.fullmatch(line.split()[1]) for line in text.splitlines())
+
+
+def test_version(admin):
+    assert admin.TAG.fullmatch("v" + (ROOT / "VERSION").read_text().strip())
+
+
+def test_both_sides_compute_the_same_proof(admin, gateway):
+    assert admin.bind_proof("ABCD-EFGH-JKMN", "a", "b") == gateway.bind_proof("abcdefghjkmn", "a", "b")
+
+
+def test_page_uses_no_html_from_data():
+    text = (ROOT / "station" / "panel.js").read_text()
+    assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(", text)
+
+
+@pytest.mark.skipif(not shutil.which("sshd") and not shutil.which("/usr/sbin/sshd"), reason="needs sshd")
+def test_sshd_accepts_the_settings(tmp_path):
+    key = tmp_path / "key"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+    config = tmp_path / "sshd_config"
+    config.write_text(f"HostKey {key}\nInclude {ROOT}/system/sshd.conf\nPasswordAuthentication yes\n")
+    sshd = shutil.which("sshd") or "/usr/sbin/sshd"
+
+    def settings(user):
+        cmd = [sshd, "-T", "-f", str(config), "-C", f"user={user},host=x,addr=192.0.2.9"]
+        return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout.lower()
+
+    bound = settings("mesh-station")
+    assert "server.py receive" in bound
+    assert "disableforwarding yes" in bound
+    assert "authenticationmethods publickey" in bound
+    assert "server.py" not in settings("someone")
