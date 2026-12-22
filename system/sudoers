@@ -1,3 +1,2 @@
 # The settings screen. The helper checks the PIN itself.
-Defaults!/usr/local/sbin/mesh-station-admin !requiretty, env_reset
 mesh-station ALL=(root) NOPASSWD: /usr/local/sbin/mesh-station-admin request
