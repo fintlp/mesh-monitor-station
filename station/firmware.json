@@ -4,11 +4,8 @@
     "mesh": "meshtastic",
     "name": "Meshtastic 2.7.26",
     "board": "Heltec V4 with the small display",
-    "version": "2.7.26.54e0d8d",
-    "tag": "v2.7.26.54e0d8d",
-    "asset": "firmware-esp32s3-2.7.26.54e0d8d.zip",
     "assetSha256": "339650ced8b8c859751f04be69c6af845fea96baca1327518f199afd2595a9d4",
-    "member": "firmware-heltec-v4-2.7.26.54e0d8d.bin",
+    "version": "2.7.26.54e0d8d", "tag": "v2.7.26.54e0d8d", "asset": "firmware-esp32s3-2.7.26.54e0d8d.zip", "member": "firmware-heltec-v4-2.7.26.54e0d8d.bin", "note": "version numbers, no addresses, privacy-guard: allow",
     "sha256": "ea2c9dd5c14f215b634dacbf1abbe2d17e77b96140e290901652e4c9c63e94ab",
     "marker": "/libdeps/heltec-v4/",
     "answersOnUsb": true
