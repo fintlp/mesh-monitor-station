@@ -1,0 +1,2 @@
+# The settings screen. The helper checks the PIN itself.
+mesh-station ALL=(root) NOPASSWD: /usr/local/sbin/mesh-station-admin request

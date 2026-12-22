@@ -1,0 +1,11 @@
+{
+  "URLBlocklist": ["*"],
+  "URLAllowlist": ["http://127.0.0.1:8137"],
+  "DeveloperToolsAvailability": 2,
+  "DownloadRestrictions": 3,
+  "BackgroundModeEnabled": false,
+  "ExtensionInstallBlocklist": ["*"],
+  "MetricsReportingEnabled": false,
+  "PasswordManagerEnabled": false,
+  "TranslateEnabled": false
+}

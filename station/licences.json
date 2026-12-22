@@ -1,0 +1,23 @@
+[
+  {"name": "Mesh monitor station", "licence": "MIT", "file": "licence.txt"},
+  {"name": "Inter (font)", "licence": "SIL OFL 1.1", "file": "ofl-inter.txt"},
+  {"name": "JetBrains Mono (font)", "licence": "SIL OFL 1.1", "file": "ofl-jetbrains-mono.txt"},
+  {"name": "meshtastic", "licence": "GPL-3.0-only"},
+  {"name": "meshcore", "licence": "MIT"},
+  {"name": "bleak", "licence": "MIT"},
+  {"name": "certifi", "licence": "MPL-2.0"},
+  {"name": "charset-normalizer", "licence": "MIT"},
+  {"name": "dbus-fast", "licence": "MIT"},
+  {"name": "idna", "licence": "BSD-3-Clause"},
+  {"name": "packaging", "licence": "Apache-2.0 or BSD-2-Clause"},
+  {"name": "protobuf", "licence": "BSD-3-Clause"},
+  {"name": "pycayennelpp", "licence": "MIT"},
+  {"name": "pycryptodome", "licence": "BSD-2-Clause, Unlicense, MIT"},
+  {"name": "pypubsub", "licence": "BSD-2-Clause"},
+  {"name": "pyserial", "licence": "BSD-3-Clause"},
+  {"name": "pyserial-asyncio-fast", "licence": "BSD-3-Clause"},
+  {"name": "pyyaml", "licence": "MIT"},
+  {"name": "requests", "licence": "Apache-2.0"},
+  {"name": "tabulate", "licence": "MIT"},
+  {"name": "urllib3", "licence": "MIT"}
+]

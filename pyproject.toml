@@ -1,0 +1,12 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 210
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "S", "UP"]
+ignore = ["S603", "S607", "S310", "UP017"]  # commands are fixed lists, download addresses are fixed https
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "B018"]

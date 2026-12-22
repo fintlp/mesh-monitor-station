@@ -1,0 +1,24 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m venv .venv
+      - run: '.venv/bin/pip install --require-hashes --only-binary :all: -r requirements-direct.txt -r requirements-dev.txt'
+      - run: .venv/bin/ruff check .
+      - run: .venv/bin/pytest -q
+      - run: node --check station/panel.js
+      - run: bash -n install.sh scripts/sign-release.sh
+      - run: sudo visudo -cf system/sudoers

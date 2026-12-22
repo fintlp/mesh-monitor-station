@@ -1,0 +1,265 @@
+import hashlib
+import json
+import subprocess
+import time
+
+import pytest
+
+
+def ask(admin, action, pin="123456", **more):
+    return admin.request(json.dumps({"action": action, "pin": pin, **more}))
+
+
+def test_every_action_needs_the_pin(admin):
+    actions = ["info", "wifi-list", "wifi-set", "system-update", "station-update", "station-rollback", "restart",
+               "bind-start", "bind-stop", "unbind", "source-set"]
+    for action in actions:
+        (admin.STATE / "tries.json").unlink(missing_ok=True)
+        with pytest.raises(admin.Problem, match="Wrong PIN"):
+            ask(admin, action, pin="000000")
+    assert admin.commands == []
+
+
+def test_pin_is_locked_after_five_tries_even_for_the_right_one(admin, monkeypatch):
+    for _ in range(5):
+        with pytest.raises(admin.Problem, match="Wrong PIN"):
+            admin.check_pin("999999")
+    with pytest.raises(admin.Problem, match="Too many"):
+        admin.check_pin("123456")
+    later = time.time() + admin.LOCKED_S + 1
+    monkeypatch.setattr(admin.time, "time", lambda: later)
+    admin.check_pin("123456")
+    assert not (admin.STATE / "tries.json").exists()
+
+
+@pytest.mark.parametrize("pin", [None, 123456, "", ["123456"], "1" * 5000])
+def test_odd_pins_are_wrong(admin, pin):
+    with pytest.raises(admin.Problem, match="Wrong PIN"):
+        admin.check_pin(pin)
+
+
+def test_unknown_action_and_bad_json(admin):
+    with pytest.raises(admin.Problem, match="Unknown action"):
+        ask(admin, "shell")
+    with pytest.raises(admin.Problem, match="Bad request"):
+        admin.request("[1]")
+
+
+# ---- WiFi
+
+def fake_nmcli(admin, monkeypatch, up_works):
+    def run(*cmd, **_):
+        admin.commands.append(cmd)
+        if cmd[:2] == ("nmcli", "-t") and "DEVICE,TYPE,CONNECTION" in cmd:
+            return "eth0:ethernet:\nwlan0:wifi:Old Net\n"
+        if "up" in cmd and "uuid" in cmd and not up_works:
+            raise admin.Problem("secrets were required")
+        return ""
+
+    monkeypatch.setattr(admin, "run", run)
+
+
+def test_wifi_goes_back_to_the_old_network(admin, monkeypatch):
+    fake_nmcli(admin, monkeypatch, up_works=False)
+    with pytest.raises(admin.Problem, match="old network is in use again"):
+        ask(admin, "wifi-set", ssid="New", password="secret-password")
+    assert list(admin.NM_DIR.iterdir()) == []
+    assert admin.commands[-1][-3:] == ("up", "id", "Old Net")
+
+
+def test_wifi_password_is_in_a_private_file_and_never_on_a_command_line(admin, monkeypatch):
+    fake_nmcli(admin, monkeypatch, up_works=True)
+    old = admin.NM_DIR / "panel-00000000.nmconnection"
+    old.write_text("x")
+    assert ask(admin, "wifi-set", ssid="Büro;1", password=" pass\\word")["message"] == "Connected to Büro;1"
+    (file,) = admin.NM_DIR.iterdir()
+    assert file.stat().st_mode & 0o777 == 0o600
+    assert "psk=\\spass\\\\word" in file.read_text()
+    assert "ssid=66;195;188;114;111;59;49;" in file.read_text()
+    assert not any("pass\\word" in part for cmd in admin.commands for part in cmd)
+
+
+@pytest.mark.parametrize("ssid,password", [("", "12345678"), ("x" * 33, "12345678"), ("a", "short"), ("a", "12345678\n[x]"), (5, "12345678")])
+def test_wifi_refuses_bad_input(admin, ssid, password):
+    with pytest.raises(admin.Problem):
+        admin.wifi_set(ssid, password)
+    assert list(admin.NM_DIR.iterdir()) == []
+
+
+def test_wifi_list(admin, monkeypatch):
+    monkeypatch.setattr(admin, "run", lambda *_, **__: "*:70:WPA2:Home\n :90:WPA2:Home\n :40::Open\\:Net\n :10:WPA2:\n")
+    assert admin.wifi_list()["networks"] == [
+        {"ssid": "Home", "signal": 70, "secure": True, "active": True},
+        {"ssid": "Open:Net", "signal": 40, "secure": False, "active": False}]
+
+
+# ---- updates
+
+@pytest.fixture(scope="session")
+def release_key(tmp_path_factory):
+    key = tmp_path_factory.mktemp("key") / "release"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
+    return key
+
+
+@pytest.fixture(autouse=True)
+def signer(admin, release_key):
+    admin.SIGNERS.write_text("release " + release_key.with_suffix(".pub").read_text())
+
+    def sign(message):
+        cmd = ["ssh-keygen", "-Y", "sign", "-q", "-f", release_key, "-n", "mesh-monitor-station"]
+        return subprocess.run(cmd, input=message, capture_output=True, check=True).stdout
+
+    admin.sign = sign
+
+
+def release(admin, monkeypatch, tag, files, manifest=None, signed=None):
+    lines = "".join(f"{hashlib.sha256(d).hexdigest()} {n}\n" for n, d in files.items())
+    seen = []
+
+    def download(url, *_):
+        seen.append(url)
+        if url.endswith("/releases/latest"):
+            return json.dumps({"tag_name": tag}).encode()
+        name = url.rsplit("/", 1)[1]
+        if name == "MANIFEST.sig":
+            return admin.sign((signed or f"{tag}\n" + (manifest or lines)).encode())
+        return (manifest or lines).encode() if name == "MANIFEST" else files[name]
+
+    monkeypatch.setattr(admin, "download", download)
+    return seen
+
+
+def install(admin, *versions):
+    for version in versions:
+        (admin.OPT / "releases" / version).mkdir(parents=True)
+    admin.switch_to(versions[-1])
+
+
+GOOD = {"server.py": b"x = 1\n", "admin.py": b"y = 1\n"}
+
+
+def test_update_and_rollback(admin, monkeypatch):
+    install(admin, "v2026.12.1", "v2026.12.2")
+    seen = release(admin, monkeypatch, "v2026.12.10", GOOD)
+    monkeypatch.setattr(admin, "panel_answers", lambda: True)
+    assert admin.panel_update() == "Station updated to v2026.12.10"
+    assert admin.installed() == "v2026.12.10"
+    assert sorted(p.name for p in (admin.OPT / "releases").iterdir()) == ["v2026.12.10", "v2026.12.2"]
+    assert all("fintlp/mesh-monitor-station" in url for url in seen)
+    assert admin.rollback() == "Back on v2026.12.2"
+    assert admin.installed() == "v2026.12.2"
+
+
+def test_update_that_does_not_start_goes_back(admin, monkeypatch):
+    install(admin, "v2026.12.2")
+    release(admin, monkeypatch, "v2026.12.3", GOOD)
+    monkeypatch.setattr(admin, "panel_answers", lambda: False)
+    with pytest.raises(admin.Problem, match="v2026.12.2 is running again"):
+        admin.panel_update()
+    assert admin.installed() == "v2026.12.2"
+
+
+@pytest.mark.parametrize("files,manifest", [
+    (GOOD, "0" * 64 + " server.py\n"),
+    ({"server.py": b"def (", "admin.py": b""}, None),
+    (GOOD, "0" * 64 + " ../evil\n"),
+    ({"server.py": b""}, None),
+])
+def test_bad_update_changes_nothing(admin, monkeypatch, files, manifest):
+    install(admin, "v2026.12.2")
+    release(admin, monkeypatch, "v2026.12.3", files, manifest)
+    with pytest.raises((admin.Problem, SyntaxError, OSError)):
+        admin.panel_update()
+    assert admin.installed() == "v2026.12.2"
+    assert [p.name for p in (admin.OPT / "releases").iterdir()] == ["v2026.12.2"]
+
+
+def test_update_needs_the_right_signature(admin, monkeypatch):
+    install(admin, "v2026.12.2")
+    lines = "".join(f"{hashlib.sha256(d).hexdigest()} {n}\n" for n, d in GOOD.items())
+    for signed in ("something else", "v2026.12.1\n" + lines, lines):
+        release(admin, monkeypatch, "v2026.12.3", GOOD, signed=signed)
+        with pytest.raises(admin.Problem, match="signature of v2026.12.3 is not valid"):
+            admin.panel_update()
+    release(admin, monkeypatch, "v2026.12.3", GOOD)
+    for signers, message in (("release ssh-ed25519 " + "A" * 68, "not valid"), ("# none yet\n", "no release key")):
+        admin.SIGNERS.write_text(signers)
+        with pytest.raises(admin.Problem, match=message):
+            admin.panel_update()
+    assert admin.installed() == "v2026.12.2"
+
+
+@pytest.mark.parametrize("tag", ["v2026.12.2", "v2026.12.1"])
+def test_no_downgrade(admin, monkeypatch, tag):
+    install(admin, "v2026.12.2")
+    release(admin, monkeypatch, tag, GOOD)
+    assert "up to date" in admin.panel_update()
+
+
+def test_jobs_exclude_each_other(admin, tmp_path):
+    import fcntl
+
+    other = tmp_path / "lock"
+    (admin.ETC / "config.json").write_text(json.dumps({"lockFile": str(other)}))
+    with open(other, "w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        for action in ("system-update", "station-update", "restart"):
+            with pytest.raises(admin.Problem, match="Another job is running"):
+                ask(admin, action)
+    assert ask(admin, "restart")["message"] == "Restarting"
+
+
+# ---- sources
+
+def test_direct_source(admin):
+    assert ask(admin, "source-set", mesh="meshcore", mode="direct", host="192.0.2.30", port=5000)["message"] == "Saved"
+    assert admin.sources()["meshcore"] == {"mode": "direct", "host": "192.0.2.30", "port": 5000}
+    assert admin.sources()["meshtastic"]["mode"] == "gateway"
+    assert admin.commands[-1] == ("systemctl", "restart", "mesh-station-direct.service")
+
+
+@pytest.mark.parametrize("host,port", [("", 5000), ("192.0.2", 5000), ("192.0.2.300", 5000), ("-o x", 5000), ("a/b", 5000), (None, 5000),
+                                       ("192.0.2.30", 0), ("192.0.2.30", "5000"), ("192.0.2.30", True), ("192.0.2.30", 70000)])
+def test_direct_source_refuses_bad_addresses(admin, host, port):
+    with pytest.raises(admin.Problem):
+        admin.source_set("meshcore", "direct", host, port)
+
+
+def test_a_mesh_that_openclaw_uses_cannot_be_read_directly(admin):
+    admin.DATA.write_text(json.dumps({"networks": [{"id": "meshcore"}]}))
+    with pytest.raises(admin.Problem, match="OpenClaw uses this mesh"):
+        admin.source_set("meshcore", "direct", "192.0.2.30", 5000)
+    admin.source_set("meshtastic", "direct", "192.0.2.31", 4403)
+    admin.unbind()
+    admin.source_set("meshcore", "direct", "192.0.2.30", 5000)
+
+
+def test_the_assistant_is_offered_until_it_is_done(admin):
+    ask = lambda action: admin.request(admin.json.dumps({"action": action, "pin": "123456"}))  # noqa: E731
+    assert ask("info")["setUp"] is False
+    ask("setup-done")
+    assert ask("info")["setUp"] is True
+
+
+def test_usb_source(admin, tmp_path, monkeypatch):
+    folder = tmp_path / "by-id"
+    folder.mkdir()
+    for name in ("usb-Maker_Board_AA11-if00", "usb-Maker_Board_BB22-if00", "usb-odd name", "other"):
+        (folder / name).touch()
+    monkeypatch.setattr(admin, "SERIAL", folder)
+    ask(admin, "source-set", mesh="meshcore", mode="usb", device="usb-Maker_Board_AA11-if00")
+    assert admin.sources()["meshcore"]["device"] == "usb-Maker_Board_AA11-if00"
+    assert ask(admin, "usb-list")["devices"] == [{"id": "usb-Maker_Board_AA11-if00", "usedBy": "meshcore"}, {"id": "usb-Maker_Board_BB22-if00", "usedBy": None}]
+    for device in ("usb-Maker_Board_AA11-if00", "usb-gone", "../../sda", "usb-odd name", None):
+        with pytest.raises(admin.Problem):
+            admin.source_set("meshtastic", "usb", device=device)
+    admin.DATA.write_text(json.dumps({"networks": [{"id": "meshtastic"}]}))
+    with pytest.raises(admin.Problem, match="OpenClaw uses this mesh"):
+        admin.source_set("meshtastic", "usb", device="usb-Maker_Board_BB22-if00")
+
+
+def test_a_new_version_also_restarts_the_reader_of_the_nodes(admin, monkeypatch):
+    monkeypatch.setattr(admin, "panel_answers", lambda: True)
+    admin.activate("v2026.12.2", "v2026.12.1")
+    assert "mesh-station-direct.service" in admin.commands[-1]
