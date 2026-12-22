@@ -16,7 +16,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m venv .venv
-      - run: .venv/bin/pip install --require-hashes --only-binary :all: -r requirements-direct.txt -r requirements-dev.txt
+      - run: '.venv/bin/pip install --require-hashes --only-binary :all: -r requirements-direct.txt -r requirements-dev.txt'
       - run: .venv/bin/ruff check .
       - run: .venv/bin/pytest -q
       - run: node --check station/panel.js
