@@ -26,6 +26,8 @@ The computer that runs OpenClaw sends a few numbers to the station every minute.
    python3 mesh-station.py service install
    ```
 
+On macOS, allow the access when the system asks whether Python may find devices on your local network. Without it the service cannot reach the station: `~/.config/mesh-station/push.log` then says "No route to host", and the switch is under System Settings, Privacy & Security, Local Network.
+
 On Linux, `loginctl enable-linger` keeps the user service running while you are logged out. If you use a named plugin account, add `--account meshtastic=NAME`. If the `openclaw` command is not found, add `--openclaw` with its full path.
 
 To stop: `python3 mesh-station.py service remove`, then **Unbind** on the display.

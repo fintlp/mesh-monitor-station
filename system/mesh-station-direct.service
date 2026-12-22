@@ -1,6 +1,6 @@
 [Unit]
 Description=Mesh monitor station: connection to a node over the network or USB
-After=network-online.target
+After=network-online.target systemd-modules-load.service
 Wants=network-online.target
 
 [Service]

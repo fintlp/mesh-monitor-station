@@ -633,10 +633,10 @@ def panel_update():
 def activate(version, before):
     switch_to(version)
     save(OPT / "previous", before, 0o644)
-    run("systemctl", "restart", *SERVICES)
+    run("systemctl", "restart", *DIRECT_SERVICES, *SERVICES)
     if not panel_answers():
         switch_to(before)
-        run("systemctl", "restart", *SERVICES)
+        run("systemctl", "restart", *DIRECT_SERVICES, *SERVICES)
         raise Problem(f"{version} did not start. {before} is running again.")
 
 
