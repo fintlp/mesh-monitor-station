@@ -72,6 +72,10 @@ APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 EOF
 
+# systemd can only allow a kind of device that the kernel knows, also when no node is plugged in yet.
+printf 'cdc_acm\nusbserial\n' > /etc/modules-load.d/mesh-station.conf
+modprobe -a cdc_acm usbserial || true
+
 for unit in server direct kiosk; do
   install -m 644 "$HERE/system/mesh-station-$unit.service" /etc/systemd/system/
 done

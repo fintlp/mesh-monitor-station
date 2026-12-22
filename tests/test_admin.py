@@ -257,3 +257,9 @@ def test_usb_source(admin, tmp_path, monkeypatch):
     admin.DATA.write_text(json.dumps({"networks": [{"id": "meshtastic"}]}))
     with pytest.raises(admin.Problem, match="OpenClaw uses this mesh"):
         admin.source_set("meshtastic", "usb", device="usb-Maker_Board_BB22-if00")
+
+
+def test_a_new_version_also_restarts_the_reader_of_the_nodes(admin, monkeypatch):
+    monkeypatch.setattr(admin, "panel_answers", lambda: True)
+    admin.activate("v2026.12.2", "v2026.12.1")
+    assert "mesh-station-direct.service" in admin.commands[-1]
