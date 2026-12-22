@@ -1,5 +1,5 @@
 [Unit]
-Description=Mesh monitor station: direct connection to a node
+Description=Mesh monitor station: connection to a node over the network or USB
 After=network-online.target
 Wants=network-online.target
 
@@ -14,7 +14,11 @@ ProtectSystem=strict
 ReadWritePaths=/var/lib/mesh-station
 ProtectHome=yes
 PrivateTmp=yes
-PrivateDevices=yes
+# USB serial devices only. The group owns them on Debian.
+SupplementaryGroups=dialout
+DevicePolicy=closed
+DeviceAllow=char-ttyACM rw
+DeviceAllow=char-ttyUSB rw
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes

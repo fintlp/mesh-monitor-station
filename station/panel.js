@@ -377,7 +377,51 @@
 
   /* Mesh setup: where the numbers of each mesh come from, and the pairing with OpenClaw. */
 
+  const ONE_CONNECTION = "A node serves one connection at a time. If OpenClaw or an app uses it, do not choose Network or USB.";
   const MESHES = { meshtastic: "Meshtastic", meshcore: "MeshCore" };
+
+  /** "usb-Maker_Product_SERIAL-if00" as a readable name and the end of the serial number. */
+  function usbName(id) {
+    const parts = id.replace(/^usb-/, "").replace(/-(if|port).*$/, "").split("_");
+    const serial = parts.length > 1 ? parts.pop() : "";
+    return [parts.join(" "), serial.slice(-8)];
+  }
+
+  async function openUsb(mesh) {
+    Object.assign(settings, { view: "usb", mesh, devices: null });
+    const answer = await ask("usb-list");
+    if (answer.ok) settings.devices = answer.devices;
+    draw();
+  }
+
+  /** The four ways to read a mesh. The chosen one is marked. */
+  function waysToRead(s, mesh) {
+    const source = s.info.sources[mesh];
+    const way = (mode, title, detail, action) => {
+      const button = key(title, () => { if (!s.waiting) action(); }, `choice${source.mode === mode ? " main" : ""}`);
+      button.append(el("small", "", detail));
+      return button;
+    };
+    return el("div", "menu two",
+      way("gateway", "Through OpenClaw", "a plugin uses this node", () => setSource(mesh, "gateway")),
+      way("direct", "Network", "WiFi or cable, monitoring only", () => { Object.assign(s, { view: "address", mesh, host: source.host, port: String(source.port), field: "host", message: "" }); draw(); }),
+      way("usb", "USB cable", "plugged in here", () => openUsb(mesh)),
+      way("off", "No node", `do not show ${MESHES[mesh]}`, () => setSource(mesh, "off")));
+  }
+
+  function usbScreen(s, back, message) {
+    const list = s.devices || [];
+    return [head("USB devices", back(home("source"))), message, el("div", "list",
+      list.map((device) => {
+        const [name, serial] = usbName(device.id);
+        const button = key(name, () => { if (!s.waiting) setSource(s.mesh, "usb", { device: device.id }); }, "wide");
+        button.append(el("small", "", device.usedBy ? `${serial}, used for ${MESHES[device.usedBy]}` : serial));
+        return button;
+      }),
+      s.devices && !list.length ? el("p", "text", "No node found. Use a USB cable that carries data, not only power.") : null,
+      list.length > 1 ? el("p", "text", "Not sure which one it is? Unplug the other node, go back and open this list again.") : null,
+      s.mesh === "meshcore" ? el("p", "text", "MeshCore answers on USB only with the USB build of its firmware. With the Bluetooth and WiFi build, choose Network.") : null)];
+  }
 
   async function setSource(mesh, mode, more = {}) {
     const answer = await ask("source-set", { mesh, mode, ...more });
@@ -413,7 +457,7 @@
     const bound = info.binding && info.binding.bound;
     const line = (mesh) => {
       const source = info.sources[mesh];
-      const text = { gateway: "through OpenClaw", off: "off", direct: `directly, ${source.host}:${source.port}` }[source.mode];
+      const text = { gateway: "through OpenClaw", off: "off", direct: `network, ${source.host}:${source.port}`, usb: `USB, ${usbName(source.device || "")[1]}` }[source.mode];
       const button = key(MESHES[mesh], () => { if (!s.waiting) { Object.assign(s, { view: "source", mesh, message: "" }); draw(); } }, "wide");
       button.append(el("small", "", text));
       return button;
@@ -421,21 +465,12 @@
     const pair = key("OpenClaw", () => { if (!s.waiting) { if (bound) { Object.assign(s, { view: "bound", message: "" }); draw(); } else startBind(); } }, "wide");
     pair.append(el("small", "", bound ? `bound to ${bound.name}` : "not bound, tap to bind"));
     return [head("Mesh setup", back("menu")), message, el("div", "list", pair, Object.keys(MESHES).map(line),
-      el("p", "text", "One node per mesh. Read a mesh through OpenClaw when one of the OpenClaw plugins uses the node. Read it directly when nothing else does."))];
+      el("p", "text", "One node per mesh. Read a mesh through OpenClaw when one of its plugins uses the node. Use the network or a USB cable when nothing else does."))];
   }
 
   function sourceScreen(s, back, message) {
-    const source = s.info.sources[s.mesh];
-    const option = (mode, title, detail, action) => {
-      const button = key(title, () => { if (!s.waiting) action(); }, `wide${source.mode === mode ? " main" : ""}`);
-      button.append(el("small", "", detail));
-      return button;
-    };
-    return [head(MESHES[s.mesh], back("mesh")), message, el("div", "list",
-      option("gateway", "Through OpenClaw", "the plugin reads the node", () => setSource(s.mesh, "gateway")),
-      option("direct", "Directly", "over WiFi, with IP and port", () => { Object.assign(s, { view: "address", host: source.host, port: String(source.port), field: "host", message: "" }); draw(); }),
-      option("off", "Off", "do not show a direct reading", () => setSource(s.mesh, "off")),
-      el("p", "text warn", "A node serves one connection at a time. Directly takes the node away from an app or program that uses it."))];
+    return [head(MESHES[s.mesh], back("mesh")), message, el("div", "list", waysToRead(s, s.mesh),
+      el("p", "text warn", ONE_CONNECTION))];
   }
 
   function addressScreen(s, back, message) {
@@ -487,7 +522,7 @@
     const source = settings.info.sources[mesh];
     if (source.mode === "off") return ["not used", "ok"];
     const network = networks().find((n) => n.id === mesh);
-    if (!network) return [source.mode === "direct" ? "waiting for the node" : "waiting for OpenClaw, this takes about a minute", "wait"];
+    if (!network) return [source.mode !== "gateway" ? "waiting for the node" : "waiting for OpenClaw, this takes about a minute", "wait"];
     if (network.error) return [network.error, "bad"];
     if (isStale(network)) return ["only old data so far", "wait"];
     if (network.link && !network.link.connected) return ["the node is not connected", "bad"];
@@ -509,7 +544,7 @@
         next ? key(next, action, "word main") : null)];
     if (s.guide === "welcome") {
       return page("Welcome", [el("p", "text", "This assistant connects the station to your mesh. It takes a few minutes, and you can change everything later."),
-        el("p", "text", "Have ready: the computer that runs OpenClaw, or the IP address of each node that nothing else uses.")], "START");
+        el("p", "text", "Have ready: the computer that runs OpenClaw, or for each node that nothing else uses, its IP address or a USB cable.")], "START");
     }
     if (s.guide === "wifi") {
       const address = (info.address || [])[0];
@@ -517,13 +552,7 @@
         open("WiFi", "choose a network", openWifi), el("p", "text", "Tip: give the station and the nodes fixed addresses in your router.")]);
     }
     if (MESHES[s.guide]) {
-      const mesh = s.guide;
-      const source = info.sources[mesh];
-      return page(`Your ${MESHES[mesh]} node`, [
-        open("Through OpenClaw", "a plugin uses this node", () => setSource(mesh, "gateway"), source.mode === "gateway"),
-        open("Directly", "nothing else uses this node", () => { Object.assign(s, { view: "address", mesh, host: source.host, port: String(source.port), field: "host", message: "" }); draw(); }, source.mode === "direct"),
-        open("No node", `I do not use ${MESHES[mesh]}`, () => setSource(mesh, "off"), source.mode === "off"),
-        el("p", "text warn", "A node serves one connection at a time. If OpenClaw or an app uses it, do not choose Directly.")], null);
+      return page(`Your ${MESHES[s.guide]} node`, [waysToRead(s, s.guide), el("p", "text warn", ONE_CONNECTION)], null);
     }
     if (s.guide === "bind") {
       const bound = info.binding && info.binding.bound;
@@ -563,12 +592,13 @@
       "2. Here: Settings, Mesh setup, OpenClaw. A code appears.",
       "3. There: type the command from the display. It is in the folder gateway.",
       "4. There: python3 mesh-station.py service install"]],
-    ["Read a node directly", [
-      "Settings, Mesh setup, then the mesh, then Directly. Type the IP address of the node.",
+    ["Read a node over the network or USB", [
+      "Network: Settings, Mesh setup, the mesh, Network. Type the IP address of the node.",
       "The usual port is 4403 for Meshtastic and 5000 for MeshCore.",
+      "USB: plug the node in here, then choose USB cable. MeshCore needs the USB build of its firmware for this.",
       "A node serves one connection at a time. Close the app on your phone, or both push each other off."]],
     ["No history or warnings", [
-      "Read directly: the history starts with the first full hour. Warnings need OpenClaw.",
+      "Over the network or USB: the history starts with the first full hour. Warnings need OpenClaw.",
       "Through OpenClaw: ask your agent to turn on the station history and to set up radio warnings."]],
     ["PIN forgotten", ["Log in to this station with SSH and type:", "sudo mesh-station-admin set-pin"]],
     ["An update went wrong", [
@@ -654,6 +684,7 @@
     if (s.view === "guide") return guideScreen(s, message);
     if (s.view === "mesh") return meshScreen(s, back, message);
     if (s.view === "source") return sourceScreen(s, back, message);
+    if (s.view === "usb") return usbScreen(s, back, message);
     if (s.view === "address") return addressScreen(s, back, message);
     if (s.view === "bind") return bindScreen(s);
     if (s.view === "bound") {

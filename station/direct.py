@@ -2,7 +2,7 @@
 """Mesh monitor station: reads a node directly, without OpenClaw.
 
 Runs as mesh-station-direct.service and does nothing until a mesh is set to
-"directly" in the settings. It only listens: it changes no setting on the node
+network or USB in the settings. It only listens: it changes no setting on the node
 and asks it to send nothing on air.
 
 A node serves one connection at a time. So a node that OpenClaw or an app uses
@@ -24,6 +24,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+USB = Path("/dev/serial/by-id")
 LABELS = {"meshtastic": "Meshtastic", "meshcore": "MeshCore"}
 HOUR = 3600
 KEEP_DAYS = 90
@@ -123,7 +124,7 @@ def write(path, text):
 
 
 # ---- one reader per firmware ------------------------------------------------
-# read(host, port, heard, publish, stopped) connects, calls publish(values) about
+# read(host, port, heard, publish, stopped) connects (without a port, host is a serial device), calls publish(values) about
 # once a minute and returns or raises when the connection ends.
 
 def read_meshtastic(host, port, heard, publish, stopped):
@@ -134,7 +135,12 @@ def read_meshtastic(host, port, heard, publish, stopped):
             # The library would connect again every second and fight with another program.
             self._wantExit = True
 
-    link = OneConnection(host, portNumber=port, timeout=60)
+    if port is None:
+        from meshtastic.serial_interface import SerialInterface
+
+        link = SerialInterface(host, timeout=60)
+    else:
+        link = OneConnection(host, portNumber=port, timeout=60)
     try:
         while not stopped():
             if link._wantExit or not link._rxThread.is_alive():
@@ -165,11 +171,18 @@ def read_meshcore(host, port, heard, publish, stopped):
 
 
 async def read_meshcore_async(host, port, heard, publish, stopped):
-    from meshcore import EventType, MeshCore
+    from meshcore import EventType, MeshCore, SerialConnection
 
-    node = await asyncio.wait_for(MeshCore.create_tcp(host, port), 30)
-    if node is None:
-        raise ConnectionError("the node does not answer")
+    if port is None:
+        # Not create_serial: it tries other signal lines when nothing answers, and that restarts an ESP32.
+        node = MeshCore(SerialConnection(host, 115200, cx_dly=0.1))
+        if await asyncio.wait_for(node.connect(), 30) is None:
+            await node.disconnect()
+            raise ConnectionError("the node does not answer")
+    else:
+        node = await asyncio.wait_for(MeshCore.create_tcp(host, port), 30)
+        if node is None:
+            raise ConnectionError("the node does not answer")
     sent, busy, since = Load(), Load(), 0
     try:
         node.subscribe(EventType.ADVERTISEMENT, lambda event: heard.add(event.payload.get("public_key"), time.time()))
@@ -248,7 +261,9 @@ class Station:
                 print(f"{mesh}: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
             failures = failures + 1 if time.time() - started < SHORT_S * 2 else 1
             reason = "cannot reach the node"
-            if failures >= 3:
+            if failures >= 3 and port is None and mesh == "meshcore":
+                reason = "no answer on USB, only the USB build of the MeshCore firmware can do that"
+            elif failures >= 3:
                 reason = "cannot reach the node, or another program uses it"
             self.save(mesh, {"link": {"connected": False}, "error": reason, "history": history.view(time.time())})
             sleep(WAITS_S[min(failures, len(WAITS_S)) - 1])
@@ -269,8 +284,9 @@ def main():
     write(folder / "direct.json", json.dumps({"version": 1, "networks": []}))
     for mesh in READERS:
         source = sources.get(mesh) or {}
-        if source.get("mode") == "direct":
-            threading.Thread(target=station.watch, args=(mesh, source["host"], source["port"]), daemon=True).start()
+        where = {"direct": (source.get("host"), source.get("port")), "usb": (str(USB / source.get("device", "")), None)}.get(source.get("mode"))
+        if where:
+            threading.Thread(target=station.watch, args=(mesh, *where), daemon=True).start()
     while True:  # settings restart the service
         time.sleep(HOUR)
 

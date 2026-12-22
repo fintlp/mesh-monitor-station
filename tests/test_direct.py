@@ -1,8 +1,11 @@
 import json
+import os
+import pty
 import socket
 import struct
 import threading
 import time
+import tty
 
 import pytest
 
@@ -89,14 +92,31 @@ def serve(talk):
     return listener.getsockname()[1]
 
 
-def read_once(direct, reader, port):
+def serial_port(talk):
+    ours, theirs = pty.openpty()
+    tty.setraw(theirs)
+
+    class Peer:
+        def makefile(self, _):
+            return os.fdopen(os.dup(ours), "rb", buffering=0)
+
+        def sendall(self, data):
+            os.write(ours, data)
+
+    threading.Thread(target=talk, args=(Peer(),), daemon=True).start()
+    return os.ttyname(theirs)
+
+
+def read_once(direct, reader, talk, over):
     """Runs the real library against a pretend node and returns the first reading."""
     heard, found = direct.Heard(), []
-    reader("127.0.0.1", port, heard, found.append, lambda: bool(found))
+    where = (serial_port(talk), None) if over == "usb" else ("127.0.0.1", serve(talk))
+    reader(*where, heard, found.append, lambda: bool(found))
     return heard, found[0]
 
 
-def test_meshcore_library_against_a_pretend_node(direct):
+@pytest.mark.parametrize("over", ["network", "usb"])
+def test_meshcore_library_against_a_pretend_node(direct, over):
     pytest.importorskip("meshcore")
     commands = []
 
@@ -121,13 +141,14 @@ def test_meshcore_library_against_a_pretend_node(direct):
                 send(b"\x03" + b"C" * 32 + bytes([2, 0, 0]) + bytes(64) + b"Hill".ljust(32, b"\0") + struct.pack("<IiiI", now - 60, 0, 0, now))
                 send(struct.pack("<BI", 4, now))
 
-    heard, values = read_once(direct, direct.read_meshcore, serve(talk))
+    heard, values = read_once(direct, direct.read_meshcore, talk, over)
     assert values == {"noiseDbm": -112, "channelPercent": None, "ownPercent": None, "battery": {"volts": 4.12}}
     assert heard.count(HOUR) == 1
     assert set(commands) <= {0x01, 0x16, 0x38, 0x14, 0x04}  # only questions, nothing that sends or changes
 
 
-def test_meshtastic_library_against_a_pretend_node(direct):
+@pytest.mark.parametrize("over", ["network", "usb"])
+def test_meshtastic_library_against_a_pretend_node(direct, over):
     pytest.importorskip("meshtastic")
     from meshtastic.protobuf import mesh_pb2, telemetry_pb2
 
@@ -155,7 +176,15 @@ def test_meshtastic_library_against_a_pretend_node(direct):
                 send(node_info=mesh_pb2.NodeInfo(num=3, user=mesh_pb2.User(id="!00000003"), last_heard=now - 30, via_mqtt=True))
                 send(config_complete_id=message.want_config_id)
 
-    heard, values = read_once(direct, direct.read_meshtastic, serve(talk))
+    heard, values = read_once(direct, direct.read_meshtastic, talk, over)
     assert values == {"noiseDbm": None, "channelPercent": 11.2, "ownPercent": 0.5, "battery": {"usb": True}}
     assert heard.count(HOUR) == 1
     assert "packet" not in received
+
+
+def test_a_silent_usb_node_is_named_and_released(direct):
+    pytest.importorskip("meshcore")
+    device = serial_port(lambda peer: None)
+    with pytest.raises(ConnectionError, match="does not answer"):
+        direct.read_meshcore(device, None, direct.Heard(), pytest.fail, lambda: False)
+    assert not [f for f in os.listdir("/proc/self/fd") if os.path.exists(f"/proc/self/fd/{f}") and os.readlink(f"/proc/self/fd/{f}") == device][1:]

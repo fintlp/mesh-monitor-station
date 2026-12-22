@@ -240,3 +240,20 @@ def test_the_assistant_is_offered_until_it_is_done(admin):
     assert ask("info")["setUp"] is False
     ask("setup-done")
     assert ask("info")["setUp"] is True
+
+
+def test_usb_source(admin, tmp_path, monkeypatch):
+    folder = tmp_path / "by-id"
+    folder.mkdir()
+    for name in ("usb-Maker_Board_AA11-if00", "usb-Maker_Board_BB22-if00", "usb-odd name", "other"):
+        (folder / name).touch()
+    monkeypatch.setattr(admin, "SERIAL", folder)
+    ask(admin, "source-set", mesh="meshcore", mode="usb", device="usb-Maker_Board_AA11-if00")
+    assert admin.sources()["meshcore"]["device"] == "usb-Maker_Board_AA11-if00"
+    assert ask(admin, "usb-list")["devices"] == [{"id": "usb-Maker_Board_AA11-if00", "usedBy": "meshcore"}, {"id": "usb-Maker_Board_BB22-if00", "usedBy": None}]
+    for device in ("usb-Maker_Board_AA11-if00", "usb-gone", "../../sda", "usb-odd name", None):
+        with pytest.raises(admin.Problem):
+            admin.source_set("meshtastic", "usb", device=device)
+    admin.DATA.write_text(json.dumps({"networks": [{"id": "meshtastic"}]}))
+    with pytest.raises(admin.Problem, match="OpenClaw uses this mesh"):
+        admin.source_set("meshtastic", "usb", device="usb-Maker_Board_BB22-if00")

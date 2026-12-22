@@ -42,6 +42,7 @@ JOB = "mesh-station-job"
 BIND_JOB = "mesh-station-bind"
 BIND_PORT = int(os.environ.get("MESH_STATION_BIND_PORT", "8138"))
 BIND_S = 5 * 60
+SERIAL = Path(os.environ.get("MESH_STATION_SERIAL", "/dev/serial/by-id"))
 BIND_TRIES = 3
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0 O 1 I L
 HOST_KEY = Path(os.environ.get("MESH_STATION_HOST_KEY", "/etc/ssh/ssh_host_ed25519_key.pub"))
@@ -53,6 +54,7 @@ MESHES = {"meshtastic": 4403, "meshcore": 5000}
 MAX_TRIES = 5
 LOCKED_S = 5 * 60
 TAG = re.compile(r"v(20\d\d)\.(\d{1,2})\.(\d{1,4})")
+USB_NAME = re.compile(r"usb-[A-Za-z0-9_.:+-]{1,200}")
 FILE_NAME = re.compile(r"[a-z0-9][a-z0-9.-]{0,60}")
 
 
@@ -346,7 +348,7 @@ def unbind():
 # ---- where the numbers come from ----------------------------------------------
 
 def sources():
-    """Per mesh: through the gateway (default), directly from the node, or off."""
+    """Per mesh: through the gateway (default), from the node over the network or USB, or off."""
     try:
         stored = json.loads((ETC / "sources.json").read_text())
     except (OSError, ValueError):
@@ -354,8 +356,18 @@ def sources():
     return {mesh: {"mode": "gateway", "host": "", "port": port, **stored.get(mesh, {})} for mesh, port in MESHES.items()}
 
 
-def source_set(mesh, mode, host="", port=None):
-    if mesh not in MESHES or mode not in ("gateway", "direct", "off"):
+def usb_list():
+    """Serial devices by their fixed name, so that a node keeps its place when cables are moved."""
+    try:
+        names = sorted(p.name for p in SERIAL.iterdir() if USB_NAME.fullmatch(p.name))
+    except OSError:
+        names = []
+    used = {s["device"]: mesh for mesh, s in sources().items() if s["mode"] == "usb"}
+    return {"devices": [{"id": n, "usedBy": used.get(n)} for n in names[:10]]}
+
+
+def source_set(mesh, mode, host="", port=None, device=None):
+    if mesh not in MESHES or mode not in ("gateway", "direct", "usb", "off"):
         raise Problem("Bad request")
     entry = {"mode": mode}
     if mode == "direct":
@@ -368,9 +380,16 @@ def source_set(mesh, mode, host="", port=None):
                 raise Problem("The IP address is not valid") from None
         if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
             raise Problem("The port must be between 1 and 65535")
-        if mesh in gateway_meshes():
-            raise Problem("OpenClaw uses this mesh. A node serves one connection, so read it through OpenClaw.")
         entry.update(host=host, port=port)
+    if mode == "usb":
+        found = {d["id"]: d["usedBy"] for d in usb_list()["devices"]}
+        if device not in found:
+            raise Problem("This USB device is not connected")
+        if found[device] not in (None, mesh):
+            raise Problem("The other mesh uses this USB device")
+        entry["device"] = device
+    if mode in ("direct", "usb") and mesh in gateway_meshes():
+        raise Problem("OpenClaw uses this mesh. A node serves one connection, so read it through OpenClaw.")
     stored = {name: {k: v for k, v in s.items()} for name, s in sources().items()}
     stored[mesh] = entry
     save(ETC / "sources.json", json.dumps(stored), 0o644)
@@ -592,6 +611,8 @@ def request(raw):
         return info()
     if action == "wifi-list":
         return wifi_list()
+    if action == "usb-list":
+        return usb_list()
     if action == "wifi-set":
         with exclusive():
             return wifi_set(ask.get("ssid"), ask.get("password", ""))
@@ -606,7 +627,7 @@ def request(raw):
     if action == "unbind":
         return unbind()
     if action == "source-set":
-        return source_set(ask.get("mesh"), ask.get("mode"), ask.get("host", ""), ask.get("port"))
+        return source_set(ask.get("mesh"), ask.get("mode"), ask.get("host", ""), ask.get("port"), ask.get("device"))
     if action == "setup-done":
         return setup_done()
     raise Problem("Unknown action")

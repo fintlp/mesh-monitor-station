@@ -12,18 +12,18 @@ A small touch display on the wall that shows how your LoRa mesh is doing: one [M
 
 **Status: not released yet.** It is tested with automated tests, with pretend nodes and with a real SSH login. It is **not** tested on a Raspberry Pi or with real nodes yet.
 
-## Two ways to get the numbers
+## Three ways to get the numbers
 
 You choose per network, on the display under **Mesh setup**.
 
-| | Through OpenClaw | Directly |
-| --- | --- | --- |
-| Use it when | [openclaw-meshtastic](https://github.com/fintlp/openclaw-meshtastic) or [openclaw-meshcore](https://github.com/fintlp/openclaw-meshcore) uses the node | nothing else uses the node |
-| You need | pairing with a code (below) | IP address and port of the node (Meshtastic 4403, MeshCore 5000) |
-| Warnings | yes, if [radio warnings](docs/OPENCLAW.md#history-and-warnings) are on | no |
-| History | yes, if the station history of the plugin is on | yes, starts with the first full hour |
+| | Through OpenClaw | Network (WiFi or cable) | USB cable |
+| --- | --- | --- | --- |
+| Use it when | [openclaw-meshtastic](https://github.com/fintlp/openclaw-meshtastic) or [openclaw-meshcore](https://github.com/fintlp/openclaw-meshcore) uses the node | nothing else uses the node | nothing else uses the node |
+| You need | pairing with a code (below) | IP address and port of the node (Meshtastic 4403, MeshCore 5000) | the node plugged into the Raspberry Pi. MeshCore only with the USB build of its firmware |
+| Warnings | yes, if [radio warnings](docs/OPENCLAW.md#history-and-warnings) are on | no | no |
+| History | yes, if the station history of the plugin is on | yes, starts with the first full hour | yes, starts with the first full hour |
 
-**A node serves one connection at a time.** If the station reads a node directly while an app or program uses it, they push each other off. The station refuses "directly" for a network that OpenClaw reports, and it tries again only slowly when it loses a node.
+**A node serves one connection at a time.** The station only monitors over the network, it never changes a node there. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports, and it tries again only slowly when it loses a node.
 
 One node per network is supported.
 
