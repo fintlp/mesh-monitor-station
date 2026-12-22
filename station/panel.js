@@ -565,17 +565,19 @@
       return page("Does it work?", [results.map(([mesh, text, state]) => el("div", state === "bad" ? "item open" : "item", MESHES[mesh], el("span", "when", text))),
         el("p", "text", results.every((r) => r[2] === "ok") ? "Everything is connected." : "This page updates itself. You can also go on, the numbers appear as soon as they arrive.")]);
     }
-    return page("Ready", [el("p", "text", "The station is set up. Three things are worth doing next:"),
+    return page("Ready", [el("div", "ready", el("div", "", el("p", "text", "The station is set up. Worth doing next:"),
       el("div", "item", "Install the waiting system updates", el("span", "when", "Settings, System update")),
-      throughOpenClaw() ? el("div", "item", "Turn on history and warnings", el("span", "when", "Ask your agent: “Turn on the station history and set up radio warnings.”")) : null,
-      el("div", "item", "Log in with an SSH key only, not a password", el("span", "when", "The guide in the repository explains how"))], "DONE", () => { if (!s.waiting) endGuide(); });
+      throughOpenClaw() ? el("div", "item", "Turn on history and warnings", el("span", "when", "Ask your agent, see Help")) : null,
+      el("div", "item", "Log in with an SSH key only, not a password", el("span", "when", "The guide in the repository explains how"))),
+      el("div", "", qrCode(DONATE_QR), el("div", "k", "Buy me a beer"), el("small", "", "if you like it")))], "DONE", () => { if (!s.waiting) endGuide(); });
   }
 
   /* Help, About and Licences. They hold nothing private, so they need no PIN. */
 
   const REPO = "github.com/fintlp/mesh-monitor-station";
-  // The address above as a QR code, one hexadecimal number per line of the code.
-  const QR = ["1fde487f","10430341","174ae55d","17468b5d","1747165d","104a8941","1fd5557f","19c700","1b491841","1e84e2b6","bc92d34","9906fe9","fd1761","125bc7f","1bc52bd5","1e352235","7df8388","15376616","1863aa19","1f02d24c","196359fe","1a6518","1fce7b58","104c4b10","175913f8","175ea081","1748fdb7","1051506d","1fd58350"];
+  // QR codes, one hexadecimal number per line. The second one opens DONATE.md, so that the page can change without an update.
+  const DONATE_QR = ["1fc364c7f","104cd4441","174111c5d","175138b5d","17583fe5d","104309841","1fd55557f","650600","18ea68718","1b90ef36","a547893a","529351f4","1eeb96663","1f182fa43","fcf69df2","21623095","1ece897b2","aadb7a6b","e6e26b11","1e09054a4","3c9ca412","1c34efe3a","1177705ea","141e466dc","1b6c321fa","153f91d","1fdc7975a","105d4271c","17450a5f0","174037b90","1749e7e95","105e3548c","1fd30d74a"];
+  const REPO_QR = ["1fde487f","10430341","174ae55d","17468b5d","1747165d","104a8941","1fd5557f","19c700","1b491841","1e84e2b6","bc92d34","9906fe9","fd1761","125bc7f","1bc52bd5","1e352235","7df8388","15376616","1863aa19","1f02d24c","196359fe","1a6518","1fce7b58","104c4b10","175913f8","175ea081","1748fdb7","1051506d","1fd58350"];
 
   const HELP = [
     ["What the numbers mean", [
@@ -626,11 +628,11 @@
     draw();
   }
 
-  function qrCode() {
-    const size = QR.length;
-    const node = svg("svg", { viewBox: `-3 -3 ${size + 6} ${size + 6}`, class: "qr", "shape-rendering": "crispEdges" });
+  function qrCode(code) { // whole pixels per square, or a phone cannot read it
+    const size = code.length;
+    const node = svg("svg", { viewBox: `-3 -3 ${size + 6} ${size + 6}`, class: "qr", width: (size + 6) * 4, height: (size + 6) * 4, "shape-rendering": "crispEdges" });
     node.append(svg("rect", { x: -3, y: -3, width: size + 6, height: size + 6, fill: "#fff" }));
-    QR.forEach((line, y) => [...parseInt(line, 16).toString(2).padStart(size, "0")].forEach((bit, x) => {
+    code.forEach((line, y) => [...parseInt(line, 16).toString(2).padStart(size, "0")].forEach((bit, x) => {
       if (bit === "1") node.append(svg("rect", { x, y, width: 1, height: 1, fill: "#000" }));
     }));
     return node;
@@ -654,9 +656,10 @@
       body = el("div", "list about", el("div", "",
         el("p", "text", "Mesh monitor station ", el("b", "", store.version || "development version")),
         el("p", "text", "Shows how your LoRa mesh is doing. It sends nothing on the radio, and no numbers leave your network."),
-        el("p", "text", "It asks GitHub for a new version only when you tap Station update, and installs only what the maintainer has signed."),
-        el("p", "text", "An independent project, not made or endorsed by Meshtastic or MeshCore. The names belong to their owners.")),
-      el("div", "", qrCode(), el("div", "address", REPO), el("div", "k", "Guide, source, problems")));
+        el("p", "text", "A new version comes only when you tap Station update, and only if the maintainer signed it."),
+        el("p", "text", "Independent, not made or endorsed by Meshtastic or MeshCore. The names belong to their owners.")),
+      el("div", "codes", el("div", "", qrCode(REPO_QR), el("div", "k", "Guide and help")),
+        el("div", "", qrCode(DONATE_QR), el("div", "k", "Buy me a beer")), el("div", "address", REPO)));
     } else {
       body = el("div", "list gap", (s.licences || []).map((item) => {
         const button = key(item.name, () => { if (item.file) openText(item.name, item.file); }, "wide");

@@ -67,3 +67,7 @@ Run `python3 scripts/make-manifest.py` after a change in `station/`.
 ## Licence
 
 [MIT](LICENSE). The fonts Inter and JetBrains Mono come under the SIL Open Font License, see `station/ofl-inter.txt` and `station/ofl-jetbrains-mono.txt`. The installer downloads the libraries in `requirements-direct.txt` from PyPI; they keep their own licences, and [meshtastic](https://pypi.org/project/meshtastic/) is under GPL-3.0. This is an independent project, not made or endorsed by Meshtastic or MeshCore.
+
+## Support
+
+If you like the station, you can [buy me a beer](DONATE.md).
