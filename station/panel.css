@@ -14,6 +14,7 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
 .light.bad { color: var(--bad); }
 #main { grid-row: 2; padding: 14px 18px 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 #tabs { grid-row: 3; display: flex; border-top: 2px solid var(--ink); }
+#tabs:empty { border: 0; }
 #tabs button { flex: 1; min-width: 0; border: 0; border-right: 1px solid var(--line); background: none; font: 600 16px var(--mono); color: var(--muted); }
 #tabs button:last-child { border-right: 0; }
 #tabs button.alert { color: var(--warn); }
@@ -131,11 +132,15 @@ progress::-webkit-progress-value { background: var(--accent); }
 #splash { position: absolute; inset: 0; z-index: 1; text-align: center; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; }
 #splash.gone { opacity: 0; transition: opacity .3s; }
 #splash svg { width: 500px; max-width: 94%; }
-#splash line { stroke: var(--accent); stroke-width: 2; opacity: .55; stroke-dasharray: 1; stroke-dashoffset: 1; animation: link .35s ease-out forwards; }
+#splash line { stroke: var(--accent); stroke-width: 2; opacity: .55; stroke-dasharray: 1; stroke-dashoffset: 1; }
 #splash circle { transform-box: fill-box; transform-origin: center; }
-#splash .node { fill: var(--accent); transform: scale(0); animation: node .35s ease-out forwards; }
-#splash .wave { fill: none; stroke: var(--ink); stroke-width: 3; opacity: 0; animation: wave .7s ease-out; }
-#splash .name { font-size: 34px; font-weight: 700; margin: 14px 0 8px; opacity: 0; animation: name .6s ease-out .9s forwards; }
+#splash .node { fill: var(--accent); transform: scale(0); }
+#splash .wave { fill: none; stroke: var(--ink); stroke-width: 3; opacity: 0; }
+#splash .name { font-size: 34px; font-weight: 700; margin: 14px 0 8px; opacity: 0; }
+#splash.play line { animation: link .6s ease-out forwards; }
+#splash.play .node { animation: node .5s ease-out forwards; }
+#splash.play .wave { animation: wave 1.1s ease-out; }
+#splash.play .name { animation: name 1s ease-out 1.5s forwards; }
 @keyframes link { to { stroke-dashoffset: 0; } }
 @keyframes node { 70% { transform: scale(1.3); } to { transform: scale(1); } }
 @keyframes wave { from { opacity: .9; transform: scale(.3); } to { opacity: 0; transform: scale(1); } }
