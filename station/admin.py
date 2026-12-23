@@ -74,6 +74,7 @@ SIGNERS = Path(__file__).resolve().with_name("release-signers")
 MESHES = {"meshtastic": 4403, "meshcore": 5000}
 OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message")  # what a card on the overview can show
 MAX_TRIES = 5
+MAX_CHANNELS = 8  # through OpenClaw, mesh-station.py sends no more
 LOCKED_S = 5 * 60
 TAG = re.compile(r"v(20\d\d)\.(\d{1,2})\.(\d{1,4})")
 USB_NAME = re.compile(r"usb-[A-Za-z0-9_.:+-]{1,200}")
@@ -581,6 +582,19 @@ def ticker_info():
             for mesh, source in sources().items() if source["mode"] != "off"}
 
 
+def through_openclaw():
+    """Per mesh that comes through OpenClaw: may the channels be chosen here, and does the plugin store messages at all?"""
+    out = {}
+    for mesh, source in sources().items():
+        if source["mode"] == "gateway":
+            try:
+                told = json.loads((TICKER / f"gateway-{mesh}.json").read_text())
+                out[mesh] = {"choose": told.get("choose") is True, "stored": told.get("stored") is not False}
+            except (OSError, ValueError, AttributeError):
+                out[mesh] = {"choose": False, "stored": True}
+    return out
+
+
 def ticker_set(mesh, channel, on):
     if mesh not in MESHES or not isinstance(channel, str) or not isinstance(on, bool):
         raise Problem("Bad request")
@@ -588,6 +602,8 @@ def ticker_set(mesh, channel, on):
     if on and channel not in known:
         raise Problem("The node does not have this channel")
     chosen = ticker_choice()
+    if on and channel.endswith(":openclaw") and sum(c.endswith(":openclaw") for ids in chosen.values() for c in ids if c != channel) >= MAX_CHANNELS:
+        raise Problem(f"At most {MAX_CHANNELS} channels through OpenClaw. Switch one off first.")
     chosen[mesh] = sorted({c for c in chosen[mesh] if c in known and c != channel} | ({channel} if on else set()))
     save(ETC / "ticker.json", json.dumps(chosen), 0o644)
     return {"message": ""}
@@ -1156,6 +1172,7 @@ def info():
         "binding": bind_state(),
         "sources": sources(),
         "ticker": ticker_info(),
+        "throughOpenClaw": through_openclaw(),
         "show": show(),
         "flash": flash_info(),
         "autoUpdates": auto_updates(),

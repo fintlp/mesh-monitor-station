@@ -45,7 +45,7 @@ def station(server, tmp_path, monkeypatch):
 def test_nothing_leaves_without_the_owner(gateway, log, monkeypatch):
     log.write_text(line(0, "!1", "hello"))
     monkeypatch.setattr(gateway, "send", lambda text: pytest.fail("nothing may be sent"))
-    assert gateway.send_messages({}) is None
+    assert gateway.send_messages("openclaw", {}) is None
     assert gateway.collect_messages({})["messages"] == {plugin: {"channels": [], "messages": []} for plugin in ("meshtastic", "meshcore")}
 
 
@@ -188,3 +188,113 @@ def test_the_settings_of_the_display(admin, server, monkeypatch):
     assert admin.ticker_choice()["meshtastic"] == [] and not (admin.TICKER / "gateway-meshtastic.json").exists()
     (admin.ETC / "show.json").write_text("[]")
     assert server.show()["first"] == "numbers"
+
+
+@pytest.fixture
+def pair(gateway, log, server, station, admin, monkeypatch, capsys):
+    """A gateway and a station that talk to each other. Every document that leaves the gateway is kept."""
+    monkeypatch.setattr(server, "ETC", admin.ETC)
+    monkeypatch.setattr(server, "TICKER", admin.TICKER)
+    sent, names, policy = [], {0: "", 1: "Family"}, {"channels.meshtastic.groupPolicy": "open"}
+
+    def send(text):
+        sent.append(text)
+        capsys.readouterr()
+        station.receive(json.loads(text))
+        return capsys.readouterr().out
+
+    def config(command, **_):
+        value = policy.get(command[3])
+        return SimpleNamespace(returncode=0 if value else 1, stdout=f"{value}\n" if value else "", stderr="" if value else f"Config path is valid but unset: {command[3]}.")
+
+    monkeypatch.setattr(gateway, "send", send)
+    monkeypatch.setattr(gateway, "node_channels", lambda _, plugin, account: dict(names) if plugin == "meshtastic" else {})
+    monkeypatch.setattr(gateway.subprocess, "run", config)
+    gateway.write_private(gateway.HOME / "config.json", "{}")
+    gateway.write_private(gateway.HOME / "mesh-station.py", "old")
+    return SimpleNamespace(sent=sent, names=names, policy=policy, station=station, push=lambda: gateway.send_messages("openclaw", {}))
+
+
+def test_the_station_chooses_after_one_permission(gateway, log, server, admin, pair):
+    log.write_text(line(0, "!1", "SECRET public") + line(1, "!2", "dinner") + line(5, "!3", "SECRET five"))
+    assert pair.push() is None and pair.sent == []  # without the permission nothing leaves, not even a name
+    assert gateway.channels("openclaw", {}, "station-on", None, None, None) == 0
+    assert "SECRET" not in "".join(pair.sent) and "dinner" not in "".join(pair.sent)
+    assert [(c["name"], c["on"]) for c in admin.ticker_info()["meshtastic"]] == [("Channel 0", False), ("Family", False), ("Channel 5", False)]
+    assert admin.through_openclaw() == {"meshtastic": {"choose": True, "stored": True}, "meshcore": {"choose": True, "stored": False}}
+    assert server.heard() == ([], [])
+
+    admin.ticker_set("meshtastic", FAMILY, True)
+    pair.sent.clear()
+    assert pair.push() is None and len(pair.sent) == 2  # the station answers, and the texts follow at once
+    assert "SECRET" not in "".join(pair.sent)
+    assert [m["text"] for m in server.heard()[1]] == ["dinner"]
+    pair.sent.clear()
+    assert pair.push() is None and len(pair.sent) == 1
+
+    pair.names[1] = "Neighbours"  # another channel in the same place
+    pair.sent.clear()
+    assert pair.push() is None and "dinner" not in "".join(pair.sent)
+    assert server.heard() == ([], [])
+    pair.names[1] = "Family"
+    pair.push()
+    pair.names.clear()  # the node is away, so the last names count
+    pair.push()
+    assert [m["text"] for m in server.heard()[1]] == ["dinner"]
+
+    assert gateway.channels("openclaw", {}, "station-off", None, None, None) == 0
+    assert server.heard() == ([], []) and admin.ticker_info()["meshtastic"] == []
+    pair.sent.clear()
+    assert pair.push() is None and "dinner" not in "".join(pair.sent) and "Family" not in "".join(pair.sent)
+
+
+def test_an_older_station_gets_no_permission(gateway, log, pair, monkeypatch):
+    def send(_):
+        raise OSError("not panel data")
+
+    monkeypatch.setattr(gateway, "send", send)
+    with pytest.raises(SystemExit, match="2026.12.7"):
+        gateway.channels("openclaw", {}, "station-on", None, None, None)
+    assert not gateway.station_may_choose()
+
+
+@pytest.mark.parametrize("answer", ["", "[]", "{}", '{"chosen": []}', "x" * 9000, None])
+def test_a_strange_answer_sends_no_text(gateway, log, pair, monkeypatch, answer):
+    log.write_text(line(1, "!2", "dinner"))
+    gateway.write_private(gateway.HOME / "station-chooses.json", "{}")
+    sent = []
+    monkeypatch.setattr(gateway, "send", lambda text: sent.append(text) or answer)
+    assert "did not say" in pair.push() and "dinner" not in "".join(sent)
+
+
+def test_a_station_gets_only_what_exists_and_not_too_much(gateway, log, pair, monkeypatch):
+    log.write_text("".join(line(c, "!2", f"text {c}") for c in range(12)))
+    gateway.write_private(gateway.HOME / "station-chooses.json", "{}")
+    sent = []
+    monkeypatch.setattr(gateway, "send", lambda text: sent.append(json.loads(text)["choose"]) or json.dumps({"chosen": {"meshtastic": [*range(300), "1", None, [2]], "meshcore": "all", "other": [1]}}))
+    assert pair.push() is None
+    assert {m["channel"] for m in sent[-1]["meshtastic"]["messages"]} == set(range(8)) and sent[-1]["meshcore"]["messages"] == []
+
+
+def test_whether_the_plugin_stores_messages(gateway, pair, monkeypatch):
+    def told(**policy):
+        pair.policy.clear()
+        pair.policy.update({f"channels.{path.replace('__', '.')}": value for path, value in policy.items()})
+        return gateway.plugin_stores("openclaw", "meshcore", "home")
+
+    assert told() is False
+    assert told(meshcore__groupPolicy="open") is True
+    assert told(defaults__groupPolicy="allowlist") is True
+    assert told(meshcore__groupPolicy="open", meshcore__accounts__home__groupPolicy="disabled") is False
+    assert told(meshcore__groupPolicy="open", meshcore__groupMonitorMode="session") is False
+    monkeypatch.setattr(gateway.subprocess, "run", lambda *_, **__: SimpleNamespace(returncode=1, stdout="", stderr="gateway trouble"))
+    assert gateway.plugin_stores("openclaw", "meshcore", None) is None
+
+
+def test_at_most_eight_channels_through_openclaw(admin):
+    ids = [f"{i}:Channel {i}:openclaw" for i in range(9)]
+    (admin.TICKER / "gateway-meshtastic.json").write_text(json.dumps({"channels": [{"id": i, "name": i} for i in ids], "messages": []}))
+    for i in ids[:8]:
+        admin.ticker_set("meshtastic", i, True)
+    with pytest.raises(admin.Problem, match="At most 8"):
+        admin.ticker_set("meshtastic", ids[8], True)

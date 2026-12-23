@@ -51,7 +51,7 @@ It reads the gateway method `<plugin>.dashboard.snapshot` (read-only). Nothing g
 
 ## Messages of a channel
 
-Off at first, and with two locks: you allow a channel on the gateway, and somebody with the PIN switches it on at the display. The display cannot ask for a channel that you did not allow. It needs station 2026.12.5 or newer and the skill in version 1.1.0 or newer.
+Off at first, and with two locks: you allow a channel on the gateway, and somebody with the PIN switches it on at the display. The display cannot ask for a channel that you did not allow, unless you let it choose, see [below](#choose-the-channels-at-the-station). It needs station 2026.12.5 or newer and the skill in version 1.1.0 or newer.
 
 Write to your agent: "Show the messages of the channel Family on my mesh station." Or in a terminal, with the number of the channel on the node:
 
@@ -69,6 +69,24 @@ Then on the display: **What to show**, **Channels**.
 - **The number counts, not the name.** If you put another channel in the same place on your node, its messages are sent, too. So remove the permission first.
 - **An older station** refuses the messages as a whole and shows the numbers as before.
 - After `channels remove`, the display forgets the messages at once. If the station is off at that moment, it forgets them with the restart, because it keeps them in memory only.
+
+### Choose the channels at the station
+
+A node that the station reads itself (network or USB) shows all its channels under **What to show**, **Channels**, and everybody with the PIN can switch them on. For a node behind OpenClaw you decide on the gateway first. If you do not want to do that for every single channel, permit it once. Write to your agent: "Let me choose the channels at my mesh station." Or in a terminal:
+
+```sh
+python3 mesh-station.py channels station-on
+python3 mesh-station.py channels station-off
+```
+
+It needs station 2026.12.7 or newer and the skill in version 1.3.0 or newer.
+
+- **What you permit:** everybody with the PIN can put any channel on the display, also private ones, and channels that you add later.
+- **What is sent:** the names of all channels, and the messages of those that are switched on, at most 8. The station answers with the numbers of these channels. That is the only thing it can tell the gateway, and the gateway accepts only numbers of channels that it has offered.
+- **Names:** Meshtastic tells the names of its channels. MeshCore does not, so there you see "Channel 2", and only channels with stored messages. `channels allow meshcore 2 --name Family` gives one a name.
+- **Another channel in the same place** starts off again if its name is different.
+- **No messages?** The page says when the plugin does not store them. Your agent can explain the setting and change it after your yes. The station itself cannot change it.
+- `station-off` ends it. Channels that you allowed one by one stay allowed.
 
 ## The map
 
