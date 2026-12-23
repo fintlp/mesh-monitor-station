@@ -147,3 +147,4 @@ echo
 /usr/local/sbin/mesh-station-admin security-check || echo "Please fix the lines that start with FIX."
 echo
 echo "Done. Tap the cog wheel on the display, then Mesh setup."
+echo "Is the picture upside down? Run: sudo mesh-station-admin turn-display"

@@ -7,7 +7,7 @@ A small touch display on the wall that shows how your LoRa mesh is doing: one [M
 - **Overview:** stations heard, noise floor, channel load and airtime of both networks.
 - **History:** the last 24 hours and 30 days, per network.
 - **Warnings:** open and past radio warnings, when the numbers come through OpenClaw.
-- **Settings behind a PIN:** WiFi, node addresses, pairing with OpenClaw, system updates, station updates, a security check, restart.
+- **Settings behind a PIN:** WiFi, node addresses, pairing with OpenClaw, system updates, station updates, a security check, display, restart.
 - **Setup assistant, help and licences** on the display itself.
 
 **Status: not released yet.** It is tested with automated tests, with pretend nodes and with a real SSH login. It is **not** tested on a Raspberry Pi or with real nodes yet.
@@ -42,6 +42,8 @@ sudo bash install.sh
 ```
 
 It asks you for the PIN of the settings screen (6 to 12 digits) and starts the display. Run it again after a release that says so; your settings stay.
+
+If the picture is upside down, run `sudo mesh-station-admin turn-display`. Touch follows the picture.
 
 Then tap **SET UP** on the display. The assistant asks for the PIN, checks the network, asks how to read each node, pairs with OpenClaw and shows whether the numbers arrive. You can start it again under the cog wheel. For OpenClaw, follow [docs/OPENCLAW.md](docs/OPENCLAW.md).
 

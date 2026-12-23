@@ -607,6 +607,20 @@
       el("p", "text", "The station installs only versions that the maintainer has signed, and only when you tap here."))];
   }
 
+  async function turnDisplay() {
+    const answer = await ask("display-set", { turned: !store.turned });
+    if (answer.ok) { store.turned = answer.turned; fit(); }
+    draw();
+  }
+
+  const turnKey = (s) => wideKey(s, "Turn the picture", "if it is upside down", turnDisplay);
+
+  function displayScreen(s, back, message) {
+    return [head("Display and restart", back("menu")), message, el("div", "list", turnKey(s),
+      wideKey(s, "Restart", "takes about a minute", confirmFirst("Restart this computer now?", "restart")),
+      el("p", "text", "Touch follows the picture. The lines of text during a start stay as they are."))];
+  }
+
   async function openSecurity() {
     Object.assign(settings, { view: "security", checks: null });
     const answer = await ask("security-check");
@@ -673,7 +687,7 @@
         next ? key(next, action, "word main") : null)];
     if (s.guide === "welcome") {
       return page("Welcome", [el("p", "text", "This assistant connects the station to your mesh. It takes a few minutes, and you can change everything later."),
-        el("p", "text", "Have ready: the computer that runs OpenClaw, or for each node that nothing else uses, its IP address or a USB cable.")], "START");
+        el("p", "text", "Have ready: the computer that runs OpenClaw, or for each node that nothing else uses, its IP address or a USB cable."), turnKey(s)], "START");
     }
     if (s.guide === "wifi") {
       const address = (info.address || [])[0];
@@ -740,6 +754,7 @@
       "Settings, Security check. It looks at the login, the firewall, open ports, updates and the files of this station. It changes nothing.",
       "FIX: a weak point, with the way to close it. TIP: good to know, your choice.",
       "To allow SSH with a key only, and no password, log in with SSH and type:", "sudo mesh-station-admin ssh-keys-only"]],
+    ["The picture is upside down", ["Settings, Display and restart, Turn the picture. Or log in to this station with SSH and type:", "sudo mesh-station-admin turn-display"]],
     ["PIN forgotten", ["Log in to this station with SSH and type:", "sudo mesh-station-admin set-pin"]],
     ["An update went wrong", [
       "A station update that does not start goes back by itself. To go back by hand: Settings, Station update, Earlier version.",
@@ -828,6 +843,7 @@
     if (s.view === "flash") return flashScreen(s, back, message);
     if (s.view === "flash-node") return flashNodeScreen(s, back, message);
     if (s.view === "system") return systemScreen(s, back, message);
+    if (s.view === "display") return displayScreen(s, back, message);
     if (s.view === "version") return versionScreen(s, back, message);
     if (s.view === "security") return securityScreen(s, back, message);
     if (s.view === "usb") return usbScreen(s, back, message);
@@ -884,7 +900,7 @@
         choice("System update", info.autoUpdate ? "every week" : "weekly update is off", () => { Object.assign(s, { view: "system", message: "" }); draw(); }),
         choice("Station update", `now ${info.panel || "unknown"}`, () => { Object.assign(s, { view: "version", message: "" }); draw(); }),
         choice("Security check", "look for weak settings", openSecurity),
-        choice("Restart", "takes about a minute", confirmFirst("Restart this computer now?", "restart")),
+        choice("Display, restart", "turn the picture", () => { Object.assign(s, { view: "display", message: "" }); draw(); }),
         info.flash ? choice("Flash nodes", "backup, firmware, restore", () => { Object.assign(s, { view: "flash", message: "" }); draw(); }) : null,
         info.flash ? choice("Help and about", "what it means, licences", () => openInfo("help")) : choice("Help", "what it means, what to do", () => openInfo("help")),
         info.flash ? null : choice("About", "version and licences", () => openInfo("about"))),
@@ -951,7 +967,8 @@
     stage.className = upright ? "upright" : "";
     stage.style.width = `${innerWidth / scale}px`;
     stage.style.height = `${innerHeight / scale}px`;
-    stage.style.transform = `scale(${scale})`;
+    // Turned here and not in the system, so that touch always follows the picture.
+    stage.style.transform = store.turned ? `translate(${innerWidth}px, ${innerHeight}px) rotate(180deg) scale(${scale})` : `scale(${scale})`;
   }
 
   async function loadNetworks() {
@@ -976,6 +993,7 @@
 
   async function refresh() {
     store = await loadNetworks();
+    fit();
     if (Date.now() - lastTouch > HOME_AFTER_MS && current !== "addon" && !flashAlive()) {
       if (current === "settings") leaveSettings();
       current = "overview";

@@ -22,6 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 MAX_BYTES = 256 * 1024
+TURNED = Path(os.environ.get("MESH_STATION_ETC", "/etc/mesh-station")) / "display-turned"  # admin.py writes it
 ADMIN = os.environ.get("MESH_STATION_ADMIN", "/usr/local/sbin/mesh-station-admin")
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 STATIC = {
@@ -116,7 +117,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 return self.answer(200, kind, (HERE / name).read_bytes())
             if path == "/data.json":
                 found = networks(self.json_file(data_file), self.json_file(data_file.with_name("direct.json")))
-                return self.answer(200, "application/json", json.dumps({"networks": found, "settings": settings, "version": version()}).encode())
+                return self.answer(200, "application/json", json.dumps({"networks": found, "settings": settings, "version": version(), "turned": TURNED.exists()}).encode())
             if path == "/flash.json":
                 return self.answer(200, "application/json", json.dumps(self.json_file(flash_file)).encode())
             if path == "/addon.js":
