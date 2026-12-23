@@ -148,9 +148,9 @@ def show():
     """What the display shows, from the settings. admin.py has checked it."""
     try:
         stored = json.loads((ETC / "show.json").read_text())
-        return {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], "map": stored.get("map") is True}
+        return {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], "map": stored.get("map") is True, "quiet": stored.get("quiet") is True}
     except (OSError, ValueError, KeyError, TypeError):
-        return {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False}
+        return {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "quiet": False}
 
 
 def is_number(value, low, high):

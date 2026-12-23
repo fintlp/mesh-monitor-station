@@ -46,6 +46,14 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .pages .space { flex: 1; }
 .upright .pages .space { flex-basis: 100%; }
 .upright .pages button { flex: 1; padding: 0 8px; }
+.names { align-items: center; margin-top: -5px; padding-bottom: 6px; }
+.names .range { margin: 0; }
+.names .buttons { align-items: center; gap: 18px; }
+.names .key.small { margin: 0; }
+.names .state { font-size: 15px; }
+.upright .names:has(.range) { flex-wrap: wrap; gap: 8px; }
+.upright .names .range + .buttons .since { display: none; }
+.upright .names .range + .buttons { flex: 1; justify-content: space-between; }
 .ticker { flex: none; width: 100%; background: none; border-width: 1px 0 0; color: var(--ink); font-family: inherit; text-align: left; min-height: 44px; }
 .ticker b { color: var(--muted); font: 400 16px var(--mono); }
 .card { cursor: pointer; }
@@ -72,6 +80,12 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .said small { font: 400 15px var(--mono); }
 .said.new b { color: var(--accent); }
 .state.new::before { border-radius: 50%; }
+.lost { flex: none; white-space: normal; }
+#tabs.quiet { border: 0; gap: 8px; padding: 0 18px 10px; }
+#tabs.quiet > * { flex: 1; height: 54px; margin: 0; font-size: 15px; }
+#tabs.quiet .key { border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+#tabs.quiet .read { border-color: var(--accent); color: var(--accent); }
+#tabs.quiet > :last-child { flex: 0 0 110px; }
 .read { flex: none; height: 52px; margin: 8px 0 10px; }
 .menu.many { grid-auto-rows: 60px; gap: 8px; }
 .menu.many small { margin-top: 2px; }
