@@ -87,6 +87,21 @@ Then on the display: **What to show**, **Map**.
 - **The centre:** the position of your own radio, or one that you saved with `station-map.py --set-center` of the plugin. Without both, distances count from the middle of all stations, and the display says so.
 - **After `map off`**, the display forgets the map at once, or after 15 minutes if it could not be reached.
 
+### A street map behind it
+
+Off at first. Write to your agent: "Show streets on the map of my mesh station." Or in a terminal, in the folder of the skill:
+
+```sh
+python3 mesh-station.py map streets on
+python3 mesh-station.py map streets off
+```
+
+- **What you get:** main roads, waters, borders and the names of towns, up to 500 km around you and in more detail up to 16 km. A button on the page switches between MAP and RINGS.
+- **Where it comes from:** OpenStreetMap, in the form of Protomaps, from the public copy at Source Cooperative. Your gateway loads about 10 MB, once. The station gets less than 1 MB, keeps it on its card and loads nothing from the internet. So it still works when the source is gone. To get newer roads, run the command again.
+- **What it tells others:** the display then shows where you are, to everybody in the room, and the region is on the card of the station. The server of the map sees the internet address of your gateway and which region it loads, exact to a few kilometres.
+- **Your own source:** `--source` takes another PMTiles file with the layers of Protomaps, as an https address or as a file on the gateway.
+- **To delete it:** `map streets off`, `map off`, or UNBIND at the display.
+
 ## History and warnings
 
 Both are off by default in the plugins, and the station says so where they would appear. Ask your agent "Turn on the station history" and "Set up radio warnings". With version 2026.12.14 of the plugins, the station history gives the display one value per day for 30 days. The curves for the last 24 hours and the radio warnings need a later version.

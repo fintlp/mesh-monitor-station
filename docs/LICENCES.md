@@ -11,6 +11,17 @@ The station's own code is under the [MIT licence](../LICENSE). This page lists e
 
 There is no other code from third parties in it. The panel uses no JavaScript library.
 
+## The street map, only after you ask for it
+
+Nothing of it is in this repository. `mesh-station.py map streets on` loads one region and stores it on your station.
+
+| Name | Licence |
+| --- | --- |
+| OpenStreetMap (map data) | ODbL 1.0, © OpenStreetMap contributors, openstreetmap.org/copyright |
+| Protomaps (form of the map data) | ODbL 1.0 |
+
+The page MAP shows "© OpenStreetMap" as long as the street map is visible. If you publish a picture of it, keep this line. The tiles of openstreetmap.org are not used, because their rules forbid to store them for use without a connection.
+
 ## Python libraries, installed from PyPI
 
 `install.sh` downloads them, with the versions and checksums in `requirements-direct.txt`. Some of the packages contain other libraries, for example PyYAML has LibYAML (MIT). Their licence files are in `/opt/mesh-station/venv`.

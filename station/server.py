@@ -34,6 +34,9 @@ OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message") 
 MAP_FILE = "map-gateway.json"  # receive writes it into the same folder, so it is never on the card
 MAP_LASTS_S = 15 * 60
 MAP_KM = 1000
+STREETS_FILE = "streets.json"  # beside the numbers, on the card: it is sent only once
+STREETS_BYTES = 2 * 1024 * 1024
+STREETS_LINES = ("water", "river", "motor", "road", "border")
 LOCALTIME = Path("/etc/localtime")
 SENSORS = Path("/sys/class/hwmon")
 HEAT = Path("/sys/class/thermal/thermal_zone0/temp")
@@ -172,6 +175,9 @@ def maps():
             stations = [s for s in map(on_the_map, one["stations"][:500]) if s]
             total = one["total"] if is_number(one["total"], 0, 1e6) else 0
             found[mesh] = {"ageS": round(age), "centre": "own" if one["centre"] == "own" else "middle", "total": max(len(stations), total), "stations": stations}
+            streets = one.get("streets")
+            if isinstance(streets, list) and len(streets) == 3 and is_number(streets[1], -100, 100) and is_number(streets[2], -100, 100):
+                found[mesh]["streets"] = [plain(streets[0], 40), *streets[1:]]
         return found
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return {}
@@ -213,9 +219,41 @@ def receive_messages(told):
         write(TICKER / f"gateway-{mesh}.json", json.dumps({"channels": list(channels.values()), "messages": found}).encode())
 
 
+def streets_level(level):
+    """One level of the street map: lines as steps of 10 m, and names of towns with their place in km."""
+    if not is_number(level["km"], 1, MAP_KM):
+        raise ValueError("size")
+    out = {"km": level["km"], "names": []}
+    for key in STREETS_LINES:
+        for line in level[key]:
+            if not isinstance(line, list) or len(line) % 2 or not all(type(step) is int and abs(step) <= 1_000_000 for step in line):
+                raise ValueError("line")
+        out[key] = level[key]
+    for name, east, north in level["names"][:200]:
+        if is_number(east, -MAP_KM, MAP_KM) and is_number(north, -MAP_KM, MAP_KM) and plain(name, 40):
+            out["names"].append([plain(name, 40), east, north])
+    return out
+
+
+def receive_streets(told, file):
+    """The street map comes once and stays on the card. An empty one deletes it."""
+    if not told:
+        return file.unlink(missing_ok=True)
+    clean = {"id": plain(told["id"], 40), "levels": [streets_level(level) for level in told["levels"][:6]]}
+    write(file, json.dumps(clean, separators=(",", ":"), ensure_ascii=False).encode())
+
+
+def streets_sent(file):
+    """Changes with every new street map, so that the panel loads it only once."""
+    try:
+        return str(file.stat().st_mtime_ns)
+    except OSError:
+        return None
+
+
 def receive(data_file):
-    raw = sys.stdin.buffer.read(MAX_BYTES + 1)
-    if len(raw) > MAX_BYTES:
+    raw = sys.stdin.buffer.read(STREETS_BYTES + 1)
+    if len(raw) > STREETS_BYTES or (len(raw) > MAX_BYTES and b'"streets":{' not in raw[:40]):
         sys.exit("too much data")
     try:
         doc = json.loads(raw)
@@ -226,6 +264,14 @@ def receive(data_file):
             return receive_messages(doc["messages"])
         except (TypeError, AttributeError):
             sys.exit("not messages")
+    if isinstance(doc, dict) and doc.get("version") == 1 and isinstance(doc.get("streets"), dict):
+        try:
+            data_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            return receive_streets(doc["streets"], data_file.with_name(STREETS_FILE))
+        except (TypeError, ValueError, KeyError, AttributeError):
+            sys.exit("not a street map")
+    if len(raw) > MAX_BYTES:
+        sys.exit("too much data")
     if isinstance(doc, dict) and doc.get("version") == 1 and isinstance(doc.get("maps"), dict):
         if not TICKER.is_dir():
             sys.exit("no place for the map, run install.sh once more")
@@ -300,9 +346,14 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 found = [{**{k: v for k, v in n.items() if k != "map"}, **({"map": around[n["id"]]} if shown["map"] and n.get("id") in around and not n.get("direct") else {})} for n in found]
                 state = {"networks": tidy(found), "settings": settings, "version": version(), "turned": (ETC / "display-turned").exists(),
                          "splash": not (ETC / "splash-off").exists(), "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
-                         "mapSent": bool(around),
+                         "mapSent": bool(around), "streets": streets_sent(data_file.with_name(STREETS_FILE)) if shown["map"] else None,
                          "health": HEALTH.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
+            if path == "/streets.json" and show()["map"]:
+                try:
+                    return self.answer(200, "application/json", data_file.with_name(STREETS_FILE).read_bytes())
+                except OSError:
+                    return self.answer(404, "text/plain", b"not found")
             if path == "/flash.json":
                 return self.answer(200, "application/json", json.dumps(self.json_file(flash_file)).encode())
             if path == "/job.json":

@@ -1,6 +1,6 @@
 @font-face { font-family: Inter; src: url(/inter.woff2) format("woff2"); font-weight: 100 900; }
 @font-face { font-family: "JetBrains Mono"; src: url(/jetbrains-mono.woff2) format("woff2"); font-weight: 100 800; }
-:root { --bg: #0d1114; --panel: #12171b; --line: #2a3136; --ink: #eef2f3; --muted: #9aa4aa; --accent: #2dd4bf; --warn: #fbbf24; --bad: #f87171; --mono: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, Menlo, monospace; }
+:root { --bg: #0d1114; --panel: #12171b; --line: #2a3136; --ink: #eef2f3; --muted: #9aa4aa; --accent: #2dd4bf; --warn: #fbbf24; --bad: #f87171; --water: #16303f; --road: #2b343b; --motorway: #46525b; --border: #66737d; --mono: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, Menlo, monospace; }
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--ink); font-family: Inter, "DejaVu Sans", system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
 #stage { transform-origin: 0 0; display: grid; grid-template: auto minmax(0, 1fr) 64px / minmax(0, 1fr); overflow: hidden; }
@@ -174,7 +174,9 @@ svg text { font: 14px var(--mono); fill: var(--muted); }
 .over.right { top: 10px; right: 18px; }
 .over.zoom { left: 18px; top: 62px; display: grid; gap: 8px; grid-auto-rows: 52px; width: 52px; }
 .over.facts { left: 18px; bottom: 30px; display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; font: 14px var(--mono); background: var(--bg); padding: 2px 6px 2px 0; }
+.over.zoom .word { padding: 0; font-size: 14px; }
 .over.second { bottom: 8px; }
+.over.credit { right: 0; bottom: 0; padding: 3px 18px 3px 6px; background: var(--bg); color: var(--muted); font: 12px var(--mono); }
 .over.facts i { width: 12px; height: 12px; border: 2px solid var(--accent); border-radius: 50%; margin-left: 8px; }
 .over.facts i:first-child { margin-left: 0; }
 .over.facts .fresh { background: var(--accent); }
@@ -186,6 +188,7 @@ svg text { font: 14px var(--mono); fill: var(--muted); }
 .place .v { font-size: 18px; }
 .place button.row { width: 100%; min-height: 48px; align-items: center; background: none; border-width: 1px 0 0; color: var(--ink); font-family: inherit; text-align: left; }
 .upright .over.right { top: 58px; }
+.upright .over.credit { bottom: 56px; }
 .upright .over.place { left: 18px; width: auto; top: auto; bottom: 10px; max-height: 60%; }
 /* Upright displays, 480 wide */
 .upright .code { font-size: 38px; }
