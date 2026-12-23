@@ -172,7 +172,7 @@ def test_the_settings_of_the_display(admin, server, monkeypatch):
     admin.show_set(first="messages")
     admin.show_set(part="battery", on=True)
     admin.show_set(part="day", on=False)
-    assert server.show() == {"first": "messages", "overview": ["hour", "noise", "channel", "airtime", "battery", "message"], "channel": FAMILY}
+    assert server.show() == {"first": "messages", "overview": ["hour", "noise", "channel", "airtime", "battery", "message"], "channel": FAMILY, "map": False}
     for bad in ({"first": "x"}, {"part": "x", "on": True}, {"part": "day"}, {"part": ["day"], "on": True}, {"channel": 5}):
         with pytest.raises(admin.Problem):
             admin.show_set(**bad)

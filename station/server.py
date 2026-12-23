@@ -31,6 +31,9 @@ SYNCED = Path("/run/systemd/timesync/synchronized")  # there once the clock was 
 TICKER = Path(os.environ.get("MESH_STATION_TICKER", "/run/mesh-station-direct"))  # direct.py writes there
 MESHES = ("meshtastic", "meshcore")
 OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message")  # what a card on the overview can show
+MAP_FILE = "map-gateway.json"  # receive writes it into the same folder, so it is never on the card
+MAP_LASTS_S = 15 * 60
+MAP_KM = 1000
 LOCALTIME = Path("/etc/localtime")
 SENSORS = Path("/sys/class/hwmon")
 HEAT = Path("/sys/class/thermal/thermal_zone0/temp")
@@ -41,6 +44,7 @@ CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'sel
 STATIC = {
     "/": ("panel.html", "text/html; charset=utf-8"),
     "/panel.js": ("panel.js", "text/javascript; charset=utf-8"),
+    "/map.js": ("map.js", "text/javascript; charset=utf-8"),
     "/panel.css": ("panel.css", "text/css; charset=utf-8"),
     "/inter.woff2": ("inter.woff2", "font/woff2"),
     "/licences.json": ("licences.json", "application/json"),
@@ -138,9 +142,39 @@ def show():
     """What the display shows, from the settings. admin.py has checked it."""
     try:
         stored = json.loads((ETC / "show.json").read_text())
-        return {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"]}
+        return {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], "map": stored.get("map") is True}
     except (OSError, ValueError, KeyError, TypeError):
-        return {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": ""}
+        return {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False}
+
+
+def is_number(value, low, high):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high
+
+
+def on_the_map(row):
+    """One station as the gateway sends it: name, km east, km north, seconds since it was heard, hops, blur in km."""
+    if not isinstance(row, list) or len(row) != 6 or not is_number(row[1], -MAP_KM, MAP_KM) or not is_number(row[2], -MAP_KM, MAP_KM):
+        return None
+    name, east, north, age, hops, blur = row
+    return [plain(name, 40), east, north, age if is_number(age, 0, 1e9) else None,
+            hops if hops == "MQTT" or is_number(hops, 0, 64) else None, blur if is_number(blur, 0, 100) else None]
+
+
+def maps():
+    """The stations around each mesh. They are in memory only, and gone when the gateway stops sending them."""
+    try:
+        file = TICKER / MAP_FILE
+        age = max(0, time.time() - file.stat().st_mtime)
+        if age > MAP_LASTS_S:
+            return {}
+        found = {}
+        for mesh, one in json.loads(file.read_text())["maps"].items():
+            stations = [s for s in map(on_the_map, one["stations"][:500]) if s]
+            total = one["total"] if is_number(one["total"], 0, 1e6) else 0
+            found[mesh] = {"ageS": round(age), "centre": "own" if one["centre"] == "own" else "middle", "total": max(len(stations), total), "stations": stations}
+        return found
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return {}
 
 
 def clock():
@@ -192,6 +226,10 @@ def receive(data_file):
             return receive_messages(doc["messages"])
         except (TypeError, AttributeError):
             sys.exit("not messages")
+    if isinstance(doc, dict) and doc.get("version") == 1 and isinstance(doc.get("maps"), dict):
+        if not TICKER.is_dir():
+            sys.exit("no place for the map, run install.sh once more")
+        return write(TICKER / MAP_FILE, raw)
     if not isinstance(doc, dict) or doc.get("version") != 1 or not isinstance(doc.get("networks"), list):
         sys.exit("not panel data")
     data_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -258,8 +296,11 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 nodes = configured()
                 found = [n for n in found if n.get("id") not in nodes["off"]]
                 channels, texts = heard(nodes["off"])
+                around, shown = maps(), show()
+                found = [{**{k: v for k, v in n.items() if k != "map"}, **({"map": around[n["id"]]} if shown["map"] and n.get("id") in around and not n.get("direct") else {})} for n in found]
                 state = {"networks": tidy(found), "settings": settings, "version": version(), "turned": (ETC / "display-turned").exists(),
-                         "splash": not (ETC / "splash-off").exists(), "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": show(),
+                         "splash": not (ETC / "splash-off").exists(), "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
+                         "mapSent": bool(around),
                          "health": HEALTH.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
             if path == "/flash.json":

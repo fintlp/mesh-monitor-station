@@ -45,7 +45,7 @@ To stop: ask your agent to disconnect the station, or run `python3 mesh-station.
 
 ## What is sent
 
-Per network: stations heard in 1 h and 24 h, noise floor, channel load, the bot's airtime, battery, link state, hourly and daily history, and your radio warnings. Names of strangers, node ids, positions and keys are never sent. The only names are the labels on your own warning list. Messages are sent only from channels that you allow, see below.
+Per network: stations heard in 1 h and 24 h, noise floor, channel load, the bot's airtime, battery, link state, hourly and daily history, and your radio warnings. Node ids, coordinates and keys are never sent. The only names are the labels on your own warning list. Messages are sent only from channels that you allow, and names and distances of stations only after you switch on the map, see below.
 
 It reads the gateway method `<plugin>.dashboard.snapshot` (read-only). Nothing goes on air and no model is called.
 
@@ -69,6 +69,23 @@ Then on the display: **What to show**, **Channels**.
 - **The number counts, not the name.** If you put another channel in the same place on your node, its messages are sent, too. So remove the permission first.
 - **An older station** refuses the messages as a whole and shows the numbers as before.
 - After `channels remove`, the display forgets the messages at once. If the station is off at that moment, it forgets them with the restart, because it keeps them in memory only.
+
+## The map
+
+Off at first, with the same two locks: you switch it on at the gateway, and somebody with the PIN at the display. Write to your agent: "Show the map on my mesh station." Or in a terminal:
+
+```sh
+python3 mesh-station.py map on
+python3 mesh-station.py map
+python3 mesh-station.py map off
+```
+
+Then on the display: **What to show**, **Map**.
+
+- **Where it comes from:** the list of stations that the plugin keeps on your gateway. Nothing goes on air for it, and no plugin update is needed.
+- **What is sent:** of each station that shares a position, its name, how many km east and north of your radio it is, when it was heard, its hops, and how rough the position is. At most 300 per mesh, within 1000 km. No coordinates, also not yours. Who knows where two of these stations are can still work out where your radio is.
+- **The centre:** the position of your own radio, or one that you saved with `station-map.py --set-center` of the plugin. Without both, distances count from the middle of all stations, and the display says so.
+- **After `map off`**, the display forgets the map at once, or after 15 minutes if it could not be reached.
 
 ## History and warnings
 

@@ -366,6 +366,7 @@ def unbind():
         (TICKER / f"gateway-{mesh}.json").unlink(missing_ok=True)
         if source["mode"] == "gateway":
             ticker_forget(mesh)
+    (TICKER / "map-gateway.json").unlink(missing_ok=True)
     DATA.unlink(missing_ok=True)  # so that a mesh can be read directly from now on
     return {"message": "The gateway can no longer send data"}
 
@@ -465,11 +466,11 @@ def show():
     try:
         return json.loads((ETC / "show.json").read_text())
     except (OSError, ValueError):
-        return {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": ""}
+        return {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False}
 
 
-def show_set(first=None, part=None, on=None, channel=None):
-    """One change: the page that comes back by itself, one part of the overview, or the channel of the page MESSAGES (empty for all)."""
+def show_set(first=None, part=None, on=None, channel=None, around=None):
+    """One change: the page that comes back by itself, one part of the overview, the channel of the page MESSAGES (empty for all), or the map."""
     now = show()
     if first is not None:
         if first not in ("numbers", "messages"):
@@ -483,6 +484,10 @@ def show_set(first=None, part=None, on=None, channel=None):
         if channel != "" and channel not in [c for ids in ticker_choice().values() for c in ids]:
             raise Problem("This channel is not switched on")
         now["channel"] = channel
+    if around is not None:
+        if not isinstance(around, bool):
+            raise Problem("Bad request")
+        now["map"] = around
     save(ETC / "show.json", json.dumps(now), 0o644)
     return {"message": "", "show": now}
 
@@ -1191,7 +1196,7 @@ def request(raw):
     if action == "ticker-set":
         return ticker_set(ask.get("mesh"), ask.get("channel"), ask.get("on"))
     if action == "show-set":
-        return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"))
+        return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"), ask.get("map"))
     if action == "setup-done":
         return setup_done()
     raise Problem("Unknown action")
