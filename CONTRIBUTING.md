@@ -36,7 +36,7 @@ node scripts/privacy-guard.mjs --range origin/main..HEAD
 
 ## The skill
 
-`skills/mesh-station-connect` is a listing of its own on ClawHub (`@fintlp/mesh-station-connect`) with its own version. Publish only what is merged on `main`. The display names the skill, so publish it before a station release that mentions it for the first time. ClawHub takes the display name only from the first version.
+`skills/mesh-station-connect` is a listing of its own on ClawHub (`@fintlp/mesh-station-connect`) with its own version. Publish only what is merged on `main`. The display names the skill, so publish it before a station release that mentions it for the first time. ClawHub ignored `--name` for version 1.0.0 and shows the slug, so check the display name on the website after publishing. Raise `--version` and describe the change in `--changelog` for each new version.
 
 ```bash
 SHA=$(git rev-parse HEAD)
