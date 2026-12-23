@@ -2,6 +2,8 @@
   {"name": "Mesh monitor station", "licence": "MIT", "file": "licence.txt"},
   {"name": "Inter (font)", "licence": "SIL OFL 1.1", "file": "ofl-inter.txt"},
   {"name": "JetBrains Mono (font)", "licence": "SIL OFL 1.1", "file": "ofl-jetbrains-mono.txt"},
+  {"name": "OpenStreetMap (map data)", "licence": "ODbL 1.0, © OpenStreetMap contributors, openstreetmap.org/copyright", "part": "map"},
+  {"name": "Protomaps (form of the map data)", "licence": "ODbL 1.0", "part": "map"},
   {"name": "meshtastic", "licence": "GPL-3.0-only"},
   {"name": "meshcore", "licence": "MIT"},
   {"name": "esptool", "licence": "GPL-2.0-or-later"},

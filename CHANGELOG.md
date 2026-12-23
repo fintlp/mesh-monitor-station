@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.6
+
+- A street map behind the stations on the page MAP: main roads, waters, borders and towns from OpenStreetMap. Your gateway cuts out your region once, about 10 MB, and sends the station less than 1 MB. It then lies on the card and works without the internet. A button switches between MAP and RINGS. Off at first: ask your agent, or run `mesh-station.py map streets on`. With it, everybody at the display sees where you are. This needs version 1.2.0 of the skill `mesh-station-connect`.
+
 ## 2026.12.5
 
 - Messages of channels through OpenClaw: you allow a channel on the gateway, public or private, and switch it on at the display. Both are off at first. Direct messages never leave the gateway. A new message takes about a minute. This needs version 1.1.0 of the skill `mesh-station-connect`, and no new version of the plugins. (#17)
