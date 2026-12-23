@@ -81,6 +81,9 @@
     return network.link ? el("span", "state", "LINK OK") : el("span", "state unknown", "LINK UNKNOWN"); // plugins until 2026.12.14 do not tell it for Meshtastic
   }
 
+  /** This computer itself has no network, so all numbers get old. */
+  const offline = () => ({ "no-wifi": "NO WIFI", "no-cable": "NO NETWORK" })[(store.network || {}).state] || "";
+
   /** One light for everything: grey not set up, green all fine, orange some trouble, red no node gives data. */
   function overall() {
     const seen = networks();
@@ -91,7 +94,9 @@
     const missing = nodes.direct.filter((id) => !seen.some((n) => n.id === id));
     if (seen.length + missing.length === 0 && !nodes.gateway && store.settings) return ["", "NOT SET UP"];
     const faults = [...seen.filter(trouble).map((n) => `${n.label.toUpperCase()}: ${trouble(n)}`), ...missing.map((id) => `${id.toUpperCase()}: NO DATA`)];
-    if (faults.length === seen.length + missing.length) return ["bad", "NO DATA"];
+    const dead = faults.length === seen.length + missing.length;
+    if (offline()) return [dead ? "bad" : "some", offline()]; // the cause, not what follows from it
+    if (dead) return ["bad", "NO DATA"];
     if (faults.length > 0) return ["some", faults[0]];
     const count = seen.reduce((sum, n) => sum + openWarnings(n).length, 0);
     return count ? ["some", count === 1 ? "1 WARNING" : `${count} WARNINGS`] : ["ok", seen.every((n) => n.link) ? "ALL OK" : "DATA OK"];
@@ -109,15 +114,31 @@
     return system > 0 ? `${system} system update${system === 1 ? "" : "s"}` : "";
   }
 
+  /** Three arcs like on a phone. The word NO WIFI is in the status light. */
+  function networkSign() {
+    const { state, signal } = store.network || {};
+    if (state === "cable") return el("span", "network", "CABLE");
+    const gone = state === "no-wifi";
+    if (!gone && !(state === "wifi" && isNumber(signal))) return null;
+    const lit = gone ? 0 : signal >= 60 ? 3 : signal >= 35 ? 2 : 1;
+    const sign = svg("svg", { class: `network${gone ? " gone" : ""}`, viewBox: "0 0 24 18", role: "img", "aria-label": gone ? "No WiFi" : `WiFi ${signal} %` });
+    ["M12 17 L8.6 13.2 A5 5 0 0 1 15.4 13.2 Z", "M5.6 10 A9.4 9.4 0 0 1 18.4 10", "M2.4 6.4 A14.2 14.2 0 0 1 21.6 6.4"]
+      .forEach((d, i) => sign.append(svg("path", { d, class: i < lit ? "lit" : "" })));
+    if (gone) sign.append(svg("path", { d: "M4 1 L20 17", class: "cross" }));
+    return sign;
+  }
+
+  const barEnd = () => el("span", "end", networkSign(), el("span", "", timeOfDay()));
+
   function drawBar() {
     const bar = $("bar");
     bar.hidden = current === "settings" || !store.clock;
     if (bar.hidden) return;
     const [state, word] = overall();
-    if (onlyBoard()) return bar.replaceChildren(state === "ok" ? el("span") : el("span", `light ${state}`.trim(), word), el("span", "", timeOfDay()));
+    if (onlyBoard()) return bar.replaceChildren(state === "ok" ? el("span") : el("span", `light ${state}`.trim(), word), barEnd());
     const waiting = updatesWaiting();
     const note = waiting ? key(waiting.toUpperCase(), () => { current = "settings"; lastTouch = Date.now(); draw(); }, "waiting") : null;
-    bar.replaceChildren(...[el("span", `light ${state}`.trim(), word), note, el("span", "", timeOfDay())].filter(Boolean));
+    bar.replaceChildren(...[el("span", `light ${state}`.trim(), word), note, barEnd()].filter(Boolean));
   }
 
   function head(title, state) {
@@ -296,6 +317,9 @@
     const health = store.health || {};
     if (health.power === "low") return el("div", "note", el("b", "warn", "WARNING "), "The power supply is too weak. Use a better one, or unplug a node.");
     if (health.hot) return el("div", "note", el("b", "warn", "WARNING "), `This computer is too hot, ${health.degrees} °C. Give it more air.`);
+    if (offline()) {
+      return el("div", "note", el("b", "warn", "WARNING "), offline() === "NO WIFI" ? "The WiFi is gone. The station tries again by itself." : "No network. Check the cable.");
+    }
     const stale = list.find(isStale);
     if (stale) return el("div", "note", el("b", "warn", "WARNING "), `${stale.label}: no new data for ${duration(stale.ageS || 0)}`);
     const broken = list.find((n) => n.error);
@@ -617,6 +641,16 @@
     draw();
   }
 
+  async function rejoinWifi(ssid) {
+    const answer = await ask("wifi-join", { ssid });
+    if (answer.left) return;
+    Object.assign(settings, answer.ok ? { view: home("menu") } : { view: "password", ssid, password: "", showPassword: false, layer: "lower" });
+    const message = settings.message;
+    if (answer.ok) await reloadInfo();
+    settings.message = message;
+    draw();
+  }
+
   async function joinWifi(ssid, password) {
     const answer = await ask("wifi-set", { ssid, password });
     if (answer.left) return;
@@ -829,6 +863,46 @@
       el("p", "text warn", ONE_CONNECTION))];
   }
 
+  async function setIp(manual) {
+    const { ip, mask, router, dns } = settings.ip;
+    const answer = await ask("address-set", manual ? { manual, ip, mask, router, dns } : { manual });
+    if (answer.left) return;
+    const message = settings.message;
+    if (answer.ok) {
+      await reloadInfo();
+      const now = settings.info.network;
+      if (now) Object.assign(settings, { manual: now.manual, ip: { ...now } });
+    }
+    settings.message = message;
+    draw();
+  }
+
+  /** The address of this station: from the router (DHCP), or entered here. */
+  function ipScreen(s, back, message) {
+    const saved = s.info.network || {};
+    const toggle = switchKey(s, "Address from the router (DHCP)", !s.manual, () => {
+      if (s.manual && saved.manual) return void setIp(false);
+      Object.assign(s, { manual: !s.manual, message: "" });
+      draw();
+    });
+    const names = [["ip", "Address"], ["mask", "Network mask"], ["router", "Router"], ["dns", "Name server (DNS)"]];
+    if (!s.manual) {
+      return [head("Address", back("wifi")), message, el("div", "list", toggle,
+        el("div", "ips", names.map(([name, label]) => el("div", "", el("div", "k", label), el("div", "v", saved[name] || "–")))),
+        el("p", "text", "Tip: most routers can give this station the same address every time. Then nothing has to be set here."))];
+    }
+    const press = (c) => () => { if (s.ip[s.field].length < 15) s.ip[s.field] += c; draw(); };
+    const fields = names.map(([name, label]) => {
+      const box = el("div", s.field === name ? "entry" : "entry idle", s.ip[name] || " ");
+      box.addEventListener("click", () => { s.field = name; draw(); });
+      return el("div", "", el("div", "k", label), box);
+    });
+    const pad = el("div", "pad", ["123", "456", "789"].map((l) => [...l].map((d) => key(d, press(d)))), key(".", press(".")), key("0", press("0")),
+      key("DELETE", () => { s.ip[s.field] = s.ip[s.field].slice(0, -1); draw(); }, "word"));
+    return [head("Address", back("wifi")), toggle,
+      el("div", "pinrow ip", el("div", "", el("div", "ips", fields), message, el("div", "keys", key("SAVE", () => { if (!s.waiting) setIp(true); }, "word main"))), pad)];
+  }
+
   function addressScreen(s, back, message) {
     const field = (name, label) => {
       const box = el("div", s.field === name ? "entry" : "entry idle", s[name] || " ");
@@ -906,6 +980,8 @@
   // The same for a running update. admin.py writes it, and it stays readable after the restart of this page.
   let job = { ageS: null, data: null };
   let jobShown = false;
+  let jobDoneAt = 0;
+  const JOB_CLOSES_MS = 60_000;
   const jobAlive = () => Boolean(job.data && job.data.busy && job.ageS !== null && job.ageS < 30);
   const JOBS = { "system-update": "System update", "auto-update": "Weekly update", "station-update": "Station update", "station-rollback": "Earlier version" };
   const TASKS = { backup: "Backup", install: "New firmware", restore: "Restore" };
@@ -945,8 +1021,9 @@
     const fresh = job.data && !job.data.busy && job.ageS !== null && job.ageS < 120 && (age === null || job.ageS < age);
     if ((jobAlive() && !before) || fresh) { leaveSettings(); jobShown = true; current = "job"; lastTouch = Date.now(); }
     if (before && !jobAlive()) lastTouch = Date.now();
-    // Nobody waits for the weekly job, so only a failure stays on the display.
-    if (jobShown && job.data && job.data.action === "auto-update" && !job.data.busy && job.data.ok) {
+    if (fresh) jobDoneAt = Date.now();
+    // Only a failure stays until somebody taps OK. Nobody waits for the weekly job, so a good result closes at once.
+    if (jobShown && job.data && !job.data.busy && job.data.ok && (job.data.action === "auto-update" || Date.now() - jobDoneAt > JOB_CLOSES_MS)) {
       jobShown = false;
       if (current === "job") { current = "overview"; draw(); }
     }
@@ -1418,25 +1495,32 @@
     if (s.view === "security") return securityScreen(s, back, message);
     if (s.view === "usb") return usbScreen(s, back, message);
     if (s.view === "address") return addressScreen(s, back, message);
+    if (s.view === "ip") return ipScreen(s, back, message);
     if (s.view === "bind") return bindScreen(s);
     if (s.view === "bound") {
       return [head("OpenClaw", back("mesh")), el("p", "question", `Bound to ${s.info.binding.bound.name} since ${moment(s.info.binding.bound.since)}.`), message,
         el("div", "choices", key("BIND AGAIN", () => { if (!s.waiting) startBind(); }, "word"), key("UNBIND", () => { if (!s.waiting) stopBind("unbind"); }, "word"))];
     }
     if (s.view === "wifi") {
-      return [head("WiFi", back(home("menu"))), message, el("div", "list", (s.wifi || []).map((n) => {
+      const { network } = s.info;
+      return [head("Network", back(home("menu"))), message, el("div", "list", network ? wideKey(s, "Address", `${network.ip || "–"}, ${network.manual ? "manual" : "automatic"}`, () => {
+        Object.assign(s, { view: "ip", manual: network.manual, ip: { ...network }, field: "ip", message: "" });
+        draw();
+      }) : null, network && s.wifi ? el("div", "k", "WiFi") : null, (s.wifi || []).map((n) => {
         const button = key(n.ssid, () => {
           if (s.waiting || n.active) return;
+          if (n.known) return void rejoinWifi(n.ssid);
           if (!n.secure) return void joinWifi(n.ssid, "");
-          Object.assign(settings, { view: "password", ssid: n.ssid, password: "", layer: "lower", message: "" });
+          Object.assign(settings, { view: "password", ssid: n.ssid, password: "", showPassword: false, layer: "lower", message: "" });
           draw();
         }, "wide");
-        button.append(el("small", "", `${n.active ? "in use, " : ""}${n.secure ? "" : "open, "}${n.signal} %`));
+        button.append(el("small", "", `${n.active ? "in use, " : n.known ? "saved, " : ""}${n.secure ? "" : "open, "}${n.signal} %`));
         return button;
       }))];
     }
     if (s.view === "password") {
-      return [head(s.ssid, back("wifi")), el("div", "entry", s.password || " "), message,
+      return [head(s.ssid, back("wifi")), el("div", "secret", el("div", "entry", (s.showPassword ? s.password : "•".repeat(s.password.length)) || " "),
+        switchKey(s, "Show password", s.showPassword === true, () => { s.showPassword = !s.showPassword; draw(); })), message,
         keyboard(s, "password", 63, "CONNECT", () => {
           if (s.waiting) return;
           if (s.password.length < 8) { s.message = "The password needs at least 8 characters"; return void draw(); }
@@ -1462,7 +1546,7 @@
         choice("Setup assistant", "step by step", () => { Object.assign(s, { view: "guide", guide: "welcome", message: "" }); draw(); }),
         choice("Mesh setup", "OpenClaw, node address", () => { Object.assign(s, { view: "mesh", message: "" }); draw(); }),
         choice("What to show", "numbers, messages, map", () => { Object.assign(s, { view: "show", message: "" }); draw(); }),
-        choice("WiFi", info.wifi || "not connected", openWifi),
+        choice("Network", info.wifi || (info.network ? "cable" : "not connected"), openWifi),
         choice("System update", store.updates && store.updates.system > 0 ? `${store.updates.system} waiting` : info.autoUpdates.system ? "every week" : "when you tap", () => { Object.assign(s, { view: "system", message: "" }); draw(); }),
         choice("Station update", store.updates && store.updates.station && store.updates.station !== info.panel ? `new: ${number(store.updates.station)}` : `now ${number(info.panel)}`, openVersion),
         choice("Security check", "look for weak settings", openSecurity),

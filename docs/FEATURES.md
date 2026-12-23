@@ -38,6 +38,7 @@ This page lists what the station can do. The way to each page on the display is 
 | Radio warnings. Only through OpenClaw, needs a later version of the plugins | off in the plugins | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_gateway` |
 | LOW POWER and TOO HOT for the Raspberry Pi | on | [What you need](../README.md#what-you-need) | `test_health` |
 | Status light and clock on every screen | on | [Design rules](DESIGN.md#the-idea) | - |
+| WiFi sign next to the clock, and NO WIFI as the cause (next) | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
 | All languages and emojis, also from right to left | on | [Security design](SECURITY-DESIGN.md) | `test_plain` |
 | Quiet start with an animation | on | [Development](../README.md#development) | `test_start`, `test_admin` |
 | Help and licences on the display | on | [Licences](LICENCES.md) | `test_files` |
@@ -76,6 +77,9 @@ One node per network, and one way per network.
 | PIN for all settings, locked for five minutes after five wrong tries | on | [Security design](SECURITY-DESIGN.md) | `test_admin` |
 | Setup assistant | offered until it is done | [Install](../README.md#install) | `test_admin` |
 | WiFi, back to the old network if the new one fails | - | [Install](../README.md#install) | `test_admin` |
+| Connects to a saved network again when the WiFi is gone (next) | on | [Security design](SECURITY-DESIGN.md) | `test_network`, `test_admin` |
+| Joins a saved network without its password, and hides a password you type (next) | on | [Design rules](DESIGN.md#privacy-and-safety) | `test_admin` |
+| Address from the router (DHCP), or entered by hand (next) | DHCP | [Settings](../README.md) | `test_address` |
 | Choose the source of each mesh, pair with OpenClaw or undo it | - | [OpenClaw](OPENCLAW.md) | `test_admin`, `test_bind` |
 | What to show: first page, numbers of each mesh, channels, map, menu | all numbers, no channel, no map, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
 | Brightness for day and night | - | [Design rules](DESIGN.md) | `test_admin` |

@@ -6,7 +6,7 @@ The rules behind the screens. A new screen follows them, and a pull request that
 
 The station stands on a shelf. You look at it from two metres away and want to know one thing: is everything fine? Only then do you come closer, and only then do you touch it.
 
-1. **One glance.** The light at the top answers "is everything fine?" without reading.
+1. **One glance.** The light at the top answers "is everything fine?" without reading. It names the cause and not what follows from it: NO WIFI, not two dead links.
 2. **One look.** The overview shows the few numbers that matter, large.
 3. **From across the room.** The page MESSAGES has one large text, and what is new keeps its mark until somebody taps.
 4. **One tap.** A card on the overview opens its mesh. Details, history and settings are one tap away, never in the way.
@@ -54,6 +54,8 @@ With MESSAGES as the first page, the switch **Hide the menu** leaves only the me
 - The light at the top comes only when something is wrong, and notes about updates stay away.
 - When the way to the messages is broken, a sentence says so and since when, if that is known. An empty board must never look like no news.
 
+![The display without WiFi](images/no-wifi.png)
+
 ## Colour
 
 | Colour | Meaning |
@@ -84,7 +86,7 @@ Colour never stands alone. A word is always next to it, because not everybody se
 
 - Longer than a few seconds: say which step runs. If the length is known, show a bar.
 - Say what must not happen meanwhile: "LEAVE THE POWER ON".
-- The result of something you started stays until you tap OK. The result of a job in the night stays only if it failed.
+- A failure stays until you tap OK. A good result closes after a minute, and the one of a job in the night at once.
 
 ## Words
 
@@ -96,7 +98,7 @@ Colour never stands alone. A word is always next to it, because not everybody se
 
 ## Privacy and safety
 
-- Everybody in the room can read the display. Passwords and keys are never shown without the PIN. Distance and direction of stations are shown only after somebody has switched on the map with the PIN, and coordinates never. A street map or a satellite picture shows where the station is, so it comes only after the owner has asked for it at the gateway. Messages are shown only from channels that somebody has switched on with the PIN, and direct messages never.
+- Everybody in the room can read the display. Passwords and keys are never shown without the PIN. A password you type is hidden until you switch on "Show password". Distance and direction of stations are shown only after somebody has switched on the map with the PIN, and coordinates never. A street map or a satellite picture shows where the station is, so it comes only after the owner has asked for it at the gateway. Messages are shown only from channels that somebody has switched on with the PIN, and direct messages never.
 - Text from the mesh comes from strangers. It is shown as plain text and cut to a safe length. Every language and emoji stays readable, but control signs, signs that turn the direction and piles of accents are removed (`station/plain.py`). In the panel, put such text through `said()`, so that Arabic or Hebrew does not mix up the words around it.
 - After two minutes without a touch, the display goes back to the first page and the settings are locked.
 
