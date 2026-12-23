@@ -689,10 +689,10 @@
     if (!left) {
       return [head("Bind to OpenClaw", cancel), el("p", bound ? "question" : "question warn", bound ? `Bound to ${bound.name}. The numbers appear within two minutes.` : "The code has expired or was used up. Go back and start again.")];
     }
-    return [head("Bind to OpenClaw", cancel), el("p", "text", "Send this to your OpenClaw agent, for example by WhatsApp:"),
-      el("div", "command", `Connect my mesh station. Code ${s.code}, address ${address}`),
-      el("div", "code", s.code), el("p", "text", `Valid once, for ${duration(left)}. Send it only to your own agent.`),
-      el("p", "text", `The agent needs the skill ${SKILL}. Without an agent, see Help.`)];
+    return [head("Connect this station to OpenClaw", cancel),
+      el("p", "text", "Take a photo of this page and send it to your OpenClaw agent, for example by WhatsApp. Or type both lines."),
+      el("div", "photo", el("div", "k", "Code"), el("div", "code", s.code), el("div", "k", "Address"), el("div", "code small", address)),
+      el("p", "text", `Valid once, for ${duration(left)}. Send it only to your own agent. It needs the skill ${SKILL}.`)];
   }
 
   /* Nodes on USB: backup, firmware, restore. The list comes from the command line, see admin.py. */
@@ -1113,7 +1113,7 @@
     ["Bind the station to OpenClaw", [
       `1. Send your agent, for example by WhatsApp: Install the skill ${SKILL} and check if you can connect my mesh station.`,
       "2. Here: Settings, Mesh setup, OpenClaw. A code appears.",
-      "3. Send your agent the text from the display. It does the rest.",
+      "3. Take a photo of that page and send it to your agent, or type the code and the address. It does the rest.",
       "Without an agent: get a copy of the repository below. On the computer that runs OpenClaw, in the folder skills/mesh-station-connect: python3 mesh-station.py connect, then the code and the address from the display."]],
     ["Read a node over the network or USB", [
       "Network: Settings, Mesh setup, the mesh, Network. Type the IP address of the node.",

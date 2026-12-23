@@ -16,7 +16,7 @@ You stand at the display with your phone and write to your agent, for example by
 
    ![The code on the display](images/bind.png)
 
-3. Send your agent the text from the display. It pairs, sends the first numbers and tells you when it is done.
+3. Take a photo of that page and send it to your agent. If your agent cannot see pictures, type the code and the address. It pairs, sends the first numbers and tells you when it is done.
 
 Your agent must be allowed to run commands on the computer of the gateway. If it asks for an approval, you answer it in the chat, when [approvals are set up for your channel](https://docs.openclaw.ai/tools/exec-approvals).
 
