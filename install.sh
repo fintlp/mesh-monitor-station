@@ -106,6 +106,10 @@ for package in rpi-connect rpi-connect-lite; do
 done
 pkill -x rpi-connectd || true
 
+install -m 644 "$HERE/system/input.rules" /etc/udev/rules.d/90-mesh-station.rules
+udevadm control --reload
+udevadm trigger --action=change --subsystem-match=input --settle || true
+
 install -m 644 "$HERE/system/sysctl.conf" /etc/sysctl.d/90-mesh-station.conf
 /usr/lib/systemd/systemd-sysctl /etc/sysctl.d/90-mesh-station.conf || true
 
@@ -127,7 +131,7 @@ if [ -n "$FIRST_TIMER" ]; then systemctl enable --now mesh-station-update.timer;
 
 # For the security check: what this script put in place.
 sha256sum /etc/sudoers.d/mesh-station /etc/ssh/sshd_config.d/mesh-station.conf /etc/pam.d/mesh-station-kiosk \
-  /etc/chromium/policies/managed/mesh-station.json /etc/sysctl.d/90-mesh-station.conf /etc/mesh-station/firewall.nft \
+  /etc/chromium/policies/managed/mesh-station.json /etc/sysctl.d/90-mesh-station.conf /etc/udev/rules.d/90-mesh-station.rules /etc/mesh-station/firewall.nft \
   /etc/apt/apt.conf.d/20auto-upgrades /usr/local/sbin/mesh-station-admin \
   /etc/systemd/system/mesh-station-{server,direct,kiosk,firewall,update}.service /etc/systemd/system/mesh-station-update.timer \
   > /etc/mesh-station/installed
