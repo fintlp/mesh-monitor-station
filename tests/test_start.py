@@ -19,7 +19,7 @@ def test_the_start_gets_quiet_once_and_can_be_undone(quiet, tmp_path):
     for _ in range(2):
         quiet.main(tmp_path)
         line = (tmp_path / "cmdline.txt").read_text()
-        assert line == PI.strip() + " quiet loglevel=3 logo.nologo vt.global_cursor_default=0\n"
+        assert line == PI.strip().replace("tty1", "tty3") + " quiet loglevel=3 logo.nologo vt.global_cursor_default=0\n"
         assert (tmp_path / "config.txt").read_text().endswith("[all]\ndisable_splash=1\n")
         assert (tmp_path / "config.txt").read_text().count("disable_splash") == 1
     assert (tmp_path / "cmdline.txt.before-station").read_text() == PI
@@ -61,3 +61,9 @@ def test_the_line_during_the_start(tmp_path, turned):
     assert (tmp_path / "rotate_all").exists() is turned
     (tmp_path / "asked").unlink()
     assert "Log in with SSH" in start(SECONDS_MAX="1")
+
+
+def test_an_earlier_quiet_start_gets_the_other_screen(quiet):
+    earlier = PI.strip() + " quiet loglevel=3 logo.nologo vt.global_cursor_default=0"
+    assert quiet.command_line(earlier) == earlier.replace("console=tty1", "console=tty3") + "\n"
+    assert quiet.command_line(quiet.command_line(earlier), undo=True) == PI

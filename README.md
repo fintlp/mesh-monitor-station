@@ -80,7 +80,7 @@ python3 -m venv .venv
 .venv/bin/ruff check .
 ```
 
-Run `python3 scripts/make-manifest.py` after a change in `station/`. The start of the Raspberry Pi is calm: a dark screen, then one line of text, then the animation. `sudo python3 system/quiet-start.py --undo` brings the usual lines back. The rules for the look and the words of the display are in [docs/DESIGN.md](docs/DESIGN.md).
+Run `python3 scripts/make-manifest.py` after a change in `station/`. The start of the Raspberry Pi is calm: a dark screen, then one line of text, then the animation. `sudo python3 system/quiet-start.py --undo` brings the usual lines back. With a keyboard, Alt and F3 shows them, too, and Alt and F1 goes back. The rules for the look and the words of the display are in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Licence
 
