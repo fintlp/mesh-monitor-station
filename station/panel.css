@@ -8,12 +8,14 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
 #bar .waiting { all: unset; color: var(--warn); cursor: pointer; padding: 6px 12px; }
 #bar[hidden] { display: none; }
 #bar .end { display: flex; align-items: center; gap: 12px; flex: none; }
-#bar svg.network { width: 24px; height: 18px; fill: none; stroke: color-mix(in srgb, var(--muted) 45%, transparent); stroke-width: 2.4; stroke-linecap: round; }
-#bar svg.network path:first-child { fill: color-mix(in srgb, var(--muted) 45%, transparent); stroke: none; }
-#bar svg.network .lit { stroke: var(--ink); }
-#bar svg.network path:first-child.lit { fill: var(--ink); }
-#bar svg.network .cross { stroke: var(--warn); }
-#bar span.network { color: var(--muted); font-size: 14px; }
+#bar .signs { all: unset; display: flex; align-items: center; gap: 10px; }
+#bar button.signs { cursor: pointer; padding: 10px 12px; margin: -10px -12px; }
+#bar .signs svg { width: 24px; height: 18px; fill: none; stroke: color-mix(in srgb, var(--muted) 45%, transparent); stroke-width: 2.4; stroke-linecap: round; }
+#bar .signs .cable { stroke-width: 2; stroke-linejoin: round; }
+#bar .signs .lit { stroke: var(--ink); }
+#bar .signs .wifi path:first-child { fill: color-mix(in srgb, var(--muted) 45%, transparent); stroke: none; }
+#bar .signs .wifi path:first-child.lit { fill: var(--ink); }
+#bar .signs .cross { stroke: var(--warn); }
 #bar:not([hidden]) + #main { padding-top: 10px; }
 .light { overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 .light::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: currentColor; margin-right: 9px; vertical-align: -1px; }
@@ -180,6 +182,7 @@ svg text { font: 14px var(--mono); fill: var(--muted); }
 .photo .code { font-size: 78px; line-height: 1.1; margin: 0 0 14px; white-space: nowrap; }
 .photo .code.small { font-size: 46px; color: var(--ink); }
 .command { font: 500 17px/1.5 var(--mono); overflow-wrap: anywhere; background: var(--panel); border: 1px solid var(--line); padding: 10px 12px; }
+.list .k.section { font-size: 15px; color: var(--ink); }
 .text { font-size: 18px; line-height: 1.45; margin-top: 14px; }
 .text b { font-family: var(--mono); font-weight: 600; }
 .list > .key:first-child, .text + .key { margin-top: 10px; }

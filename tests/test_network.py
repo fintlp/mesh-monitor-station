@@ -23,7 +23,7 @@ def at(network, now):
 
 def test_strength(network):
     assert network.look() is False
-    assert network.view() == {"state": "wifi", "signal": 71}
+    assert network.view() == {"state": "wifi", "signal": 71, "wired": False}
 
 
 @pytest.mark.parametrize(("devices", "state"), [
@@ -58,3 +58,9 @@ def test_a_cable_that_is_gone(network):
     network.devices = "ethernet:unavailable\n"
     network.look()
     assert at(network, 1500) == (False, "no-cable")
+
+
+def test_both_at_the_same_time(network):
+    network.devices = "ethernet:connected\nwifi:connected\n"
+    assert network.look() is False
+    assert network.view() == {"state": "wifi", "signal": 71, "wired": True}

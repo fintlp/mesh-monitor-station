@@ -4,6 +4,9 @@
 
 - Choose the channels at the station, also for a node behind OpenClaw: you permit it once on the gateway, and then every channel has its switch under **What to show**, **Channels**. Only the messages of channels that are switched on leave the gateway, and never direct messages. Off at first: `mesh-station.py channels station-on`, or ask your agent. This needs version 1.3.0 of the skill `mesh-station-connect`.
 - The page **Channels** says for each mesh whether its node is read by the station or through OpenClaw, and what to do when OpenClaw does not store the messages of channels.
+- A tap on the WiFi sign next to the time opens the page **Network**, after the PIN when the settings are locked.
+- A network cable has its own sign next to the time. With a cable and WiFi together you see both.
+- The page **Network** has two sections now, **Cable** and **WiFi**. Each one shows if it is connected and has its own address, from the router or entered by hand. With both connected it says which one the station uses. That is the cable, and the WiFi stands by.
 - After pairing, the skill guides you through what the display may show: messages, the map, and streets or a satellite picture. It asks before each one, and everything stays off without a yes.
 
 ## 2026.12.6
