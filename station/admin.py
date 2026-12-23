@@ -9,6 +9,7 @@ web page and the server cannot do anything without it.
   sudo mesh-station-admin rollback    go back to the version before the last update
   sudo mesh-station-admin security-check    look for weak settings on this computer
   sudo mesh-station-admin ssh-keys-only     switch password login over SSH off
+  sudo mesh-station-admin turn-display      turn the picture upside down, or back
   sudo mesh-station-admin flash-node  let the station back up or flash a node on USB
   sudo mesh-station-admin flash-forget NAME    take a node off that list
 
@@ -772,6 +773,17 @@ def setup_done():
     return {"message": "You find the assistant here when you need it again"}
 
 
+def display_set(turned):
+    """Many stands hold the display the other way round. server.py tells the panel, which turns picture and touch."""
+    if not isinstance(turned, bool):
+        raise Problem("Bad request")
+    if turned:
+        save(ETC / "display-turned", "", 0o644)
+    else:
+        (ETC / "display-turned").unlink(missing_ok=True)
+    return {"turned": turned, "message": "Picture turned"}
+
+
 def restart():
     with exclusive():
         run("systemctl", "--no-block", "reboot")
@@ -800,6 +812,8 @@ def request(raw):
         return {"checks": audit().audit()}
     if action == "auto-update-set":
         return auto_update_set(ask.get("on"))
+    if action == "display-set":
+        return display_set(ask.get("turned"))
     if action in JOBS and action not in ("flash", "auto-update"):
         return start_job(action)
     if action == "restart":
@@ -836,6 +850,10 @@ def main():
         return audit().main()
     if args == ["ssh-keys-only"]:
         return ssh_keys_only()
+    if args == ["turn-display"]:
+        display_set(not (ETC / "display-turned").exists())
+        print("Picture turned. The display follows within ten seconds.")
+        return 0
     if args == ["auto-update"]:
         try:
             print(start_job("auto-update")["message"])

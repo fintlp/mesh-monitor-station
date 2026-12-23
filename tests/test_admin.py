@@ -263,3 +263,19 @@ def test_a_new_version_also_restarts_the_reader_of_the_nodes(admin, monkeypatch)
     monkeypatch.setattr(admin, "panel_answers", lambda: True)
     admin.activate("v2026.12.2", "v2026.12.1")
     assert "mesh-station-direct.service" in admin.commands[-1]
+
+
+def test_turn_the_picture_and_back(admin, monkeypatch):
+    flag = admin.ETC / "display-turned"
+    for turned in (True, True, False, False):
+        assert admin.request(json.dumps({"action": "display-set", "pin": "123456", "turned": turned}))["turned"] is turned
+        assert flag.exists() is turned
+    with pytest.raises(admin.Problem):
+        admin.request(json.dumps({"action": "display-set", "pin": "123456", "turned": "yes"}))
+    with pytest.raises(admin.Problem):
+        admin.request(json.dumps({"action": "display-set", "pin": "000000", "turned": True}))
+    monkeypatch.setenv("MESH_STATION_ETC", str(admin.ETC))
+    monkeypatch.setattr(admin.sys, "argv", ["admin.py", "turn-display"])
+    for expected in (True, False):
+        assert admin.main() == 0
+        assert flag.exists() is expected

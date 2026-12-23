@@ -37,6 +37,13 @@ def test_pages_are_served_with_a_strict_policy(site):
     assert site.call("GET", "/server.py")[0] == 404
 
 
+def test_the_panel_learns_that_the_picture_is_turned(site, server, monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "TURNED", tmp_path / "display-turned")
+    assert json.loads(site.call("GET", "/data.json")[1])["turned"] is False
+    (tmp_path / "display-turned").touch()
+    assert json.loads(site.call("GET", "/data.json")[1])["turned"] is True
+
+
 def test_other_host_names_are_refused(site):
     assert site.call("GET", "/data.json", Host="evil.example")[0] == 403
 
