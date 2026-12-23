@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.7
+
+- Choose the channels at the station, also for a node behind OpenClaw: you permit it once on the gateway, and then every channel has its switch under **What to show**, **Channels**. Only the messages of channels that are switched on leave the gateway, and never direct messages. Off at first: `mesh-station.py channels station-on`, or ask your agent. This needs version 1.3.0 of the skill `mesh-station-connect`.
+- The page **Channels** says for each mesh whether its node is read by the station or through OpenClaw, and what to do when OpenClaw does not store the messages of channels.
+- After pairing, the skill guides you through what the display may show: messages, the map, and streets or a satellite picture. It asks before each one, and everything stays off without a yes.
+
 ## 2026.12.6
 
 - A shorter menu: OVERVIEW, MESSAGES, MAP and WARNINGS. The two meshes have no button of their own any more. A tap on a mesh in the overview opens its pages, with a switch to the other mesh and BACK. The map shows the mesh that you chose there, and the other way round. All buttons fit on an upright display now, too.

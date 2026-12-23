@@ -66,6 +66,7 @@ One node per network, and one way per network.
 | Stop and forget the station | `disconnect` | [OpenClaw](OPENCLAW.md) | `test_gateway` |
 | See what is sent, without sending it | `show` | [With a terminal](OPENCLAW.md#with-a-terminal) | `test_gateway` |
 | Allow a channel for the display | `channels` | [Messages of a channel](OPENCLAW.md#messages-of-a-channel) | `test_messages` |
+| Let the station choose the channels **(next)** | `channels station-on` | [Choose the channels at the station](OPENCLAW.md#choose-the-channels-at-the-station) | `test_messages` |
 | Allow the map | `map` | [The map](OPENCLAW.md#the-map) | `test_map` |
 | Load the street map or the satellite picture once for the station **(next)** | `map streets`, `map satellite` | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets`, `test_satellite` |
 | Send without an automation in OpenClaw | `bind`, `push`, `service` | [How the numbers get out](OPENCLAW.md#how-the-numbers-get-out) | `test_gateway` |

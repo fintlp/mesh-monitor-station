@@ -848,13 +848,19 @@
       if (first) confirmFirst("A MeshCore node hands out each message only once. The station then takes them all, and an app that you connect later no longer gets them, direct messages too. Switch it on?", "ticker-set", change, "ticker")();
       else runJob("ticker-set", change, "ticker");
     };
-    const none = (mesh) => (s.info.sources[mesh].mode === "gateway"
-      ? ["OpenClaw sends no channel yet. Your agent can allow one, public or private. Ask: ", el("b", "", `“Show the messages of a ${MESHES[mesh]} channel on my mesh station.”`)]
-      : "The node has not told its channels yet. If this stays so, run install.sh once more.");
+    // A node that the station reads itself shows all its channels. Behind OpenClaw the owner of the gateway decides first.
+    const about = (mesh, any) => {
+      const way = s.info.throughOpenClaw[mesh];
+      const asking = (text, words) => el("p", "text", `${text} Ask your agent: `, el("b", "", `“${words}”`));
+      if (!way) return any ? null : el("p", "text", "The node has not told its channels yet. If this stays so, run install.sh once more.");
+      if (!way.stored) return asking("OpenClaw does not store the messages of channels, so there are none to show.", `Store the ${MESHES[mesh]} channel messages for my mesh station.`);
+      if (!way.choose) return asking(any ? "OpenClaw sends only the channels above. You can also choose among all of them here." : "OpenClaw sends no channel yet.", "Let me choose the channels at my mesh station.");
+      return el("p", "text", any ? "After you switch on a channel, its messages appear within about a minute." : "OpenClaw knows no channel of this node yet.");
+    };
     return [head("Channels", back("show")), message, el("div", "list", Object.entries(s.info.ticker).map(([mesh, channels]) => [
-      el("div", "k", MESHES[mesh]),
-      channels && channels.length > 0 ? channels.map((c) => switchKey(s, [said(c.name), c.public ? "" : " (own key)"], c.on, () => set(mesh, c)))
-        : el("p", "text", none(mesh)),
+      el("div", "k", `${MESHES[mesh]}, ${s.info.throughOpenClaw[mesh] ? "through OpenClaw" : "read by this station"}`),
+      (channels || []).map((c) => switchKey(s, [said(c.name), c.public ? "" : " (own key)"], c.on, () => set(mesh, c))),
+      about(mesh, Boolean(channels && channels.length)),
     ]), el("p", "text", "Everybody in the room can read the display. Direct messages are never shown. Nothing is stored on the card."))];
   }
 
@@ -1366,7 +1372,7 @@
       "Meshtastic with the colour screen, for example on a T-Deck, refuses the network. USB works, but the screen and the station share the messages, so some are missing on the screen."]],
     ["Messages on the display", [
       "Settings, What to show, Channels. One switch per channel, public or private. All are off at first.",
-      "Through OpenClaw, a channel is in the list only after you allowed it there. Ask your agent: Show the messages of a channel on my mesh station. A new message takes about a minute.",
+      "Through OpenClaw, you permit this there first. Ask your agent: Let me choose the channels at my mesh station. A new message takes about a minute.",
       "As a notice board for the family: make a private channel on your nodes, switch it on here, and choose MESSAGES as the first page. What you send on that channel appears large, and stays marked as new until somebody taps READ.",
       "Hide the menu, below the first page, leaves only the messages, READ and MENU. MENU brings the other pages back until nobody has touched the display for two minutes.",
       "The display keeps messages for a day and stores nothing on the card. Direct messages are never shown, and the station never answers."]],
