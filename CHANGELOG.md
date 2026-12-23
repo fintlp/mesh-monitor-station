@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026.12.6
+
+- Messages of channels through OpenClaw: you allow a channel on the gateway, public or private, and switch it on at the display. Both are off at first. Direct messages never leave the gateway. A new message takes about a minute. This needs version 1.1.0 of the skill `mesh-station-connect`, and no new version of the plugins. (#17)
+- New page MESSAGES: the newest message large, the earlier ones below. New ones stay marked until somebody taps READ. As the first page it makes a notice board, for example for the family with a private channel.
+- New settings page **What to show**: the first page, the numbers on the overview, the channels, and the channel of the page MESSAGES. The switches for the channels moved there from Mesh setup.
+- **Help and about** is now the button HELP at the top of the settings.
+
 ## 2026.12.5
 
 - Connect the station to OpenClaw by chat: you take a photo of the page with the code, send it to your agent, for example by WhatsApp, and the agent does the rest. It uses the new skill `mesh-station-connect`. The page says when a mesh is switched off on the display, and it closes by itself when the first numbers are here.

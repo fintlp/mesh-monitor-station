@@ -58,6 +58,29 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .bubble.same { margin-top: 4px; border-radius: 12px; }
 .bubble b { display: block; font-size: 15px; font-weight: 600; color: var(--accent); }
 .bubble small { font: 400 14px var(--mono); margin-left: 10px; white-space: nowrap; }
+/* The page MESSAGES, to be read from across the room */
+.latest { border-left: 6px solid var(--line); padding: 2px 0 4px 18px; margin: 14px 0 6px; }
+.latest.new { border-color: var(--accent); }
+.from { display: flex; justify-content: space-between; gap: 16px; font-size: 22px; color: var(--muted); white-space: nowrap; }
+.from b { overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--accent); }
+.from span { font: 400 20px var(--mono); }
+.words { font-weight: 600; line-height: 1.25; margin-top: 8px; overflow-wrap: anywhere; }
+.words.short { font-size: 50px; }
+.words.middle { font-size: 36px; }
+.words.long { font-size: 27px; }
+.said b { font-weight: 600; margin: 0 10px; }
+.said small { font: 400 15px var(--mono); }
+.said.new b { color: var(--accent); }
+.state.new::before { border-radius: 50%; }
+.read { flex: none; height: 52px; margin: 8px 0 10px; }
+.menu.many { grid-auto-rows: 60px; gap: 8px; }
+.menu.many small { margin-top: 2px; }
+.levels.first .key { width: 150px; }
+.list.ticks > .key:first-child { margin-top: 0; }
+.ticks { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 12px; align-content: start; }
+.upright .menu.many { grid-auto-rows: 50px; }
+.upright .words.short { font-size: 38px; }
+.upright .words.middle { font-size: 30px; }
 .station span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; }
 .station small { flex: none; font: 400 15px var(--mono); }
 .row .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

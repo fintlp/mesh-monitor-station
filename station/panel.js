@@ -15,6 +15,8 @@
   let addonStore = { ageS: null, data: null };
   let addonWasActive = false;
   let lastTouch = Date.now();
+  const unread = new Set(); // ids of messages that nobody has confirmed with a tap
+  let before = { ids: new Set(), channels: new Set() }; // messages and channels of the last look
 
   function el(tag, className, ...children) {
     const node = document.createElement(tag);
@@ -242,11 +244,12 @@
       const hours = hourly(network);
       const card = el("section", "card",
         head([network.label, el("i", "more", "›")], linkState(network)),
-        el("div", "big", el("div", "", el("div", "k", "Heard 24 h"), el("b", "", isNumber(network.heard24h) ? String(network.heard24h) : "–")), hours ? spark(hours) : null),
-        row("Heard 1 h", value(network.heard1h)),
-        row("Noise", value(network.noiseDbm, "dBm", warned(network, "noise"))),
-        row("Channel busy", value(network.channelPercent, "%")),
-        botAirtime(network));
+        shows("day") ? el("div", "big", el("div", "", el("div", "k", "Heard 24 h"), el("b", "", isNumber(network.heard24h) ? String(network.heard24h) : "–")), hours ? spark(hours) : null) : null,
+        shows("hour") ? row("Heard 1 h", value(network.heard1h)) : null,
+        shows("noise") ? row("Noise", value(network.noiseDbm, "dBm", warned(network, "noise"))) : null,
+        shows("channel") ? row("Channel busy", value(network.channelPercent, "%")) : null,
+        shows("airtime") ? botAirtime(network) : null,
+        shows("battery") ? row("Battery", batteryValue(network)) : null);
       card.setAttribute("role", "button");
       card.addEventListener("click", () => openMesh(network.id));
       return card;
@@ -254,6 +257,8 @@
     if (list.length === 1) columns.push(beside(list[0]));
     return [el("div", "cols", columns), note(list)];
   }
+
+  const shows = (part) => !store.show || store.show.overview.includes(part);
 
   /** The whole display for one mesh, from its first page. */
   function openMesh(id) {
@@ -295,7 +300,7 @@
       return el("div", "note", el("b", "warn", "WARNING "), `${open[0].label}: `, said(open[0].text || open[0].kind), more);
     }
     const [latest] = store.messages || [];
-    if (latest) {
+    if (latest && shows("message")) {
       const line = el("button", "note ticker", el("b", "", `${timeOfMessage(latest)} `), said(latest.channelName), ", ", said(latest.name), ": ", said(latest.text));
       line.addEventListener("click", () => openMesh(latest.mesh));
       return line;
@@ -332,6 +337,58 @@
         : el("section", "", names.length > 1 ? el("div", "range channels", choose("", "ALL"), names.map((name) => choose(name, said(name)))) : el("div", "k", said(names[0])),
           el("div", "list chat", shown.map(bubble))));
   }
+
+  /* The page MESSAGES: the newest one large, to be read from across the room. It stays new until somebody taps. */
+
+  const channelsOn = () => store.channels || [];
+
+  /** The channel of the page, or nothing for all of them. */
+  const boardChannel = () => channelsOn().find((c) => store.show && c.id === store.show.channel);
+
+  /** No page when its channel is off. Texts of another channel must not take the place of the family. */
+  const hasBoard = () => channelsOn().length > 0 && Boolean(boardChannel() || !(store.show && store.show.channel));
+
+  function board() {
+    const one = boardChannel();
+    return (store.messages || []).filter((m) => !one || (m.channel === one.id && m.mesh === one.mesh));
+  }
+
+  const unreadHere = () => board().filter((m) => unread.has(m.id)).length;
+
+  /** What arrived since the last look. After a start, or when a channel was just switched on, its old messages do not count as new. */
+  function lookForNew() {
+    const messages = store.messages || [];
+    const ids = new Set(messages.map((m) => m.id));
+    for (const m of messages) if (!before.ids.has(m.id) && before.channels.has(m.channel)) unread.add(m.id);
+    for (const id of unread) if (!ids.has(id)) unread.delete(id);
+    before = { ids, channels: new Set(channelsOn().map((c) => c.id)) };
+  }
+
+  function messagesPage() {
+    const one = boardChannel();
+    const all = board();
+    const fresh = unreadHere();
+    const [latest, ...earlier] = all;
+    const from = (m) => (one || channelsOn().length < 2 ? said(m.name) : [said(m.name), ", ", said(m.channelName)]);
+    const title = head(one ? said(one.name) : channelsOn().length === 1 ? said(channelsOn()[0].name) : "Messages", fresh ? el("span", "state new", `${fresh} NEW`) : null);
+    if (!latest) return [title, el("p", "hint", "No messages in the last 24 hours.")];
+    const length = [...latest.text].length;
+    const large = el("div", `latest${unread.has(latest.id) ? " new" : ""}`,
+      el("div", "from", el("b", "", from(latest)), el("span", "", when(latest))),
+      el("div", `words ${length <= 60 ? "short" : length <= 130 ? "middle" : "long"}`, said(latest.text)));
+    return [title, large, earlier.length ? el("div", "list", earlier.slice(0, 20).map((m) => el("div", `item said${unread.has(m.id) ? " new" : ""}`, el("small", "", when(m)), el("b", "", from(m)), said(m.text)))) : null,
+      fresh ? key("READ", () => { all.forEach((m) => unread.delete(m.id)); draw(); }, "word main read") : null];
+  }
+
+  /** The time, with the day when it was not today. */
+  function when(m) {
+    if (!store.clock || !store.clock.synced) return "--:--";
+    const day = (ms) => new Date(ms).toLocaleDateString("en-GB", inZone());
+    return `${day(m.at * 1000) === day(Date.now()) ? "" : "yesterday "}${timeOfMessage(m)}`;
+  }
+
+  /** The page that the display goes back to by itself. */
+  const firstPage = () => (store.show && store.show.first === "messages" && hasBoard() ? "messages" : "overview");
 
   function detail(network) {
     const since = network.link && network.link.connected && !isStale(network) ? Date.parse(network.link.since) : NaN;
@@ -540,6 +597,7 @@
   async function runJob(action, extra, view) {
     settings.view = view;
     const answer = await ask(action, extra);
+    if (answer.ok && action === "ticker-set") store = await loadNetworks(); // the page MESSAGES comes or goes with a channel
     if (answer.ok && action !== "restart") await reloadInfo();
     draw();
   }
@@ -655,27 +713,64 @@
     };
     const pair = key("OpenClaw", () => { if (!s.waiting) { if (bound) { Object.assign(s, { view: "bound", message: "" }); draw(); } else startBind(); } }, "wide");
     pair.append(el("small", "", bound ? `bound to ${bound.name}` : "not bound, tap to bind"));
-    const direct = Object.keys(info.ticker);
-    const shown = direct.flatMap((mesh) => info.ticker[mesh] || []).filter((c) => c.on).length;
-    const texts = direct.length === 0 ? null : wideKey(s, "Messages on the display", shown === 0 ? "off" : `${shown} channel${shown === 1 ? "" : "s"}`,
-      () => { Object.assign(s, { view: "ticker", message: "" }); reloadInfo(); });
-    return [head("Mesh setup", back("menu")), message, el("div", "list", pair, Object.keys(MESHES).map(line), texts,
+    return [head("Mesh setup", back("menu")), message, el("div", "list", pair, Object.keys(MESHES).map(line),
       el("p", "text", "One node per mesh. Read a mesh through OpenClaw when one of its plugins uses the node. Use the network or a USB cable when nothing else does."))];
+  }
+
+  /* What to show: the first page, the parts of the overview, and the channels. */
+
+  const PARTS = [["day", "Heard in 24 hours, large"], ["hour", "Heard in 1 hour"], ["noise", "Noise"], ["channel", "Channel busy"], ["airtime", "Airtime"], ["battery", "Battery"], ["message", "Latest message"]];
+
+  async function setShow(change) {
+    const answer = await ask("show-set", change);
+    if (answer.left) return;
+    if (answer.ok) store.show = settings.info.show = answer.show;
+    draw();
+  }
+
+  function showScreen(s, back, message) {
+    const on = Object.entries(s.info.ticker).flatMap(([mesh, list]) => (list || []).filter((c) => c.on).map((c) => ({ ...c, mesh })));
+    const plan = s.info.show;
+    const go = (view) => () => { Object.assign(s, { view, message: "" }); reloadInfo(); };
+    const first = (id, label) => key(label, () => { if (!s.waiting) setShow({ first: id }); }, `word${plan.first === id ? " main" : ""}`);
+    const large = on.find((c) => c.id === plan.channel);
+    return [head("What to show", back("menu")), s.message ? message : null, el("div", "list gap",
+      el("div", "levels first", el("span", "", "First page"), first("numbers", "NUMBERS"), first("messages", "MESSAGES")),
+      wideKey(s, "Numbers on the overview", `${plan.overview.length} of ${PARTS.length}`, go("overview")),
+      wideKey(s, "Channels", on.length === 0 ? "no messages" : `${on.length} on`, go("ticker")),
+      on.length > 1 || plan.channel ? wideKey(s, "Channel on the page MESSAGES", large ? said(large.name) : plan.channel ? "is off" : "all", go("board")) : null,
+      el("p", "text", plan.first === "messages" && (plan.channel ? !large : on.length === 0) ? "The page MESSAGES appears as soon as its channel is on. Until then the display shows the numbers."
+        : "After two minutes without a touch, the display goes back to the first page. MESSAGES shows the newest message large, for example as a notice board for the family."))];
+  }
+
+  function overviewScreen(s, back, message) {
+    const shown = s.info.show.overview;
+    return [head("Numbers on the overview", back("show")), s.message ? message : null, el("div", "list gap ticks",
+      PARTS.map(([id, label]) => switchKey(s, label, shown.includes(id), () => setShow({ part: id, on: !shown.includes(id) }))))];
+  }
+
+  function boardScreen(s, back, message) {
+    const choose = (id, label, detail) => wideKey(s, label, detail, async () => { await setShow({ channel: id }); if (settings === s && !s.message) { s.view = "show"; draw(); } }, s.info.show.channel === id ? "main" : "");
+    return [head("Channel on the page MESSAGES", back("show")), s.message ? message : null, el("div", "list gap", choose("", "All channels", "that are switched on"),
+      Object.entries(s.info.ticker).flatMap(([mesh, list]) => (list || []).filter((c) => c.on).map((c) => choose(c.id, said(c.name), MESHES[mesh]))))];
   }
 
   /** One switch per channel, all off at first, because everybody in the room can read the display. */
   function tickerScreen(s, back, message) {
     const set = (mesh, channel) => {
       const change = { mesh, channel: channel.id, on: !channel.on };
-      const first = mesh === "meshcore" && !s.info.ticker.meshcore.some((c) => c.on);
+      const first = mesh === "meshcore" && s.info.sources.meshcore.mode !== "gateway" && !s.info.ticker.meshcore.some((c) => c.on);
       if (first) confirmFirst("A MeshCore node hands out each message only once. The station then takes them all, and an app that you connect later no longer gets them, direct messages too. Switch it on?", "ticker-set", change, "ticker")();
       else runJob("ticker-set", change, "ticker");
     };
-    return [head("Messages on the display", back("mesh")), message, el("div", "list", Object.entries(s.info.ticker).map(([mesh, channels]) => [
+    const none = (mesh) => (s.info.sources[mesh].mode === "gateway"
+      ? ["OpenClaw sends no channel yet. Your agent can allow one, public or private. Ask: ", el("b", "", `“Show the messages of a ${MESHES[mesh]} channel on my mesh station.”`)]
+      : "The node has not told its channels yet. If this stays so, run install.sh once more.");
+    return [head("Channels", back("show")), message, el("div", "list", Object.entries(s.info.ticker).map(([mesh, channels]) => [
       el("div", "k", MESHES[mesh]),
-      channels && channels.length > 0 ? channels.map((c) => switchKey(s, c.public ? c.name : `${c.name} (own key)`, c.on, () => set(mesh, c)))
-        : el("p", "text", "The node has not told its channels yet. If this stays so, run install.sh once more."),
-    ]), el("p", "text", "Everybody in the room can read the display. The newest message is at the bottom of the overview, and a tap shows the last 20. Direct messages are never shown. Nothing is stored on the card."))];
+      channels && channels.length > 0 ? channels.map((c) => switchKey(s, [said(c.name), c.public ? "" : " (own key)"], c.on, () => set(mesh, c)))
+        : el("p", "text", none(mesh)),
+    ]), el("p", "text", "Everybody in the room can read the display. Direct messages are never shown. Nothing is stored on the card."))];
   }
 
   function sourceScreen(s, back, message) {
@@ -826,7 +921,7 @@
   /** A line with a switch at its end. The whole line reacts, because the switch alone is small for a finger. */
   function switchKey(s, title, on, action) {
     const button = wideKey(s, title, "", action);
-    button.replaceChildren(title, el("span", "switch"));
+    button.replaceChildren(el("span", "", title), el("span", "switch"));
     button.setAttribute("role", "switch");
     button.setAttribute("aria-checked", String(on));
     return button;
@@ -1142,8 +1237,10 @@
       "A node serves one connection at a time. Close the app on your phone, or both push each other off.",
       "Meshtastic with the colour screen, for example on a T-Deck, refuses the network. USB works, but the screen and the station share the messages, so some are missing on the screen."]],
     ["Messages on the display", [
-      "Settings, Mesh setup, Messages on the display. One switch per channel. This works for nodes that the station reads over the network or USB.",
-      "Messages are gone after a restart. Direct messages are never shown, and the station never answers."]],
+      "Settings, What to show, Channels. One switch per channel, public or private. All are off at first.",
+      "Through OpenClaw, a channel is in the list only after you allowed it there. Ask your agent: Show the messages of a channel on my mesh station. A new message takes about a minute.",
+      "As a notice board for the family: make a private channel on your nodes, switch it on here, and choose MESSAGES as the first page. What you send on that channel appears large, and stays marked as new until somebody taps READ.",
+      "The display keeps messages for a day and stores nothing on the card. Direct messages are never shown, and the station never answers."]],
     ["No history or warnings", [
       "Over the network or USB: the history starts with the first full hour. Warnings need OpenClaw.",
       "Through OpenClaw: ask your agent to turn on the station history and to set up radio warnings."]],
@@ -1245,6 +1342,9 @@
     if (s.view === "text") return [head(s.title, back("info")), el("div", "list", el("pre", "licence", s.text))];
     if (s.view === "guide") return guideScreen(s, message);
     if (s.view === "mesh") return meshScreen(s, back, message);
+    if (s.view === "show") return showScreen(s, back, message);
+    if (s.view === "overview") return overviewScreen(s, back, message);
+    if (s.view === "board") return boardScreen(s, back, message);
     if (s.view === "ticker") return tickerScreen(s, back, message);
     if (s.view === "source") return sourceScreen(s, back, message);
     if (s.view === "flash") return flashScreen(s, back, message);
@@ -1298,18 +1398,18 @@
     };
     const names = { ...JOBS, flash: "Flash nodes" };
     const jobLine = job ? `${names[job.name] || job.name}: ${job.message}` : "";
-    return [head("Settings", el("div", "buttons", info.flash ? key("HELP", () => openInfo("help"), "small") : null, key("LOCK", () => { leaveSettings(); draw(); }, "small"))),
-      el("div", "menu",
+    return [head("Settings", el("div", "buttons", key("HELP", () => openInfo("help"), "small"), key("LOCK", () => { leaveSettings(); draw(); }, "small"))),
+      el("div", info.flash ? "menu many" : "menu",
         choice("Setup assistant", "step by step", () => { Object.assign(s, { view: "guide", guide: "welcome", message: "" }); draw(); }),
         choice("Mesh setup", "OpenClaw, node address", () => { Object.assign(s, { view: "mesh", message: "" }); draw(); }),
+        choice("What to show", "numbers, messages", () => { Object.assign(s, { view: "show", message: "" }); draw(); }),
         choice("WiFi", info.wifi || "not connected", openWifi),
         choice("System update", store.updates && store.updates.system > 0 ? `${store.updates.system} waiting` : info.autoUpdates.system ? "every week" : "when you tap", () => { Object.assign(s, { view: "system", message: "" }); draw(); }),
         choice("Station update", store.updates && store.updates.station && store.updates.station !== info.panel ? `new: ${number(store.updates.station)}` : `now ${number(info.panel)}`, openVersion),
         choice("Security check", "look for weak settings", openSecurity),
         choice("Time", `${store.clock.synced ? timeOfDay() : "not set yet"}, ${cityName(store.clock.zone)}`, () => { Object.assign(s, { view: "time", message: "" }); draw(); }),
         choice("Display, restart", "brightness, turn", () => { Object.assign(s, { view: "display", message: "" }); draw(); }),
-        info.flash ? choice("Flash nodes", "backup, firmware, restore", () => { Object.assign(s, { view: "flash", message: "" }); draw(); }) : null,
-        info.flash ? null : choice("Help and about", "what it means, licences", () => openInfo("help"))),
+        info.flash ? choice("Flash nodes", "backup, firmware, restore", () => { Object.assign(s, { view: "flash", message: "" }); draw(); }) : null),
       el("div", "facts", el("div", "", "Address ", el("b", "", (info.address || [])[0] || "–")), el("div", "", "Free ", el("b", "", `${info.freeGb ?? "–"} GB`)), power()),
       el("p", `message${job && !job.busy && !job.ok ? " warn" : ""}`, s.waiting ? "Working…" : s.message || jobLine)];
   }
@@ -1339,6 +1439,10 @@
 
   function screens() {
     const list = [{ id: "overview", label: "OVERVIEW", render: overview }];
+    if (hasBoard()) {
+      const count = unreadHere();
+      list.push({ id: "messages", label: count ? `MESSAGES ${count}` : "MESSAGES", render: messagesPage });
+    }
     for (const network of networks()) {
       list.push({ id: network.id, label: network.label.toUpperCase(), render: () => detail(network) });
     }
@@ -1355,7 +1459,7 @@
 
   function draw() {
     const list = screens();
-    if (!list.some((s) => s.id === current)) current = "overview";
+    if (!list.some((s) => s.id === current)) current = firstPage();
     const screen = list.find((s) => s.id === current);
     const scroll = document.querySelector(".list");
     // A chat stays at its newest message, unless you have scrolled up.
@@ -1411,10 +1515,11 @@
 
   async function refresh() {
     store = await loadNetworks();
+    lookForNew();
     fit();
     if (Date.now() - lastTouch > HOME_AFTER_MS && current !== "addon" && !flashAlive() && !jobAlive()) {
       if (current === "settings") leaveSettings();
-      current = "overview";
+      current = firstPage();
     }
     closeBind();
     drawBar();
@@ -1477,7 +1582,7 @@
   addEventListener("contextmenu", (event) => event.preventDefault());
   addEventListener("resize", fit);
   fit();
-  refresh().then(() => { if (store.splash) splash(); });
+  refresh().then(() => { current = firstPage(); draw(); if (store.splash) splash(); });
   setInterval(refresh, 10_000);
   setInterval(() => { if (store.settings) { refreshFlash(); refreshJob(); } }, 2000);
 })();
