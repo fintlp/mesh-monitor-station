@@ -1,9 +1,14 @@
+import hashlib
 import importlib.util
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
+
+if not hasattr(hashlib, "scrypt"):
+    # The Python of macOS has no scrypt. Only the station uses it, for its PIN, and the station runs on Linux.
+    hashlib.scrypt = lambda password, *, salt, n, r, p: hashlib.pbkdf2_hmac("sha256", password, salt, 1, 64)
 
 
 def load(path, name):
