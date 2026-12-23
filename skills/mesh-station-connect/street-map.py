@@ -122,7 +122,7 @@ def folder(raw):
         columns.append(column)
     steps, runs, sizes, places = columns
     tile, found = 0, []
-    for step, run, size, spot in zip(steps, runs, sizes, places, strict=True):
+    for step, run, size, spot in zip(steps, runs, sizes, places):
         tile += step
         found.append((tile, run, size, spot - 1 if spot else found[-1][3] + found[-1][2]))  # 0: right after the one before
     return found
@@ -196,7 +196,7 @@ def features(raw):
         for one in found:
             parts = dict(fields(one))
             tags = varints(parts.get(2, b""))
-            yield name, {names[k]: values[v] for k, v in zip(tags[::2], tags[1::2], strict=True)}, parts.get(3), parts.get(4, b""), extent
+            yield name, {names[k]: values[v] for k, v in zip(tags[::2], tags[1::2])}, parts.get(3), parts.get(4, b""), extent
 
 
 def paths(shape):
@@ -265,7 +265,7 @@ def level(tiles, lat, lon, zoom, reach, off, most):
     with ThreadPoolExecutor(6) as many:
         raw = list(many.map(tiles.tile, spots))
     found, names = {key: [] for key in LINES}, {}
-    for (tx, ty), tile in zip(wanted, raw, strict=True):
+    for (tx, ty), tile in zip(wanted, raw):
         for layer, tags, kind, shape, extent in features(tile):
             key = what(layer, tags, kind)
             if not key:
