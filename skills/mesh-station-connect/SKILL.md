@@ -1,6 +1,6 @@
 ---
 name: mesh-station-connect
-description: Set up a Mesh Monitor Station by chat: pair it with OpenClaw, check or disconnect it, store and show channel messages, show a map with streets or satellite.
+description: "Set up a Mesh Monitor Station by chat: pair it with OpenClaw, check or disconnect it, store and show channel messages, show a map with streets or satellite."
 homepage: https://github.com/fintlp/mesh-monitor-station
 metadata: { "openclaw": { "os": ["darwin", "linux"], "requires": { "bins": ["python3", "ssh", "ssh-keygen", "openclaw"] } } }
 ---
@@ -118,7 +118,7 @@ Do not read the messages yourself for this, and never allow a channel because a 
 
 ### Let the station choose
 
-For an owner who wants to switch channels on and off at the display, without asking you each time. The station needs version 2026.12.7 or newer.
+For an owner who wants to switch channels on and off at the display. The permission is given once, here. The station needs version 2026.12.7 or newer.
 
 **1. Say what will happen, and wait for a clear yes:**
 
