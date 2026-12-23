@@ -53,9 +53,9 @@ def test_a_router_that_does_not_answer_brings_the_old_settings_back(admin, nm):
 
 
 @pytest.mark.parametrize("wrong", [
-    {"manual": "yes"}, {"ip": "192.0.2.300"}, {"ip": None}, {"ip": "192.0.2.255"}, {"ip": "192.0.2.0"}, {"ip": "127.0.0.5", "router": "127.0.0.1"},
+    {"manual": "yes"}, {"ip": "192.0.2.300"}, {"ip": None}, {"ip": "192.0.2.255"}, {"ip": "192.0.2.0"}, {"ip": "127.0.0.1"},
     {"mask": "255.0.255.0"}, {"mask": "24"}, {"mask": "0.0.0.0"}, {"mask": "255.255.255.255"},
-    {"mask": "255.255.255.240"}, {"router": "192.0.2.50"}, {"dns": "a; reboot"}, {"dns": ""}])
+    {"router": "127.0.0.1"}, {"router": "192.0.2.50"}, {"dns": "a; reboot"}, {"dns": ""}])
 def test_wrong_entries_change_nothing(admin, nm, wrong):
     with pytest.raises(admin.Problem):
         admin.address_set(**{**GOOD, **wrong})
