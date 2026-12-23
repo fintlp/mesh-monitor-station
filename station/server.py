@@ -209,7 +209,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 found = networks(self.json_file(data_file), self.json_file(data_file.with_name("direct.json")))
                 nodes = configured()
                 found = [n for n in found if n.get("id") not in nodes["off"]]
-                state = {"networks": tidy(found), "settings": settings, "version": version(), "turned": (ETC / "display-turned").exists(),
+                state = {"networks": tidy(found), "settings": settings, "pinSet": (ETC / "pin.json").exists(), "version": version(), "turned": (ETC / "display-turned").exists(),
                          "splash": not (ETC / "splash-off").exists(), "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(messages()), "health": HEALTH.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
             if path == "/flash.json":

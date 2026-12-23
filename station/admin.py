@@ -5,7 +5,7 @@ Runs as root on the display computer, started by server.py through one
 sudo rule. Every action needs the PIN, and this script checks it itself, so the
 web page and the server cannot do anything without it.
 
-  sudo mesh-station-admin set-pin     set or change the PIN (6 to 12 digits)
+  sudo mesh-station-admin set-pin     change the PIN (6 to 12 digits)
   sudo mesh-station-admin rollback    go back to the version before the last update
   sudo mesh-station-admin security-check    look for weak settings on this computer
   sudo mesh-station-admin ssh-keys-only     switch password login over SSH off
@@ -76,6 +76,9 @@ LOCKED_S = 5 * 60
 TAG = re.compile(r"v(20\d\d)\.(\d{1,2})\.(\d{1,4})")
 USB_NAME = re.compile(r"usb-[A-Za-z0-9_.:+-]{1,200}")
 FILE_NAME = re.compile(r"[a-z0-9][a-z0-9.-]{0,60}")
+# The installer and the system files. Their list is one of the signed files of the station, so the signature covers them, too.
+SETUP_LIST = "setup-files.txt"
+SETUP_NAME = re.compile(r"(system/)?[a-z0-9][a-z0-9.-]{0,60}")
 
 
 class Problem(Exception):
@@ -110,16 +113,34 @@ def pin_hash(pin, salt):
     return hashlib.scrypt(pin.encode(), salt=salt, n=2**14, r=8, p=1).hex()
 
 
-def set_pin():
-    pin = getpass.getpass("New PIN (6 to 12 digits): ")
-    if not re.fullmatch(r"[0-9]{6,12}", pin):
-        sys.exit("The PIN needs 6 to 12 digits.")
-    if getpass.getpass("Again: ") != pin:
-        sys.exit("The two entries differ.")
+def save_pin(pin):
+    if not isinstance(pin, str) or not re.fullmatch(r"[0-9]{6,12}", pin):
+        raise Problem("The PIN needs 6 to 12 digits")
     salt = os.urandom(16)
     save(ETC / "pin.json", json.dumps({"salt": salt.hex(), "hash": pin_hash(pin, salt)}))
     (STATE / "tries.json").unlink(missing_ok=True)
+
+
+def set_pin():
+    pin = getpass.getpass("New PIN (6 to 12 digits): ")
+    if getpass.getpass("Again: ") != pin:
+        sys.exit("The two entries differ.")
+    try:
+        save_pin(pin)
+    except Problem as error:
+        sys.exit(str(error))
     print("PIN saved.")
+
+
+def first_pin(pin):
+    """The only action without a PIN, and it works only as long as there is none. The page is not reachable from the network."""
+    STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with open(STATE / "pin.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if (ETC / "pin.json").exists():
+            raise Problem("There is a PIN already")
+        save_pin(pin)
+    return {"message": ""}
 
 
 def check_pin(pin):
@@ -139,7 +160,7 @@ def check_pin(pin):
         try:
             stored = json.loads((ETC / "pin.json").read_text())
         except FileNotFoundError:
-            raise Problem("No PIN set. Run: sudo mesh-station-admin set-pin") from None
+            raise Problem("No PIN yet. Choose one on the display.") from None
         # Count first, so that a killed check still counts.
         save(tries_file, json.dumps({"count": tries["count"] + 1, "at": time.time()}))
         good = isinstance(pin, str) and len(pin) <= 12 and hmac.compare_digest(
@@ -633,7 +654,7 @@ def summary(notes):
 def station_check():
     """Only looks. The signature is checked before the installation."""
     tag, _, notes = latest_release()
-    newer = version_key(tag) > version_key(installed())
+    newer = version_key(tag) > version_key(installed()) or (tag == installed() and setup_waits(tag))
     remember(station=tag if newer else None)
     return {"installed": installed(), "latest": tag, "newer": newer, "notes": notes}
 
@@ -669,11 +690,81 @@ def panel_answers():
     return False
 
 
-def panel_update():
+def nightly_update():
+    return panel_update(alone=True)
+
+
+def checksum(path):
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+def setup_waits(version):
+    """True when this version brings system files other than those in place, or when their installation was cut off."""
+    want = checksum(OPT / "releases" / version / SETUP_LIST)
+    return want not in ("", checksum(ETC / SETUP_LIST))
+
+
+def fetch(base, manifest, folder, names, start, share):
+    """Downloads every file of a list and compares it with its checksum."""
+    lines = manifest.decode().splitlines()
+    for i, line in enumerate(lines):
+        step(f"Downloading file {i + 1} of {len(lines)}", start + share * i // len(lines))
+        want, _, name = line.partition(" ")
+        if not names.fullmatch(name):
+            raise Problem("The file list is not valid")
+        data = download(f"{base}/{name}")
+        if hashlib.sha256(data).hexdigest() != want:
+            raise Problem(f"Checksum differs: {name}")
+        (folder / name).parent.mkdir(exist_ok=True)
+        (folder / name).write_bytes(data)
+        os.chmod(folder / name, 0o644)
+
+
+def fetch_setup(base, tag, listed):
+    """The installer of this version in a folder of its own, as install.sh expects it."""
+    new, final = OPT / "setup" / f".{tag}", OPT / "setup" / tag
+    shutil.rmtree(new, ignore_errors=True)
+    new.mkdir(parents=True)
+    try:
+        fetch(base, listed, new, SETUP_NAME, 40, 30)
+        (new / "VERSION").write_text(tag[1:] + "\n")
+        (new / "station").symlink_to(OPT / "releases" / tag)
+        shutil.rmtree(final, ignore_errors=True)
+        new.rename(final)
+    except BaseException:
+        shutil.rmtree(new, ignore_errors=True)
+        raise
+
+
+def run_setup(version):
+    """Runs the installer of a version that is already checked. Its lines with == are the steps on the display."""
+    last = ""
+    process = subprocess.Popen(["bash", str(OPT / "setup" / version / "install.sh"), "--update"],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    limit = threading.Timer(2 * 60 * 60, process.kill)
+    limit.start()
+    try:
+        with process.stdout as lines:
+            for line in lines:
+                print(line, end="")  # the system log
+                last = line.strip() or last
+                if line.startswith("== "):
+                    step(line[3:].strip())
+        if process.wait() != 0:
+            raise Problem(f"The installer stopped: {last}"[:160])
+    finally:
+        limit.cancel()
+
+
+def panel_update(alone=False):
+    """alone: in the night, when nobody watches. Then a version that changes system files waits for a tap."""
     step("Looking for the latest version", 0)
     tag, base, _ = latest_release()
     before = installed()
-    if version_key(tag) <= version_key(before):
+    if version_key(tag) <= version_key(before) and not (tag == before and setup_waits(tag)):
         return f"The station is up to date ({before})"
     try:
         manifest = download(f"{base}/MANIFEST")
@@ -684,24 +775,23 @@ def panel_update():
         raise
     step("Checking the signature", 5)
     check_signature(tag, manifest, signature)
+    listed = re.search(rf"^(\S+) {re.escape(SETUP_LIST)}$", manifest.decode(), re.M)
+    setup = bool(listed) and listed[1] != checksum(ETC / SETUP_LIST)
+    if setup and alone:
+        remember(station=tag)
+        return f"{tag} also changes system files. Start it on the display."
     new = OPT / "releases" / f".{tag}"
     shutil.rmtree(new, ignore_errors=True)
     new.mkdir(parents=True)
     try:
-        lines = manifest.decode().splitlines()
-        for i, line in enumerate(lines):
-            step(f"Downloading file {i + 1} of {len(lines)}", 10 + 60 * i // len(lines))
-            want, name = line.split()
-            if not FILE_NAME.fullmatch(name):
-                raise Problem("The file list is not valid")
-            data = download(f"{base}/{name}")
-            if hashlib.sha256(data).hexdigest() != want:
-                raise Problem(f"Checksum differs: {name}")
-            (new / name).write_bytes(data)
-            os.chmod(new / name, 0o644)
+        fetch(base, manifest, new, FILE_NAME, 10, 30 if setup else 60)
+        (new / "MANIFEST").write_bytes(manifest)  # for the installer and the security check
+        os.chmod(new / "MANIFEST", 0o644)
         for path in {new / "server.py", new / "admin.py", *new.glob("*.py")}:
             compile(path.read_bytes(), path.name, "exec")
         os.chmod(new, 0o755)  # noqa: S103, the station user must read it
+        if setup:
+            fetch_setup(base.removesuffix(f"/{SOURCE[1]}"), tag, (new / SETUP_LIST).read_bytes())
         final = OPT / "releases" / tag
         shutil.rmtree(final, ignore_errors=True)
         new.rename(final)
@@ -710,22 +800,42 @@ def panel_update():
         raise
     activate(tag, before)
     remember(station=None)
-    for old in (OPT / "releases").iterdir():
+    for old in [*(OPT / "releases").iterdir(), *(OPT / "setup").glob("*")]:
         if old.name not in (tag, before):
             shutil.rmtree(old, ignore_errors=True)
     return f"Station updated to {tag}"
 
 
+def put_in_place(version):
+    """With the system files of that version, if they are others than now and its installer is here."""
+    if setup_waits(version) and (OPT / "setup" / version / "install.sh").is_file():
+        run_setup(version)
+    else:
+        switch_to(version)
+        run("systemctl", "restart", *DIRECT_SERVICES, *SERVICES)
+
+
 def activate(version, before):
     step(f"Starting {version}", 75)
-    switch_to(version)
-    save(OPT / "previous", before, 0o644)
-    run("systemctl", "restart", *DIRECT_SERVICES, *SERVICES)
-    step(f"Checking that {version} runs", 90)
-    if not panel_answers():
-        switch_to(before)
-        run("systemctl", "restart", *DIRECT_SERVICES, *SERVICES)
-        raise Problem(f"{version} did not start. {before} is running again.")
+    reason = f"{version} did not start"
+    try:
+        put_in_place(version)
+        step(f"Checking that {version} runs", 90)
+        works = panel_answers()
+    except Problem as error:
+        works, reason = False, str(error)
+    if not works and before == version:  # only the system files were missing, so there is nothing to go back to
+        raise Problem(reason)
+    if not works:
+        try:
+            put_in_place(before)
+        except Problem as error:  # its program still runs, also with the newer system files
+            print(error, file=sys.stderr)
+            switch_to(before)
+            run("systemctl", "restart", *DIRECT_SERVICES, *SERVICES)
+        raise Problem(f"{reason}. {before} is running again.")
+    if before != version:
+        save(OPT / "previous", before, 0o644)
 
 
 def rollback():
@@ -845,7 +955,7 @@ def system_check():
 def weekly():
     """Both parts run, also when one of them fails."""
     auto = auto_updates()
-    parts = [("System", system_update if auto["system"] else system_check), ("Station", panel_update if auto["station"] else station_check)]
+    parts = [("System", system_update if auto["system"] else system_check), ("Station", nightly_update if auto["station"] else station_check)]
     failed = []
     for name, part in parts:
         try:
@@ -1111,6 +1221,8 @@ def request(raw):
         action = ask.get("action")
     except (ValueError, AttributeError):
         raise Problem("Bad request") from None
+    if action == "pin-first":
+        return first_pin(ask.get("pin"))
     check_pin(ask.get("pin"))
     if action == "info":
         return info()

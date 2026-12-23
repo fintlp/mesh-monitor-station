@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026.12.6
+
+- Set up a new station without SSH and without a command line: write Raspberry Pi OS Lite to a card, copy the file `vendor-data` onto it, switch on. The display shows the installation, and it goes on after a power cut.
+- You choose the PIN of the settings on the display. The installer no longer asks for it.
+- A station update can also bring new system files and libraries, so later releases do not need `install.sh` by hand any more. In the night, such a version waits for your tap. **Earlier version** puts the old system files back, too. A station with 2026.12.5 or older has to tap **Station update** twice this one time: first for the program, then for the system files.
+- Fixed: after a station update, the security check could not compare the files of the station.
+
 ## 2026.12.5
 
 - Connect the station to OpenClaw by chat: you take a photo of the page with the code, send it to your agent, for example by WhatsApp, and the agent does the rest. It uses the new skill `mesh-station-connect`. The page says when a mesh is switched off on the display, and it closes by itself when the first numbers are here.

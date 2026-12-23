@@ -57,7 +57,7 @@ The station only shows: numbers come in, and nothing goes on air. [docs/ARCHITEC
 - Raspberry Pi 3B or newer with a display. The layout is made for the official 7 inch touch display (800 x 480) and scales to others, also upright.
 - Raspberry Pi OS Lite, 64-bit, based on Debian 13 (Trixie) or newer.
 - A power supply that is strong enough. A Raspberry Pi 3B with display needs 5.1 V and 2.5 A. Nodes on USB need more, or a USB hub with its own supply. The display warns with LOW POWER.
-- SSH access for yourself. Use a key, not a password, see [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md#your-own-login).
+- Optional: SSH access for yourself. Use a key, not a password, see [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md#your-own-login).
 
 ## Cases
 
@@ -77,19 +77,31 @@ These are rendered pictures with example values, not photos. The white case is m
 
 ## Install
 
-On the Raspberry Pi, in a copy of this repository:
+You need no SSH and no command line, only a memory card of 16 GB or more and the internet.
+
+1. Open [Raspberry Pi Imager](https://www.raspberrypi.com/software/), version 2 or newer. Choose your Raspberry Pi and **Raspberry Pi OS Lite (64-bit)**. Set a user name, a password and your WiFi, then write the card.
+2. Download the file [`vendor-data`](https://github.com/fintlp/mesh-monitor-station/releases/latest/download/vendor-data) and copy it to the drive **bootfs** of the card. If the drive is gone, take the card out and put it in again. The name must stay `vendor-data`, without an ending such as `.txt`.
+3. Put the card into the Raspberry Pi and switch it on. The display shows what happens. It downloads the station, checks its signature, and installs it together with the browser, fonts and libraries. That takes 10 to 30 minutes. Leave the power on. If it is cut off anyway, the installation goes on after the next start.
+
+If the display says that there is no internet, the WiFi name or the password is wrong. Write the card again, or plug in a network cable.
+
+Then tap **SET UP** on the display and choose a PIN for the settings (6 to 12 digits). Do that soon, because until then anybody in front of the display could choose it. If the picture is upside down, the first page of the assistant turns it, and touch follows.
+
+![A new station asks for a PIN of your choice](docs/images/pin.png)
+
+The assistant checks the network, asks how to read each node, pairs with OpenClaw by a message to your agent, for example on WhatsApp, and shows whether the numbers arrive. You can start it again under the cog wheel. For OpenClaw, follow [docs/OPENCLAW.md](docs/OPENCLAW.md).
+
+![The setup assistant](docs/images/setup.png)
+
+### On a system that is already running
+
+With SSH, in a copy of this repository:
 
 ```sh
 sudo bash install.sh
 ```
 
-It downloads the browser, fonts for all common scripts and the Python libraries, so the first run takes a while. It asks you for the PIN of the settings screen (6 to 12 digits) and starts the display. Run it again after a release that says so; your settings stay.
-
-If the picture is upside down, run `sudo mesh-station-admin turn-display`. Touch follows the picture.
-
-Then tap **SET UP** on the display. The assistant asks for the PIN, checks the network, asks how to read each node, pairs with OpenClaw by a message to your agent, for example on WhatsApp, and shows whether the numbers arrive. You can start it again under the cog wheel. For OpenClaw, follow [docs/OPENCLAW.md](docs/OPENCLAW.md).
-
-![The setup assistant](docs/images/setup.png)
+The PIN is chosen on the display here, too. You can run it again at any time, your settings stay.
 
 ## Nodes on USB: backup and firmware
 
@@ -97,7 +109,7 @@ Optional, for spare and test nodes: with `sudo bash install.sh --flash` the stat
 
 ## Updates
 
-- **Station update** shows the installed and the latest version and what is new. It gets the published release of this repository, checks its signature and files, and goes back by itself if the new version does not start. **Earlier version** undoes it.
+- **Station update** shows the installed and the latest version and what is new. It gets the published release of this repository, checks its signature and files, and goes back by itself if the new version does not start. If a version also needs new system files, the update runs its installer, which takes a few minutes longer. **Earlier version** undoes it.
 - **System update** installs all waiting updates of the operating system. Debian's security updates install themselves every day.
 - **Every week**, in the night to Sunday, the station looks for both kinds of updates. Each kind has a switch **Install automatically**. When it is on, the station installs what it finds, with a restart if the system needs one. When it is off, a note at the top of the display tells you. At first it is on for system updates and off for station updates.
 - On a node, nothing is ever installed by itself.

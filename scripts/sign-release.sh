@@ -1,5 +1,5 @@
 #!/bin/bash
-# Signs the files of a station update and adds the signature to the draft release.
+# Signs the files of a station update. Adds the signature and the file for a new card to the draft release.
 # Usage: bash scripts/sign-release.sh        (key: ~/.ssh/mesh-station-release, or set RELEASE_KEY)
 set -euo pipefail
 
@@ -21,10 +21,10 @@ fi
 FOLDER="$(mktemp -d)"
 trap 'rm -rf "$FOLDER"' EXIT
 python3 scripts/make-manifest.py
-git diff --exit-code -- station/MANIFEST
+git diff --exit-code -- station/MANIFEST station/setup-files.txt
 { echo "$TAG"; cat station/MANIFEST; } > "$FOLDER/message"
 ssh-keygen -Y sign -f "$KEY" -n mesh-monitor-station "$FOLDER/message"
 ssh-keygen -Y verify -f station/release-signers -I release -n mesh-monitor-station -s "$FOLDER/message.sig" < "$FOLDER/message"
 mv "$FOLDER/message.sig" "$FOLDER/MANIFEST.sig"
-gh release upload "$TAG" "$FOLDER/MANIFEST.sig" --repo "$REPO" --clobber
+gh release upload "$TAG" "$FOLDER/MANIFEST.sig" card/vendor-data --repo "$REPO" --clobber
 echo "Signed $TAG. Check the draft on GitHub, then publish it."

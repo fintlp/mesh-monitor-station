@@ -31,7 +31,8 @@ Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serv
 | `station/admin.py` | Raspberry Pi, root | settings, pairing, updates, restart |
 | `station/audit.py` | Raspberry Pi, root | the security check |
 | `station/flash.py` | Raspberry Pi, optional | works on a node on USB, with `esptool` as a separate program |
-| `install.sh`, `system/` | Raspberry Pi, once | packages, users, services, firewall, SSH rules, quiet start |
+| `card/vendor-data` | memory card, first start only | downloads the latest release, checks its signature and runs `install.sh`. cloud-init of Raspberry Pi OS starts it. It removes itself |
+| `install.sh`, `system/` | Raspberry Pi, at first and when an update changes them | packages, users, services, firewall, SSH rules, quiet start |
 
 ## Borders of trust
 
@@ -48,6 +49,7 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 | Place | What | Stays after a restart |
 | --- | --- | --- |
 | `/opt/mesh-station/releases/`, `current` | the program, one folder per version, owned by root | yes |
+| `/opt/mesh-station/setup/` | the installer and the system files of the same versions, for the way back | yes |
 | `/opt/mesh-station/venv` | the Python libraries | yes |
 | `/etc/mesh-station` | the settings, the hash of the PIN, the key of the gateway | yes |
 | `/var/lib/mesh-station` | the latest numbers, and an hourly history of 90 days for nodes read directly. No messages. The latest station names are in the file with the current numbers | yes |
