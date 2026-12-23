@@ -725,6 +725,7 @@
     const answer = await ask("show-set", change);
     if (answer.left) return;
     if (answer.ok) store.show = settings.info.show = answer.show;
+    if (answer.ok && "map" in change) store = await loadNetworks(); // the page MAP comes or goes
     draw();
   }
 
@@ -737,6 +738,7 @@
     return [head("What to show", back("menu")), s.message ? message : null, el("div", "list gap",
       el("div", "levels first", el("span", "", "First page"), first("numbers", "NUMBERS"), first("messages", "MESSAGES")),
       wideKey(s, "Numbers on the overview", `${plan.overview.length} of ${PARTS.length}`, go("overview")),
+      wideKey(s, "Map", !plan.map ? "off" : store.mapSent ? "on" : "on, nothing sent", go("map")),
       wideKey(s, "Channels", on.length === 0 ? "no messages" : `${on.length} on`, go("ticker")),
       on.length > 1 || plan.channel ? wideKey(s, "Channel on the page MESSAGES", large ? said(large.name) : plan.channel ? "is off" : "all", go("board")) : null,
       el("p", "text", plan.first === "messages" && (plan.channel ? !large : on.length === 0) ? "The page MESSAGES appears as soon as its channel is on. Until then the display shows the numbers."
@@ -747,6 +749,14 @@
     const shown = s.info.show.overview;
     return [head("Numbers on the overview", back("show")), s.message ? message : null, el("div", "list gap ticks",
       PARTS.map(([id, label]) => switchKey(s, label, shown.includes(id), () => setShow({ part: id, on: !shown.includes(id) }))))];
+  }
+
+  /** Two switches must be on: the one of the owner at the gateway, and this one, because everybody in the room can read the display. */
+  function mapScreen(s, back, message) {
+    return [head("Map", back("show")), s.message ? message : null, el("div", "list gap",
+      switchKey(s, "Show the map", s.info.show.map === true, () => setShow({ map: s.info.show.map !== true })),
+      store.mapSent ? null : el("p", "text", "OpenClaw does not send the stations around you yet. Ask your agent: ", el("b", "", "“Show the map on my mesh station.”")),
+      el("p", "text", "Everybody in the room can then see the names of the stations that share a position, how far away they are and in which direction. Your own position is not sent to this station, and nothing is stored on the card."))];
   }
 
   function boardScreen(s, back, message) {
@@ -1241,6 +1251,10 @@
       "Through OpenClaw, a channel is in the list only after you allowed it there. Ask your agent: Show the messages of a channel on my mesh station. A new message takes about a minute.",
       "As a notice board for the family: make a private channel on your nodes, switch it on here, and choose MESSAGES as the first page. What you send on that channel appears large, and stays marked as new until somebody taps READ.",
       "The display keeps messages for a day and stores nothing on the card. Direct messages are never shown, and the station never answers."]],
+    ["The map", [
+      "It shows how far away stations are and in which direction. North is up, and the house is your radio. Turn it on in Settings, What to show, Map. It works through OpenClaw, and your agent must allow it: Show the map on my mesh station.",
+      "A number is a group of stations close together. Tap it to zoom in. If they are all at one place, you get a list.",
+      "Many stations send no position or a rough one. ± tells how rough. Such stations often seem to stand at the same place."]],
     ["No history or warnings", [
       "Over the network or USB: the history starts with the first full hour. Warnings need OpenClaw.",
       "Through OpenClaw: ask your agent to turn on the station history and to set up radio warnings."]],
@@ -1344,6 +1358,7 @@
     if (s.view === "mesh") return meshScreen(s, back, message);
     if (s.view === "show") return showScreen(s, back, message);
     if (s.view === "overview") return overviewScreen(s, back, message);
+    if (s.view === "map") return mapScreen(s, back, message);
     if (s.view === "board") return boardScreen(s, back, message);
     if (s.view === "ticker") return tickerScreen(s, back, message);
     if (s.view === "source") return sourceScreen(s, back, message);
@@ -1402,7 +1417,7 @@
       el("div", info.flash ? "menu many" : "menu",
         choice("Setup assistant", "step by step", () => { Object.assign(s, { view: "guide", guide: "welcome", message: "" }); draw(); }),
         choice("Mesh setup", "OpenClaw, node address", () => { Object.assign(s, { view: "mesh", message: "" }); draw(); }),
-        choice("What to show", "numbers, messages", () => { Object.assign(s, { view: "show", message: "" }); draw(); }),
+        choice("What to show", "numbers, messages, map", () => { Object.assign(s, { view: "show", message: "" }); draw(); }),
         choice("WiFi", info.wifi || "not connected", openWifi),
         choice("System update", store.updates && store.updates.system > 0 ? `${store.updates.system} waiting` : info.autoUpdates.system ? "every week" : "when you tap", () => { Object.assign(s, { view: "system", message: "" }); draw(); }),
         choice("Station update", store.updates && store.updates.station && store.updates.station !== info.panel ? `new: ${number(store.updates.station)}` : `now ${number(info.panel)}`, openVersion),
@@ -1437,6 +1452,10 @@
     return icon;
   }
 
+  /* The page MAP is in map.js. It exists only while the gateway sends positions. */
+  const map = window.stationMap({ el, key, said, duration, redraw: () => draw() });
+  const mapped = () => networks().filter((n) => n.map);
+
   function screens() {
     const list = [{ id: "overview", label: "OVERVIEW", render: overview }];
     if (hasBoard()) {
@@ -1446,6 +1465,7 @@
     for (const network of networks()) {
       list.push({ id: network.id, label: network.label.toUpperCase(), render: () => detail(network) });
     }
+    if (mapped().length > 0) list.push({ id: "map", label: "MAP", render: () => map.render(mapped()) });
     if (hasWarnings()) {
       const count = networks().reduce((sum, n) => sum + openWarnings(n).length, 0);
       list.push({ id: "warnings", label: count ? `WARNINGS ${count}` : "WARNINGS", alert: count > 0, render: warningsScreen });
@@ -1519,10 +1539,12 @@
     fit();
     if (Date.now() - lastTouch > HOME_AFTER_MS && current !== "addon" && !flashAlive() && !jobAlive()) {
       if (current === "settings") leaveSettings();
+      if (current === "map") map.reset();
       current = firstPage();
     }
     closeBind();
     drawBar();
+    if (current === "map" && map.busy()) return; // nor a finger on the map
     if (current !== "settings" || settings.guide === "check") draw(); // a redraw must not swallow a tap on the keyboard
   }
 

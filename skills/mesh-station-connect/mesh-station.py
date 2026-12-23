@@ -8,6 +8,7 @@
   python3 mesh-station.py channels list              which channels may show their messages on the station?
   python3 mesh-station.py channels allow meshtastic 1 --name Family
   python3 mesh-station.py channels remove meshtastic 1
+  python3 mesh-station.py map on                     also send the stations around you, map off ends it
   python3 mesh-station.py disconnect                 stop sending and forget the station
 
 STATION is the name or address of the station, mesh-station.local if you leave it out.
@@ -22,12 +23,15 @@ The only names it sends are the ones on your own warning list.
 Messages are the exception that you make yourself: "channels allow" sends the
 texts of one channel, with the names of the senders. Direct messages never leave,
 because the plugins do not write them to the file that this program reads.
+With "map on" it also sends the names of the stations that share a position, and
+how far away and in which direction they are. Never a coordinate, also not yours.
 """
 import argparse
 import errno
 import hashlib
 import hmac
 import json
+import math
 import os
 import plistlib
 import re
@@ -49,7 +53,7 @@ HOME = Path(os.environ.get("MESH_STATION_HOME", Path.home() / ".config" / "mesh-
 SERVICE = "mesh-station-push"
 STATION = "mesh-station.local"
 CODE = re.compile(r"[A-HJ-NP-Z2-9]{12}")
-STATE = Path.home() / ".openclaw" / "state"  # both plugins keep the messages of their channels here
+STATE = Path.home() / ".openclaw" / "state"  # both plugins keep their messages and station lists here
 MAX_CHANNELS = 8
 KEEP = 20  # messages per channel
 EACH = 5  # of them from one sender on a channel, so that nobody fills the display
@@ -57,6 +61,9 @@ TAIL = 1024 * 1024  # of the file with the messages, enough for thousands
 OLD_STATION = "not panel data"  # what a station answers that does not know messages yet
 JOB_NAME = "Mesh Monitor Station: send numbers"
 WORKS = "sending works"
+MAP_KM = 1000
+MAP_STATIONS = 300
+MAP_BLUR_KM = 50  # a position less exact than this says nothing
 
 
 def number(value):
@@ -314,6 +321,128 @@ def channels(openclaw, accounts, action, plugin, index, name):
     print(f"But they could not be sent now: {problem}" if problem else "The station knows. " + (
         "Now switch the channel on there: Settings, What to show, Channels." if action == "allow" else "It shows them no longer."))
     return 1 if problem else 0
+# ---- the map: distance and direction, only after "map on" ------------------------
+
+def state_file(name):
+    try:
+        doc = json.loads((STATE / name).read_text())
+        return doc if isinstance(doc, dict) else {}
+    except (OSError, ValueError, RecursionError):
+        return {}
+
+
+def named(base, account):
+    """The file of an account, as the plugins name it."""
+    clean = re.sub(r"[^a-z0-9_-]", "-", (account or "default").strip().lower()).strip("-")[:64] or "default"
+    return f"{base}.json" if clean == "default" else f"{base}.{clean}.json"
+
+
+def place(record):
+    """Latitude and longitude, or None. 0, 0 is how a node says that it does not know."""
+    if not isinstance(record, dict):
+        return None
+    lat, lon = number(record.get("lat")), number(record.get("lon"))
+    if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180) or (lat == 0 and lon == 0):
+        return None
+    return lat, lon
+
+
+def rows(doc, key):
+    return [r for r in doc.get(key) or [] if isinstance(r, dict)] if isinstance(doc.get(key), list) else []
+
+
+def meshtastic_stations(account):
+    """The own place, and of each other station: name, place, last heard, hops, blur in km."""
+    own, found = None, []
+    for n in rows(state_file(named("meshtastic-nodes", account)), "nodes"):
+        if n.get("self") is True:
+            own = place(n)
+            continue
+        bits = number(n.get("precisionBits"))
+        blur = None if bits is None else 0 if bits >= 32 else 2 ** (32 - bits) * 1e-7 * 111.32 / 2
+        found.append((n.get("name"), place(n), number(n.get("lastHeard")), "MQTT" if n.get("viaMqtt") is True else number(n.get("hopsAway")), blur))
+    return own, found
+
+
+def meshcore_stations(account):
+    status = state_file(named("meshcore-node-status", account))
+    own_key = str(status.get("pubkey") or "").lower()
+    found = []
+    for c in rows(state_file("meshcore-advert-contacts.json"), "contacts"):
+        key = str(c.get("publicKeyHex") or "").lower()
+        if c.get("accountId", account or "default") != (account or "default") or not key or (own_key and key.startswith(own_key)):
+            continue
+        path = c.get("outPathLen")
+        hops = path & 63 if isinstance(path, int) and path & 0xFF != 0xFF else None
+        found.append((c.get("advName"), place(c), number(c.get("lastAdvert")), hops, 0))  # lastHeardAt is not a sign of life, every sync sets it
+    return place(status.get("position")), found
+
+
+def around(plugin, account, now):
+    """The map of one mesh in km from the own radio, or None if the plugin has no list. No coordinate is in it."""
+    own, stations = (meshtastic_stations if plugin == "meshtastic" else meshcore_stations)(account)
+    if not stations:
+        return None
+    usable = [s for s in stations if s[1] and (s[4] is None or s[4] <= MAP_BLUR_KM)]
+    centre = own or place(state_file(named(f"{plugin}-map-centre", account)))
+    known = bool(centre)
+    if not centre and usable:
+        centre = tuple(sorted(s[1][axis] for s in usable)[len(usable) // 2] for axis in (0, 1))
+    found = []
+    for name, spot, heard, hops, blur in usable:
+        east = ((spot[1] - centre[1] + 540) % 360 - 180) * 111.32 * math.cos(math.radians(centre[0]))
+        north = (spot[0] - centre[0]) * 110.574
+        # A clock that runs ahead tells nothing. Up to five minutes count as now.
+        age = round(max(0, now - heard)) if heard and heard <= now + 300 else None
+        if math.hypot(east, north) <= MAP_KM:
+            found.append([str(name or "")[:40], round(east, 1), round(north, 1), age, hops, blur and round(blur, 1)])
+    found.sort(key=lambda s: math.inf if s[3] is None else s[3])
+    return {"centre": "own" if known else "middle", "total": len(stations), "stations": found[:MAP_STATIONS]}
+
+
+def collect_map(accounts):
+    found = {plugin: around(plugin, accounts.get(plugin), time.time()) for plugin, _ in PLUGINS}
+    return {"version": 1, "maps": {plugin: one for plugin, one in found.items() if one}}
+
+
+def map_is_on():
+    return (HOME / "map-on").exists()
+
+
+def send_map(accounts):
+    """Also in a document of its own, for the same reason. Returns what went wrong."""
+    if not map_is_on():
+        return None
+    try:
+        send(json.dumps(collect_map(accounts), separators=(",", ":")))
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return "the station needs a newer version for the map" if OLD_STATION in str(error) else str(error)
+    return None
+
+
+def switch_map(action, accounts):
+    if action == "on":
+        if not (HOME / "config.json").exists():
+            sys.exit("Connect a station first.")
+        write_private(HOME / "map-on", "")
+        copy_program()
+    if action == "off":
+        (HOME / "map-on").unlink(missing_ok=True)
+        try:
+            send(json.dumps({"version": 1, "maps": {}}))
+        except (OSError, subprocess.TimeoutExpired):
+            print("The station does not answer. It forgets the map by itself after 15 minutes.")
+    problem = send_map(accounts) if action == "on" else None
+    print(f"The map is {'on' if map_is_on() else 'off'}." + (" Now switch it on at the display, too: Settings, What to show, Map." if action == "on" else ""))
+    if problem:
+        print(f"But it could not be sent now: {problem}")
+    for plugin, label in PLUGINS:
+        one = around(plugin, accounts.get(plugin), time.time())
+        if one and action != "off":
+            print(f"{label}: {len(one['stations'])} of {one['total']} stations have a position. "
+                  + ("Distances count from your radio." if one["centre"] == "own" else
+                     "Your radio has no position, so distances count from the middle of the stations. The station-map.py of the plugin can save a centre with --set-center."))
+    return 1 if problem else 0
 
 
 # ---- pairing (the protocol is described in station/admin.py) ---------------------
@@ -399,7 +528,8 @@ def push(openclaw, accounts, every, job=False):
             send(json.dumps(collect(openclaw, accounts), separators=(",", ":")))
         except (OSError, subprocess.TimeoutExpired) as error:
             problem = str(error)
-        words = problem or WORKS + (f", but not the messages: {texts}" if texts else "")
+        missing = [f"{what}: {why}" for what, why in (("messages", texts), ("map", None if problem else send_map(accounts))) if why]
+        words = problem or WORKS + (f", but not the {', not the '.join(missing)}" if missing else "")
         if words != last_words:  # one line per change, not one per minute
             print(f"{datetime.now().isoformat(timespec='seconds')} {words}", file=sys.stderr, flush=True)
             last_words = words
@@ -535,7 +665,7 @@ def disconnect(openclaw):
         service("remove", openclaw, {})
     for job in find_jobs(openclaw):
         openclaw_json(openclaw, "cron", "rm", job["id"], "--json")
-    for name in ("config.json", "channels.json", "key", "key.pub", "known_hosts", "mesh-station.py"):
+    for name in ("config.json", "channels.json", "key", "key.pub", "known_hosts", "map-on", "mesh-station.py"):
         (HOME / name).unlink(missing_ok=True)
     print("Nothing is sent any more. On the display: Mesh setup, OpenClaw, UNBIND.")
 
@@ -617,6 +747,7 @@ def main():
     join.add_argument("--name", default="OpenClaw gateway", help="shown on the station")
     sub.add_parser("status", parents=[common], help="does it still work?")
     sub.add_parser("disconnect", parents=[common], help="stop sending and forget the station")
+    sub.add_parser("map", parents=[common], help="send the stations around you, too").add_argument("action", nargs="?", choices=("on", "off", "state"), default="state")
     pair = sub.add_parser("bind", help="pair this machine with the station")
     pair.add_argument("station", help="name or IP address of the station")
     pair.add_argument("code", help="the code on its display")
@@ -641,6 +772,8 @@ def main():
         print(json.dumps(collect(args.openclaw, accounts), indent=2))
         if any(allowed_channels().values()):
             print(json.dumps(collect_messages(accounts), indent=2, ensure_ascii=False))
+        if map_is_on():
+            print(json.dumps(collect_map(accounts), ensure_ascii=False))
         return 0
     if args.command == "channels":
         return channels(args.openclaw, accounts, args.action, args.plugin, args.channel, args.name)
@@ -652,6 +785,8 @@ def main():
         return 1 if problems else 0
     if args.command == "connect":
         return connect(args.openclaw, accounts, args.station, args.code, args.name)
+    if args.command == "map":
+        return switch_map(args.action, accounts)
     if args.command == "status":
         return status(args.openclaw)
     if args.command == "disconnect":

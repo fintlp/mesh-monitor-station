@@ -13,7 +13,7 @@ html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(-
 .light.ok { color: var(--accent); }
 .light.some { color: var(--warn); }
 .light.bad { color: var(--bad); }
-#main { grid-row: 2; padding: 14px 18px 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+#main { position: relative; grid-row: 2; padding: 14px 18px 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 #tabs { grid-row: 3; display: flex; border-top: 2px solid var(--ink); }
 #tabs:empty { border: 0; }
 #tabs button { flex: 1; min-width: 0; border: 0; border-right: 1px solid var(--line); background: none; font: 600 16px var(--mono); color: var(--muted); }
@@ -165,6 +165,28 @@ svg text { font: 14px var(--mono); fill: var(--muted); }
 .codes .k { font-size: 13px; margin: 0; }
 .address { font: 500 14px/1.4 var(--mono); margin: 8px 0; overflow-wrap: anywhere; }
 .licence { font: 14px/1.5 var(--mono); white-space: pre-wrap; margin-top: 12px; }
+/* The page MAP. The picture fills the page, everything else lies over it. */
+.map { position: absolute; inset: 0; }
+.map canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.over { position: absolute; margin: 0; }
+.over.range button { background: var(--bg); }
+.over.left { top: 10px; left: 18px; }
+.over.right { top: 10px; right: 18px; }
+.over.zoom { left: 18px; top: 62px; display: grid; gap: 8px; grid-auto-rows: 52px; width: 52px; }
+.over.facts { left: 18px; bottom: 30px; display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; font: 14px var(--mono); background: var(--bg); padding: 2px 6px 2px 0; }
+.over.second { bottom: 8px; }
+.over.facts i { width: 12px; height: 12px; border: 2px solid var(--accent); border-radius: 50%; margin-left: 8px; }
+.over.facts i:first-child { margin-left: 0; }
+.over.facts .fresh { background: var(--accent); }
+.over.facts .direct { border: 0; background: var(--accent); box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); margin: 0 4px 0 12px; }
+.over.place { top: 10px; right: 18px; bottom: 10px; width: 310px; padding: 14px; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; }
+.place h2 { font-size: 21px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place .head { align-items: center; }
+.place .key.small { flex: none; margin: 0; }
+.place .v { font-size: 18px; }
+.place button.row { width: 100%; min-height: 48px; align-items: center; background: none; border-width: 1px 0 0; color: var(--ink); font-family: inherit; text-align: left; }
+.upright .over.right { top: 58px; }
+.upright .over.place { left: 18px; width: auto; top: auto; bottom: 10px; max-height: 60%; }
 /* Upright displays, 480 wide */
 .upright .code { font-size: 38px; }
 .upright .photo .code { font-size: 48px; }
