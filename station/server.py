@@ -236,6 +236,9 @@ def maps():
             stations = [s for s in map(on_the_map, one["stations"][:500]) if s]
             total = one["total"] if is_number(one["total"], 0, 1e6) else 0
             found[mesh] = {"ageS": round(age), "centre": "own" if one["centre"] == "own" else "middle", "total": max(len(stations), total), "stations": stations}
+            first = one.get("first")
+            if isinstance(first, list) and len(first) == 2 and all(is_number(km, -100, 100) for km in first):
+                found[mesh]["first"] = first
             for kind in GROUNDS:
                 ground = one.get(kind)
                 if isinstance(ground, list) and len(ground) == 3 and is_number(ground[1], -100, 100) and is_number(ground[2], -100, 100):
