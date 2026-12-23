@@ -29,7 +29,7 @@ fi
 (cd "$HERE/station" && sha256sum --quiet --check <(sed 's/ /  /' MANIFEST))
 
 apt-get update
-apt-get install -y python3-venv sudo curl cage chromium openssh-server network-manager unattended-upgrades nftables iproute2
+apt-get install -y python3-venv sudo curl cage chromium openssh-server network-manager unattended-upgrades nftables iproute2 systemd-timesyncd
 
 id mesh-station > /dev/null 2>&1 || useradd --system --home-dir /var/lib/mesh-station --shell /bin/sh mesh-station
 id mesh-kiosk > /dev/null 2>&1 || useradd --create-home --shell /usr/sbin/nologin mesh-kiosk
@@ -121,19 +121,20 @@ nft --check -f /etc/mesh-station/firewall.nft
 # The weekly update starts switched on. Later runs of this script keep your choice.
 FIRST_TIMER=""
 [ -f /etc/systemd/system/mesh-station-update.timer ] || FIRST_TIMER="yes"
-for unit in server.service direct.service kiosk.service firewall.service update.service update.timer; do
+for unit in server.service direct.service kiosk.service firewall.service update.service update.timer brightness.service brightness.timer; do
   install -m 644 "$HERE/system/mesh-station-$unit" /etc/systemd/system/
 done
 systemctl daemon-reload
 systemctl enable mesh-station-firewall.service
 systemctl restart mesh-station-firewall.service
+systemctl enable --now mesh-station-brightness.timer
 if [ -n "$FIRST_TIMER" ]; then systemctl enable --now mesh-station-update.timer; fi
 
 # For the security check: what this script put in place.
 sha256sum /etc/sudoers.d/mesh-station /etc/ssh/sshd_config.d/mesh-station.conf /etc/pam.d/mesh-station-kiosk \
   /etc/chromium/policies/managed/mesh-station.json /etc/sysctl.d/90-mesh-station.conf /etc/udev/rules.d/90-mesh-station.rules /etc/mesh-station/firewall.nft \
   /etc/apt/apt.conf.d/20auto-upgrades /usr/local/sbin/mesh-station-admin \
-  /etc/systemd/system/mesh-station-{server,direct,kiosk,firewall,update}.service /etc/systemd/system/mesh-station-update.timer \
+  /etc/systemd/system/mesh-station-{server,direct,kiosk,firewall,update,brightness}.service /etc/systemd/system/mesh-station-update.timer /etc/systemd/system/mesh-station-brightness.timer \
   > /etc/mesh-station/installed
 chmod 644 /etc/mesh-station/installed
 

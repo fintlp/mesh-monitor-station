@@ -1,0 +1,12 @@
+[Unit]
+Description=Mesh monitor station: brightness of the display for day or night
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mesh-station-admin brightness
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+CapabilityBoundingSet=

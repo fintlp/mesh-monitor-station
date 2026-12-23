@@ -49,6 +49,10 @@ SERVICES = ["mesh-station-server.service", "mesh-station-kiosk.service"]
 JOB = "mesh-station-job"
 UPDATE_TIMER = "mesh-station-update.timer"
 SSHD_DIR = Path(os.environ.get("MESH_STATION_SSHD", "/etc/ssh/sshd_config.d"))
+TIMESYNC = Path(os.environ.get("MESH_STATION_TIMESYNC", "/etc/systemd/timesyncd.conf.d/mesh-station.conf"))
+ZONES = re.compile(r"(Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific)/[A-Za-z0-9_+/-]{1,60}|UTC")
+NIGHT = Path(os.environ.get("MESH_STATION_NIGHT", "/etc/systemd/system/mesh-station-brightness.timer.d/night.conf"))
+BACKLIGHT = Path(os.environ.get("MESH_STATION_BACKLIGHT", "/sys/class/backlight"))
 BIND_JOB = "mesh-station-bind"
 FLASH_JOB = "mesh-station-flash"
 BIND_PORT = int(os.environ.get("MESH_STATION_BIND_PORT", "8138"))
@@ -56,6 +60,7 @@ BIND_S = 5 * 60
 SERIAL = Path(os.environ.get("MESH_STATION_SERIAL", "/dev/serial/by-id"))
 BIND_TRIES = 3
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0 O 1 I L
+HOST_NAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
 HOST_KEY = Path(os.environ.get("MESH_STATION_HOST_KEY", "/etc/ssh/ssh_host_ed25519_key.pub"))
 # The only place updates come from. Not a setting, so that nothing on the station can point it elsewhere.
 SOURCE = ("fintlp/mesh-monitor-station", "station")
@@ -382,7 +387,7 @@ def source_set(mesh, mode, host="", port=None, device=None):
         raise Problem("Bad request")
     entry = {"mode": mode}
     if mode == "direct":
-        if not isinstance(host, str) or not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?", host):
+        if not isinstance(host, str) or not HOST_NAME.fullmatch(host):
             raise Problem("The address is not valid")
         if re.fullmatch(r"[0-9.]+", host):
             try:
@@ -764,6 +769,8 @@ def info():
         "sources": sources(),
         "flash": flash_info(),
         "autoUpdate": run("systemctl", "is-enabled", UPDATE_TIMER, check=False).strip() == "enabled",
+        "timeServer": time_server(),
+        "brightness": brightness(),
         "setUp": (ETC / "setup-done").exists(),
     }
 
@@ -782,6 +789,104 @@ def display_set(turned):
     else:
         (ETC / "display-turned").unlink(missing_ok=True)
     return {"turned": turned, "message": "Picture turned"}
+
+
+def splash_set(on):
+    if not isinstance(on, bool):
+        raise Problem("Bad request")
+    if on:
+        (ETC / "splash-off").unlink(missing_ok=True)
+    else:
+        save(ETC / "splash-off", "", 0o644)
+    return {"splash": on, "message": ""}
+
+
+def backlight():
+    """The brightness file of the display and its highest value. HDMI displays have none."""
+    for folder in sorted(BACKLIGHT.glob("*")):
+        with contextlib.suppress(OSError, ValueError):
+            return folder / "brightness", int((folder / "max_brightness").read_text())
+    return None, 0
+
+
+def brightness():
+    """Day and night level in percent, or nothing for a display without this setting."""
+    file, top = backlight()
+    if not file or top <= 0:
+        return None
+    plan = {"day": max(10, round(100 * int(file.read_text()) / top)), "night": 20, "on": False, "from": "22:00", "to": "07:00"}
+    with contextlib.suppress(OSError, ValueError):
+        plan.update(json.loads((ETC / "brightness.json").read_text()))
+    return plan
+
+
+def is_night(plan, now):
+    """now is "HH:MM". The night usually crosses midnight."""
+    if plan["from"] <= plan["to"]:
+        return plan["from"] <= now < plan["to"]
+    return now >= plan["from"] or now < plan["to"]
+
+
+def brightness_apply():
+    """The timer runs this at both ends of the night, after a start and when the clock was set."""
+    file, top = backlight()
+    if file and top > 0 and (ETC / "brightness.json").exists():
+        plan = brightness()
+        night = plan["on"] and is_night(plan, time.strftime("%H:%M"))
+        file.write_text(str(max(1, round(top * plan["night" if night else "day"] / 100))))
+
+
+def brightness_set(ask):
+    before = brightness()
+    if before is None:
+        raise Problem("This display has no brightness setting")
+    plan = {name: ask.get(name, value) for name, value in before.items()}
+    levels = all(type(plan[n]) is int and 10 <= plan[n] <= 100 for n in ("day", "night"))  # never dark, or nobody finds the way back
+    times = all(isinstance(plan[n], str) and re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", plan[n]) for n in ("from", "to"))
+    if not levels or not times or not isinstance(plan["on"], bool) or plan["from"] == plan["to"]:
+        raise Problem("Bad request")
+    save(ETC / "brightness.json", json.dumps(plan), 0o644)
+    if [plan[n] for n in ("on", "from", "to")] != [before[n] for n in ("on", "from", "to")]:
+        lines = [f"OnCalendar=*-*-* {plan[n]}:00\n" for n in ("from", "to")] if plan["on"] else []
+        save(NIGHT, "[Timer]\n" + "".join(lines), 0o644)
+        run("systemctl", "daemon-reload")
+        run("systemctl", "restart", "mesh-station-brightness.timer")
+    brightness_apply()
+    return {"brightness": plan, "message": ""}
+
+
+# ---- time ---------------------------------------------------------------------
+
+def time_server():
+    """The server that somebody chose, or nothing: then the system uses its own."""
+    try:
+        found = re.search(r"^NTP=(\S+)$", TIMESYNC.read_text(), re.M)
+    except OSError:
+        return ""
+    return found.group(1) if found else ""
+
+
+def zones():
+    """Daylight saving comes with the zone, so there is no setting for it."""
+    return {"zones": [z for z in run("timedatectl", "list-timezones").split() if ZONES.fullmatch(z)]}
+
+
+def zone_set(zone):
+    if zone not in zones()["zones"]:
+        raise Problem("This time zone is not known")
+    run("timedatectl", "set-timezone", zone)
+    return {"message": "Time zone saved"}
+
+
+def time_server_set(host):
+    if host == "":
+        TIMESYNC.unlink(missing_ok=True)
+    elif isinstance(host, str) and HOST_NAME.fullmatch(host):
+        save(TIMESYNC, f"[Time]\nNTP={host}\n", 0o644)
+    else:
+        raise Problem("The address is not valid")
+    run("systemctl", "restart", "systemd-timesyncd.service")
+    return {"message": "Saved. It can take a minute until the server answers."}
 
 
 def restart():
@@ -812,6 +917,16 @@ def request(raw):
         return {"checks": audit().audit()}
     if action == "auto-update-set":
         return auto_update_set(ask.get("on"))
+    if action == "brightness-set":
+        return brightness_set(ask)
+    if action == "zone-list":
+        return zones()
+    if action == "zone-set":
+        return zone_set(ask.get("zone"))
+    if action == "time-server-set":
+        return time_server_set(ask.get("host"))
+    if action == "splash-set":
+        return splash_set(ask.get("on"))
     if action == "display-set":
         return display_set(ask.get("turned"))
     if action in JOBS and action not in ("flash", "auto-update"):
@@ -854,6 +969,8 @@ def main():
         display_set(not (ETC / "display-turned").exists())
         print("Picture turned. The display follows within ten seconds.")
         return 0
+    if args == ["brightness"]:
+        return brightness_apply()
     if args == ["auto-update"]:
         try:
             print(start_job("auto-update")["message"])

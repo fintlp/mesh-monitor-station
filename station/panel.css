@@ -1,11 +1,19 @@
 @font-face { font-family: Inter; src: url(/inter.woff2) format("woff2"); font-weight: 100 900; }
 @font-face { font-family: "JetBrains Mono"; src: url(/jetbrains-mono.woff2) format("woff2"); font-weight: 100 800; }
-:root { --bg: #0d1114; --panel: #12171b; --line: #2a3136; --ink: #eef2f3; --muted: #9aa4aa; --accent: #2dd4bf; --warn: #fbbf24; --mono: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, Menlo, monospace; }
+:root { --bg: #0d1114; --panel: #12171b; --line: #2a3136; --ink: #eef2f3; --muted: #9aa4aa; --accent: #2dd4bf; --warn: #fbbf24; --bad: #f87171; --mono: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, Menlo, monospace; }
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--ink); font-family: Inter, "DejaVu Sans", system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
-#stage { transform-origin: 0 0; display: grid; grid-template: 1fr 64px / minmax(0, 1fr); overflow: hidden; }
-#main { padding: 14px 18px 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-#tabs { display: flex; border-top: 2px solid var(--ink); }
+#stage { transform-origin: 0 0; display: grid; grid-template: auto minmax(0, 1fr) 64px / minmax(0, 1fr); overflow: hidden; }
+#bar { grid-row: 1; display: flex; justify-content: space-between; align-items: center; gap: 16px; height: 30px; margin: 0 18px; border-bottom: 1px solid var(--line); font: 600 15px var(--mono); white-space: nowrap; }
+#bar[hidden] { display: none; }
+#bar:not([hidden]) + #main { padding-top: 10px; }
+.light { overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.light::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: currentColor; margin-right: 9px; vertical-align: -1px; }
+.light.ok { color: var(--accent); }
+.light.some { color: var(--warn); }
+.light.bad { color: var(--bad); }
+#main { grid-row: 2; padding: 14px 18px 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+#tabs { grid-row: 3; display: flex; border-top: 2px solid var(--ink); }
 #tabs button { flex: 1; min-width: 0; border: 0; border-right: 1px solid var(--line); background: none; font: 600 16px var(--mono); color: var(--muted); }
 #tabs button:last-child { border-right: 0; }
 #tabs button.alert { color: var(--warn); }
@@ -72,6 +80,13 @@ svg text { font: 14px var(--mono); fill: var(--muted); }
 .facts b { color: var(--ink); font: 600 16px var(--mono); }
 .wide { display: flex; justify-content: space-between; align-items: center; width: 100%; height: 56px; padding: 0 16px; margin-bottom: 8px; font: 600 19px inherit; font-family: inherit; }
 .wide small { margin: 0; }
+.levels { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.levels .v { width: 84px; text-align: center; }
+.levels span { flex: 1; padding-left: 17px; font-size: 19px; font-weight: 600; }
+.levels .key { height: 56px; width: 84px; }
+.upright .levels { flex-wrap: wrap; }
+.upright .levels span { flex: 1 0 100%; padding: 8px 0 0; }
+.upright .levels .key, .upright .levels .v { flex: 1; }
 .entry { font: 600 24px var(--mono); white-space: pre; overflow: hidden; border-bottom: 2px solid var(--accent); min-height: 44px; margin-top: 10px; }
 .entry.idle { border-color: var(--line); }
 .pinrow .entry { margin: 2px 0 14px; }
@@ -112,3 +127,16 @@ progress { -webkit-appearance: none; appearance: none; display: block; width: 10
 progress::-webkit-progress-bar { background: none; }
 progress::-webkit-progress-value { background: var(--accent); }
 .stop { background: var(--warn); color: #231a00; font: 700 24px var(--mono); text-align: center; padding: 12px; margin-top: 20px; }
+/* Start animation. Only opacity and transform where many things move, a small computer draws it. */
+#splash { position: absolute; inset: 0; z-index: 1; text-align: center; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#splash.gone { opacity: 0; transition: opacity .3s; }
+#splash svg { width: 500px; max-width: 94%; }
+#splash line { stroke: var(--accent); stroke-width: 2; opacity: .55; stroke-dasharray: 1; stroke-dashoffset: 1; animation: link .35s ease-out forwards; }
+#splash circle { transform-box: fill-box; transform-origin: center; }
+#splash .node { fill: var(--accent); transform: scale(0); animation: node .35s ease-out forwards; }
+#splash .wave { fill: none; stroke: var(--ink); stroke-width: 3; opacity: 0; animation: wave .7s ease-out; }
+#splash .name { font-size: 34px; font-weight: 700; margin: 14px 0 8px; opacity: 0; animation: name .6s ease-out .9s forwards; }
+@keyframes link { to { stroke-dashoffset: 0; } }
+@keyframes node { 70% { transform: scale(1.3); } to { transform: scale(1); } }
+@keyframes wave { from { opacity: .9; transform: scale(.3); } to { opacity: 0; transform: scale(1); } }
+@keyframes name { to { opacity: 1; } }

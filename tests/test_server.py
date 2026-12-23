@@ -38,10 +38,36 @@ def test_pages_are_served_with_a_strict_policy(site):
 
 
 def test_the_panel_learns_that_the_picture_is_turned(site, server, monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "TURNED", tmp_path / "display-turned")
+    monkeypatch.setattr(server, "ETC", tmp_path)
     assert json.loads(site.call("GET", "/data.json")[1])["turned"] is False
     (tmp_path / "display-turned").touch()
     assert json.loads(site.call("GET", "/data.json")[1])["turned"] is True
+
+
+def test_the_panel_learns_whether_to_play_the_start_animation(site, server, monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "ETC", tmp_path)
+    assert json.loads(site.call("GET", "/data.json")[1])["splash"] is True
+    (tmp_path / "splash-off").touch()
+    assert json.loads(site.call("GET", "/data.json")[1])["splash"] is False
+
+
+def test_the_panel_learns_what_is_set_up_and_the_time_zone(site, server, monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "ETC", tmp_path)
+    monkeypatch.setattr(server, "SYNCED", tmp_path / "synchronized")
+    monkeypatch.setattr(server, "LOCALTIME", tmp_path / "localtime")
+    (tmp_path / "localtime").symlink_to("/usr/share/zoneinfo/America/Argentina/Salta")
+
+    def state():
+        found = json.loads(site.call("GET", "/data.json")[1])
+        return found["configured"], found["clock"]
+
+    assert state() == ({"direct": [], "gateway": False}, {"synced": False, "zone": "America/Argentina/Salta"})
+    (tmp_path / "sources.json").write_text(json.dumps({"meshtastic": {"mode": "usb"}, "meshcore": {"mode": "gateway"}}))
+    (tmp_path / "binding.json").write_text("{}")
+    (tmp_path / "synchronized").touch()
+    assert state() == ({"direct": ["meshtastic"], "gateway": True}, {"synced": True, "zone": "America/Argentina/Salta"})
+    (tmp_path / "sources.json").write_text("[1]")
+    assert state()[0]["direct"] == []
 
 
 def test_other_host_names_are_refused(site):
