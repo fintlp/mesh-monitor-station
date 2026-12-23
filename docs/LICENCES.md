@@ -1,0 +1,97 @@
+# Licences
+
+The station's own code is under the [MIT licence](../LICENSE). This page lists everything it uses. The display shows the same list under **Settings, Help and about, Licences**. A test compares this page with the pinned libraries, so a new one cannot be forgotten.
+
+## In this repository
+
+| Name | Licence |
+| --- | --- |
+| Inter (font) | SIL OFL 1.1, [text](../station/ofl-inter.txt) |
+| JetBrains Mono (font) | SIL OFL 1.1, [text](../station/ofl-jetbrains-mono.txt) |
+
+There is no other code from third parties in it. The panel uses no JavaScript library.
+
+## Python libraries, installed from PyPI
+
+`install.sh` downloads them, with the versions and checksums in `requirements-direct.txt`. Some of the packages contain other libraries, for example PyYAML has LibYAML (MIT). Their licence files are in `/opt/mesh-station/venv`.
+
+| Name | Licence |
+| --- | --- |
+| bleak | MIT |
+| certifi | MPL-2.0 |
+| charset-normalizer | MIT |
+| dbus-fast | MIT |
+| idna | BSD-3-Clause |
+| meshcore | MIT |
+| meshtastic | GPL-3.0-only |
+| packaging | Apache-2.0 or BSD-2-Clause |
+| protobuf | BSD-3-Clause |
+| pycayennelpp | MIT |
+| pycryptodome | BSD-2-Clause, Unlicense, MIT |
+| pypubsub | BSD-2-Clause |
+| pyserial | BSD-3-Clause |
+| pyserial-asyncio-fast | BSD-3-Clause |
+| pyyaml | MIT |
+| requests | Apache-2.0 |
+| tabulate | MIT |
+| urllib3 | MIT |
+
+Only with `install.sh --flash`:
+
+| Name | Licence |
+| --- | --- |
+| cffi | MIT-0 |
+| click | BSD-3-Clause |
+| cryptography | Apache-2.0 or BSD-3-Clause |
+| esp-pylib | Apache-2.0 |
+| esptool | GPL-2.0-or-later |
+| intelhex | BSD-3-Clause |
+| markdown-it-py | MIT |
+| mdurl | MIT |
+| pycparser | BSD-3-Clause |
+| pygments | BSD-2-Clause |
+| reedsolo | Unlicense or MIT-0 |
+| rich | MIT |
+| rich-click | MIT |
+| setuptools | MIT |
+| websockets | BSD-3-Clause |
+
+## System packages
+
+`install.sh` installs them from Debian and Raspberry Pi. The most visible ones:
+
+| Name | Licence |
+| --- | --- |
+| Chromium | BSD-3-Clause and others |
+| Noto CJK (font) | SIL OFL 1.1 |
+| Noto Color Emoji (font) | SIL OFL 1.1, Apache-2.0 |
+| Noto Sans and other scripts (fonts) | SIL OFL 1.1 |
+| cage | MIT |
+
+The rest, such as Python, systemd, OpenSSH, NetworkManager, nftables and sudo, is part of the operating system. The licence of every package is on the station in `/usr/share/doc`.
+
+## Firmware for nodes
+
+Not in this repository. With `--flash`, the station downloads it from the official releases when you ask for it.
+
+| Name | Licence |
+| --- | --- |
+| MeshCore firmware | MIT |
+| Meshtastic firmware | GPL-3.0 |
+
+## What the GPL means here
+
+The Meshtastic library is under GPL-3.0, and `direct.py` and `flash.py` load it. MIT code may be combined with it, so this repository stays under MIT and does not contain the library.
+
+- **You install the station for yourself:** there is nothing to do.
+- **You pass on a finished station, a memory card or an image:** then you pass on the combination with the library. The GPL-3.0 applies to it as a whole, so offer the source code of all of it, including the library. For `esptool` (GPL-2.0 or later) and the system packages, their own terms apply as well.
+
+`esptool` runs as a separate program. This page is not legal advice.
+
+## Only for development
+
+pytest, ruff, iniconfig, pluggy (MIT), packaging (Apache-2.0 or BSD-2-Clause) and Pygments (BSD-2-Clause). They are not installed on the station.
+
+## Names
+
+This is an independent project, not made or endorsed by Meshtastic, MeshCore, OpenClaw or Raspberry Pi. The names belong to their owners.

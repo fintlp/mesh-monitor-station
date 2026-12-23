@@ -14,7 +14,7 @@
   {"name": "dbus-fast", "licence": "MIT"},
   {"name": "esp-pylib", "licence": "Apache-2.0"},
   {"name": "idna", "licence": "BSD-3-Clause"},
-  {"name": "intelhex", "licence": "BSD"},
+  {"name": "intelhex", "licence": "BSD-3-Clause"},
   {"name": "markdown-it-py", "licence": "MIT"},
   {"name": "mdurl", "licence": "MIT"},
   {"name": "packaging", "licence": "Apache-2.0 or BSD-2-Clause"},
@@ -34,5 +34,12 @@
   {"name": "setuptools", "licence": "MIT"},
   {"name": "tabulate", "licence": "MIT"},
   {"name": "urllib3", "licence": "MIT"},
-  {"name": "websockets", "licence": "BSD-3-Clause"}
+  {"name": "websockets", "licence": "BSD-3-Clause"},
+  {"name": "Noto Sans and other scripts (fonts)", "licence": "SIL OFL 1.1", "part": "system"},
+  {"name": "Noto CJK (font)", "licence": "SIL OFL 1.1", "part": "system"},
+  {"name": "Noto Color Emoji (font)", "licence": "SIL OFL 1.1, Apache-2.0", "part": "system"},
+  {"name": "Chromium", "licence": "BSD-3-Clause and others", "part": "system"},
+  {"name": "cage", "licence": "MIT", "part": "system"},
+  {"name": "Meshtastic firmware", "licence": "GPL-3.0", "part": "firmware"},
+  {"name": "MeshCore firmware", "licence": "MIT", "part": "firmware"}
 ]
