@@ -13,10 +13,14 @@ TTYReset=yes
 TTYVHangup=yes
 TTYVTDisallocate=yes
 StandardInput=tty-fail
+# Without these two lines the messages of cage appear on the display.
+StandardOutput=journal
+StandardError=journal
 UtmpIdentifier=tty1
 UtmpMode=user
 ExecStartPre=/bin/sh -c 'for i in $(seq 30); do curl -sf -o /dev/null http://127.0.0.1:8137/ && exit 0; sleep 1; done; exit 1'
-ExecStart=/usr/bin/cage -d -- /usr/bin/chromium --kiosk --ozone-platform=wayland --incognito --no-first-run --noerrdialogs --disable-session-crashed-bubble --disable-pinch --overscroll-history-navigation=0 --password-store=basic http://127.0.0.1:8137/
+# The dots fill the time in which Chromium loads. They end by themselves, and nothing waits for them.
+ExecStart=/usr/bin/cage -d -- /bin/sh -c '/usr/bin/python3 -I /opt/mesh-station/current/waiting.py & exec /usr/bin/chromium --kiosk --ozone-platform=wayland --incognito --no-first-run --noerrdialogs --disable-session-crashed-bubble --disable-pinch --overscroll-history-navigation=0 --password-store=basic http://127.0.0.1:8137/'
 Restart=always
 RestartSec=5
 
