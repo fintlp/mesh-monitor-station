@@ -3,10 +3,12 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 210
+# the skill runs with the Python of macOS, and that is 3.9
+per-file-target-version = { "skills/**" = "py39" }
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "S", "UP"]
 ignore = ["S603", "S607", "S310", "UP017"]  # commands are fixed lists, download addresses are fixed https
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S", "B018"]
+"tests/*" = ["S", "B018", "B905"]

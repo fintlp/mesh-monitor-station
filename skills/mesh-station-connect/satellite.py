@@ -90,7 +90,7 @@ def picture(reader, lat, lon, reach, pixels, copy):
             return None  # only sea
 
     with ThreadPoolExecutor(6) as many:
-        sheets = dict(zip(corners, many.map(open_sheet, corners), strict=True))
+        sheets = dict(zip(corners, many.map(open_sheet, corners)))
         # Which pixels of which block does each column need?
         across = {}
         for (south, west), sheet in sheets.items():
@@ -104,11 +104,11 @@ def picture(reader, lat, lon, reach, pixels, copy):
             row = [array.array("H", bytes(2 * pixels)) for _ in range(3)]
             parts = across.get(south, [])
             down = [min(sheet.high - 1, int((south + 1 - value) * sheet.high)) for sheet, _, _ in parts]
-            now = (south, *[y // sheet.block for (sheet, _, _), y in zip(parts, down, strict=True)])
+            now = (south, *[y // sheet.block for (sheet, _, _), y in zip(parts, down)])
             if now != before:  # the next line of blocks. The last ones are not needed any more
-                jobs = [many.submit(sheet.load, y // sheet.block * sheet.blocks() + block) for (sheet, block, _), y in zip(parts, down, strict=True)]
+                jobs = [many.submit(sheet.load, y // sheet.block * sheet.blocks() + block) for (sheet, block, _), y in zip(parts, down)]
                 loaded, before = [job.result() for job in jobs], now
-            for (sheet, _, spots), y, raw in zip(parts, down, loaded, strict=True):
+            for (sheet, _, spots), y, raw in zip(parts, down, loaded):
                 size = sheet.block * 8
                 line = array.array("H", raw[y % sheet.block * size:(y % sheet.block + 1) * size])
                 if sys.byteorder == "big":
@@ -125,7 +125,7 @@ def fill(rows):
     """Small holes get the colour to the left, so that glaciers do not have black spots."""
     for red, green, blue in rows:
         last, gap = -1, 0
-        for i, (r, g, b) in enumerate(zip(red, green, blue, strict=True)):
+        for i, (r, g, b) in enumerate(zip(red, green, blue)):
             if r or g or b:
                 last, gap = i, 0
             elif last >= 0 and gap < GAP:
@@ -152,7 +152,7 @@ def huffman(numbers):
     leaves = sorted([(1, (256,)), *((count[n], (n,)) for n in order)])
     packed = []
     for _ in range(16):
-        pairs = [(a[0] + b[0], a[1] + b[1]) for a, b in zip(packed[::2], packed[1::2], strict=False)]
+        pairs = [(a[0] + b[0], a[1] + b[1]) for a, b in zip(packed[::2], packed[1::2])]
         packed = sorted(leaves + pairs, key=lambda p: p[0])
     length = {}
     for _, inner in packed[:2 * len(leaves) - 2]:
@@ -199,7 +199,7 @@ def jpeg(planes, pixels):
 
     def block(plane, x, y):
         lines = [turn(*line[x:x + 8]) for line in planes[plane][y:y + 8]]
-        found = [n for column in zip(*lines, strict=True) for n in turn(*column)]
+        found = [n for column in zip(*lines) for n in turn(*column)]
         kind = 1 if plane else 0
         first, *rest = [round(found[at] * part) for at, part in order[kind]]
         step, last[plane] = first - last[plane], first
@@ -271,12 +271,12 @@ def compress(rows):
     light, blues, reds = [], [], []
     for red, green, blue in rows:
         r, g, b = [shade[n] for n in red], [shade[n] for n in green], [shade[n] for n in blue]
-        light.append([0.299 * x + 0.587 * y + 0.114 * z - 128 for x, y, z in zip(r, g, b, strict=True)])
-        blues.append([-0.1687 * x - 0.3313 * y + 0.5 * z for x, y, z in zip(r, g, b, strict=True)])
-        reds.append([0.5 * x - 0.4187 * y - 0.0813 * z for x, y, z in zip(r, g, b, strict=True)])
+        light.append([0.299 * x + 0.587 * y + 0.114 * z - 128 for x, y, z in zip(r, g, b)])
+        blues.append([-0.1687 * x - 0.3313 * y + 0.5 * z for x, y, z in zip(r, g, b)])
+        reds.append([0.5 * x - 0.4187 * y - 0.0813 * z for x, y, z in zip(r, g, b)])
 
     def half(plane):
-        return [[(a + b + c + d) / 4 for a, b, c, d in zip(one[::2], one[1::2], two[::2], two[1::2], strict=True)] for one, two in zip(plane[::2], plane[1::2], strict=True)]
+        return [[(a + b + c + d) / 4 for a, b, c, d in zip(one[::2], one[1::2], two[::2], two[1::2])] for one, two in zip(plane[::2], plane[1::2])]
 
     return jpeg((light, half(blues), half(reds)), len(rows))
 
