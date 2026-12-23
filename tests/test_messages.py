@@ -205,7 +205,7 @@ def pair(gateway, log, server, station, admin, monkeypatch, capsys):
 
     def config(command, **_):
         value = policy.get(command[3])
-        return SimpleNamespace(returncode=0 if value else 1, stdout=f"{value}\n" if value else "", stderr="" if value else f"Config path is valid but unset: {command[3]}. The runtime default applies until you set an authored value")
+        return SimpleNamespace(returncode=0 if value else 1, stdout=f"{value}\n" if value else "", stderr="" if value else f"Config path is valid but unset: {command[3]}.")
 
     monkeypatch.setattr(gateway, "send", send)
     monkeypatch.setattr(gateway, "node_channels", lambda _, plugin, account: dict(names) if plugin == "meshtastic" else {})

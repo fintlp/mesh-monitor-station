@@ -223,7 +223,7 @@ The folder can differ: `openclaw skills info mesh-station-connect` shows it.
 
 ## What it leaves on the computer
 
-`~/.config/mesh-station` with a key that can only hand numbers, allowed messages and the map to this one station, the address, the list of allowed channels, whether the map is on, the middle of the street map and the satellite picture, and a copy of the program. `disconnect` removes all of it.
+`~/.config/mesh-station` with a key that can only hand numbers, allowed messages and the map to this one station, the address, the lists of allowed and chosen channels, whether the map is on, the middle of the street map and the satellite picture, and a copy of the program. `disconnect` removes all of it.
 
 ## More
 
