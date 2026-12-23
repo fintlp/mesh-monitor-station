@@ -94,6 +94,10 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .latest .sent.warn, .said small.warn { color: var(--warn); }
 .both { display: flex; gap: 10px; flex: none; }
 .both .key { flex: 1; }
+.tag { font: 600 14px var(--mono); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; color: var(--ink); }
+#main .latest .tag { font: 600 14px var(--mono); border: 1px solid var(--line); color: var(--ink); vertical-align: 3px; }
+.hid { color: var(--muted); }
+.said .hid { font-weight: 400; }
 .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quote { border-left: 4px solid var(--line); padding: 4px 0 4px 14px; margin: 12px 0 4px; font-size: 18px; line-height: 1.35; color: var(--muted); max-height: 84px; overflow: hidden; }
 .quote b { color: var(--accent); font-weight: 600; }

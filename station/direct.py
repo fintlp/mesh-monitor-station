@@ -4,8 +4,9 @@
 Runs as mesh-station-direct.service and does nothing until a mesh is set to
 network or USB in the settings. It changes no setting on the node. Messages of the
 channels that you switched on under What to show are kept in memory, never on the
-card, and direct messages are left out. It asks the node to send only one thing: a
-reply that somebody typed at the display, on a channel that is switched on for it.
+card. Direct messages are left out until they have been switched on, too. It asks the
+node to send only one thing: a reply that somebody typed at the display, on a channel
+that is switched on for it, or to a direct message.
 
 A node serves one connection at a time. So a node that OpenClaw or an app uses
 must not be read from here; the settings refuse it, and this script stops when
@@ -21,6 +22,7 @@ import json
 import logging
 import math
 import os
+import secrets
 import statistics
 import sys
 import tempfile
@@ -154,6 +156,7 @@ class Ticker:
         self.file = folder and folder / f"ticker-{mesh}.json"  # no folder: a station that was updated without install.sh
         self.channels, self.messages = {}, []
         self.lock = threading.RLock()  # the library of Meshtastic reports in a thread of its own
+        self.private = Private(mesh, folder, choice.with_name("private.json"))
         self.outbox = Outbox(self, folder, choice.with_name("reply.json"))
 
     def offer(self, channels):
@@ -172,20 +175,11 @@ class Ticker:
         """packet is the number that the node gave the message. state is only for what this station sent itself, see Outbox."""
         if index not in self.wanted() or not plain(text, 1):
             return
-        now = time.time()
         channel = self.channels[index]
-        # The time comes from the sender or the node. A clock that is wrong counts as now.
-        at = sent if number(sent) and now - 24 * HOUR < sent <= now + 60 else now
         with self.lock:
-            self.messages.append({"channel": channel["id"], "channelName": channel["name"], "sender": sender, "name": plain(name) or "Unknown", "text": plain(text, 240), "at": at,
-                                  "packet": packet, **({"state": state} if state else {})})
-            self.messages.sort(key=lambda message: message["at"], reverse=True)
-            kept, count = [], collections.Counter()
-            for message in self.messages:
-                count[message["sender"]] += 1
-                if count[message["sender"]] <= self.EACH:
-                    kept.append(message)
-            self.messages = kept[:self.KEEP]
+            self.messages.append({"channel": channel["id"], "channelName": channel["name"], "sender": sender, "name": plain(name) or "Unknown", "text": plain(text, 240),
+                                  "at": sensible(sent), "packet": packet, **({"state": state} if state else {})})
+            self.messages = latest(self.messages, self.EACH, self.KEEP)
             self.save()
 
     def packet_of(self, shown):
@@ -199,8 +193,88 @@ class Ticker:
             write(self.file, json.dumps({"channels": list(self.channels.values()), "messages": shown, "send": self.outbox.about}))
 
 
+def sensible(sent):
+    """The time comes from the sender or the node. A clock that is wrong counts as now."""
+    now = time.time()
+    return sent if number(sent) and now - 24 * HOUR < sent <= now + 60 else now
+
+
+def latest(messages, each, keep):
+    """The newest ones first, and not too many of one sender."""
+    kept, count = [], collections.Counter()
+    for message in sorted(messages, key=lambda message: message["at"], reverse=True):
+        count[message["sender"]] += 1
+        if count[message["sender"]] <= each:
+            kept.append(message)
+    return kept[:keep]
+
+
+class Private:
+    """Direct messages to the node, in memory only. Without the switch nothing is taken in, and what was there is forgotten."""
+
+    KEEP = 20
+    EACH = 10
+    CONFIRM_S = 60  # MeshCore: how long to wait for the other node
+
+    def __init__(self, mesh, folder, rules):
+        self.mesh, self.rules, self.file = mesh, rules, folder and folder / f"private-{mesh}.json"
+        self.messages, self.about, self.lock = [], None, threading.RLock()
+
+    def allowed(self, what):
+        try:
+            rules = json.loads(self.rules.read_text())
+            return self.file is not None and rules["on"] is True and rules[what] is True
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+
+    def wanted(self):
+        return self.allowed("on")
+
+    def add(self, sender, name, text, sent, packet=None, weak=False, key=None, state=None):
+        """state is only for what this station sent. Then sender and name are those of the receiver."""
+        if not isinstance(text, str) or not plain(text) or not self.wanted():
+            return
+        with self.lock:
+            self.messages.append({"id": secrets.token_hex(8), "sender": sender, "name": plain(name) or "Unknown", "text": plain(text, 240), "at": sensible(sent),
+                                  "packet": packet, "key": key, "weak": weak, "state": state})
+            self.messages = latest(self.messages, self.EACH, self.KEEP)
+            self.save()
+
+    def find(self, shown):
+        with self.lock:
+            return next((m for m in self.messages if m["id"] == shown), None)
+
+    def tick(self):
+        """Every second: forget what is a day old, or everything once the switch is off."""
+        now = time.time()
+        with self.lock:
+            kept = [m for m in self.messages if m["at"] > now - 24 * HOUR] if self.messages and self.wanted() else []
+            late = [m for m in kept if self.mesh == "meshcore" and m["state"] == "sent" and m["at"] < now - self.CONFIRM_S]
+            for message in late:
+                message["state"] = "unheard"
+            if late or len(kept) != len(self.messages):
+                self.messages = kept
+                self.save()
+
+    def heard_back(self, packet, state):
+        """A node on the way may have repeated it first, and the other node confirms it later, or never."""
+        with self.lock:
+            for message in self.messages:
+                if message["packet"] == packet and (message["state"] in ("sent", "heard") or message["state"] == "unheard" and state == "delivered"):
+                    message["state"] = state
+                    self.save()
+
+    def save(self):
+        if self.file:
+            write(self.file, json.dumps({"messages": [{k: m[k] for k in ("id", "name", "text", "at", "weak", "state")} for m in self.messages], "send": self.about}))
+
+
 class Refused(Exception):
     """Why a reply was not sent, in words for the display."""
+
+
+# channel: its number, or None for a direct message. to: the direct message that is answered. answers: the number of the message.
+Reply = collections.namedtuple("Reply", "letter text channel answers to")
 
 
 class Outbox:
@@ -216,14 +290,27 @@ class Outbox:
         self.letter, self.answer = (folder and folder / f"{kind}-{ticker.mesh}.json" for kind in ("send", "answer"))
         self.about, self.times, self.busy = None, collections.deque(maxlen=self.PER_HOUR), None
 
-    def offer(self, name, limit):
+    def offer(self, name, limit, private_limit):
         """After the connection: the name that others see, and how many bytes a text may have."""
         self.about = {"name": plain(name), "limit": limit}
+        self.ticker.private.about = {"name": plain(name), "limit": private_limit}
         self.ticker.save()
+        self.ticker.private.save()
 
-    def check(self, letter):
-        """(number of the channel, text). The number comes from the node, not from the letter."""
-        text, now = plain(letter["text"], 240), time.time()
+    def private_target(self, letter):
+        """The message that is answered. The receiver comes from there, not from the letter, so nobody can choose another one."""
+        private = self.ticker.private
+        if not private.allowed("reply"):
+            raise Refused("Replies to direct messages are not switched on.")
+        message = private.find(letter["private"])
+        if message is None or message["state"]:
+            raise Refused("Not sent. The station no longer has the message that you answer.")
+        if message["weak"]:
+            raise Refused("Not sent. This message was not private, so the answer would not be either.")
+        return message
+
+    def channel_target(self, letter):
+        """The number of the channel. It comes from the node, not from the letter."""
         try:
             rules = json.loads(self.rules.read_text())
             allowed = rules["channels"][self.ticker.mesh] if rules["on"] is True else []
@@ -232,7 +319,16 @@ class Outbox:
         index = next((i for i in self.ticker.wanted() if self.ticker.channels[i]["id"] == letter["channel"]), None)
         if index is None or letter["channel"] not in allowed:
             raise Refused("Replies are not switched on for this channel.")
-        if not text or not self.about or len(text.encode()) > self.about["limit"]:
+        return index
+
+    def check(self, letter):
+        text, now = plain(letter["text"], 240), time.time()
+        if "private" in letter:
+            to, about = self.private_target(letter), self.ticker.private.about
+            reply = Reply(letter["id"], text, None, to["packet"], to)
+        else:
+            reply, about = Reply(letter["id"], text, self.channel_target(letter), self.ticker.packet_of(letter["answers"]), None), self.about
+        if not text or not about or len(text.encode()) > about["limit"]:
             raise Refused("The text is empty or too long.")
         wait = max(self.times[-1] + self.WAIT_S - now if self.times else 0, self.times[0] + HOUR - now if len(self.times) == self.PER_HOUR else 0)
         if wait > 0:
@@ -240,10 +336,10 @@ class Outbox:
                           else f"Not sent. {self.PER_HOUR} messages in an hour are the limit. Try again in {math.ceil(wait / 60)} minutes.")
         if self.busy is not None and self.busy >= self.BUSY_PERCENT:
             raise Refused("Not sent. The radio channel is very busy now. Try again in some minutes.")
-        return index, text
+        return reply
 
     def take(self):
-        """The reply that waits, as (id, number of the channel, text, number of the message that it answers), or None.
+        """The reply that waits, or None.
         The file is gone before anything is sent, so a reply never goes out twice."""
         try:
             letter = json.loads(self.letter.read_text())
@@ -253,19 +349,22 @@ class Outbox:
         except (OSError, ValueError, KeyError, TypeError, AttributeError):  # also: no folder
             return None
         try:
-            index, text = self.check(letter)
+            reply = self.check(letter)
         except (Refused, KeyError, TypeError) as error:
             self.tell(letter.get("id"), False, str(error) if isinstance(error, Refused) else "Bad request")
             return None
         self.times.append(time.time())
-        return letter["id"], index, text, self.ticker.packet_of(letter.get("answers"))
+        return reply
 
     def tell(self, letter, sent, message=""):
         write(self.answer, json.dumps({"id": letter, "sent": sent, "message": message}))
 
-    def sent(self, letter, index, text, state, packet=None):
-        self.ticker.add(index, "this station", self.about["name"], text, time.time(), packet, state)
-        self.tell(letter, True)
+    def sent(self, reply, state, packet=None):
+        if reply.to:
+            self.ticker.private.add(reply.to["sender"], reply.to["name"], reply.text, time.time(), packet, state=state)
+        else:
+            self.ticker.add(reply.channel, "this station", self.about["name"], reply.text, time.time(), packet, state)
+        self.tell(reply.letter, True)
 
     def heard_back(self, packet, state):
         with self.ticker.lock:
@@ -376,12 +475,13 @@ def channels_meshtastic(link):
 
 
 MESHTASTIC_BYTES = 200  # a packet has room for 233, but not on every firmware and with every extra
-MESHCORE_BYTES = 160  # the name of the node and ": " are part of it, and the node cuts the rest without a word
+MESHCORE_BYTES = 160  # on a channel the name of the node and ": " are part of it, and the node cuts the rest without a word
 
 
 def read_meshtastic(host, port, heard, publish, stopped, ticker):
     from pubsub import pub
 
+    from meshtastic.protobuf import portnums_pb2
     from meshtastic.tcp_interface import TCPInterface
 
     class OneConnection(TCPInterface):
@@ -398,10 +498,16 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
     traffic = Load()
 
     def on_text(packet, interface):
-        decoded = packet.get("decoded", {})
-        if interface is link and packet.get("to") == 0xFFFFFFFF and not decoded.get("emoji"):  # to everybody, and not a reaction
-            sender = packet.get("fromId")
-            ticker.add(packet.get("channel", 0), sender, (link.nodes.get(sender) or {}).get("user", {}).get("longName"), decoded.get("text"), packet.get("rxTime"), packet.get("id"))
+        decoded, sender = packet.get("decoded", {}), packet.get("fromId")
+        if interface is not link or decoded.get("emoji"):  # a reaction
+            return
+        name = (link.nodes.get(sender) or {}).get("user", {}).get("longName")
+        if packet.get("to") == 0xFFFFFFFF:  # to everybody
+            ticker.add(packet.get("channel", 0), sender, name, decoded.get("text"), packet.get("rxTime"), packet.get("id"))
+        elif packet.get("to") == link.myInfo.my_node_num:
+            # Without the keys of the two nodes, everybody with the key of the channel can read it.
+            key = packet["raw"].public_key if packet.get("pkiEncrypted") else b""
+            ticker.private.add(packet.get("from"), name, decoded.get("text"), packet.get("rxTime"), packet.get("id"), weak=len(key) != 32, key=key)
 
     def on_routing(packet, interface):
         """The node tells whether another one has repeated a message, or that it has given up after three tries."""
@@ -409,22 +515,28 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
         if interface is link and decoded.get("requestId"):
             reason = decoded.get("routing", {}).get("errorReason", "NONE")
             ticker.outbox.heard_back(decoded["requestId"], {"NONE": "heard", "MAX_RETRANSMIT": "unheard"}.get(reason, "failed"))
+            confirmed = reason == "NONE" and packet.get("from") != link.myInfo.my_node_num  # by the receiver, not only repeated on the way
+            ticker.private.heard_back(decoded["requestId"], "delivered" if confirmed else {"NONE": "heard", "MAX_RETRANSMIT": "unheard"}.get(reason, "failed"))
 
     def send_reply():
+        ticker.private.tick()
         reply = ticker.outbox.take()
         if reply:
-            letter, index, text, answers = reply
-            with ticker.lock:  # so that the answer of the node does not come before the message is noted
+            with ticker.lock, ticker.private.lock:  # so that the answer of the node does not come before the message is noted
                 try:
-                    packet = link.sendText(text, channelIndex=index, wantAck=True, replyId=answers).id
+                    if reply.to:  # with pkiEncrypted and the key, the node refuses it when it can not encrypt it for just this receiver
+                        packet = link.sendData(reply.text.encode(), reply.to["sender"], portNum=portnums_pb2.PortNum.TEXT_MESSAGE_APP, wantAck=True,
+                                               pkiEncrypted=True, publicKey=reply.to["key"], replyId=reply.answers).id
+                    else:
+                        packet = link.sendText(reply.text, channelIndex=reply.channel, wantAck=True, replyId=reply.answers).id
                 except Exception:
-                    ticker.outbox.sent(letter, index, text, "unsure")
+                    ticker.outbox.sent(reply, "unsure")
                     raise
-                ticker.outbox.sent(letter, index, text, "sent", packet)
+                ticker.outbox.sent(reply, "sent", packet)
 
     try:
         ticker.offer(channels_meshtastic(link))
-        ticker.outbox.offer((link.getMyNodeInfo() or {}).get("user", {}).get("longName"), MESHTASTIC_BYTES)
+        ticker.outbox.offer((link.getMyNodeInfo() or {}).get("user", {}).get("longName"), MESHTASTIC_BYTES, MESHTASTIC_BYTES)
         pub.subscribe(on_text, "meshtastic.receive.text")
         pub.subscribe(on_routing, "meshtastic.receive.routing")
         while not stopped():
@@ -482,7 +594,7 @@ async def channels_meshcore(node, most):
 
 
 async def messages_meshcore(node, ticker):
-    """The node hands out each message once, direct ones too, so this runs only when a channel is switched on. Direct messages are dropped here."""
+    """The node hands out each message once, direct ones too, so this runs only when a channel or direct messages are switched on. The rest is dropped here."""
     from meshcore import EventType
 
     for _ in range(300):  # more than a node keeps
@@ -494,18 +606,27 @@ async def messages_meshcore(node, ticker):
             if not found:
                 name, text = "", answer.payload["text"]
             ticker.add(answer.payload["channel_idx"], name, name, text, answer.payload["sender_timestamp"])
+        elif answer.type == EventType.CONTACT_MSG_RECV and answer.payload["txt_type"] == 0:  # a text, not the output of a command or a post in a room
+            sender = answer.payload["pubkey_prefix"]
+            ticker.private.add(sender, (node.get_contact_by_key_prefix(sender) or {}).get("adv_name"), answer.payload["text"], answer.payload["sender_timestamp"])
 
 
 async def reply_meshcore(node, ticker):
     from meshcore import EventType
 
+    ticker.private.tick()
     reply = ticker.outbox.take()
     if reply:
-        letter, index, text, _ = reply
-        answer = await node.commands.send_chan_msg(index, text)
+        packet = None
+        if reply.to:
+            answer = await node.commands.send_msg(reply.to["sender"], reply.text)
+            if answer.type == EventType.MSG_SENT:
+                packet = answer.payload["expected_ack"].hex()
+        else:
+            answer = await node.commands.send_chan_msg(reply.channel, reply.text)
         # Without an answer nobody knows. The library reports that as an error of its own.
-        state = "sent" if answer.type == EventType.OK else "unsure" if (answer.payload or {}).get("reason") == "no_event_received" else "failed"
-        ticker.outbox.sent(letter, index, text, state)
+        state = "sent" if answer.type in (EventType.OK, EventType.MSG_SENT) else "unsure" if (answer.payload or {}).get("reason") == "no_event_received" else "failed"
+        ticker.outbox.sent(reply, state, packet)
 
 
 def about_meshcore(own, device, core, radio):
@@ -550,10 +671,11 @@ async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
     try:
         node.subscribe(EventType.ADVERTISEMENT, lambda event: heard.add(event.payload.get("public_key"), time.time()))
         node.subscribe(EventType.MESSAGES_WAITING, lambda _: waiting.set())
+        node.subscribe(EventType.ACK, lambda event: ticker.private.heard_back(event.payload.get("code"), "delivered"))
         device = await stats(node.commands.send_device_query, EventType.DEVICE_INFO)
         ticker.offer(await channels_meshcore(node, device.get("max_channels") or 0))
         name = (node.self_info or {}).get("name") or ""
-        ticker.outbox.offer(name, MESHCORE_BYTES - len(f"{name}: ".encode()))
+        ticker.outbox.offer(name, MESHCORE_BYTES - len(f"{name}: ".encode()), MESHCORE_BYTES)
         while not stopped():
             radio = await node.commands.get_stats_radio()
             if not node.is_connected or radio.type != EventType.STATS_RADIO:
@@ -590,7 +712,7 @@ async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
             for _ in range(READ_EVERY_S):
                 if stopped() or not node.is_connected:
                     break
-                if waiting.is_set() and ticker.wanted():
+                if waiting.is_set() and (ticker.wanted() or ticker.private.wanted()):
                     waiting.clear()
                     await messages_meshcore(node, ticker)
                 await reply_meshcore(node, ticker)

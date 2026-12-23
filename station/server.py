@@ -36,7 +36,7 @@ OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message") 
 MAP_FILE = "map-gateway.json"  # receive writes it into the same folder, so it is never on the card
 STATIONS_FILE = "stations-gateway.json"  # the same for the list of all stations
 MAP_LASTS_S = 15 * 60  # both are forgotten after this time
-SENT = ("sent", "heard", "unheard", "failed", "unsure")  # what is known about a reply from this station
+SENT = ("sent", "heard", "delivered", "unheard", "failed", "unsure")  # what is known about a reply from this station
 KINDS = ("client", "router", "repeater", "room", "tracker", "sensor")
 MAP_KM = 1000
 GROUNDS = ("streets", "satellite")  # their files are beside the numbers, on the card: they are sent only once
@@ -204,6 +204,30 @@ def heard(off=()):
         return [], []
     return channels, [{**{k: m[k] for k in ("id", "mesh", "channel", "channelName", "name", "text", "at")}, **({"state": m["state"]} if m["state"] in SENT else {})}
                       for m in sorted(found, key=lambda m: m["at"], reverse=True)]
+
+
+def private():
+    """Direct messages to the nodes that this station reads itself. None while they are off. Hidden texts are not in it: the page asks admin.py, with the PIN."""
+    try:
+        rules = json.loads((ETC / "private.json").read_text())
+        if rules["on"] is not True:
+            return None
+        hide, found, send = rules["hide"] is not False, [], {}
+        for mesh in MESHES:
+            with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+                kept = json.loads((TICKER / f"private-{mesh}.json").read_text())
+                for m in kept["messages"]:
+                    if m["at"] > time.time() - 24 * 3600:
+                        found.append({"id": m["id"], "mesh": mesh, "name": m["name"], "at": m["at"], "weak": m["weak"] is True, "direct": True,
+                                      **({"hidden": True} if hide else {"text": m["text"]}), **({"state": m["state"]} if m["state"] in SENT else {})})
+                send[mesh] = {"name": plain(kept["send"]["name"]), "limit": kept["send"]["limit"]}
+        pin, quick = hide, []
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            stored = json.loads((ETC / "reply.json").read_text())
+            pin, quick = hide or stored["pin"] is not False, stored["quick"]
+        return {"messages": found, "send": send if rules["reply"] is True else {}, "pin": pin, "quick": quick}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def replies():
@@ -494,7 +518,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 found = [{**{k: v for k, v in n.items() if k != "stations"}, **({"stations": lists[n.get("id")]} if lists[n.get("id")] else {})} for n in found]
                 state = {"networks": tidy(found), "settings": settings, "version": version(), "turned": (ETC / "display-turned").exists(),
                          "splash": not (ETC / "splash-off").exists(), "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
-                         "reply": tidy(replies()),
+                         "reply": tidy(replies()), "private": tidy(private()),
                          "mapSent": bool(around), "stationsSent": bool(sent), **{kind: ground_sent(data_file.with_name(f"{kind}.json")) if shown["map"] else None for kind in GROUNDS},
                          "health": HEALTH.view(), "network": NETWORK.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())

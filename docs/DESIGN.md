@@ -42,6 +42,7 @@ home                    both meshes side by side, or one with more numbers
   the line below        the page MESSAGES, or a warning in words
 MESSAGES                the newest one large, of all meshes, one mesh or one channel, READ
   REPLY TO              quick answers, or WRITE YOUR OWN with the keyboard, then the PIN if it is asked
+  a direct message      the PIN, then the text and REPLY TO
 MAP                     both meshes or one: 1 H, 24 H, 7 D, zoom, ALL or NEAR, RINGS, MAP or SAT
   a station             distance, direction, when and how it was heard
 WARNINGS                open and past ones, of both meshes or one
@@ -90,7 +91,7 @@ Colour never stands alone. A word is always next to it, because not everybody se
 
 - What goes on air is started by a person, with a button that says so: REPLY TO, SEND, or a quick answer.
 - Before it is sent, the page says who can read it and which name others see.
-- After it, the page says only what is known: sent by the node, heard by another node, or not sure. Never "delivered" or "read".
+- After it, the page says only what is known: sent by the node, heard by another node, or not sure. "Delivered" only when the receiver has confirmed it, and never "read".
 - A refusal keeps the text, so that nobody has to type it twice.
 
 ## Waiting
