@@ -1,6 +1,6 @@
 # Connect the station to OpenClaw
 
-The computer that runs OpenClaw sends a few numbers to the station every minute. The station cannot reach OpenClaw or your nodes, it only receives.
+The computer that runs OpenClaw sends a few numbers to the station every minute. The station cannot reach OpenClaw or your nodes, it only receives. After that, [What to switch on, and where](WHAT-TO-SWITCH-ON.md) shows what each page of the display needs.
 
 You need [openclaw-meshtastic](https://github.com/fintlp/openclaw-meshtastic) or [openclaw-meshcore](https://github.com/fintlp/openclaw-meshcore), version 2026.12.9 or newer.
 
