@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""A calm start of the Raspberry Pi: no colour picture, no raspberries and no lines of text. Serious errors still appear.
+"""A calm start of the Raspberry Pi: no colour picture, no raspberries and no lines of text.
+
+Programs such as cloud-init write to the console during the start. That goes to the third screen now, which a
+keyboard shows with Alt and F3. The first one belongs to the station.
 
 install.sh runs this. To get the text back: sudo python3 system/quiet-start.py --undo, then restart.
 """
@@ -9,6 +12,7 @@ from pathlib import Path
 
 BOOT = Path("/boot/firmware")
 WORDS = ("quiet", "loglevel=3", "logo.nologo", "vt.global_cursor_default=0")
+SCREEN = ("console=tty1", "console=tty3")
 MARK = "# Mesh Monitor Station: no colour picture at the start"
 LINES = f"\n{MARK}\n[all]\ndisable_splash=1\n"
 
@@ -20,6 +24,8 @@ def command_line(text, undo=False):
         raise ValueError("the start options look unusual")
     words = lines[0].split()
     names = {word.partition("=")[0] for word in words}
+    before, after = reversed(SCREEN) if undo else SCREEN
+    words = [after if word == before else word for word in words]
     if undo:
         words = [word for word in words if word not in WORDS]
     else:
