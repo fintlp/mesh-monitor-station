@@ -757,7 +757,7 @@
       switchKey(s, "Show the map", s.info.show.map === true, () => setShow({ map: s.info.show.map !== true })),
       store.mapSent ? null : el("p", "text", "OpenClaw does not send the stations around you yet. Ask your agent: ", el("b", "", "“Show the map on my mesh station.”")),
       el("p", "text", "Everybody in the room can then see the names of the stations that share a position, how far away they are and in which direction. Your own coordinates are not sent to this station, and the stations are not stored on the card."),
-      el("p", "text", store.streets ? "A street map from OpenStreetMap is stored on the card. With it, everybody at the display also sees where you are. Your agent can delete it." : ["For roads and towns behind the stations, ask your agent: ", el("b", "", "“Show streets on the map of my mesh station.”")]))];
+      el("p", "text", store.streets || store.satellite ? "A street map or a satellite picture is stored on the card. With it, everybody at the display also sees where you are. Your agent can delete it." : ["For roads and towns behind the stations, ask your agent: ", el("b", "", "“Show streets on the map of my mesh station.”")]))];
   }
 
   function boardScreen(s, back, message) {
@@ -1255,6 +1255,7 @@
     ["The map", [
       "It shows how far away stations are and in which direction. North is up, and the house is your radio. Turn it on in Settings, What to show, Map. It works through OpenClaw, and your agent must allow it: Show the map on my mesh station.",
       "With a street map, the button MAP shows roads, waters and towns, and RINGS hides them. Ask your agent: Show streets on the map of my mesh station. It is loaded once and then lies on this station. © OpenStreetMap contributors, openstreetmap.org/copyright.",
+      "SAT shows a satellite picture, also only after you ask your agent for it. One pixel is about 25 m, so you see woods, fields and towns, but no houses. © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0.",
       "A number is a group of stations close together. Tap it to zoom in. If they are all at one place, you get a list.",
       "Many stations send no position or a rough one. ± tells how rough. Such stations often seem to stand at the same place."]],
     ["No history or warnings", [
@@ -1467,7 +1468,7 @@
     for (const network of networks()) {
       list.push({ id: network.id, label: network.label.toUpperCase(), render: () => detail(network) });
     }
-    if (mapped().length > 0) list.push({ id: "map", label: "MAP", render: () => map.render(mapped(), store.streets) });
+    if (mapped().length > 0) list.push({ id: "map", label: "MAP", render: () => map.render(mapped(), { streets: store.streets, satellite: store.satellite }) });
     if (hasWarnings()) {
       const count = networks().reduce((sum, n) => sum + openWarnings(n).length, 0);
       list.push({ id: "warnings", label: count ? `WARNINGS ${count}` : "WARNINGS", alert: count > 0, render: warningsScreen });

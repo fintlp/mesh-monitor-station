@@ -1,5 +1,5 @@
 /* The page MAP of the mesh monitor station: distance and direction of the stations around the own radio.
-   The station never learns a coordinate. If the owner has sent a street map, a button puts it behind the stations.
+   The station never learns a coordinate. If the owner has sent a street map or a satellite picture, a button puts it behind the stations.
    It lies on this computer, nothing is loaded from the internet. panel.js shows the page. */
 "use strict";
 window.stationMap = ({ el, key, said, duration, redraw, onMesh = () => {} }) => {
@@ -21,9 +21,11 @@ window.stationMap = ({ el, key, said, duration, redraw, onMesh = () => {} }) => 
   let waiting = false;
   let colours = null;
   let streets = null; // { id, levels } as the gateway has cut it out
-  let version = null; // of the street map that is loaded
-  let wanted = true; // the button: street map or only rings
-  let sheet = null; // the street map as a finished picture, larger than the page, so that a finger can move it
+  let satellite = null; // { id, pictures }, loaded only when somebody wants to see it
+  const versions = {}; // of what is loaded
+  let sent = {}; // the versions on this computer
+  let wanted = "MAP"; // the button: MAP, SAT or RINGS
+  let sheet = null; // the ground as a finished picture, larger than the page, so that a finger can move it
   let settle = 0;
 
   const distance = (s) => Math.hypot(s.east, s.north);
@@ -72,48 +74,81 @@ window.stationMap = ({ el, key, said, duration, redraw, onMesh = () => {} }) => 
     return [1, 2, 5, 10].map((m) => m * power).find((s) => s >= raw);
   }
 
-  const shift = () => {
-    const [id, east, north] = network().map.streets || [];
-    return wanted && streets && streets.id === id ? [east, north] : null;
+  /** How far the street map or the picture is moved against the centre of this mesh, or null if it does not belong here. */
+  const shift = (ground, kind) => {
+    const [id, east, north] = network().map[kind] || [];
+    return ground && ground.id === id ? [east, north] : null;
   };
 
-  /** Loads the street map when there is a new one. */
-  async function load(now) {
-    if (now === version) return;
-    version = now;
-    streets = sheet = null;
-    if (!now) return;
+  /** What the button can show for this mesh, and what it shows now. */
+  const looks = () => ["MAP", "SAT", "RINGS"].filter((name) => name === "RINGS" || (name === "MAP" ? shift(streets, "streets") : sent.satellite && network().map.satellite));
+  const look = () => (looks().includes(wanted) ? wanted : looks()[0]);
+
+  /** Loads a file from this station when there is a new one. */
+  async function load(kind, unpack) {
+    const now = sent[kind];
+    if (now === versions[kind]) return;
+    versions[kind] = now;
+    sheet = null;
+    if (!now) return void unpack(null);
     try {
-      const response = await fetch("/streets.json", { cache: "no-store" });
+      const response = await fetch(`/${kind}.json`, { cache: "no-store" });
       if (!response.ok) throw new Error(String(response.status));
-      const { id, levels } = await response.json();
-      if (version !== now) return;
-      const line = (steps) => {
-        const points = new Float32Array(steps.length);
-        const box = [Infinity, Infinity, -Infinity, -Infinity];
-        for (let i = 0; i < steps.length; i++) {
-          points[i] = steps[i] / 100 + (i > 1 ? points[i - 2] : 0);
-          box[i % 2] = Math.min(box[i % 2], points[i]);
-          box[(i % 2) + 2] = Math.max(box[(i % 2) + 2], points[i]);
-        }
-        return { points, box };
-      };
-      const clean = levels.map(({ km, names, ...kinds }) => ({ km, names, ...Object.fromEntries(Object.entries(kinds).map(([kind, lines]) => [kind, lines.map(line)])) }));
-      streets = { id, levels: clean.sort((a, b) => a.km - b.km) };
+      const found = await response.json();
+      if (versions[kind] !== now) return;
+      await unpack(found);
+      sheet = null;
       redraw();
     } catch {
-      version = null; // again with the next numbers
+      versions[kind] = null; // again with the next numbers
     }
   }
 
-  /** Draws the street map once for the place that is shown, half a page larger than the page. */
-  function lay(W, H, sharp, x, y, scale, moved) {
+  async function unpackSatellite(found) {
+    if (!found) return void (satellite = null);
+    const pictures = await Promise.all(found.pictures.map(async ([km, jpeg]) => {
+      const picture = new Image();
+      picture.src = `data:image/jpeg;base64,${jpeg}`;
+      await picture.decode();
+      return { km, picture };
+    }));
+    satellite = { id: found.id, pictures: pictures.sort((a, b) => b.km - a.km) }; // the near one lies on top
+  }
+
+  function unpackStreets(found) {
+    if (!found) return void (streets = null);
+    const { id, levels } = found;
+    const line = (steps) => {
+      const points = new Float32Array(steps.length);
+      const box = [Infinity, Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < steps.length; i++) {
+        points[i] = steps[i] / 100 + (i > 1 ? points[i - 2] : 0);
+        box[i % 2] = Math.min(box[i % 2], points[i]);
+        box[(i % 2) + 2] = Math.max(box[(i % 2) + 2], points[i]);
+      }
+      return { points, box };
+    };
+    const clean = levels.map(({ km, names, ...kinds }) => ({ km, names, ...Object.fromEntries(Object.entries(kinds).map(([kind, lines]) => [kind, lines.map(line)])) }));
+    streets = { id, levels: clean.sort((a, b) => a.km - b.km) };
+  }
+
+  /** Draws the street map or the satellite picture once for the place that is shown, half a page larger than the page. */
+  function lay(W, H, sharp, x, y, scale, name, key) {
     const paper = document.createElement("canvas");
     const [wide, high] = [W * 1.5, H * 1.5];
     Object.assign(paper, { width: Math.round(wide * sharp), height: Math.round(high * sharp) });
     const pen = paper.getContext("2d");
     pen.setTransform(sharp, 0, 0, sharp, 0, 0);
     pen.lineJoin = "round";
+    const photo = name === "SAT" ? shift(satellite, "satellite") : null;
+    if (photo) {
+      for (const { km, picture } of satellite.pictures) {
+        pen.drawImage(picture, wide / 2 + (photo[0] - km - x) * scale, high / 2 - (photo[1] + km - y) * scale, 2 * km * scale, 2 * km * scale);
+      }
+    }
+    const moved = shift(streets, "streets");
+    sheet = { paper, x, y, scale, sharp, W, H, key, names: [], moved };
+    if (!moved) return;
     const [cx, cy] = [x - moved[0], y - moved[1]]; // the middle of the picture on the street map
     const [halfW, halfH] = [wide / 2 / scale, high / 2 / scale];
     // The finest level that covers the page, else the next one.
@@ -126,33 +161,36 @@ window.stationMap = ({ el, key, said, duration, redraw, onMesh = () => {} }) => 
         for (let i = 0; i < points.length; i += 2) pen[i ? "lineTo" : "moveTo"]((points[i] - cx + halfW) * scale, (cy + halfH - points[i + 1]) * scale);
       }
     };
-    trace(level.water);
-    pen.fillStyle = colours.water;
-    pen.fill();
-    for (const [kind, colour, width, dash] of [["river", "water", 1.5, []], ["road", "road", 1, []], ["motor", "motorway", 2, []], ["border", "border", 1, [6, 5]]]) {
+    if (!photo) {
+      trace(level.water);
+      pen.fillStyle = colours.water;
+      pen.fill();
+    }
+    for (const [kind, colour, width, dash] of [["river", "water", 1.5, []], ["road", "road", 1, []], ["motor", "motorway", 2, []], ["border", "border", 1, [6, 5]]].slice(photo ? 2 : 0)) {
       trace(level[kind]);
-      pen.strokeStyle = colours[colour];
-      pen.lineWidth = width;
+      pen.strokeStyle = photo ? colours.muted : colours[colour];
+      pen.lineWidth = photo ? 1 : width;
       pen.setLineDash(dash);
       pen.stroke();
     }
-    sheet = { paper, x, y, scale, sharp, W, H, level, moved: String(moved) };
+    sheet.names = level.names;
   }
 
-  /** Puts the street map under the stations. While fingers zoom, the finished picture is stretched. */
+  /** Puts that picture under the stations. While fingers zoom, the finished picture is stretched. */
   function under(pen, W, H, sharp, { x, y, scale }) {
-    const moved = shift();
-    if (!moved) return null;
-    const fits = sheet && sheet.W === W && sheet.H === H && sheet.sharp === sharp && sheet.moved === String(moved);
+    const name = look();
+    if (name === "RINGS") return null;
+    const key = [name, W, H, sharp, shift(streets, "streets"), shift(satellite, "satellite")].join();
+    const fits = sheet && sheet.key === key;
     const stretch = fits ? scale / sheet.scale : 0;
     const inside = fits && Math.abs(sheet.x - x) * scale <= (W * (1.5 * stretch - 1)) / 2 && Math.abs(sheet.y - y) * scale <= (H * (1.5 * stretch - 1)) / 2;
-    if (!inside || stretch > 2) lay(W, H, sharp, x, y, scale, moved);
+    if (!inside || stretch > 2) lay(W, H, sharp, x, y, scale, name, key);
     clearTimeout(settle);
     if (sheet.scale !== scale) settle = setTimeout(() => { sheet = null; later(); }, 150);
     const zoomed = scale / sheet.scale;
     const [wide, high] = [W * 1.5 * zoomed, H * 1.5 * zoomed];
     pen.drawImage(sheet.paper, W / 2 + (sheet.x - x) * scale - wide / 2, H / 2 - (sheet.y - y) * scale - high / 2, wide, high);
-    return { names: sheet.level.names, moved };
+    return { names: sheet.names, moved: sheet.moved, photo: name === "SAT" };
   }
 
   function later() {
@@ -187,12 +225,23 @@ window.stationMap = ({ el, key, said, duration, redraw, onMesh = () => {} }) => 
     const [hx, hy] = at({ east: 0, north: 0 });
 
     const ground = under(pen, W, H, sharp, now);
+    const photo = ground && ground.photo;
+    // On a satellite picture, every word gets a dark edge, because snow and towns are bright.
+    const write = (text, tx, ty) => {
+      if (photo) {
+        const colour = pen.strokeStyle;
+        Object.assign(pen, { strokeStyle: colours.bg, lineWidth: 4, lineJoin: "round" });
+        pen.strokeText(text, tx, ty);
+        Object.assign(pen, { strokeStyle: colour, lineWidth: 1 });
+      }
+      pen.fillText(text, tx, ty);
+    };
 
     // Rings around the own radio, only the ones that cross the picture.
     const step = ringStep(scale);
     const corners = [[0, 0], [W, 0], [0, H], [W, H]].map(([cx, cy]) => Math.hypot(cx - hx, cy - hy));
     const inside = Math.hypot(hx - Math.max(0, Math.min(W, hx)), hy - Math.max(0, Math.min(H, hy)));
-    pen.strokeStyle = colours.line;
+    pen.strokeStyle = photo ? colours.muted : colours.line;
     pen.fillStyle = colours.muted;
     pen.font = '14px "JetBrains Mono"';
     pen.textAlign = "center";
@@ -279,13 +328,13 @@ window.stationMap = ({ el, key, said, duration, redraw, onMesh = () => {} }) => 
       const wide = pen.measureText(text).width;
       const place = [gx + 16, gx - 16 - wide].find((left) => free([left - 2, gy - 9, left + wide + 2, gy + 9]));
       if (place === undefined) continue;
-      pen.fillText(text, place, gy);
+      write(text, place, gy);
       taken.push([place - 2, gy - 9, place + wide + 2, gy + 9]);
     }
 
     // Towns come last and only a few of them: they help to find the way, the stations are what counts.
-    if (ground) {
-      pen.fillStyle = colours.muted;
+    if (ground && ground.moved) {
+      pen.fillStyle = photo ? colours.ink : colours.muted;
       pen.font = '13px Inter, "DejaVu Sans", sans-serif';
       pen.textAlign = "center";
       let left = 14;
@@ -296,7 +345,7 @@ window.stationMap = ({ el, key, said, duration, redraw, onMesh = () => {} }) => 
         const half = pen.measureText(name).width / 2 + 5;
         const box = [tx - half, ty - 9, tx + half, ty + 9];
         if (!free(box)) continue;
-        pen.fillText(name, tx, ty);
+        write(name, tx, ty);
         taken.push(box);
         left--;
       }
@@ -413,19 +462,23 @@ window.stationMap = ({ el, key, said, duration, redraw, onMesh = () => {} }) => 
   /** The whole page. The canvas stays the same one, so that the view survives new numbers. */
   function render(list, now) {
     networks = list;
-    load(now);
+    sent = now;
+    load("streets", unpackStreets);
+    if (look() === "SAT") load("satellite", unpackSatellite);
     fingers.clear(); // the canvas is put in again, and a finger on it is lost
     const from = network();
     if (chosen && !Array.isArray(chosen)) chosen = stations().find((s) => same(s, chosen)) || chosen;
     const change = (action) => () => { action(); redraw(); };
     const shown = from.map.stations.filter((s) => s[3] !== null && s[3] + (from.map.ageS || 0) <= hours * 3600).length;
     const facts = [`${shown} on the map`, `${from.map.total - from.map.stations.length} without a usable position`].join(", ");
+    const after = looks()[(looks().indexOf(look()) + 1) % looks().length]; // the button names what the next tap shows
+    const credit = look() === "RINGS" ? [] : [shift(streets, "streets") && "© OpenStreetMap", look() === "SAT" && "ESA WorldCover 2021"].filter(Boolean);
     root.replaceChildren(canvas,
       el("div", "over range left", networks.length > 1 ? networks.map((n) => choice(n.label.toUpperCase(), n === from, change(() => { choose(n.id); onMesh(n.id); }))) : null),
       ...[chosen ? card() : el("div", "over range right", SPANS.map(([h, label]) => choice(label, h === hours, change(() => { hours = h; }))))],
       el("div", "over zoom", key("+", () => zoom(1.6)), key("−", () => zoom(1 / 1.6)), key("ALL", change(() => { view = null; chosen = null; }), "word"),
-        streets && from.map.streets && streets.id === from.map.streets[0] ? key(wanted ? "RINGS" : "MAP", change(() => { wanted = !wanted; }), "word") : null),
-      ...(shift() ? [el("div", "over credit", "© OpenStreetMap")] : []),
+        looks().length > 1 ? key(after, change(() => { wanted = after; }), "word") : null),
+      ...(credit.length ? [el("div", "over credit", credit.join(", "))] : []),
       el("div", "over facts", el("i", "fresh"), "last hour", el("i", ""), "earlier", el("i", "direct"), "direct, north is up"),
       el("div", "over facts second", from.map.centre === "middle" ? "No own position, ask your agent to set the centre" : facts));
     later();

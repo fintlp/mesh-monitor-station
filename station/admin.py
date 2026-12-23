@@ -367,7 +367,8 @@ def unbind():
         if source["mode"] == "gateway":
             ticker_forget(mesh)
     (TICKER / "map-gateway.json").unlink(missing_ok=True)
-    DATA.with_name("streets.json").unlink(missing_ok=True)
+    for name in ("streets.json", "satellite.json"):
+        DATA.with_name(name).unlink(missing_ok=True)
     DATA.unlink(missing_ok=True)  # so that a mesh can be read directly from now on
     return {"message": "The gateway can no longer send data"}
 
