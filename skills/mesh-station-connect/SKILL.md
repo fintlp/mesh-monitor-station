@@ -1,6 +1,6 @@
 ---
 name: mesh-station-connect
-description: Connect a Mesh Monitor Station to OpenClaw by chat, check or disconnect it, allow channels whose messages it shows, and switch its map on or off.
+description: Connect a Mesh Monitor Station to OpenClaw by chat, check or disconnect it, allow channels whose messages it shows, and control its map, also with streets.
 homepage: https://github.com/fintlp/mesh-monitor-station
 metadata: { "openclaw": { "os": ["darwin", "linux"], "requires": { "bins": ["python3", "ssh", "ssh-keygen", "openclaw"] } } }
 ---
