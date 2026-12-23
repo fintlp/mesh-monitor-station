@@ -57,7 +57,11 @@ Meshtastic devices with the colour screen, for example a T-Deck, refuse the netw
 | --- | --- |
 | ![Black case at an angle](docs/images/case-black.jpg) | ![Black case from the front](docs/images/case-black-front.jpg) |
 
-These are rendered pictures with example values, not photos. The white case is modelled after the OneNineDesign case for the first official 7 inch display and a Raspberry Pi 3, which you can buy. This project has no connection to its maker. The black case is only an idea, there are no files to print it yet.
+| With a MeshCore node on USB | Back, with notches for the cables |
+| --- | --- |
+| ![Black case next to a small MeshCore node, the USB cable runs behind the station](docs/images/case-black-node.jpg) | ![Back of the black case: the cables leave through two notches at the lower edge of the cover](docs/images/case-black-back.jpg) |
+
+These are rendered pictures with example values, not photos. The white case is modelled after the OneNineDesign case for the first official 7 inch display and a Raspberry Pi 3, which you can buy. This project has no connection to its maker. The black case is only an idea, there are no files to print it yet. The Raspberry Pi sits in the middle behind the display, so its sockets are inside. The back cover slides off upwards, and the cables leave through two notches at its lower edge.
 
 ## Install
 
