@@ -140,7 +140,7 @@ Off at first. The page MAP shows the stations that share a position, around the 
 
 **1. Say what will happen, and wait for a clear yes:**
 
-> From now on OpenClaw sends the station the names of the stations that share a position, how far away they are and in which direction. It sends no coordinates, also not yours. But who knows where some of these stations are can work out from it where your radio is. Everybody in the room can see the map once it is switched on at the display. Shall I switch it on?
+> From now on OpenClaw sends the station the names of the stations that share a position, how far away they are and in which direction. It sends no coordinates, also not yours. With a Meshtastic and a MeshCore radio, it also sends how far the two are apart. But who knows where some of these stations are can work out from it where your radio is. Everybody in the room can see the map once it is switched on at the display. Shall I switch it on?
 
 **2. Switch it on:**
 
@@ -194,7 +194,7 @@ python3 {baseDir}/mesh-station.py disconnect
 
 Disconnect only after a clear yes. Then the owner taps Mesh setup, OpenClaw, UNBIND on the display.
 
-After an update of this skill, or if `status` says that nothing sends the numbers, connect again with a new code. That replaces the old pairing and the old automation.
+After an update of this skill, the automation still runs the copy from before. If the map is on (`map` shows it), run `map on` once more: it renews the copy, keeps the street map and needs no new code. Otherwise, or if `status` says that nothing sends the numbers, connect again with a new code. That replaces the old pairing and the old automation.
 
 ## Problems
 
