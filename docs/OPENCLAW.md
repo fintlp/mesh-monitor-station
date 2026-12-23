@@ -40,4 +40,4 @@ It reads the gateway method `<plugin>.dashboard.snapshot` (read-only). Nothing g
 
 ## History and warnings
 
-Both are off by default in the plugins, and the station says so where they would appear. Ask your agent "Turn on the station history" and "Set up radio warnings". They need a plugin release that has these features.
+Both are off by default in the plugins, and the station says so where they would appear. Ask your agent "Turn on the station history" and "Set up radio warnings". The station history needs version 2026.12.14 or later of the plugins. Radio warnings need a later version that has them.

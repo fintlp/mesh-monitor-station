@@ -8,16 +8,22 @@ The overview, as the display shows it:
 
 ![Overview with both networks](docs/images/overview.png)
 
+| One mesh with its messages | The packets of a node |
+| --- | --- |
+| ![The page LIVE: numbers on the left, messages on the right](docs/images/live.png) | ![The page TRAFFIC with trends](docs/images/traffic.png) |
+
 - **Overview:** stations heard, noise floor, channel load and airtime of both networks.
+- **Live page:** a tap on a mesh shows its numbers and, if you want, the messages of the channels you choose.
 - **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic, latest stations, and the node itself. For nodes that the station reads directly.
 - **History:** the last 24 hours and 30 days, per network.
-- **Warnings:** open and past radio warnings, when the numbers come through OpenClaw.
+- **Warnings:** open and past radio warnings, when the numbers come through OpenClaw. LOW POWER and TOO HOT for the Raspberry Pi itself.
+- **All languages and emojis**, also from right to left. Text from strangers is cleaned first.
 - **Settings behind a PIN:** WiFi, node addresses, pairing with OpenClaw, system updates, station updates, a security check, time zone and time server, brightness, restart.
 - **Start animation**, which you can switch off.
 - **Status light and clock** on every screen: green all fine, orange some trouble, red no data, grey not set up.
 - **Setup assistant, help and licences** on the display itself.
 
-**Status: early version.** Installation, display and touch are tested on a Raspberry Pi 3B with the official 7 inch display. The connections to nodes and to OpenClaw are tested with automated tests, pretend nodes and a real SSH login, but **not** with real nodes yet.
+**Status: early version.** Installation, display and touch are tested on a Raspberry Pi 3B with the official 7 inch display. The connection to a node also works with a real T-Deck. In addition, the connections to nodes and to OpenClaw are tested with automated tests, pretend nodes and a real SSH login.
 
 ## Three ways to get the numbers
 
@@ -39,6 +45,12 @@ One node per network is supported.
 Meshtastic devices with the colour screen, for example a T-Deck, refuse the network connection. USB works, but the screen and the station share the messages, so some are missing on the screen.
 
 **Messages on the display** shows the newest message of the channels you choose at the bottom of the overview, and all of them on the page LIVE of the mesh, next to the numbers. There is a switch per channel under **Mesh setup**, and all are off at first, because everybody in the room can read the display. Direct messages are never shown. A MeshCore node hands out each message only once: if you switch a channel on, the station takes all messages from the node, and an app that you connect later does not get them.
+
+## How it works
+
+![The parts of the station and the ways between them](docs/images/architecture.svg)
+
+The station only shows: numbers come in, and nothing goes on air. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the parts, the ways and the borders of trust.
 
 ## What you need
 
@@ -71,7 +83,7 @@ On the Raspberry Pi, in a copy of this repository:
 sudo bash install.sh
 ```
 
-It asks you for the PIN of the settings screen (6 to 12 digits) and starts the display. Run it again after a release that says so; your settings stay.
+It downloads the browser, fonts for all common scripts and the Python libraries, so the first run takes a while. It asks you for the PIN of the settings screen (6 to 12 digits) and starts the display. Run it again after a release that says so; your settings stay.
 
 If the picture is upside down, run `sudo mesh-station-admin turn-display`. Touch follows the picture.
 
@@ -107,7 +119,7 @@ Run `python3 scripts/make-manifest.py` after a change in `station/`. The start o
 
 ## Licence
 
-[MIT](LICENSE). The fonts Inter and JetBrains Mono come under the SIL Open Font License, see `station/ofl-inter.txt` and `station/ofl-jetbrains-mono.txt`. The installer downloads the libraries in `requirements-direct.txt` from PyPI; they keep their own licences, and [meshtastic](https://pypi.org/project/meshtastic/) is under GPL-3.0. With `--flash` it also downloads [esptool](https://pypi.org/project/esptool/), which is under GPL-2.0 or later. This is an independent project, not made or endorsed by Meshtastic or MeshCore.
+[MIT](LICENSE). The fonts, libraries and programs it uses keep their own licences, all listed in [docs/LICENCES.md](docs/LICENCES.md). The installer downloads the [Meshtastic library](https://pypi.org/project/meshtastic/), which is under GPL-3.0. That matters only if you pass on a finished station or a memory card. This is an independent project, not made or endorsed by Meshtastic or MeshCore.
 
 ## Support
 

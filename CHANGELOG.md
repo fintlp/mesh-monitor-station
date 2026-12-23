@@ -12,6 +12,7 @@
 - With only one mesh, the overview uses the whole display: it adds the noise of the last 24 hours and the latest stations.
 - Languages and emojis: the display shows messages and names in all common scripts, with new fonts. Persian, Indian languages, family emojis and the flags of regions are no longer broken up, and text from right to left does not mix up the line. This needs `install.sh` once more.
 - Hostile text: signs that turn the direction of a line, invisible names and piles of accents are removed. Text from the gateway goes through the same check, and numbers that are not valid can no longer stop the display. Packets that the Meshtastic library prints no longer reach the system log.
+- The list of licences also names the fonts, the browser and the firmware. New guides: the system architecture and the licences.
 
 ## 2026.12.3
 
