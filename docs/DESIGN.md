@@ -44,6 +44,7 @@ Colour never stands alone. A word is always next to it, because not everybody se
 
 ## Words
 
+- The name is **Mesh Monitor Station**, or "the station" in a sentence. No abbreviation: MMS already means other things.
 - Short, whole sentences in plain English. No abbreviations that only experts know, except the names of the radio values.
 - An error says what happened and what to do next.
 - "–" stands for "the node does not tell". Never show a guess or a zero instead.

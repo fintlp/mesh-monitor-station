@@ -3,6 +3,7 @@
 ## Unreleased
 
 - New pages for nodes that the station reads directly over the network or USB: RADIO, TRAFFIC, STATIONS and NODE. They show what the small display of a node shows, with trends for packets, channel load and battery. Nothing goes on air for this.
+- A calm start: a dark screen and one line of text instead of the messages of the system, the right way up also on a turned display. This needs `install.sh` once more, see the README.
 - With only one mesh, the overview uses the whole display: it adds the noise of the last 24 hours and the latest stations.
 
 ## 2026.12.3

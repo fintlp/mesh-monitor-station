@@ -1106,7 +1106,7 @@
       body = el("div", "list gap", HELP.map(([title], i) => key(title, () => { s.topic = i; draw(); }, "wide")));
     } else if (s.tab === "about") {
       body = el("div", "list about", el("div", "",
-        el("p", "text", "Mesh monitor station ", el("b", "", store.version || "development version")),
+        el("p", "text", "Mesh Monitor Station ", el("b", "", store.version || "development version")),
         el("p", "text", "Shows how your LoRa mesh is doing. It sends nothing on the radio, and no numbers leave your network."),
         el("p", "text", "A new version installs only if the maintainer signed it: when you tap Station update, or in the night to Sunday if you switch on \"Install automatically\" there."),
         el("p", "text", "Independent, not made or endorsed by Meshtastic or MeshCore. The names belong to their owners.")),
@@ -1340,7 +1340,7 @@
     SPLASH_NODES.forEach(([cx, cy], i) => {
       picture.append(after(svg("circle", { class: "wave", cx, cy, r: 26 }), 2700 + hops[i] * 500), after(svg("circle", { class: "node", cx, cy, r: i ? 7 : 11 }), 200 + hops[i] * 600));
     });
-    const cover = el("div", "", picture, el("div", "name", "Mesh monitor station"), el("div", "k", store.version || "starting"));
+    const cover = el("div", "", picture, el("div", "name", "Mesh Monitor Station"), el("div", "k", store.version || "starting"));
     cover.id = "splash";
     $("stage").append(cover);
     const end = () => { cover.classList.add("gone"); setTimeout(() => cover.remove(), 300); };
