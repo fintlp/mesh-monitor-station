@@ -347,7 +347,7 @@
     if (!hours && latest.length === 0) return null;
     return el("section", "charts beside",
       hours ? [el("div", "k", "Noise floor, dBm, 24 h"), chart(hours, 1, "line", { span: "hours", height: 128 })] : null,
-      latest.length > 0 ? [el("div", "k", "Last heard"), latest.map(stationRow)]
+      latest.length > 0 ? [el("div", "k", "Last heard"), latest.map(stationRow(network))]
         : [el("div", "k", "Stations heard per hour"), chart(hours, 2, "bars", { span: "hours", height: 128 })]);
   }
 
@@ -361,12 +361,22 @@
   const way = (s) => (s.hops === "MQTT" ? "internet" : s.hops === 0 ? "direct" : isNumber(s.hops) ? `${s.hops} hop${s.hops === 1 ? "" : "s"}` : "");
 
   /** The signal belongs to the last radio on the way, so it says something about a station only without a hop. */
-  const signal = (s) => (isNumber(s.snr) && s.hops === 0 ? `${s.snr} dB` : "");
+  const signal = (s, network) => (isNumber(s.snr) && s.hops === 0 ? [`${s.snr} dB`, strength(s.snr, network)].filter(Boolean).join(" ") : "");
 
-  function stationRow(station) {
-    const facts = [signal(station), way(station), ago(station.ageS)].filter(Boolean);
-    return el("div", "row station", el("span", "", said(station.name)), el("small", "", facts.join(", ")));
+  /** How far the signal is above the weakest one that the radio can still read. That depends on the spreading factor: -7.5 dB with SF7, -20 dB with SF12.
+      No word when the node does not tell its settings. */
+  function strength(snr, network) {
+    const node = network.node || {};
+    const [factor] = PRESETS[node.preset] || [node.spreadingFactor || network.spreadingFactor];
+    if (!isNumber(factor) || !isNumber(snr)) return "";
+    const spare = snr + 7.5 + (factor - 7) * 2.5;
+    return spare >= 15 ? "strong" : spare >= 6 ? "good" : "weak";
   }
+
+  const stationRow = (network) => (station) => {
+    const facts = [signal(station, network), way(station), ago(station.ageS)].filter(Boolean);
+    return el("div", "row station", el("span", "", said(station.name)), el("small", "", facts.join(", ")));
+  };
 
   function note(list) {
     const health = store.health || {};
@@ -423,7 +433,7 @@
     return el("div", "live",
       el("section", "", row("Heard 1 h", value(network.heard1h)), row("Heard 24 h", value(network.heard24h)), row("Noise", value(network.noiseDbm, "dBm", warned(network, "noise"))),
         row("Channel busy", value(network.channelPercent, "%")), botAirtime(network), row("Battery", batteryValue(network))),
-      all.length === 0 ? el("section", "", el("div", "k", "Last heard"), el("div", "list", lastHeard(network).map(stationRow)))
+      all.length === 0 ? el("section", "", el("div", "k", "Last heard"), el("div", "list", lastHeard(network).map(stationRow(network))))
         : el("section", "", names.length > 1 ? el("div", "range channels", choose("", "ALL"), names.map((name) => choose(name, said(name)))) : el("div", "k", said(names[0])),
           el("div", "list chat", shown.map(bubble))));
   }
@@ -740,7 +750,7 @@
       return button;
     });
     // A column that no station fills is left out: MeshCore tells neither signal nor battery.
-    const columns = [["Kind", (s) => KINDS[s.kind], "kind"], ["Signal", signal], ["Battery", (s) => (s.battery > 100 ? "USB" : isNumber(s.battery) ? `${s.battery} %` : "")], ["Way", way],
+    const columns = [["Kind", (s) => KINDS[s.kind], "kind"], ["Signal", (s) => signal(s, network), "signal"], ["Battery", (s) => (s.battery > 100 ? "USB" : isNumber(s.battery) ? `${s.battery} %` : "")], ["Way", way],
       ["Heard", (s) => (isNumber(s.ageS) ? (s.ageS < 90 ? "now" : duration(s.ageS)) : "")]].filter(([, content]) => all.some(content));
     const line = (s) => el("div", "row who", el("span", "name", symbol(s.kind), el("span", "", s.name ? said(s.name) : "Unknown")), columns.map(([, content, name]) => el("span", name || "", content(s) || "–")));
     const left = chosen === "all" ? count("all") - all.length : 0;
@@ -761,7 +771,7 @@
         line("Memory used", n.memoryPercent, "%"), line("Queue", n.queue), row("Battery", batteryValue(network))),
       el("section", "", line("Radio", settingsOfRadio), line("Frequency", n.frequencyMhz, "MHz"), line("Slot", n.slot), line("Bandwidth", n.bandwidthKhz, "kHz"),
         line("Coding rate", isNumber(n.codingRate) ? `4/${n.codingRate}` : null), line("Power", n.powerDbm, "dBm"), line("Hop limit", n.hopLimit),
-        line("Last signal", n.lastRssi, isNumber(n.lastSnr) ? `dBm, ${n.lastSnr} dB` : "dBm"))),
+        line("Last signal", n.lastRssi, isNumber(n.lastSnr) ? ["dBm,", n.lastSnr, "dB", strength(n.lastSnr, network)].join(" ").trim() : "dBm"))),
       battery ? el("div", "cols charts", el("div", "", el("div", "k", `Battery, ${isNumber(network.battery.volts) ? "V" : "%"}, 24 h`), chart(rows, 5, "line", { span: "hours", limits: isNumber(network.battery.volts) ? [3, 4.4] : [0, 100] }))) : null);
   }
 
@@ -1673,7 +1683,8 @@
       "Damaged: packets that arrived broken, often because two nodes sent at the same time or the signal was weak.",
       "Heard twice: copies of packets that other nodes repeated. That is normal in a mesh, but many copies fill the channel.",
       "By flood: packets sent to everybody and repeated by every node, because no direct way was known.",
-      "Hops: how many nodes passed a message on before you heard it. The dB value is the signal compared with the noise, higher is better."]],
+      "Hops: how many nodes passed a message on before you heard it. The dB value is the signal compared with the noise, higher is better.",
+      "Strong, good or weak: how much of the signal is left before your radio could no longer read it. Weak is less than 6 dB, strong 15 dB or more. The settings of the radio count, so the same dB value can be weak in one mesh and good in the other."]],
     ["The status light and the clock", [
       "Green: all nodes are fine. Orange: some trouble or an open warning. Red: no node gives data. Grey: not set up yet.",
       "The clock shows --:-- until the time came from the network. Time zone and time server: Settings, Time."]],
