@@ -787,7 +787,7 @@ def auto_update_set(what, on):
         raise Problem("Bad request")
     save(ETC / "auto-updates.json", json.dumps({**auto_updates(), what: on}), 0o644)
     run("systemctl", "enable", "--now", UPDATE_TIMER)  # earlier versions switched the timer off
-    return {"message": "New versions install by themselves" if on else "The display tells you, you install"}
+    return {"message": "Installs in the night to Sunday" if on else "The display tells you when there is something new"}
 
 
 def system_check():

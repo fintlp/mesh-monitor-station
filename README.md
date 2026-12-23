@@ -59,8 +59,8 @@ Optional, for spare and test nodes: with `sudo bash install.sh --flash` the stat
 
 - **Station update** shows the installed and the latest version and what is new. It gets the published release of this repository, checks its signature and files, and goes back by itself if the new version does not start. **Earlier version** undoes it.
 - **System update** installs all waiting updates of the operating system. Debian's security updates install themselves every day.
-- **Every week**, in the night to Sunday, the station looks for both kinds of updates. You choose for each kind: install by itself, with a restart if the system needs one, or only show a note at the top of the display. At first, system updates install by themselves and station updates wait for your tap.
-- Nothing else is ever installed by itself: no station version, and never anything on a node.
+- **Every week**, in the night to Sunday, the station looks for both kinds of updates. Each kind has a switch **Install automatically**. When it is on, the station installs what it finds, with a restart if the system needs one. When it is off, a note at the top of the display tells you. At first it is on for system updates and off for station updates.
+- Debian's security updates install themselves every day. On a node, nothing is ever installed by itself.
 
 ## Security
 
@@ -75,7 +75,7 @@ python3 -m venv .venv
 .venv/bin/ruff check .
 ```
 
-Run `python3 scripts/make-manifest.py` after a change in `station/`.
+Run `python3 scripts/make-manifest.py` after a change in `station/`. The rules for the look and the words of the display are in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Licence
 

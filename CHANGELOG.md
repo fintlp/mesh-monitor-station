@@ -4,7 +4,9 @@
 
 - **Station update** shows the installed and the available version, what is new, and a button only when there is something to install.
 - Updates show their steps and a progress bar instead of "Working…", and the result stays on the display until you tap OK.
-- Every week the station looks for new versions of its own software, too. For system updates and for station updates you choose whether they install by themselves or only show a note at the top of the display. Station updates wait for your tap unless you change that.
+- Every week the station looks for new versions of its own software, too. System updates and station updates each have a switch **Install automatically**. When it is off, a note at the top of the display tells you. It is off for station updates at first.
+- Settings that are on or off have a real switch now.
+- `docs/DESIGN.md` holds the rules for the look and the words of the display.
 - After **Earlier version**, new station versions wait for your tap again, so that the version you left does not come back by itself.
 
 ## 2026.12.2

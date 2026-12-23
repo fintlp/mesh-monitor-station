@@ -653,6 +653,15 @@
     return button;
   }
 
+  /** A line with a switch at its end. The whole line reacts, because the switch alone is small for a finger. */
+  function switchKey(s, title, on, action) {
+    const button = wideKey(s, title, "", action);
+    button.replaceChildren(title, el("span", "switch"));
+    button.setAttribute("role", "switch");
+    button.setAttribute("aria-checked", String(on));
+    return button;
+  }
+
   async function setAutoUpdate(what, on) {
     const answer = await ask("auto-update-set", { what, on });
     if (answer.left) return;
@@ -665,7 +674,7 @@
   /** The same switch for both kinds of update. */
   function weeklyKey(s, what) {
     const on = s.info.autoUpdates[what];
-    return wideKey(s, on ? "Every week: install" : "Every week: only tell me", on ? "tap to be told only" : "tap to install by itself", () => setAutoUpdate(what, !on), on ? "main" : "");
+    return switchKey(s, "Install automatically", on, () => setAutoUpdate(what, !on));
   }
 
   function systemScreen(s, back, message) {
@@ -673,8 +682,8 @@
     return [head("System update", back("menu")), message, el("div", "list",
       wideKey(s, "Update now", waiting > 0 ? `${waiting} waiting` : "install all waiting updates", confirmFirst("Install all waiting system updates now? This can take a while. Leave the power on.", "system-update")),
       weeklyKey(s, "system"),
-      el("p", "text", "The station looks for updates in the night to Sunday, about 4 o'clock. It installs them and restarts if needed, or it only shows a note at the top of the display."),
-      el("p", "text", "Debian's security updates install themselves every day, with both choices."))];
+      el("p", "text", "The station looks for updates in the night to Sunday, about 4 o'clock. With the switch on, it installs them and restarts if needed. With the switch off, a note at the top of the display tells you."),
+      el("p", "text", "Debian's security updates install themselves every day, also with the switch off."))];
   }
 
   async function openVersion() {
@@ -697,7 +706,7 @@
       get, found && found.newer && found.notes ? el("p", "text", el("b", "", "What is new: "), found.notes) : null,
       weeklyKey(s, "station"),
       wideKey(s, "Earlier version", "undo the last update", confirmFirst("Go back to the version before the last update?", "station-rollback")),
-      el("p", "text", "The station looks every week and installs only versions that the maintainer has signed. A version that does not start is undone."))];
+      el("p", "text", "The station looks every week. With the switch off, a note at the top of the display tells you about a new version. Only versions signed by the maintainer are installed, and one that does not start is undone."))];
   }
 
   async function turnDisplay() {
@@ -739,7 +748,7 @@
     };
     return [head("Brightness", back("display")), s.message ? message : null, el("div", "list gap",
       levels("Day", "day", [20, 40, 60, 80, 100]),
-      wideKey(s, "Darker at night", plan.on ? "on, tap to switch off" : "off, tap to switch on", () => setBrightness({ on: !plan.on }), plan.on ? "main" : ""),
+      switchKey(s, "Darker at night", plan.on, () => setBrightness({ on: !plan.on })),
       plan.on ? [levels("Night", "night", [10, 20, 40, 60, 80]), step("Night starts", "from"), step("Night ends", "to")] : null)];
   }
 
@@ -826,7 +835,7 @@
   function displayScreen(s, back, message) {
     return [head("Display and restart", back("menu")), message, el("div", "list", turnKey(s),
       s.info.brightness ? wideKey(s, "Brightness", s.info.brightness.on ? "day and night" : `${s.info.brightness.day} %`, () => { Object.assign(s, { view: "brightness", message: "" }); draw(); }) : null,
-      wideKey(s, "Start animation", store.splash ? "on, tap to switch off" : "off, tap to switch on", () => setSplash(!store.splash), store.splash ? "main" : ""),
+      switchKey(s, "Start animation", store.splash, () => setSplash(!store.splash)),
       wideKey(s, "Restart", "takes about a minute", confirmFirst("Restart this computer now?", "restart")),
       el("p", "text", "Touch follows the picture. The lines of text during a start stay as they are."))];
   }
@@ -1022,7 +1031,7 @@
       body = el("div", "list about", el("div", "",
         el("p", "text", "Mesh monitor station ", el("b", "", store.version || "development version")),
         el("p", "text", "Shows how your LoRa mesh is doing. It sends nothing on the radio, and no numbers leave your network."),
-        el("p", "text", "A new version installs only if the maintainer signed it: when you tap Station update, or every week by itself if you choose that there."),
+        el("p", "text", "A new version installs only if the maintainer signed it: when you tap Station update, or in the night to Sunday if you switch on \"Install automatically\" there."),
         el("p", "text", "Independent, not made or endorsed by Meshtastic or MeshCore. The names belong to their owners.")),
       el("div", "codes", el("div", "", qrCode(REPO_QR), el("div", "k", "Guide and help")),
         el("div", "", qrCode(DONATE_QR), el("div", "k", "Buy me a beer")), el("div", "address", REPO, el("div", "gap", "© 2026 fintlp, MIT licence"))));
