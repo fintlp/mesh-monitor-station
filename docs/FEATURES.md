@@ -1,0 +1,137 @@
+# Features
+
+Everything the station can do, on one page: what it is, whether it is on, where to switch it, where to read more, and which tests cover it. This is an index. How a feature works is explained only behind the links.
+
+- **Default:** what you get after the installation.
+- **Tests:** `test_map` stands for `tests/test_map.py`. A dash means that no automated test covers it. How things look and feel is checked by eye.
+- **(next)** is on `main` but not in a release yet. The [changelog](../CHANGELOG.md) says since when a feature exists.
+
+This page lists what the station can do. The way to each page on the display is in the [design rules](DESIGN.md#finding-your-way).
+
+## The feature tree
+
+- [What the display shows](#what-the-display-shows): overview, live page, messages, map, node pages, history, warnings, status light, power and heat
+- [Where the numbers come from](#where-the-numbers-come-from): through OpenClaw, network, USB
+- [Connection to OpenClaw](#connection-to-openclaw): pairing by photo, check, allowed channels, map, street map and satellite picture
+- [Settings on the display](#settings-on-the-display): PIN, WiFi, what to show, brightness, time, setup assistant
+- [Updates](#updates): station, system, every week, way back
+- [Security](#security): cleaned text, security check, firewall
+- [Nodes on USB: backup and firmware](#nodes-on-usb-backup-and-firmware)
+- [Commands](#commands)
+- [Not possible, on purpose](#not-possible-on-purpose)
+
+## What the display shows
+
+| Feature | Default | More | Tests |
+| --- | --- | --- | --- |
+| Overview of both networks: stations, noise, channel load, airtime | on | [README](../README.md) | `test_server`, `test_direct` |
+| Live page of a mesh: numbers and messages, or the latest stations | on | [README](../README.md) | `test_server` |
+| Messages of the channels you choose, from a node that the station reads directly | off, a switch per channel | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_ticker` |
+| Messages through OpenClaw | off, two locks | [Messages of a channel](OPENCLAW.md#messages-of-a-channel) | `test_messages` |
+| Page MESSAGES, a notice board for the family | off until a channel is on | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
+| The notice board without a menu, with "Hide the menu" **(next)** | off | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
+| Page MAP: stations with distance and direction. Only through OpenClaw | off, two locks | [The map](OPENCLAW.md#the-map) | `test_map` |
+| Street map behind the stations **(next)** | off | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets` |
+| Satellite picture behind the stations **(next)** | off | [Satellite picture](OPENCLAW.md#a-satellite-picture) | `test_satellite` |
+| Node pages: radio, traffic, stations, node. Not through OpenClaw | on | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
+| History of 24 hours and 30 days | on. Through OpenClaw only with the station history of the plugin | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_direct`, `test_gateway` |
+| Radio warnings. Only through OpenClaw, needs a later version of the plugins | off in the plugins | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_gateway` |
+| LOW POWER and TOO HOT for the Raspberry Pi | on | [What you need](../README.md#what-you-need) | `test_health` |
+| Status light and clock on every screen | on | [Design rules](DESIGN.md#the-idea) | - |
+| All languages and emojis, also from right to left | on | [Security design](SECURITY-DESIGN.md) | `test_plain` |
+| Quiet start with an animation | on | [Development](../README.md#development) | `test_start`, `test_admin` |
+| Help and licences on the display | on | [Licences](LICENCES.md) | `test_files` |
+
+## Where the numbers come from
+
+One node per network, and one way per network.
+
+| Feature | Default | More | Tests |
+| --- | --- | --- | --- |
+| Through OpenClaw, with the plugin for Meshtastic or MeshCore | off | [OpenClaw](OPENCLAW.md) | `test_gateway` |
+| Directly over the network. The station only listens | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
+| Directly over a USB cable | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct`, `test_admin` |
+| Never disturbs a node that OpenClaw uses | on | [System architecture](ARCHITECTURE.md#the-ways) | `test_direct`, `test_admin` |
+| Marks old numbers, and tries a lost node again more and more slowly | on | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_direct` |
+
+## Connection to OpenClaw
+
+`mesh-station.py` runs on the computer with OpenClaw. The skill `mesh-station-connect` lets your agent use it.
+
+| Feature | Command | More | Tests |
+| --- | --- | --- | --- |
+| Pair by chat, with a photo of the code | `connect` | [By chat](OPENCLAW.md#by-chat) | `test_bind`, `test_gateway` |
+| Look whether everything is ready, or still works | `check`, `status` | [With a terminal](OPENCLAW.md#with-a-terminal) | `test_gateway` |
+| Stop and forget the station | `disconnect` | [OpenClaw](OPENCLAW.md) | `test_gateway` |
+| See what is sent, without sending it | `show` | [With a terminal](OPENCLAW.md#with-a-terminal) | `test_gateway` |
+| Allow a channel for the display | `channels` | [Messages of a channel](OPENCLAW.md#messages-of-a-channel) | `test_messages` |
+| Allow the map | `map` | [The map](OPENCLAW.md#the-map) | `test_map` |
+| Load the street map or the satellite picture once for the station **(next)** | `map streets`, `map satellite` | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets`, `test_satellite` |
+| Send without an automation in OpenClaw | `bind`, `push`, `service` | [How the numbers get out](OPENCLAW.md#how-the-numbers-get-out) | `test_gateway` |
+
+## Settings on the display
+
+| Feature | Default | More | Tests |
+| --- | --- | --- | --- |
+| PIN for all settings, locked for five minutes after five wrong tries | on | [Security design](SECURITY-DESIGN.md) | `test_admin` |
+| Setup assistant | offered until it is done | [Install](../README.md#install) | `test_admin` |
+| WiFi, back to the old network if the new one fails | - | [Install](../README.md#install) | `test_admin` |
+| Choose the source of each mesh, pair with OpenClaw or undo it | - | [OpenClaw](OPENCLAW.md) | `test_admin`, `test_bind` |
+| What to show: first page, numbers, channels, map, menu | all numbers, no channel, no map, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
+| Brightness for day and night | - | [Design rules](DESIGN.md) | `test_admin` |
+| Time zone and time server | from the system | [README](../README.md) | `test_admin` |
+| Turn the picture, switch off the start animation | - | [Install](../README.md#install) | `test_admin` |
+| Restart | - | [README](../README.md) | - |
+
+## Updates
+
+| Feature | Default | More | Tests |
+| --- | --- | --- | --- |
+| Station update, only with the signature of the maintainer | on your tap | [Updates](../README.md#updates) | `test_admin` |
+| Goes back by itself if the new version does not start, or by hand | on | [Updates](../README.md#updates) | `test_admin` |
+| System update | on your tap, security updates every day | [Updates](../README.md#updates) | `test_admin`, `test_audit` |
+| Looks for updates every week, and installs them if you allow it | installs system updates only | [Updates](../README.md#updates) | `test_audit` |
+
+## Security
+
+| Feature | Default | More | Tests |
+| --- | --- | --- | --- |
+| Text from strangers is cleaned and never shown as HTML | on | [Security design](SECURITY-DESIGN.md) | `test_plain`, `test_files` |
+| Security check, looks and changes nothing | on your tap | [Security check](SECURITY-DESIGN.md#security-check) | `test_audit` |
+| Firewall, and services that are not needed are off | on | [Security design](SECURITY-DESIGN.md) | `test_audit` |
+| The gateway can only hand over data, it gets no shell | on | [Borders of trust](ARCHITECTURE.md#borders-of-trust) | `test_server`, `test_files` |
+
+## Nodes on USB: backup and firmware
+
+Optional, with `install.sh --flash`, for spare and test nodes. Tested with simulated nodes only.
+
+| Feature | Default | More | Tests |
+| --- | --- | --- | --- |
+| Back up the full memory of a node and restore it | off | [Backups](FLASHING.md#backups) | `test_flash` |
+| Install an approved firmware, and go back if it fails | off | [What happens](FLASHING.md#what-happens-when-you-install-a-firmware) | `test_flash` |
+| Works only on nodes that root has put on the list | on | [Set it up](FLASHING.md#set-it-up) | `test_flash` |
+
+## Commands
+
+On the Raspberry Pi, as `sudo mesh-station-admin` and the command.
+
+| Command | What it does | More | Tests |
+| --- | --- | --- | --- |
+| `set-pin` | sets a new PIN | [Install](../README.md#install) | `test_admin` |
+| `turn-display` | turns the picture | [Install](../README.md#install) | `test_admin` |
+| `security-check` | runs the security check | [Security check](SECURITY-DESIGN.md#security-check) | `test_audit` |
+| `ssh-keys-only` | switches off SSH login with a password | [Your own login](SECURITY-DESIGN.md#your-own-login) | `test_audit` |
+| `rollback` | goes back to the earlier station version | [Updates](../README.md#updates) | `test_admin` |
+| `flash-node`, `flash-forget` | puts a node on the list, or takes it off | [Set it up](FLASHING.md#set-it-up) | `test_flash` |
+
+## Not possible, on purpose
+
+- Send anything on the air, answer a message, or change a setting of a node over the network.
+- Show direct messages, node ids, keys or coordinates.
+- Give OpenClaw a way back: the station has no login on that computer.
+- Load anything from the internet except updates and firmware.
+- Read more than one node per network.
+
+## Keeping this page right
+
+A change that adds, removes or switches a feature changes its row here in the same pull request. `tests/test_files.py` fails when a command is missing here, or when a named test or a linked file does not exist. It does not check that the words are true.

@@ -36,6 +36,8 @@ The overview, as the display shows it:
 
 **Status: early version.** Installation, display and touch are tested on a Raspberry Pi 3B with the official 7 inch display. The connection to a node also works with a real T-Deck. In addition, the connections to nodes and to OpenClaw are tested with automated tests, pretend nodes and a real SSH login.
 
+The complete list, with defaults and tests, is in [docs/FEATURES.md](docs/FEATURES.md).
+
 ## Three ways to get the numbers
 
 You choose per network, on the display under **Mesh setup**.
