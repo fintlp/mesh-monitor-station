@@ -255,14 +255,14 @@ def collect_messages(accounts):
 
 
 def send_messages(accounts):
-    """In a document of its own, because a station before 2026.12.6 refuses it as a whole and so never writes a text to its card.
+    """In a document of its own, because a station before 2026.12.5 refuses it as a whole and so never writes a text to its card.
     Returns what went wrong. An empty list goes out, too: it clears the display after "channels remove"."""
     if not (HOME / "channels.json").exists():
         return None
     try:
         send(json.dumps(collect_messages(accounts), separators=(",", ":")))
     except (OSError, subprocess.TimeoutExpired) as error:
-        return "the station needs version 2026.12.6 or newer to show messages" if OLD_STATION in str(error) else str(error)
+        return "the station needs version 2026.12.5 or newer to show messages" if OLD_STATION in str(error) else str(error)
     return None
 
 

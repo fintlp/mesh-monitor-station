@@ -51,7 +51,7 @@ It reads the gateway method `<plugin>.dashboard.snapshot` (read-only). Nothing g
 
 ## Messages of a channel
 
-Off at first, and with two locks: you allow a channel on the gateway, and somebody with the PIN switches it on at the display. The display cannot ask for a channel that you did not allow. It needs station 2026.12.6 or newer and the skill in version 1.1.0 or newer.
+Off at first, and with two locks: you allow a channel on the gateway, and somebody with the PIN switches it on at the display. The display cannot ask for a channel that you did not allow. It needs station 2026.12.5 or newer and the skill in version 1.1.0 or newer.
 
 Write to your agent: "Show the messages of the channel Family on my mesh station." Or in a terminal, with the number of the channel on the node:
 

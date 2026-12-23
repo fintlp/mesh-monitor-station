@@ -121,7 +121,7 @@ def test_an_older_station_gets_the_numbers_only(gateway, log, monkeypatch, capsy
     allow(gateway, meshtastic={"1": "Family"})
     assert gateway.push("openclaw", {}, None) == 0
     words = capsys.readouterr().err
-    assert gateway.WORKS in words and "2026.12.6" in words
+    assert gateway.WORKS in words and "2026.12.5" in words
 
 
 def test_from_the_gateway_to_the_display(gateway, log, server, station):
