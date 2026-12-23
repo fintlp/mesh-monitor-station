@@ -20,6 +20,7 @@ The overview, as the display shows it:
 | --- | --- | --- |
 | ![The page MAP with distance rings](docs/images/map.png) | ![A station on the map with its distance and direction](docs/images/map-station.png) | ![The page MAP with roads, rivers and towns from OpenStreetMap](docs/images/map-streets.png) |
 
+- **Few pages:** OVERVIEW, MESSAGES, MAP and WARNINGS, each for both networks. A tap on a network in the overview opens its own pages.
 - **Overview:** stations heard, noise floor, channel load and airtime of both networks.
 - **Live page:** a tap on a mesh shows its numbers and, if you want, the messages of the channels you choose.
 - **Messages page:** the newest message of a channel, large enough to read from across the room.
@@ -60,7 +61,9 @@ Meshtastic devices with the colour screen, for example a T-Deck, refuse the netw
 
 1. Make a channel with its own key on your nodes, for example "Family", also on the node that the station or OpenClaw uses.
 2. Let the station see it: through OpenClaw, [allow the channel](docs/OPENCLAW.md#messages-of-a-channel) first.
-3. On the display: **What to show**, **Channels**, switch it on. Then choose it as the channel of the page MESSAGES, and MESSAGES as the first page.
+3. On the display: **What to show**, **Channels**, switch it on. Then choose it as the channel of the page MESSAGES, and MESSAGES as the first page. With **Hide the menu**, only the messages, READ and MENU are left. That is not a lock: MENU opens the other pages.
+
+   ![The notice board without a menu: a large message, READ and MENU](docs/images/messages-only.png)
 
 What somebody sends on that channel then appears large, and stays marked as new until somebody taps READ. Only people with the key can write there. The station cannot answer, and it does not tell the sender that the message was read.
 

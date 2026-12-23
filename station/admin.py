@@ -467,11 +467,11 @@ def show():
     try:
         return json.loads((ETC / "show.json").read_text())
     except (OSError, ValueError):
-        return {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False}
+        return {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "quiet": False}
 
 
-def show_set(first=None, part=None, on=None, channel=None, around=None):
-    """One change: the page that comes back by itself, one part of the overview, the channel of the page MESSAGES (empty for all), or the map."""
+def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=None):
+    """One change: the page that comes back by itself, one part of the overview, the channel of the page MESSAGES (empty for all), the map, or the page MESSAGES without the menu."""
     now = show()
     if first is not None:
         if first not in ("numbers", "messages"):
@@ -489,6 +489,10 @@ def show_set(first=None, part=None, on=None, channel=None, around=None):
         if not isinstance(around, bool):
             raise Problem("Bad request")
         now["map"] = around
+    if quiet is not None:
+        if not isinstance(quiet, bool):
+            raise Problem("Bad request")
+        now["quiet"] = quiet
     save(ETC / "show.json", json.dumps(now), 0o644)
     return {"message": "", "show": now}
 
@@ -1197,7 +1201,7 @@ def request(raw):
     if action == "ticker-set":
         return ticker_set(ask.get("mesh"), ask.get("channel"), ask.get("on"))
     if action == "show-set":
-        return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"), ask.get("map"))
+        return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"), ask.get("map"), ask.get("quiet"))
     if action == "setup-done":
         return setup_done()
     raise Problem("Unknown action")
