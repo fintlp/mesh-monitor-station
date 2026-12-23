@@ -27,6 +27,7 @@ h2 { font-size: 24px; font-weight: 700; }
 .state { font: 600 16px var(--mono); color: var(--accent); white-space: nowrap; }
 .state::before { content: ""; display: inline-block; width: 11px; height: 11px; background: currentColor; margin-right: 8px; }
 .state.off { color: var(--warn); }
+.state.unknown { color: var(--muted); }
 .big { display: flex; align-items: flex-end; justify-content: space-between; padding: 10px 0 8px; min-height: 96px; }
 .big b { font: 600 58px/1 var(--mono); }
 .row { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--line); padding: 8px 0; }

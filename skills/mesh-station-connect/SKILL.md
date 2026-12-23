@@ -54,7 +54,7 @@ python3 {baseDir}/mesh-station.py connect K7QM-2XPA-9RTD 192.0.2.20
 
 This pairs, sends once, and creates one automation in OpenClaw, "Mesh Monitor Station: send numbers". It runs every minute, without a model and without radio traffic. If your system asks for an approval, the owner answers it in the chat. Allow once is enough.
 
-**4. Report.** If the last line says that OpenClaw sends the numbers every minute, tell the owner that the display shows the first numbers. If a mesh stays empty, its source is not "Through OpenClaw" on the display: Mesh setup, then the mesh.
+**4. Report.** If the last line says that OpenClaw sends the numbers every minute, tell the owner that the display shows the first numbers. The page with the code closes by itself. If `check` found a mesh that is missing on the display, it is set to "No node" there: Mesh setup, then the mesh, then "Through OpenClaw". This needs no new code.
 
 Then offer, but do not switch on by yourself: the 30 day curves need `stationHistoryDays` in the plugin. The skills `meshtastic-operate` and `meshcore-operate` explain it.
 

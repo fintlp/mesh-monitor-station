@@ -36,4 +36,11 @@ node scripts/privacy-guard.mjs --range origin/main..HEAD
 
 ## The skill
 
-`skills/mesh-station-connect` is a listing of its own on ClawHub (`@fintlp/mesh-station-connect`) with its own version. Publish only what is merged on `main`. The display names the skill, so publish it before a station release that mentions it for the first time.
+`skills/mesh-station-connect` is a listing of its own on ClawHub (`@fintlp/mesh-station-connect`) with its own version. Publish only what is merged on `main`. The display names the skill, so publish it before a station release that mentions it for the first time. ClawHub takes the display name only from the first version.
+
+```bash
+SHA=$(git rev-parse HEAD)
+clawhub skill publish skills/mesh-station-connect --slug mesh-station-connect --name "Mesh Station Connect" --owner fintlp --version 1.0.0 --changelog "First version: connect a Mesh Monitor Station to OpenClaw by chat, check it, or disconnect it." --categories communication,integrations --topics meshtastic,meshcore,lora,raspberry-pi --source-repo fintlp/mesh-monitor-station --source-commit "$SHA" --source-ref main --source-path skills/mesh-station-connect --dry-run
+```
+
+Read the output, then run it without `--dry-run`. Compare the published files with the commit, and wait for the security scan.

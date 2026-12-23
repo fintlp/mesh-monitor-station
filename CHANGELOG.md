@@ -2,9 +2,11 @@
 
 ## 2026.12.5
 
-- Connect the station to OpenClaw by chat: you take a photo of the page with the code, send it to your agent, for example by WhatsApp, and the agent does the rest. It uses the new skill `mesh-station-connect`.
+- Connect the station to OpenClaw by chat: you take a photo of the page with the code, send it to your agent, for example by WhatsApp, and the agent does the rest. It uses the new skill `mesh-station-connect`. The page says when a mesh is switched off on the display, and it closes by itself when the first numbers are here.
 - One command instead of four: `mesh-station.py connect` checks everything before it uses the code, pairs, sends, and creates an automation in OpenClaw that sends every minute. New are also `check`, `status` and `disconnect`. On a Mac, no second permission for the local network is needed if the gateway already has it.
 - The file `mesh-station.py` moved from `gateway/` to `skills/mesh-station-connect/`. A station that is already bound keeps working.
+- LINK UNKNOWN: when a plugin does not tell whether its node is connected, the display says so, and the light at the top shows DATA OK instead of ALL OK.
+- A mesh that is set to "No node" stays hidden, also when OpenClaw sends its numbers.
 
 ## 2026.12.4
 

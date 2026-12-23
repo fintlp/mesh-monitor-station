@@ -58,9 +58,10 @@ def configured():
     try:
         stored = json.loads((ETC / "sources.json").read_text())
         direct = [mesh for mesh, source in stored.items() if source["mode"] in ("direct", "usb")]
+        off = [mesh for mesh, source in stored.items() if source["mode"] == "off"]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        direct = []
-    return {"direct": direct, "gateway": (ETC / "binding.json").exists()}
+        direct = off = []
+    return {"direct": direct, "off": off, "gateway": (ETC / "binding.json").exists()}
 
 
 def updates():
@@ -206,8 +207,10 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 return self.answer(200, kind, (HERE / name).read_bytes())
             if path == "/data.json":
                 found = networks(self.json_file(data_file), self.json_file(data_file.with_name("direct.json")))
+                nodes = configured()
+                found = [n for n in found if n.get("id") not in nodes["off"]]
                 state = {"networks": tidy(found), "settings": settings, "version": version(), "turned": (ETC / "display-turned").exists(),
-                         "splash": not (ETC / "splash-off").exists(), "configured": configured(), "clock": clock(), "updates": updates(), "messages": tidy(messages()), "health": HEALTH.view()}
+                         "splash": not (ETC / "splash-off").exists(), "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(messages()), "health": HEALTH.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
             if path == "/flash.json":
                 return self.answer(200, "application/json", json.dumps(self.json_file(flash_file)).encode())

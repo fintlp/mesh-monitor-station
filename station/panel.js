@@ -74,7 +74,7 @@
   function linkState(network) {
     const wrong = trouble(network);
     if (wrong) return el("span", "state off", wrong);
-    return network.link ? el("span", "state", "LINK OK") : null;
+    return network.link ? el("span", "state", "LINK OK") : el("span", "state unknown", "LINK UNKNOWN"); // plugins until 2026.12.14 do not tell it for Meshtastic
   }
 
   /** One light for everything: grey not set up, green all fine, orange some trouble, red no node gives data. */
@@ -90,7 +90,7 @@
     if (faults.length === seen.length + missing.length) return ["bad", "NO DATA"];
     if (faults.length > 0) return ["some", faults[0]];
     const count = seen.reduce((sum, n) => sum + openWarnings(n).length, 0);
-    return count ? ["some", count === 1 ? "1 WARNING" : `${count} WARNINGS`] : ["ok", "ALL OK"];
+    return count ? ["some", count === 1 ? "1 WARNING" : `${count} WARNINGS`] : ["ok", seen.every((n) => n.link) ? "ALL OK" : "DATA OK"];
   }
 
   const timeOfDay = () => (store.clock && store.clock.synced ? new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...inZone() }) : "--:--");
@@ -610,10 +610,27 @@
     draw();
   }
 
+  /** The binding made with the code that this page showed. An older one does not count. */
+  function newBinding(s) {
+    const binding = s.info && s.info.binding;
+    return binding && !binding.waitingS && binding.bound && binding.bound.since !== s.boundBefore ? binding.bound : null;
+  }
+
+  /** After the pairing, the first numbers from OpenClaw close the page. Numbers that the station reads itself have readAt. */
+  function closeBind() {
+    if (current !== "settings" || settings.view !== "bind" || settings.waiting) return;
+    const bound = newBinding(settings);
+    const age = (Date.now() - Date.parse(bound ? bound.since : "")) / 1000;
+    if (!networks().some((n) => !n.readAt && isNumber(n.ageS) && n.ageS <= age)) return;
+    if (settings.guide) Object.assign(settings, { view: "guide", guide: guideStep(1), code: "" });
+    else { leaveSettings(); current = "overview"; }
+  }
+
   async function startBind() {
+    const before = settings.info.binding && settings.info.binding.bound;
     const answer = await ask("bind-start");
     if (answer.left) return;
-    if (answer.ok) Object.assign(settings, { view: "bind", code: answer.code });
+    if (answer.ok) Object.assign(settings, { view: "bind", code: answer.code, boundBefore: before ? before.since : null });
     await reloadInfo();
   }
 
@@ -683,16 +700,18 @@
   function bindScreen(s) {
     const info = s.info || {};
     const left = info.binding ? info.binding.waitingS : 0;
-    const bound = info.binding && info.binding.bound;
+    const bound = newBinding(s);
     const address = (info.address || [])[0] || "mesh-station.local";
+    const off = Object.keys(MESHES).filter((mesh) => (info.sources || {})[mesh] && info.sources[mesh].mode === "off").map((mesh) => MESHES[mesh]);
+    const hint = off.length ? ` ${off.join(" and ")} ${off.length > 1 ? "are" : "is"} off here, see Mesh setup.` : "";
     const cancel = key(left ? "CANCEL" : "BACK", () => { if (!s.waiting) stopBind("bind-stop"); }, "small");
     if (!left) {
-      return [head("Bind to OpenClaw", cancel), el("p", bound ? "question" : "question warn", bound ? `Bound to ${bound.name}. The numbers appear within two minutes.` : "The code has expired or was used up. Go back and start again.")];
+      return [head(bound ? "Connected" : "Connect this station to OpenClaw", cancel), el("p", bound ? "question" : "question warn", bound ? `Connected to ${bound.name}. When the first numbers are here, this page closes by itself.${hint}` : "The code has expired or was used up. Go back and start again.")];
     }
     return [head("Connect this station to OpenClaw", cancel),
-      el("p", "text", "Take a photo of this page and send it to your OpenClaw agent, for example by WhatsApp. Or type both lines."),
+      el("p", "text", "Send a photo of this page to your OpenClaw agent, for example by WhatsApp."),
       el("div", "photo", el("div", "k", "Code"), el("div", "code", s.code), el("div", "k", "Address"), el("div", "code small", address)),
-      el("p", "text", `Valid once, for ${duration(left)}. Send it only to your own agent. It needs the skill ${SKILL}.`)];
+      el("p", "text", `Valid once, for ${duration(left)}. Send it only to your own agent. It needs the skill ${SKILL}.${hint}`)];
   }
 
   /* Nodes on USB: backup, firmware, restore. The list comes from the command line, see admin.py. */
@@ -1106,10 +1125,11 @@
     ["The status light and the clock", [
       "Green: all nodes are fine. Orange: some trouble or an open warning. Red: no node gives data. Grey: not set up yet.",
       "The clock shows --:-- until the time came from the network. Time zone and time server: Settings, Time."]],
-    ["OLD DATA, NO LINK, LINK DOWN", [
+    ["OLD DATA, NO LINK, LINK DOWN, LINK UNKNOWN", [
       "OLD DATA: no new numbers for five minutes. Check that the gateway computer and the network are running.",
       "NO LINK: this station cannot reach the node. Check its power, its WiFi and the address under Mesh setup.",
-      "LINK DOWN: OpenClaw has lost the node. Ask your agent for the status of the mesh."]],
+      "LINK DOWN: OpenClaw has lost the node. Ask your agent for the status of the mesh.",
+      "LINK UNKNOWN: the numbers are fresh, but the plugin does not say if the node is connected. A newer version of the plugin does. The light at the top then says DATA OK instead of ALL OK."]],
     ["Bind the station to OpenClaw", [
       `1. Send your agent, for example by WhatsApp: Install the skill ${SKILL} and check if you can connect my mesh station.`,
       "2. Here: Settings, Mesh setup, OpenClaw. A code appears.",
@@ -1396,6 +1416,7 @@
       if (current === "settings") leaveSettings();
       current = "overview";
     }
+    closeBind();
     drawBar();
     if (current !== "settings" || settings.guide === "check") draw(); // a redraw must not swallow a tap on the keyboard
   }
