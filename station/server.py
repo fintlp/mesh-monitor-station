@@ -55,6 +55,15 @@ def configured():
     return {"direct": direct, "gateway": (ETC / "binding.json").exists()}
 
 
+def updates():
+    """What the weekly look has found."""
+    try:
+        found = json.loads((ETC / "updates-found.json").read_text())
+        return {"station": found.get("station"), "system": found.get("system")}
+    except (OSError, ValueError, AttributeError):
+        return {"station": None, "system": None}
+
+
 def clock():
     """The time zone by name. A Raspberry Pi has no battery clock, so its time counts only after a sync."""
     zone = os.path.realpath(LOCALTIME).partition("/zoneinfo/")[2]
@@ -101,7 +110,7 @@ def networks(gateway, direct):
     return sorted(found, key=lambda n: n.get("id") != "meshtastic")
 
 
-def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh-flash/status.json")):
+def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh-flash/status.json"), job_file=Path("/run/mesh-station-job.json")):
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class Handler(BaseHTTPRequestHandler):
@@ -136,10 +145,12 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
             if path == "/data.json":
                 found = networks(self.json_file(data_file), self.json_file(data_file.with_name("direct.json")))
                 state = {"networks": found, "settings": settings, "version": version(), "turned": (ETC / "display-turned").exists(),
-                         "splash": not (ETC / "splash-off").exists(), "configured": configured(), "clock": clock()}
+                         "splash": not (ETC / "splash-off").exists(), "configured": configured(), "clock": clock(), "updates": updates()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
             if path == "/flash.json":
                 return self.answer(200, "application/json", json.dumps(self.json_file(flash_file)).encode())
+            if path == "/job.json":
+                return self.answer(200, "application/json", json.dumps(self.json_file(job_file)).encode())
             if path == "/addon.js":
                 file = addon_dir / "addon.js" if addon_dir else None
                 return self.answer(200, "text/javascript; charset=utf-8", file.read_bytes() if file and file.is_file() else b"")

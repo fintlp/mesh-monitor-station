@@ -2,6 +2,7 @@ import hashlib
 import json
 import subprocess
 import time
+import urllib.error
 
 import pytest
 
@@ -11,7 +12,7 @@ def ask(admin, action, pin="123456", **more):
 
 
 def test_every_action_needs_the_pin(admin):
-    actions = ["info", "wifi-list", "wifi-set", "system-update", "station-update", "station-rollback", "restart",
+    actions = ["info", "wifi-list", "wifi-set", "system-update", "station-update", "station-rollback", "station-check", "restart",
                "bind-start", "bind-stop", "unbind", "source-set"]
     for action in actions:
         (admin.STATE / "tries.json").unlink(missing_ok=True)
@@ -113,14 +114,14 @@ def signer(admin, release_key):
     admin.sign = sign
 
 
-def release(admin, monkeypatch, tag, files, manifest=None, signed=None):
+def release(admin, monkeypatch, tag, files, manifest=None, signed=None, notes=None):
     lines = "".join(f"{hashlib.sha256(d).hexdigest()} {n}\n" for n, d in files.items())
     seen = []
 
     def download(url, *_):
         seen.append(url)
         if url.endswith("/releases/latest"):
-            return json.dumps({"tag_name": tag}).encode()
+            return json.dumps({"tag_name": tag, "body": notes}).encode()
         name = url.rsplit("/", 1)[1]
         if name == "MANIFEST.sig":
             return admin.sign((signed or f"{tag}\n" + (manifest or lines)).encode())
@@ -147,7 +148,9 @@ def test_update_and_rollback(admin, monkeypatch):
     assert admin.installed() == "v2026.12.10"
     assert sorted(p.name for p in (admin.OPT / "releases").iterdir()) == ["v2026.12.10", "v2026.12.2"]
     assert all("fintlp/mesh-monitor-station" in url for url in seen)
-    assert admin.rollback() == "Back on v2026.12.2"
+    admin.auto_update_set("station", True)
+    assert admin.rollback().startswith("Back on v2026.12.2. New versions wait")
+    assert admin.auto_updates()["station"] is False
     assert admin.installed() == "v2026.12.2"
 
 
@@ -195,6 +198,89 @@ def test_no_downgrade(admin, monkeypatch, tag):
     install(admin, "v2026.12.2")
     release(admin, monkeypatch, tag, GOOD)
     assert "up to date" in admin.panel_update()
+
+
+def test_the_check_only_looks(admin, monkeypatch):
+    install(admin, "v2026.12.2")
+    notes = "**New:** see [the list](https://example.org/x) and `more`\r\n<b>line</b>\x1b[31m\n\nSecond paragraph"
+    seen = release(admin, monkeypatch, "v2026.12.3", GOOD, notes=notes)
+    found = ask(admin, "station-check")
+    assert found == {"installed": "v2026.12.2", "latest": "v2026.12.3", "newer": True, "notes": "New: see the list and more <b>line</b> [31m"}
+    assert len(seen) == 1
+    assert json.loads((admin.ETC / "updates-found.json").read_text())["station"] == "v2026.12.3"
+    assert admin.installed() == "v2026.12.2"
+    release(admin, monkeypatch, "v2026.12.2", GOOD, notes="x" * 5000)
+    found = ask(admin, "station-check")
+    assert json.loads((admin.ETC / "updates-found.json").read_text())["station"] is None
+    assert not found["newer"] and len(found["notes"]) == 300
+
+
+@pytest.mark.parametrize("error,message", [
+    (urllib.error.URLError("no route"), "connected to the internet"), (TimeoutError(), "connected to the internet"),
+    (urllib.error.HTTPError("", 404, "", {}, None), "no release yet"), (urllib.error.HTTPError("", 403, "", {}, None), "error 403")])
+def test_no_answer_from_github_is_explained(admin, monkeypatch, error, message):
+    def download(*_):
+        raise error
+
+    monkeypatch.setattr(admin, "download", download)
+    with pytest.raises(admin.Problem, match=message):
+        ask(admin, "station-check")
+
+
+def test_a_job_shows_its_steps_and_its_result(admin, monkeypatch):
+    install(admin, "v2026.12.2")
+    release(admin, monkeypatch, "v2026.12.3", GOOD)
+    monkeypatch.setattr(admin, "panel_answers", lambda: True)
+    steps, save = [], admin.save
+
+    def watch(path, text, mode=0o600):
+        save(path, text, mode)
+        if path == admin.PROGRESS:
+            assert path.stat().st_mode & 0o777 == 0o644
+            steps.append(json.loads(text))
+
+    monkeypatch.setattr(admin, "save", watch)
+    assert admin.run_job("station-update") == 0
+    assert "Downloading file 2 of 2" in [s["step"] for s in steps]
+    percents = [s["percent"] for s in steps if s["percent"] is not None]
+    assert percents == sorted(percents) and percents[-1] == 90
+    assert all(s["busy"] for s in steps[:-1])
+    assert steps[-1] == {"action": "station-update", "busy": False, "ok": True, "step": "Station updated to v2026.12.3", "percent": None}
+    steps.clear()
+    admin.rollback()  # from the command line, without a job
+    admin.JOBS["flash"] = lambda: "ok"
+    admin.run_job("flash")  # has its own file
+    assert steps == []
+
+
+APT = """#!/bin/bash
+fd=${2#APT::Status-Fd=}
+echo "dlstatus:1:50.0:Retrieving file 1 of 2" >&$fd
+echo "pmstatus:libexample:25.0:Unpacking libexample (arm64)" >&$fd
+echo "pmstatus:dpkg-exec:100.0:Running dpkg" >&$fd
+echo "Reading package lists..."
+echo "E: Something: went wrong" >&2
+echo "last line"
+sleep 30 >/dev/null 2>&1 &
+exit $APT_CODE
+"""
+
+
+def test_apt_reports_its_progress(admin, monkeypatch, tmp_path):
+    (tmp_path / "apt-get").write_text(APT)
+    (tmp_path / "apt-get").chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
+    monkeypatch.setenv("APT_CODE", "0")
+    steps = []
+    monkeypatch.setattr(admin, "step", lambda *a: steps.append(a))
+    monkeypatch.setattr(admin.threading.Thread, "join", lambda *_, join=admin.threading.Thread.join: join(_[0], 1))
+    start = time.monotonic()
+    admin.real_apt("upgrade", base=10, download=30, install=60, timeout=20)  # sleep keeps the pipe open and must not block
+    assert steps == [("Downloading file 1 of 2", 25), ("Installing libexample", 55), ("Installing", 100)]
+    assert time.monotonic() - start < 10
+    monkeypatch.setenv("APT_CODE", "100")
+    with pytest.raises(admin.Problem, match="^E: Something: went wrong$"):
+        admin.real_apt("upgrade", base=10, download=30, install=60, timeout=20)
 
 
 def test_jobs_exclude_each_other(admin, tmp_path):

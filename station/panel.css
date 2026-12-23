@@ -5,6 +5,7 @@
 html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--ink); font-family: Inter, "DejaVu Sans", system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
 #stage { transform-origin: 0 0; display: grid; grid-template: auto minmax(0, 1fr) 64px / minmax(0, 1fr); overflow: hidden; }
 #bar { grid-row: 1; display: flex; justify-content: space-between; align-items: center; gap: 16px; height: 30px; margin: 0 18px; border-bottom: 1px solid var(--line); font: 600 15px var(--mono); white-space: nowrap; }
+#bar .waiting { all: unset; color: var(--warn); cursor: pointer; padding: 6px 12px; }
 #bar[hidden] { display: none; }
 #bar:not([hidden]) + #main { padding-top: 10px; }
 .light { overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
@@ -124,6 +125,9 @@ svg text { font: 14px var(--mono); fill: var(--muted); }
 /* For add-on screens */
 .question.near { margin: 6px 0 20px; }
 .gap { margin-top: 22px; }
+.versions { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin: 4px 0 12px; }
+.versions b { font: 600 26px var(--mono); }
+.versions .new { color: var(--accent); }
 progress { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 44px; border: 2px solid var(--ink); padding: 4px; margin-bottom: 10px; }
 progress::-webkit-progress-bar { background: none; }
 progress::-webkit-progress-value { background: var(--accent); }

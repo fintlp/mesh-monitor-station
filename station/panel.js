@@ -89,12 +89,23 @@
   const timeOfDay = () => (store.clock && store.clock.synced ? new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...inZone() }) : "--:--");
 
   /** Status light and clock. The settings need the space for their buttons. */
+  const number = (version) => String(version || "unknown").replace(/^v/, "");
+
+  /** What the weekly look has found and nobody has installed yet. */
+  function updatesWaiting() {
+    const { station, system } = store.updates || {};
+    if (station && station !== store.version) return `New version ${number(station)}`;
+    return system > 0 ? `${system} system update${system === 1 ? "" : "s"}` : "";
+  }
+
   function drawBar() {
     const bar = $("bar");
     bar.hidden = current === "settings" || !store.clock;
     if (bar.hidden) return;
     const [state, word] = overall();
-    bar.replaceChildren(el("span", `light ${state}`.trim(), word), el("span", "", timeOfDay()));
+    const waiting = updatesWaiting();
+    const note = waiting ? key(waiting.toUpperCase(), () => { current = "settings"; lastTouch = Date.now(); draw(); }, "waiting") : null;
+    bar.replaceChildren(...[el("span", `light ${state}`.trim(), word), note, el("span", "", timeOfDay())].filter(Boolean));
   }
 
   function head(title, state) {
@@ -576,26 +587,54 @@
   let flash = { ageS: null, data: null };
   let flashShown = false;
   const flashAlive = () => Boolean(flash.data && flash.data.busy && flash.ageS !== null && flash.ageS < 30);
-  const flashCut = () => Boolean(flash.data && flash.data.busy && !flashAlive());
+  // The same for a running update. admin.py writes it, and it stays readable after the restart of this page.
+  let job = { ageS: null, data: null };
+  let jobShown = false;
+  const jobAlive = () => Boolean(job.data && job.data.busy && job.ageS !== null && job.ageS < 30);
+  const JOBS = { "system-update": "System update", "auto-update": "Weekly update", "station-update": "Station update", "station-rollback": "Earlier version" };
   const TASKS = { backup: "Backup", install: "New firmware", restore: "Restore" };
 
   /** Covers the display while a node is written, so that nobody pulls the cable. */
-  function progressScreen() {
-    const job = flash.data;
-    const title = `${TASKS[job.action] || "Job"}: ${job.node}`;
-    if (flashAlive()) {
-      const parts = [head(title, el("span", "state off", "WORKING")), el("p", "question", job.step)];
-      if (isNumber(job.percent)) {
+  function flashProgress() {
+    const title = `${TASKS[flash.data.action] || "Job"}: ${flash.data.node}`;
+    return progressScreen(title, flash.data, flashAlive(), "DO NOT UNPLUG", "Restore the last backup if the node does not work.", () => { flashShown = false; });
+  }
+
+  function jobProgress() {
+    return progressScreen(JOBS[job.data.action] || "Job", job.data, jobAlive(), "LEAVE THE POWER ON", "Start it again in the settings.", () => { jobShown = false; });
+  }
+
+  function progressScreen(title, state, alive, caution, repair, close) {
+    if (alive) {
+      const parts = [head(title, el("span", "state off", "WORKING")), el("p", "question", state.step)];
+      if (isNumber(state.percent)) {
         const bar = el("progress", "");
         bar.max = 100;
-        bar.value = job.percent;
-        parts.push(bar, el("div", "v", `${job.percent} %`));
+        bar.value = state.percent;
+        parts.push(bar, el("div", "v", `${state.percent} %`));
       }
-      return [...parts, el("div", "stop", "DO NOT UNPLUG")];
+      return [...parts, el("div", "stop", caution)];
     }
-    const done = key("OK", () => { flashShown = false; current = "overview"; draw(); }, "word main");
-    return [head(title, job.ok ? el("span", "state", "DONE") : el("span", "state off", flashCut() ? "INTERRUPTED" : "NOT DONE")),
-      el("p", job.ok ? "question" : "question warn", flashCut() ? `It stopped at: ${job.step}. Restore the last backup if the node does not work.` : job.step), el("div", "choices", done)];
+    const cut = state.busy;
+    const done = key("OK", () => { close(); current = "overview"; draw(); }, "word main");
+    return [head(title, state.ok ? el("span", "state", "DONE") : el("span", "state off", cut ? "INTERRUPTED" : "NOT DONE")),
+      el("p", state.ok ? "question" : "question warn", cut ? `It stopped at: ${state.step}. ${repair}` : state.step), el("div", "choices", done)];
+  }
+
+  async function refreshJob() {
+    const before = jobAlive();
+    const age = job.ageS;
+    job = await load("/job.json", job);
+    // A quick job can be over between two looks, and a station update restarts this page. So a fresh result counts, too.
+    const fresh = job.data && !job.data.busy && job.ageS !== null && job.ageS < 120 && (age === null || job.ageS < age);
+    if ((jobAlive() && !before) || fresh) { leaveSettings(); jobShown = true; current = "job"; lastTouch = Date.now(); }
+    if (before && !jobAlive()) lastTouch = Date.now();
+    // Nobody waits for the weekly job, so only a failure stays on the display.
+    if (jobShown && job.data && job.data.action === "auto-update" && !job.data.busy && job.data.ok) {
+      jobShown = false;
+      if (current === "job") { current = "overview"; draw(); }
+    }
+    if (current === "job" || before !== jobAlive()) draw();
   }
 
   async function refreshFlash() {
@@ -614,8 +653,8 @@
     return button;
   }
 
-  async function setAutoUpdate(on) {
-    const answer = await ask("auto-update-set", { on });
+  async function setAutoUpdate(what, on) {
+    const answer = await ask("auto-update-set", { what, on });
     if (answer.left) return;
     const message = settings.message;
     await reloadInfo();
@@ -623,21 +662,42 @@
     draw();
   }
 
+  /** The same switch for both kinds of update. */
+  function weeklyKey(s, what) {
+    const on = s.info.autoUpdates[what];
+    return wideKey(s, on ? "Every week: install" : "Every week: only tell me", on ? "tap to be told only" : "tap to install by itself", () => setAutoUpdate(what, !on), on ? "main" : "");
+  }
+
   function systemScreen(s, back, message) {
-    const on = s.info.autoUpdate;
+    const waiting = store.updates && store.updates.system;
     return [head("System update", back("menu")), message, el("div", "list",
-      wideKey(s, "Update now", "install all waiting updates", confirmFirst("Install all waiting system updates now? This can take a while. Leave the power on.", "system-update")),
-      wideKey(s, "Every week", on ? "on, tap to switch off" : "off, tap to switch on", () => setAutoUpdate(!on), on ? "main" : ""),
-      el("p", "text", "The weekly update runs in the night to Sunday, about 4 o'clock. It installs all updates of the system and restarts this station if needed. It waits while a node is being flashed."),
-      el("p", "text", "Debian's security updates come every day, also when the weekly update is off."))];
+      wideKey(s, "Update now", waiting > 0 ? `${waiting} waiting` : "install all waiting updates", confirmFirst("Install all waiting system updates now? This can take a while. Leave the power on.", "system-update")),
+      weeklyKey(s, "system"),
+      el("p", "text", "The station looks for updates in the night to Sunday, about 4 o'clock. It installs them and restarts if needed, or it only shows a note at the top of the display."),
+      el("p", "text", "Debian's security updates install themselves every day, with both choices."))];
+  }
+
+  async function openVersion() {
+    Object.assign(settings, { view: "version", latest: null, message: "" });
+    const answer = await ask("station-check");
+    if (answer.left) return;
+    if (answer.ok) settings.latest = answer;
+    draw();
   }
 
   function versionScreen(s, back, message) {
-    return [head("Station update", back("menu")), message, el("div", "list",
-      wideKey(s, "Update now", "latest version from GitHub", confirmFirst("Get the latest published version of this station from GitHub?", "station-update")),
+    const found = s.latest;
+    const versions = el("div", "versions",
+      el("div", "", el("div", "k", "Installed"), el("b", "", number(s.info.panel))),
+      el("div", "", el("div", "k", "Available"), el("b", found && found.newer ? "new" : "", found ? number(found.latest) : s.waiting ? "looking…" : "–")));
+    const get = found && found.newer
+      ? wideKey(s, `Update to ${number(found.latest)}`, "takes about a minute", confirmFirst(`Install version ${number(found.latest)} now? Leave the power on.`, "station-update"), "main")
+      : found ? el("p", "text", "You have the latest version.") : s.waiting ? null : wideKey(s, "Look again", "ask GitHub for the latest version", openVersion);
+    return [head("Station update", back("menu")), versions, (found && !s.message) || s.waiting ? null : message, el("div", "list",
+      get, found && found.newer && found.notes ? el("p", "text", el("b", "", "What is new: "), found.notes) : null,
+      weeklyKey(s, "station"),
       wideKey(s, "Earlier version", "undo the last update", confirmFirst("Go back to the version before the last update?", "station-rollback")),
-      el("p", "text", "Installed: ", el("b", "", s.info.panel || "unknown")),
-      el("p", "text", "The station installs only versions that the maintainer has signed, and only when you tap here."))];
+      el("p", "text", "The station looks every week and installs only versions that the maintainer has signed. A version that does not start is undone."))];
   }
 
   async function turnDisplay() {
@@ -962,7 +1022,7 @@
       body = el("div", "list about", el("div", "",
         el("p", "text", "Mesh monitor station ", el("b", "", store.version || "development version")),
         el("p", "text", "Shows how your LoRa mesh is doing. It sends nothing on the radio, and no numbers leave your network."),
-        el("p", "text", "A new version comes only when you tap Station update, and only if the maintainer signed it."),
+        el("p", "text", "A new version installs only if the maintainer signed it: when you tap Station update, or every week by itself if you choose that there."),
         el("p", "text", "Independent, not made or endorsed by Meshtastic or MeshCore. The names belong to their owners.")),
       el("div", "codes", el("div", "", qrCode(REPO_QR), el("div", "k", "Guide and help")),
         el("div", "", qrCode(DONATE_QR), el("div", "k", "Buy me a beer")), el("div", "address", REPO, el("div", "gap", "© 2026 fintlp, MIT licence"))));
@@ -1042,15 +1102,15 @@
       button.disabled = busy;
       return button;
     };
-    const names = { "system-update": "System update", "auto-update": "Weekly update", "station-update": "Station update", "station-rollback": "Earlier version", flash: "Flash nodes" };
+    const names = { ...JOBS, flash: "Flash nodes" };
     const jobLine = job ? `${names[job.name] || job.name}: ${job.message}` : "";
     return [head("Settings", el("div", "buttons", info.flash ? key("HELP", () => openInfo("help"), "small") : null, key("LOCK", () => { leaveSettings(); draw(); }, "small"))),
       el("div", "menu",
         choice("Setup assistant", "step by step", () => { Object.assign(s, { view: "guide", guide: "welcome", message: "" }); draw(); }),
         choice("Mesh setup", "OpenClaw, node address", () => { Object.assign(s, { view: "mesh", message: "" }); draw(); }),
         choice("WiFi", info.wifi || "not connected", openWifi),
-        choice("System update", info.autoUpdate ? "every week" : "weekly update is off", () => { Object.assign(s, { view: "system", message: "" }); draw(); }),
-        choice("Station update", `now ${info.panel || "unknown"}`, () => { Object.assign(s, { view: "version", message: "" }); draw(); }),
+        choice("System update", store.updates && store.updates.system > 0 ? `${store.updates.system} waiting` : info.autoUpdates.system ? "every week" : "when you tap", () => { Object.assign(s, { view: "system", message: "" }); draw(); }),
+        choice("Station update", store.updates && store.updates.station && store.updates.station !== info.panel ? `new: ${number(store.updates.station)}` : `now ${number(info.panel)}`, openVersion),
         choice("Security check", "look for weak settings", openSecurity),
         choice("Time", `${store.clock.synced ? timeOfDay() : "not set yet"}, ${cityName(store.clock.zone)}`, () => { Object.assign(s, { view: "time", message: "" }); draw(); }),
         choice("Display, restart", "brightness, turn", () => { Object.assign(s, { view: "display", message: "" }); draw(); }),
@@ -1084,7 +1144,8 @@
       const count = networks().reduce((sum, n) => sum + openWarnings(n).length, 0);
       list.push({ id: "warnings", label: count ? `WARNINGS ${count}` : "WARNINGS", alert: count > 0, render: warningsScreen });
     }
-    if (flashShown && flash.data) list.push({ id: "flash", label: "FLASH", alert: true, render: progressScreen });
+    if (flashShown && flash.data) list.push({ id: "flash", label: "FLASH", alert: true, render: flashProgress });
+    if (jobShown && job.data) list.push({ id: "job", label: "UPDATE", alert: true, render: jobProgress });
     if (addon) list.push({ id: "addon", label: addon.label, render: () => addon.render(addonStore, { el, head, row, value }) });
     if (store.settings) list.push({ id: "settings", label: "Settings", icon: cog, render: settingsScreen });
     return list;
@@ -1147,7 +1208,7 @@
   async function refresh() {
     store = await loadNetworks();
     fit();
-    if (Date.now() - lastTouch > HOME_AFTER_MS && current !== "addon" && !flashAlive()) {
+    if (Date.now() - lastTouch > HOME_AFTER_MS && current !== "addon" && !flashAlive() && !jobAlive()) {
       if (current === "settings") leaveSettings();
       current = "overview";
     }
@@ -1213,5 +1274,5 @@
   fit();
   refresh().then(() => { if (store.splash) splash(); });
   setInterval(refresh, 10_000);
-  setInterval(() => { if (store.settings) refreshFlash(); }, 2000);
+  setInterval(() => { if (store.settings) { refreshFlash(); refreshJob(); } }, 2000);
 })();

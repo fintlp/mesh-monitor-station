@@ -23,6 +23,7 @@ def admin(tmp_path, monkeypatch):
         monkeypatch.setattr(module, name, folder)
     monkeypatch.setattr(module, "DATA", tmp_path / "data.json")
     monkeypatch.setattr(module, "HOST_KEY", tmp_path / "host.pub")
+    monkeypatch.setattr(module, "PROGRESS", tmp_path / "progress.json")
     monkeypatch.setattr(module, "SIGNERS", tmp_path / "signers")
     (tmp_path / "host.pub").write_text("ssh-ed25519 " + "H" * 68 + " root@station\n")
     module.commands = []
@@ -32,6 +33,8 @@ def admin(tmp_path, monkeypatch):
         return ""
 
     monkeypatch.setattr(module, "run", run)
+    module.real_apt = module.apt
+    monkeypatch.setattr(module, "apt", lambda *args, **_: module.commands.append(("apt-get", *args)))
     salt = b"0" * 16
     module.save(module.ETC / "pin.json", module.json.dumps({"salt": salt.hex(), "hash": module.pin_hash("123456", salt)}))
     return module

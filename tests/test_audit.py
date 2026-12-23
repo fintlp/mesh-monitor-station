@@ -129,6 +129,13 @@ def test_the_worst_comes_first(computer):
     assert computer.main() == 1
 
 
+def test_system_updates_that_wait_for_a_tap_are_a_tip(computer):
+    file = computer.root / "etc/mesh-station/auto-updates.json"
+    for system, state in (("true", "ok"), ("false", "tip")):
+        file.write_text(f'{{"system": {system}}}')
+        assert next(c for c in computer.audit() if c["title"] == "Weekly update")["state"] == state
+
+
 # ---- in the settings
 
 def test_the_check_and_the_switch_need_the_pin(admin):
@@ -136,10 +143,14 @@ def test_the_check_and_the_switch_need_the_pin(admin):
         with pytest.raises(admin.Problem, match="Wrong PIN"):
             admin.request(json.dumps({"action": action, "pin": "000000", "on": True}))
     (admin.STATE / "tries.json").unlink()
-    admin.request(json.dumps({"action": "auto-update-set", "pin": "123456", "on": False}))
-    assert admin.commands[-1] == ("systemctl", "disable", "--now", "mesh-station-update.timer")
+    for what in ("system", "station"):
+        admin.request(json.dumps({"action": "auto-update-set", "pin": "123456", "what": what, "on": True}))
+        assert admin.auto_updates()[what] is True
+    admin.request(json.dumps({"action": "auto-update-set", "pin": "123456", "what": "system", "on": False}))
+    assert admin.auto_updates() == {"system": False, "station": True}
+    assert admin.commands.count(("systemctl", "enable", "--now", "mesh-station-update.timer")) == 3  # the weekly look goes on
     with pytest.raises(admin.Problem, match="Bad request"):
-        admin.request(json.dumps({"action": "auto-update-set", "pin": "123456", "on": "yes"}))
+        admin.request(json.dumps({"action": "auto-update-set", "pin": "123456", "what": "system", "on": "yes"}))
     with pytest.raises(admin.Problem, match="Unknown action"):  # only the timer starts it, because it restarts the computer
         admin.request(json.dumps({"action": "auto-update", "pin": "123456"}))
 
@@ -149,11 +160,47 @@ def test_the_weekly_update_restarts_only_when_needed(admin, monkeypatch, needed)
     audit = load("station/audit.py", "station_audit")
     monkeypatch.setattr(audit, "restart_needed", lambda: needed)
     monkeypatch.setattr(admin, "audit", lambda: audit)
+    monkeypatch.setattr(admin, "station_check", lambda: None)
+    admin.save(admin.ETC / "auto-updates.json", '{"system": true}')
     assert admin.run_job("auto-update") == 0
     assert (("systemctl", "--no-block", "reboot") in admin.commands) is needed
     admin.commands.clear()
     admin.run_job("system-update")
     assert ("systemctl", "--no-block", "reboot") not in admin.commands
+
+
+@pytest.mark.parametrize("system", [True, False])
+@pytest.mark.parametrize("station", [True, False])
+def test_the_weekly_job_installs_only_what_you_allowed(admin, monkeypatch, system, station):
+    called = []
+    for name in ("system_update", "system_check", "panel_update", "station_check"):
+        monkeypatch.setattr(admin, name, lambda name=name: called.append(name))
+    audit = load("station/audit.py", "station_audit")
+    monkeypatch.setattr(audit, "restart_needed", lambda: True)
+    monkeypatch.setattr(admin, "audit", lambda: audit)
+    admin.save(admin.ETC / "auto-updates.json", json.dumps({"system": system, "station": station}))
+    assert admin.run_job("auto-update") == 0
+    assert called == ["system_update" if system else "system_check", "panel_update" if station else "station_check"]
+    assert (("systemctl", "--no-block", "reboot") in admin.commands) is system  # a restart only with your permission
+
+
+def test_the_weekly_job_goes_on_after_a_failure_and_reports_it(admin, monkeypatch):
+    def broken():
+        raise admin.Problem("no network")
+
+    called = []
+    monkeypatch.setattr(admin, "system_check", broken)
+    monkeypatch.setattr(admin, "station_check", lambda: called.append(1))
+    assert admin.auto_updates() == {"system": False, "station": False}  # the timer is off in this test
+    assert admin.run_job("auto-update") == 1
+    assert called == [1]
+    assert "System: no network" in admin.PROGRESS.read_text()
+
+
+def test_waiting_system_updates_are_counted(admin, monkeypatch):
+    monkeypatch.setattr(admin, "run", lambda *cmd, **_: "Inst a [1] (2 Debian)\nInst b [1] (2 Debian)\nConf a (2 Debian)\n")
+    admin.system_check()
+    assert json.loads((admin.ETC / "updates-found.json").read_text()) == {"system": 2}
 
 
 def test_keys_only_refuses_to_lock_you_out(admin, monkeypatch, tmp_path):

@@ -14,7 +14,7 @@ def site(server, tmp_path, monkeypatch):
     monkeypatch.setattr(server, "ask_admin", lambda raw: asked.append(raw) or b'{"ok": true}')
     httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), None)
     port = httpd.server_address[1]
-    httpd.RequestHandlerClass = server.handler(tmp_path / "data.json", None, port, True)
+    httpd.RequestHandlerClass = server.handler(tmp_path / "data.json", None, port, True, job_file=tmp_path / "job.json")
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
 
     def call(method, path, body=None, **headers):
@@ -37,11 +37,24 @@ def test_pages_are_served_with_a_strict_policy(site):
     assert site.call("GET", "/server.py")[0] == 404
 
 
+def test_the_running_job_is_served(site):
+    assert json.loads(site.call("GET", "/job.json")[1]) == {"ageS": None, "data": None}
+    (site.folder / "job.json").write_text('{"step": "Downloading", "percent": 40}')
+    assert json.loads(site.call("GET", "/job.json")[1]) == {"ageS": 0, "data": {"step": "Downloading", "percent": 40}}
+
+
 def test_the_panel_learns_that_the_picture_is_turned(site, server, monkeypatch, tmp_path):
     monkeypatch.setattr(server, "ETC", tmp_path)
     assert json.loads(site.call("GET", "/data.json")[1])["turned"] is False
     (tmp_path / "display-turned").touch()
     assert json.loads(site.call("GET", "/data.json")[1])["turned"] is True
+
+
+def test_the_panel_learns_which_updates_wait(site, server, monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "ETC", tmp_path)
+    assert json.loads(site.call("GET", "/data.json")[1])["updates"] == {"station": None, "system": None}
+    (tmp_path / "updates-found.json").write_text('{"station": "v2026.12.3", "system": 4}')
+    assert json.loads(site.call("GET", "/data.json")[1])["updates"] == {"station": "v2026.12.3", "system": 4}
 
 
 def test_the_panel_learns_whether_to_play_the_start_animation(site, server, monkeypatch, tmp_path):

@@ -57,8 +57,9 @@ Optional, for spare and test nodes: with `sudo bash install.sh --flash` the stat
 
 ## Updates
 
-- **Station update** gets the latest published release of this repository, checks its signature and files, and goes back by itself if the new version does not start. **Earlier version** undoes it.
-- **System update** installs all waiting updates of the operating system, now or every week in the night to Sunday, with a restart if needed. The weekly update is on at first, and you can switch it off. Debian's security updates install themselves every day.
+- **Station update** shows the installed and the latest version and what is new. It gets the published release of this repository, checks its signature and files, and goes back by itself if the new version does not start. **Earlier version** undoes it.
+- **System update** installs all waiting updates of the operating system. Debian's security updates install themselves every day.
+- **Every week**, in the night to Sunday, the station looks for both kinds of updates. You choose for each kind: install by itself, with a restart if the system needs one, or only show a note at the top of the display. At first, system updates install by themselves and station updates wait for your tap.
 - Nothing else is ever installed by itself: no station version, and never anything on a node.
 
 ## Security
