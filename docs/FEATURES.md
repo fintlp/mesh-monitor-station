@@ -6,13 +6,13 @@ Everything the station can do, on one page: what it is, whether it is on, where 
 - **Tests:** `test_map` stands for `tests/test_map.py`. A dash means that no automated test covers it. How things look and feel is checked by eye.
 - **(next)** is on `main` but not in a release yet. The [changelog](../CHANGELOG.md) says since when a feature exists.
 
-This page lists what the station can do, not how you get there on the display.
+This page lists what the station can do. The way to each page on the display is in the [design rules](DESIGN.md#finding-your-way).
 
 ## The feature tree
 
 - [What the display shows](#what-the-display-shows): overview, live page, messages, map, node pages, history, warnings, status light, power and heat
 - [Where the numbers come from](#where-the-numbers-come-from): through OpenClaw, network, USB
-- [Connection to OpenClaw](#connection-to-openclaw): pairing by photo, check, allowed channels, map switch
+- [Connection to OpenClaw](#connection-to-openclaw): pairing by photo, check, allowed channels, map, street map and satellite picture
 - [Settings on the display](#settings-on-the-display): PIN, WiFi, what to show, brightness, time, setup assistant
 - [Updates](#updates): station, system, every week, way back
 - [Security](#security): cleaned text, security check, firewall
@@ -27,9 +27,12 @@ This page lists what the station can do, not how you get there on the display.
 | Overview of both networks: stations, noise, channel load, airtime | on | [README](../README.md) | `test_server`, `test_direct` |
 | Live page of a mesh: numbers and messages, or the latest stations | on | [README](../README.md) | `test_server` |
 | Messages of the channels you choose, from a node that the station reads directly | off, a switch per channel | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_ticker` |
-| Messages through OpenClaw **(next)** | off, two locks | [Messages of a channel](OPENCLAW.md#messages-of-a-channel) | `test_messages` |
-| Page MESSAGES, a notice board for the family **(next)** | off until a channel is on | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
-| Page MAP: stations with distance and direction **(next)**. Only through OpenClaw | off, two locks | [The map](OPENCLAW.md#the-map) | `test_map` |
+| Messages through OpenClaw | off, two locks | [Messages of a channel](OPENCLAW.md#messages-of-a-channel) | `test_messages` |
+| Page MESSAGES, a notice board for the family | off until a channel is on | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
+| The notice board without a menu, with "Hide the menu" **(next)** | off | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
+| Page MAP: stations with distance and direction. Only through OpenClaw | off, two locks | [The map](OPENCLAW.md#the-map) | `test_map` |
+| Street map behind the stations **(next)** | off | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets` |
+| Satellite picture behind the stations **(next)** | off | [Satellite picture](OPENCLAW.md#a-satellite-picture) | `test_satellite` |
 | Node pages: radio, traffic, stations, node. Not through OpenClaw | on | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
 | History of 24 hours and 30 days | on. Through OpenClaw only with the station history of the plugin | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_direct`, `test_gateway` |
 | Radio warnings. Only through OpenClaw, needs a later version of the plugins | off in the plugins | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_gateway` |
@@ -57,12 +60,13 @@ One node per network, and one way per network.
 
 | Feature | Command | More | Tests |
 | --- | --- | --- | --- |
-| Pair by chat, with a photo of the code **(next)** | `connect` | [By chat](OPENCLAW.md#by-chat) | `test_bind`, `test_gateway` |
+| Pair by chat, with a photo of the code | `connect` | [By chat](OPENCLAW.md#by-chat) | `test_bind`, `test_gateway` |
 | Look whether everything is ready, or still works | `check`, `status` | [With a terminal](OPENCLAW.md#with-a-terminal) | `test_gateway` |
 | Stop and forget the station | `disconnect` | [OpenClaw](OPENCLAW.md) | `test_gateway` |
 | See what is sent, without sending it | `show` | [With a terminal](OPENCLAW.md#with-a-terminal) | `test_gateway` |
-| Allow a channel for the display **(next)** | `channels` | [Messages of a channel](OPENCLAW.md#messages-of-a-channel) | `test_messages` |
-| Allow the map **(next)** | `map` | [The map](OPENCLAW.md#the-map) | `test_map` |
+| Allow a channel for the display | `channels` | [Messages of a channel](OPENCLAW.md#messages-of-a-channel) | `test_messages` |
+| Allow the map | `map` | [The map](OPENCLAW.md#the-map) | `test_map` |
+| Load the street map or the satellite picture once for the station **(next)** | `map streets`, `map satellite` | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets`, `test_satellite` |
 | Send without an automation in OpenClaw | `bind`, `push`, `service` | [How the numbers get out](OPENCLAW.md#how-the-numbers-get-out) | `test_gateway` |
 
 ## Settings on the display
@@ -73,7 +77,7 @@ One node per network, and one way per network.
 | Setup assistant | offered until it is done | [Install](../README.md#install) | `test_admin` |
 | WiFi, back to the old network if the new one fails | - | [Install](../README.md#install) | `test_admin` |
 | Choose the source of each mesh, pair with OpenClaw or undo it | - | [OpenClaw](OPENCLAW.md) | `test_admin`, `test_bind` |
-| What to show: first page, numbers, channels, map **(next)** | all numbers, no channel, no map | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
+| What to show: first page, numbers, channels, map, menu | all numbers, no channel, no map, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
 | Brightness for day and night | - | [Design rules](DESIGN.md) | `test_admin` |
 | Time zone and time server | from the system | [README](../README.md) | `test_admin` |
 | Turn the picture, switch off the start animation | - | [Install](../README.md#install) | `test_admin` |
