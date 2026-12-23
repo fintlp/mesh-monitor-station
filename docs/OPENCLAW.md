@@ -45,9 +45,30 @@ To stop: ask your agent to disconnect the station, or run `python3 mesh-station.
 
 ## What is sent
 
-Per network: stations heard in 1 h and 24 h, noise floor, channel load, the bot's airtime, battery, link state, hourly and daily history, and your radio warnings. Names of strangers, node ids, positions, keys and messages are never sent. The only names are the labels on your own warning list.
+Per network: stations heard in 1 h and 24 h, noise floor, channel load, the bot's airtime, battery, link state, hourly and daily history, and your radio warnings. Names of strangers, node ids, positions and keys are never sent. The only names are the labels on your own warning list. Messages are sent only from channels that you allow, see below.
 
 It reads the gateway method `<plugin>.dashboard.snapshot` (read-only). Nothing goes on air and no model is called.
+
+## Messages of a channel
+
+Off at first, and with two locks: you allow a channel on the gateway, and somebody with the PIN switches it on at the display. The display cannot ask for a channel that you did not allow. It needs station 2026.12.5 or newer and the skill in version 1.1.0 or newer.
+
+Write to your agent: "Show the messages of the channel Family on my mesh station." Or in a terminal, with the number of the channel on the node:
+
+```sh
+python3 mesh-station.py channels list
+python3 mesh-station.py channels allow meshtastic 1 --name Family
+python3 mesh-station.py channels remove meshtastic 1
+```
+
+Then on the display: **What to show**, **Channels**.
+
+- **Where the texts come from:** the group log of the plugin on your gateway. The plugin writes it only when `groupPolicy` admits the channel and `groupMonitorMode` is `digest`, see GROUP-LOG.md in the [Meshtastic](https://github.com/fintlp/openclaw-meshtastic/blob/main/docs/GROUP-LOG.md) or [MeshCore](https://github.com/fintlp/openclaw-meshcore/blob/main/docs/GROUP-LOG.md) plugin. Both plugins leave it off at first. Direct messages are never in it.
+- **What is sent:** per allowed channel at most 20 messages of the last day, at most 5 per sender, each with the name of the sender, the time and the text. This includes messages from before you allowed the channel. No node ids and no reactions.
+- **How long it takes:** the automation runs every minute, so a message appears after about a minute.
+- **The number counts, not the name.** If you put another channel in the same place on your node, its messages are sent, too. So remove the permission first.
+- **An older station** refuses the messages as a whole and shows the numbers as before.
+- After `channels remove`, the display forgets the messages at once. If the station is off at that moment, it forgets them with the restart, because it keeps them in memory only.
 
 ## History and warnings
 

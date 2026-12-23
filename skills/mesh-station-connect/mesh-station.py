@@ -5,6 +5,9 @@
   python3 mesh-station.py connect CODE [STATION]     pair, send once, then OpenClaw sends every minute
   python3 mesh-station.py status                     does it still work?
   python3 mesh-station.py show                       show what is sent, send nothing
+  python3 mesh-station.py channels list              which channels may show their messages on the station?
+  python3 mesh-station.py channels allow meshtastic 1 --name Family
+  python3 mesh-station.py channels remove meshtastic 1
   python3 mesh-station.py disconnect                 stop sending and forget the station
 
 STATION is the name or address of the station, mesh-station.local if you leave it out.
@@ -16,6 +19,9 @@ openclaw-meshcore (whichever is installed) and hands the numbers to the station
 over SSH. It never talks to a node, sends nothing on air and changes no setting.
 Station names, ids of strangers, positions, keys and message text are left out.
 The only names it sends are the ones on your own warning list.
+Messages are the exception that you make yourself: "channels allow" sends the
+texts of one channel, with the names of the senders. Direct messages never leave,
+because the plugins do not write them to the file that this program reads.
 """
 import argparse
 import errno
@@ -43,6 +49,12 @@ HOME = Path(os.environ.get("MESH_STATION_HOME", Path.home() / ".config" / "mesh-
 SERVICE = "mesh-station-push"
 STATION = "mesh-station.local"
 CODE = re.compile(r"[A-HJ-NP-Z2-9]{12}")
+STATE = Path.home() / ".openclaw" / "state"  # both plugins keep the messages of their channels here
+MAX_CHANNELS = 8
+KEEP = 20  # messages per channel
+EACH = 5  # of them from one sender on a channel, so that nobody fills the display
+TAIL = 1024 * 1024  # of the file with the messages, enough for thousands
+OLD_STATION = "not panel data"  # what a station answers that does not know messages yet
 JOB_NAME = "Mesh Monitor Station: send numbers"
 WORKS = "sending works"
 
@@ -183,6 +195,127 @@ def collect(openclaw, accounts):
     }
 
 
+# ---- messages of the channels that the owner allowed -----------------------------
+
+def allowed_channels():
+    """{"meshtastic": {1: "Family"}}. The station can hide a channel, but it cannot ask for one more."""
+    try:
+        stored = json.loads((HOME / "channels.json").read_text())
+        return {plugin: {int(index): str(name) for index, name in stored.get(plugin, {}).items()} for plugin, _ in PLUGINS}
+    except (OSError, ValueError, AttributeError):
+        return {plugin: {} for plugin, _ in PLUGINS}
+
+
+def message_log(plugin, account=None):
+    """The group log of the plugin, see its docs/GROUP-LOG.md. It never holds direct messages."""
+    if account and not re.fullmatch(r"[A-Za-z0-9_-]+", account):
+        raise OSError("this account name cannot be used for messages")
+    return STATE / (f"{plugin}-group-log" + (f".{account}" if account and account != "default" else "") + ".jsonl")
+
+
+def read_messages(path):
+    """(channel number, time, sender, name, text, id) from the end of the log, oldest first. Broken lines and reactions are left out."""
+    try:
+        with path.open("rb") as log:
+            size = log.seek(0, os.SEEK_END)
+            log.seek(max(0, size - TAIL))
+            lines = log.read(TAIL).split(b"\n")[1 if size > TAIL else 0:]
+    except FileNotFoundError:
+        return []
+    found = []
+    for line in lines:
+        try:
+            row = json.loads(line)
+            index = re.fullmatch(r"channel:(\d{1,3})", row["channel"])
+            if index and row.get("kind") is None and isinstance(row["text"], str):
+                at = datetime.fromisoformat(row["ts"].replace("Z", "+00:00")).timestamp()
+                name = str(row.get("name") or "")
+                sender = str(row.get("from") or row.get("senderPubkeyPrefix") or name)
+                found.append((int(index[1]), at, sender, name, row["text"], hashlib.sha256(line).hexdigest()[:16]))
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            continue
+    return found
+
+
+def collect_messages(accounts):
+    """The latest messages of the allowed channels, of the last day. The ids of the senders stay here."""
+    out, since = {}, time.time() - 24 * 3600
+    for plugin, channels in allowed_channels().items():
+        rows = read_messages(message_log(plugin, accounts.get(plugin))) if channels else []
+        kept = []
+        for index in channels:
+            count = {}
+            for channel, at, sender, name, text, key in reversed(rows):
+                if channel != index or at < since or sum(count.values()) >= KEEP or count.get(sender, 0) >= EACH:
+                    continue
+                count[sender] = count.get(sender, 0) + 1
+                kept.append({"channel": index, "at": at, "name": name[:40], "text": text[:240], "id": key})
+        out[plugin] = {"channels": [{"index": i, "name": n} for i, n in sorted(channels.items())], "messages": kept}
+    return {"version": 1, "messages": out}
+
+
+def send_messages(accounts):
+    """In a document of its own, because a station before 2026.12.5 refuses it as a whole and so never writes a text to its card.
+    Returns what went wrong. An empty list goes out, too: it clears the display after "channels remove"."""
+    if not (HOME / "channels.json").exists():
+        return None
+    try:
+        send(json.dumps(collect_messages(accounts), separators=(",", ":")))
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return "the station needs version 2026.12.5 or newer to show messages" if OLD_STATION in str(error) else str(error)
+    return None
+
+
+def node_channels(openclaw, plugin, account):
+    """The names of the channels as the node tells them, {number: name}. Empty when the plugin does not say."""
+    try:
+        told = openclaw_json(openclaw, "channels", "status", "--json")["channelAccounts"][plugin]
+        found = next((a for a in told if a.get("accountId") == (account or "default")), told[0])
+        return {int(c["index"]): str(c.get("name") or "") for c in found.get("meshChannels", [])}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+        return {}
+
+
+def channels(openclaw, accounts, action, plugin, index, name):
+    allowed = allowed_channels()
+    if action == "list":
+        for plugin, label in PLUGINS:
+            rows = read_messages(message_log(plugin, accounts.get(plugin)))
+            count = {}
+            for row in rows:
+                count[row[0]] = count.get(row[0], 0) + 1
+            names = node_channels(openclaw, plugin, accounts.get(plugin))
+            print(f"{label}:" + ("" if rows or names or allowed[plugin] else " no messages of channels are stored here"))
+            for i in sorted({*count, *names, *allowed[plugin]}):
+                shown = allowed[plugin].get(i) or names.get(i) or "no name"
+                print(f"  {i}  {json.dumps(shown, ensure_ascii=False)}, {count.get(i, 0)} messages stored, " + ("ALLOWED on the station" if i in allowed[plugin] else "not allowed"))
+        return 0
+    if plugin is None or index is None or not 0 <= index <= 255:
+        sys.exit("Say which one, for example: channels allow meshtastic 1 --name Family")
+    if action == "allow":
+        name = " ".join((name or allowed[plugin].get(index) or node_channels(openclaw, plugin, accounts.get(plugin)).get(index) or "").split())[:32]
+        if not name:
+            sys.exit("Give the channel a name for the display, for example --name Family")
+        if index not in allowed[plugin] and sum(map(len, allowed.values())) >= MAX_CHANNELS:
+            sys.exit(f"At most {MAX_CHANNELS} channels. Remove one first.")
+        allowed[plugin][index] = name
+    elif allowed[plugin].pop(index, None) is None:
+        sys.exit("This channel was not allowed.")
+    write_private(HOME / "channels.json", json.dumps(allowed))
+    print(f"{plugin} channel {index}" + (f", {json.dumps(name, ensure_ascii=False)}, may show its messages on the station." if action == "allow" else " does not leave this computer any more."))
+    if (HOME / "mesh-station.py").exists():
+        copy_program()  # the automation runs this copy, and it can be older than this command
+    if action == "allow" and not any(row[0] == index for row in read_messages(message_log(plugin, accounts.get(plugin)))):
+        print("No message of this channel is stored yet. The plugin stores them only when groupPolicy admits the channel and groupMonitorMode is digest.")
+    if not (HOME / "config.json").exists():
+        print("No station is connected yet.")
+        return 0
+    problem = send_messages(accounts)
+    print(f"But they could not be sent now: {problem}" if problem else "The station knows. " + (
+        "Now switch the channel on there: Settings, What to show, Channels." if action == "allow" else "It shows them no longer."))
+    return 1 if problem else 0
+
+
 # ---- pairing (the protocol is described in station/admin.py) ---------------------
 
 def bind_proof(code, *parts):
@@ -257,17 +390,19 @@ def send(text):
 
 
 def push(openclaw, accounts, every, job=False):
-    last_problem = None
+    last_words = None
     while True:
         started = time.monotonic()
+        texts = send_messages(accounts)  # first, because somebody waits for them
         problem = None
         try:
             send(json.dumps(collect(openclaw, accounts), separators=(",", ":")))
         except (OSError, subprocess.TimeoutExpired) as error:
             problem = str(error)
-        if problem != last_problem or not every:  # one line per change, not one per minute
-            print(f"{datetime.now().isoformat(timespec='seconds')} {problem or WORKS}", file=sys.stderr, flush=True)
-            last_problem = problem
+        words = problem or WORKS + (f", but not the messages: {texts}" if texts else "")
+        if words != last_words:  # one line per change, not one per minute
+            print(f"{datetime.now().isoformat(timespec='seconds')} {words}", file=sys.stderr, flush=True)
+            last_words = words
         if not every:
             return 1 if problem and not job else 0  # OpenClaw waits up to an hour after errors, but a station may be off for a while
         time.sleep(max(1, max(30, every) - (time.monotonic() - started)))
@@ -400,7 +535,7 @@ def disconnect(openclaw):
         service("remove", openclaw, {})
     for job in find_jobs(openclaw):
         openclaw_json(openclaw, "cron", "rm", job["id"], "--json")
-    for name in ("config.json", "key", "key.pub", "known_hosts", "mesh-station.py"):
+    for name in ("config.json", "channels.json", "key", "key.pub", "known_hosts", "mesh-station.py"):
         (HOME / name).unlink(missing_ok=True)
     print("Nothing is sent any more. On the display: Mesh setup, OpenClaw, UNBIND.")
 
@@ -491,6 +626,11 @@ def main():
     once.add_argument("--every", type=int, metavar="SECONDS", help="keep sending (at least 30)")
     once.add_argument("--job", action="store_true", help="for the automation: a station that is off is no error")
     sub.add_parser("service", parents=[common], help="send in the background").add_argument("action", choices=("install", "remove"))
+    texts = sub.add_parser("channels", parents=[common], help="which channels may show their messages on the station")
+    texts.add_argument("action", choices=("list", "allow", "remove"))
+    texts.add_argument("plugin", nargs="?", choices=[plugin for plugin, _ in PLUGINS])
+    texts.add_argument("channel", nargs="?", type=int, help="its number on the node")
+    texts.add_argument("--name", help="what the display calls it")
     args = top.parse_args()
     if args.command == "bind":
         bind(args.station, clean_code(args.code), args.name)
@@ -499,7 +639,11 @@ def main():
     accounts = dict(a.split("=", 1) for a in args.account if "=" in a)
     if args.command == "show":
         print(json.dumps(collect(args.openclaw, accounts), indent=2))
+        if any(allowed_channels().values()):
+            print(json.dumps(collect_messages(accounts), indent=2, ensure_ascii=False))
         return 0
+    if args.command == "channels":
+        return channels(args.openclaw, accounts, args.action, args.plugin, args.channel, args.name)
     if args.command == "service":
         return service(args.action, args.openclaw, accounts)
     if args.command == "check":
