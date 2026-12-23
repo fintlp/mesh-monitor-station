@@ -115,6 +115,59 @@ class Health:
 HEALTH = Health()
 
 
+class Network:
+    """How this computer is connected. When the WiFi is gone, it asks admin.py to connect again."""
+
+    GRACE_S = 20  # a short gap is normal, also after a start
+    FIRST_TRY_S = 60  # NetworkManager tries first
+    NEXT_TRY_S = 5 * 60
+    HANDS_OFF_S = 2 * 60  # somebody may be choosing a network in the settings
+
+    def __init__(self):
+        self.state = self.signal = self.since = self.tried = None
+        self.touched = -self.HANDS_OFF_S
+
+    @staticmethod
+    def ask(*what):
+        done = subprocess.run(["nmcli", "-t", "-f", *what], capture_output=True, text=True, timeout=20, check=True, env={**os.environ, "LC_ALL": "C"})
+        return [line.split(":") for line in done.stdout.splitlines()]
+
+    def look(self):
+        """Returns whether it is time to connect again."""
+        now = time.monotonic()
+        try:
+            devices = [(kind, state.startswith("connected")) for kind, state in self.ask("TYPE,STATE", "device")]
+            found = "wifi" if ("wifi", True) in devices else "cable" if ("ethernet", True) in devices else "no-wifi" if ("wifi", False) in devices else "no-cable"
+            strength = [int(row[1]) for row in self.ask("IN-USE,SIGNAL", "device", "wifi", "list", "--rescan", "no") if row[0] == "*"] if found == "wifi" else []
+        except (OSError, ValueError, IndexError, subprocess.SubprocessError):  # not NetworkManager
+            self.state = self.signal = self.since = None
+            return False
+        self.signal = strength[0] if strength else None
+        if found in ("wifi", "cable"):
+            self.state, self.since, self.tried = found, None, None
+            return False
+        self.since = now if self.since is None else self.since
+        self.state = found if now - self.since >= self.GRACE_S else "joining"
+        if found != "no-wifi" or now - self.touched < self.HANDS_OFF_S:
+            return False
+        if now - self.since < self.FIRST_TRY_S or (self.tried is not None and now - self.tried < self.NEXT_TRY_S):
+            return False
+        self.tried = now
+        return True
+
+    def watch(self, settings):
+        while True:
+            if self.look() and settings:
+                ask_admin(b'{"action": "wifi-again"}')
+            time.sleep(10)
+
+    def view(self):
+        return {"state": self.state, "signal": self.signal}
+
+
+NETWORK = Network()
+
+
 def part(name):
     """Another file of the station. The programs run isolated, so Python does not look beside them."""
     spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().with_name(f"{name}.py"))
@@ -368,7 +421,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 state = {"networks": tidy(found), "settings": settings, "version": version(), "turned": (ETC / "display-turned").exists(),
                          "splash": not (ETC / "splash-off").exists(), "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
                          "mapSent": bool(around), **{kind: ground_sent(data_file.with_name(f"{kind}.json")) if shown["map"] else None for kind in GROUNDS},
-                         "health": HEALTH.view()}
+                         "health": HEALTH.view(), "network": NETWORK.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
             if path in [f"/{kind}.json" for kind in GROUNDS] and show()["map"]:
                 try:
@@ -396,6 +449,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
             length = self.headers.get("Content-Length", "")
             if not length.isdigit() or int(length) > 4096:
                 return self.answer(413, "text/plain", b"too big")
+            NETWORK.touched = time.monotonic()
             return self.answer(200, "application/json", ask_admin(self.rfile.read(int(length))))
 
         def log_message(self, *_):
@@ -417,6 +471,7 @@ def main():
         return receive(data_file)
     addon = Path(args.addon_dir).expanduser() if args.addon_dir else None
     threading.Thread(target=HEALTH.watch, daemon=True).start()
+    threading.Thread(target=NETWORK.watch, args=(args.settings,), daemon=True).start()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler(data_file, addon, args.port, args.settings))
     server.daemon_threads = True
     print(f"mesh monitor at http://127.0.0.1:{args.port}", flush=True)
