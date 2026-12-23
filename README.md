@@ -12,7 +12,7 @@ A small touch display on the wall that shows how your LoRa mesh is doing: one [M
 - **Status light and clock** on every screen: green all fine, orange some trouble, red no data, grey not set up.
 - **Setup assistant, help and licences** on the display itself.
 
-**Status: not released yet.** It is tested with automated tests, with pretend nodes and with a real SSH login. It is **not** tested on a Raspberry Pi or with real nodes yet.
+**Status: early version.** Installation, display and touch are tested on a Raspberry Pi 3B with the official 7 inch display. The connections to nodes and to OpenClaw are tested with automated tests, pretend nodes and a real SSH login, but **not** with real nodes yet.
 
 ## Three ways to get the numbers
 
