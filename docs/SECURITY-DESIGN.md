@@ -31,6 +31,7 @@ How the parts work together is in [ARCHITECTURE.md](ARCHITECTURE.md).
 - **First PIN:** a new station has none, and until somebody chooses one on the display, no setting works. The page can be reached only on the station itself, not from the network. Whoever stands in front of the display first can choose it, so do it soon.
 - **SSH on a new card:** pairing with OpenClaw needs SSH. If you did not switch it on in Raspberry Pi Imager, the installer does, but for keys only. Without a key of yours on the station, nobody can log in.
 - **Before the PIN:** the station's version, the help, the licences and the progress of a job on a node can be seen without the PIN. They hold nothing private.
+- **WiFi that is gone:** the station connects again without the PIN, because nobody may be there to enter it. This action only tries networks that are already saved, takes no input and does nothing while the WiFi works. Anybody at the display could ask for it, and gains nothing.
 - **Jobs:** updates, WiFi changes and restarts never run at the same time.
 
 ## Your own login

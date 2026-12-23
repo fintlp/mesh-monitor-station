@@ -1,6 +1,6 @@
 # System architecture
 
-The station only shows. It receives a few numbers or listens to a node, and nothing it does goes on air. Everything that changes something needs the PIN and runs in a part of its own.
+The station only shows. It receives a few numbers or listens to a node, and nothing it does goes on air. Everything that changes a setting needs the PIN and runs in a part of its own.
 
 ![The parts of the station and the ways between them, explained below](images/architecture.svg)
 

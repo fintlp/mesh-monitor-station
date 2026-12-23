@@ -107,8 +107,8 @@ def test_wifi_refuses_bad_input(admin, ssid, password):
 def test_wifi_list(admin, monkeypatch):
     monkeypatch.setattr(admin, "run", lambda *_, **__: "*:70:WPA2:Home\n :90:WPA2:Home\n :40::Open\\:Net\n :10:WPA2:\n")
     assert admin.wifi_list()["networks"] == [
-        {"ssid": "Home", "signal": 70, "secure": True, "active": True},
-        {"ssid": "Open:Net", "signal": 40, "secure": False, "active": False}]
+        {"ssid": "Home", "signal": 70, "secure": True, "active": True, "known": False},
+        {"ssid": "Open:Net", "signal": 40, "secure": False, "active": False, "known": False}]
 
 
 # ---- updates
@@ -561,3 +561,62 @@ def test_start_animation_can_be_switched_off(admin):
         assert flag.exists() is not on
     with pytest.raises(admin.Problem):
         ask(admin, "splash-set", on="no")
+
+
+# ---- WiFi: networks that are known
+
+def known_nmcli(admin, monkeypatch, connected="", works=()):
+    names = {"u-home": "Home", "u-shed": "Shed"}
+
+    def run(*cmd, **_):
+        admin.commands.append(cmd)
+        if "DEVICE,TYPE,CONNECTION" in cmd:
+            return f"wlan0:wifi:{connected}\n"
+        if "UUID,TYPE" in cmd:
+            return "u-lan:802-3-ethernet\nu-home:802-11-wireless\nu-shed:802-11-wireless\n"
+        if "802-11-wireless.ssid" in cmd:
+            return names[cmd[-1]] + "\n"
+        if "wifi" in cmd and "list" in cmd:
+            return "*:70:WPA2:Home\n :50:WPA2:Other\n"
+        if "uuid" in cmd and cmd[-1] not in works:
+            raise admin.Problem("no secrets")
+        return ""
+
+    monkeypatch.setattr(admin, "run", run)
+    return lambda: [cmd[-1] for cmd in admin.commands if "up" in cmd]
+
+
+def test_known_networks_are_marked(admin, monkeypatch):
+    known_nmcli(admin, monkeypatch, "Home")
+    assert [(n["ssid"], n["known"]) for n in admin.wifi_list()["networks"]] == [("Home", True), ("Other", False)]
+
+
+def test_a_known_network_needs_no_password(admin, monkeypatch):
+    tried = known_nmcli(admin, monkeypatch, "Home", works=("u-shed",))
+    assert ask(admin, "wifi-join", ssid="Shed")["message"] == "Connected to Shed"
+    assert tried() == ["u-shed"]
+
+
+def test_a_saved_password_that_fails_goes_back_and_asks(admin, monkeypatch):
+    tried = known_nmcli(admin, monkeypatch, "Home")
+    with pytest.raises(admin.Problem, match="Enter it again"):
+        ask(admin, "wifi-join", ssid="Shed")
+    assert tried() == ["u-shed", "Home"]
+    with pytest.raises(admin.Problem, match="not known"):
+        ask(admin, "wifi-join", ssid="Other")
+
+
+def test_the_station_connects_again_without_the_pin(admin, monkeypatch):
+    tried = known_nmcli(admin, monkeypatch, works=("u-shed",))
+    assert admin.request('{"action": "wifi-again"}')["message"] == "Connected to Shed"
+    assert tried() == ["u-home", "u-shed"]
+    assert (admin.STATE / "wifi-lost.log").stat().st_mode & 0o777 == 0o600
+
+
+def test_without_the_pin_nothing_happens_while_the_wifi_works(admin, monkeypatch):
+    tried = known_nmcli(admin, monkeypatch, "Home", works=("u-shed",))
+    admin.request('{"action": "wifi-again", "ssid": "Shed"}')
+    assert tried() == []
+    with pytest.raises(admin.Problem):
+        admin.request('{"action": "wifi-join", "ssid": "Shed"}')
+    assert tried() == []

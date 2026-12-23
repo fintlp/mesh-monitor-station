@@ -3,7 +3,9 @@
 
 Runs as root on the display computer, started by server.py through one
 sudo rule. Every action needs the PIN, and this script checks it itself, so the
-web page and the server cannot do anything without it.
+web page and the server cannot do anything without it. There are two exceptions:
+"wifi-again" connects to a saved network when the WiFi is gone, and "pin-first"
+sets the first PIN while there is none.
 
   sudo mesh-station-admin set-pin     change the PIN (6 to 12 digits)
   sudo mesh-station-admin rollback    go back to the version before the last update
@@ -134,7 +136,7 @@ def set_pin():
 
 
 def first_pin(pin):
-    """The only action without a PIN, and it works only as long as there is none. The page is not reachable from the network."""
+    """Needs no PIN, and works only as long as there is none. The page is not reachable from the network."""
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
     with open(STATE / "pin.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -211,14 +213,26 @@ def split_terse(line):
     return [*parts, part]
 
 
+def saved_wifi():
+    """The networks this computer knows, as (id of the profile, name of the network)."""
+    found = []
+    for line in run("nmcli", "-t", "-f", "UUID,TYPE", "connection").splitlines():
+        uid, kind = (split_terse(line) + [""])[:2]
+        if kind == "802-11-wireless":
+            ssid = run("nmcli", "-g", "802-11-wireless.ssid", "-e", "no", "connection", "show", "uuid", uid, check=False)
+            found.append((uid, ssid.removesuffix("\n")))
+    return found
+
+
 def wifi_list():
     best = {}
+    known = {ssid for _, ssid in saved_wifi()}
     for line in run("nmcli", "-t", "-f", "IN-USE,SIGNAL,SECURITY,SSID", "device", "wifi", "list", "--rescan", "yes").splitlines():
         parts = split_terse(line)
         if len(parts) < 4 or not parts[3]:
             continue
         ssid = ":".join(parts[3:])
-        entry = {"ssid": ssid, "signal": int(parts[1] or 0), "secure": parts[2] not in ("", "--"), "active": parts[0] == "*"}
+        entry = {"ssid": ssid, "signal": int(parts[1] or 0), "secure": parts[2] not in ("", "--"), "active": parts[0] == "*", "known": ssid in known}
         if ssid not in best or entry["active"] or (entry["signal"] > best[ssid]["signal"] and not best[ssid]["active"]):
             best[ssid] = entry
     return {"networks": sorted(best.values(), key=lambda n: (not n["active"], -n["signal"]))[:20]}
@@ -251,6 +265,39 @@ def keyfile_text(name, uid, ssid, password):
     return "\n".join([*lines, "[ipv4]", "method=auto", "", "[ipv6]", "method=auto", ""])
 
 
+def wifi_join(ssid):
+    """Use a network again that this computer knows, with the password it has."""
+    uid = next((uid for uid, name in saved_wifi() if name == ssid), None)
+    if not uid:
+        raise Problem("This network is not known yet. Enter its password.")
+    _, old = wifi_device()
+    try:
+        run("nmcli", "-w", "45", "connection", "up", "uuid", uid, timeout=60)
+    except (Problem, subprocess.TimeoutExpired):
+        if old:
+            run("nmcli", "-w", "45", "connection", "up", "id", old, timeout=60, check=False)
+        raise Problem("Could not connect with the saved password. Enter it again.") from None
+    return {"message": f"Connected to {ssid}"}
+
+
+def wifi_again():
+    """server.py asks for this without the PIN when the WiFi is gone. It only tries the networks that are saved here.
+
+    When a router refuses the login once, NetworkManager takes the saved password for wrong, waits
+    for somebody to enter a new one and never tries again by itself.
+    """
+    if wifi_device()[1]:
+        return {"message": "The WiFi is in use or about to connect"}
+    # The system log is in memory only and gone after a restart, so the reason is kept here. For root only: it names networks.
+    with contextlib.suppress(OSError, Problem, subprocess.TimeoutExpired):
+        save(STATE / "wifi-lost.log", run("journalctl", "-b", "-n", "150", "--no-pager", "-u", "NetworkManager", "-u", "wpa_supplicant", timeout=20))
+    for uid, ssid in saved_wifi():
+        with contextlib.suppress(Problem, subprocess.TimeoutExpired):
+            run("nmcli", "-w", "25", "connection", "up", "uuid", uid, timeout=40)
+            return {"message": f"Connected to {ssid}"}
+    raise Problem("No known network answers")
+
+
 def wifi_set(ssid, password):
     if not isinstance(ssid, str) or not 1 <= len(ssid.encode()) <= 32:
         raise Problem("The network name is not valid")
@@ -277,6 +324,90 @@ def wifi_set(ssid, password):
             run("nmcli", "connection", "delete", "id", other.stem, check=False)
             other.unlink(missing_ok=True)
     return {"message": f"Connected to {ssid}"}
+
+
+# ---- the address of this station ----------------------------------------------
+
+IPV4 = ("ipv4.method", "ipv4.addresses", "ipv4.gateway", "ipv4.dns")
+
+
+def in_use():
+    """The device and the profile that connect this computer. WiFi first, as on the display."""
+    lines = [split_terse(line) for line in run("nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CON-UUID", "device").splitlines()]
+    found = [(kind != "wifi", device, uid) for device, kind, _, uid in (p for p in lines if len(p) == 4) if kind in ("wifi", "ethernet") and uid]
+    return min(found)[1:] if found else (None, None)
+
+
+def values(text):
+    return [part.strip() for part in text.replace("|", ",").split(",") if part.strip()]
+
+
+def address():
+    """How this computer got its address, and what it uses now. None without a network."""
+    try:
+        device, uid = in_use()
+        if not uid:
+            return None
+        now = (run("nmcli", "-e", "no", "-g", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS", "device", "show", device).split("\n") + ["", "", ""])[:3]
+        manual = run("nmcli", "-g", "ipv4.method", "connection", "show", "uuid", uid).strip() == "manual"
+        own = values(now[0])
+        net = ipaddress.IPv4Interface(own[0]) if own else None
+    except (Problem, ValueError, OSError, subprocess.TimeoutExpired):
+        return None
+    return {"manual": manual, "ip": str(net.ip) if net else "", "mask": str(net.netmask) if net else "", "router": now[1].strip(), "dns": (values(now[2]) or [""])[0]}
+
+
+def router_answers(device, router):
+    """Some routers do not answer a ping, but every one must tell its hardware address."""
+    run("ip", "neigh", "flush", "to", router, "dev", device, check=False)
+    for _ in range(3):
+        run("ping", "-c", "1", "-W", "2", "-I", device, router, check=False, timeout=10)
+        if "lladdr" in run("ip", "-4", "neigh", "show", "to", router, "dev", device, check=False):
+            return True
+    return False
+
+
+def one_ip(text, what):
+    try:
+        return ipaddress.IPv4Address(text if isinstance(text, str) else "")
+    except ValueError:
+        raise Problem(f"{what} is not valid") from None
+
+
+def address_set(manual, ip="", mask="", router="", dns=""):
+    """Changes the profile in use. When the router does not answer afterwards, the old settings come back."""
+    if not isinstance(manual, bool):
+        raise Problem("Bad request")
+    new = ["ipv4.method", "auto", "ipv4.addresses", "", "ipv4.gateway", "", "ipv4.dns", ""]
+    if manual:
+        ip, router, dns = one_ip(ip, "The address"), one_ip(router, "The address of the router"), one_ip(dns, "The name server")
+        try:
+            net = ipaddress.IPv4Network(f"{ip}/{one_ip(mask, 'The network mask')}", strict=False)
+        except ValueError:
+            raise Problem("The network mask is not valid") from None
+        if not 8 <= net.prefixlen <= 30:
+            raise Problem("The network mask is not valid")
+        if ip in (net.network_address, net.broadcast_address) or ip.is_loopback or ip.is_multicast:
+            raise Problem("The address is not valid")
+        if router not in net or router in (ip, net.network_address, net.broadcast_address):
+            raise Problem("The router must be in the same network as the address")
+        # With this waiting time, the system refuses an address that another device already uses.
+        new = ["ipv4.addresses", f"{ip}/{net.prefixlen}", "ipv4.gateway", str(router), "ipv4.dns", str(dns), "ipv4.method", "manual", "ipv4.dad-timeout", "2000"]
+    device, uid = in_use()
+    if not uid:
+        raise Problem("Connect to a network first")
+    before = [(name, ",".join(values(run("nmcli", "-e", "no", "-g", name, "connection", "show", "uuid", uid)))) for name in IPV4]
+    old = [part for name, value in before[1:] + before[:1] for part in (name, value)]
+    try:
+        run("nmcli", "connection", "modify", "uuid", uid, *new)
+        run("nmcli", "-w", "45", "connection", "up", "uuid", uid, timeout=60)
+        if manual and not router_answers(device, str(router)):
+            raise Problem("no answer")
+    except (Problem, OSError, subprocess.TimeoutExpired):
+        run("nmcli", "connection", "modify", "uuid", uid, *old, check=False)
+        run("nmcli", "-w", "45", "connection", "up", "uuid", uid, timeout=60, check=False)
+        raise Problem("That did not work, so the old settings are back. The address may be in use, or the router did not answer.") from None
+    return {"message": f"The address is {ip} now" if manual else "The router gives the address now"}
 
 
 # ---- binding to a gateway ---------------------------------------------------
@@ -1127,6 +1258,7 @@ def info():
         "address": run("hostname", "-I", check=False).split()[:1],
         "freeGb": round(disk.free / 1e9, 1),
         "wifi": wifi_name(),
+        "network": address(),
         "job": job_state(),
         "binding": bind_state(),
         "sources": sources(),
@@ -1268,6 +1400,9 @@ def request(raw):
         raise Problem("Bad request") from None
     if action == "pin-first":
         return first_pin(ask.get("pin"))
+    if action == "wifi-again":  # needs no PIN: it changes no setting and does nothing while the WiFi works
+        with exclusive():
+            return wifi_again()
     check_pin(ask.get("pin"))
     if action == "info":
         return info()
@@ -1278,6 +1413,12 @@ def request(raw):
     if action == "wifi-set":
         with exclusive():
             return wifi_set(ask.get("ssid"), ask.get("password", ""))
+    if action == "wifi-join":
+        with exclusive():
+            return wifi_join(ask.get("ssid"))
+    if action == "address-set":
+        with exclusive():
+            return address_set(ask.get("manual"), ask.get("ip"), ask.get("mask"), ask.get("router"), ask.get("dns"))
     if action == "flash-start":
         return flash_start(ask.get("task"), ask.get("node"), ask.get("item"))
     if action == "station-check":
