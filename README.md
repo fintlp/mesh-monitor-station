@@ -2,6 +2,10 @@
 
 A small touch display on the wall that shows how your LoRa mesh is doing: one [Meshtastic](https://meshtastic.org) node and one [MeshCore](https://meshcore.io) node, on a Raspberry Pi.
 
+![The station in a white case, a rendered picture with example values](docs/images/case-white.jpg)
+
+The overview, as the display shows it:
+
 ![Overview with both networks](docs/images/overview.png)
 
 - **Overview:** stations heard, noise floor, channel load and airtime of both networks.
@@ -42,6 +46,18 @@ Meshtastic devices with the colour screen, for example a T-Deck, refuse the netw
 - Raspberry Pi OS Lite, 64-bit, based on Debian 13 (Trixie) or newer.
 - A power supply that is strong enough. A Raspberry Pi 3B with display needs 5.1 V and 2.5 A. Nodes on USB need more, or a USB hub with its own supply. The display warns with LOW POWER.
 - SSH access for yourself. Use a key, not a password, see [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md#your-own-login).
+
+## Cases
+
+| White case, front | White case, side |
+| --- | --- |
+| ![White case from the front](docs/images/case-white-front.jpg) | ![White case from the side, with the network and USB sockets](docs/images/case-white-side.jpg) |
+
+| Idea for a black case | Black case, front |
+| --- | --- |
+| ![Black case at an angle](docs/images/case-black.jpg) | ![Black case from the front](docs/images/case-black-front.jpg) |
+
+These are rendered pictures with example values, not photos. The white case is modelled after the OneNineDesign case for the first official 7 inch display and a Raspberry Pi 3, which you can buy. This project has no connection to its maker. The black case is only an idea, there are no files to print it yet.
 
 ## Install
 
