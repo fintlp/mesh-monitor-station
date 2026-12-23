@@ -1,5 +1,8 @@
 import os
+import socket
+import struct
 import subprocess
+import sys
 
 import pytest
 from conftest import ROOT, load
@@ -67,3 +70,98 @@ def test_an_earlier_quiet_start_gets_the_other_screen(quiet):
     earlier = PI.strip() + " quiet loglevel=3 logo.nologo vt.global_cursor_default=0"
     assert quiet.command_line(earlier) == earlier.replace("console=tty1", "console=tty3") + "\n"
     assert quiet.command_line(quiet.command_line(earlier), undo=True) == PI
+
+
+def test_no_messages_of_the_display_program_on_the_display():
+    unit = (ROOT / "system/mesh-station-kiosk.service").read_text().splitlines()
+    assert {"StandardInput=tty-fail", "StandardOutput=journal", "StandardError=journal"} <= set(unit)
+
+
+class Screen:
+    """Plays the display program and reads what the dots send, like the real one it wants the numbers in order."""
+
+    def __init__(self, link):
+        self.link, self.data, self.files, self.last = link, b"", [], 1
+
+    def event(self, target, code, body=b""):
+        self.link.sendall(struct.pack("=II", target, (len(body) + 8) << 16 | code) + body)
+
+    def next(self):
+        while len(self.data) < 8 or len(self.data) < struct.unpack_from("=II", self.data)[1] >> 16:
+            more, files, _, _ = socket.recv_fds(self.link, 65536, 4)
+            assert more, "the dots have ended"
+            self.data, self.files = self.data + more, self.files + files
+        target, word = struct.unpack_from("=II", self.data)
+        body, self.data = self.data[8:word >> 16], self.data[word >> 16:]
+        return target, word & 0xFFFF, body
+
+    def new(self, number):
+        assert number == self.last + 1
+        self.last = number
+
+
+@pytest.fixture
+def screen(tmp_path):
+    with socket.socket(socket.AF_UNIX) as door:
+        door.bind(str(tmp_path / "way"))
+        door.listen()
+        env = {**os.environ, "XDG_RUNTIME_DIR": str(tmp_path), "WAYLAND_DISPLAY": "way"}
+        dots = subprocess.Popen([sys.executable, "-I", ROOT / "station/waiting.py"], env=env, stderr=subprocess.PIPE, text=True)
+        door.settimeout(10)
+        link = door.accept()[0]
+        link.settimeout(10)
+        with link:
+            yield Screen(link), dots
+        dots.kill()
+        dots.communicate()
+
+
+def test_the_dots_wait_for_the_browser(screen):
+    screen, dots = screen
+    assert screen.next() == (1, 1, struct.pack("=I", 2))
+    screen.new(2)
+    ids = {}
+    for name, interface in ((7, b"wl_shm\0\0"), (8, b"wl_seat\0"), (9, b"xdg_wm_base\0"), (4, b"wl_compositor\0\0\0")):
+        screen.event(2, 0, struct.pack("=II", name, len(interface.rstrip(b"\0")) + 1) + interface + struct.pack("=I", 1))
+        if name != 8:
+            target, code, body = screen.next()
+            assert (target, code, struct.unpack_from("=I", body)[0]) == (2, 0, name)
+            ids[name] = struct.unpack("=I", body[-4:])[0]
+            screen.new(ids[name])
+    surface, role, window = (struct.unpack_from("=I", screen.next()[2])[0] for _ in range(3))
+    for number in (surface, role, window):
+        screen.new(number)
+    assert screen.next() == (surface, 6, b"")
+
+    screen.event(ids[9], 0, struct.pack("=I", 77))
+    assert screen.next() == (ids[9], 3, struct.pack("=I", 77))
+    screen.event(window, 0, struct.pack("=iiII", 200, 100, 4, 4))
+    screen.event(role, 0, struct.pack("=I", 5))
+    assert screen.next() == (role, 4, struct.pack("=I", 5))
+    target, code, body = screen.next()
+    pool, size = struct.unpack("=II", body)
+    screen.new(pool)
+    assert (target, code, size) == (ids[7], 0, 200 * 100 * 4 * 3)
+    with open(screen.files[0], "rb") as file:
+        file.seek(0)
+        frames = file.read()
+    assert len(frames) == size and frames[:4] == bytes((0x14, 0x11, 0x0D, 0))
+    for frame in range(3):
+        colours = [frames[(frame * 100 + 50) * 200 * 4 + (100 + dot * 44) * 4:][:3] for dot in (-1, 0, 1)]
+        assert [colour == bytes((0xBF, 0xD4, 0x2D)) for colour in colours] == [dot == frame for dot in range(3)]
+    buffers = [struct.unpack_from("=I", screen.next()[2])[0] for _ in range(3)]
+    for number in buffers:
+        screen.new(number)
+    assert screen.next()[:2] == (pool, 1)
+    shown = [struct.unpack_from("=I", [screen.next() for _ in range(3)][0][2])[0] for _ in range(4)]
+    assert shown == [*buffers, buffers[0]]
+
+    screen.event(window, 0, struct.pack("=iiI", 200, 100, 0))  # the browser is in front
+    assert dots.wait(10) == 0
+
+
+def test_the_dots_say_why_they_do_not_work(screen):
+    screen, dots = screen
+    screen.event(1, 0, struct.pack("=III", 2, 0, 4) + b"bad\0")
+    assert "refused it: bad" in dots.communicate(timeout=10)[1]
+    assert dots.returncode == 1
