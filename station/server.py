@@ -255,18 +255,23 @@ def write(path, raw):
     os.replace(temp, path)
 
 
-def receive_messages(told):
-    """Texts from the channels that the owner allowed on the gateway. In memory only (/run), never on the card."""
+def receive_messages(told, choose=False):
+    """Texts from the channels that the owner allowed on the gateway. In memory only (/run), never on the card.
+    choose: the owner lets this station pick, so all channels are listed, and the answer is the numbers of those that are switched on here."""
     if not TICKER.is_dir():
         sys.exit("no place for messages, run install.sh once more")
-    now = time.time()
+    now, wanted = time.time(), {}
+    try:
+        switched_on = json.loads((ETC / "ticker.json").read_text())
+    except (OSError, ValueError):
+        switched_on = {}
     for mesh in MESHES:
         sent = told.get(mesh)
         sent = sent if isinstance(sent, dict) else {}
         channels, found = {}, []
         for c in sent.get("channels") or []:
             name = plain(c.get("name")) if isinstance(c, dict) else ""
-            if name and isinstance(c.get("index"), int) and len(channels) < 8:
+            if name and isinstance(c.get("index"), int) and len(channels) < 40:
                 # Another name is another channel, and that one is off until somebody switches it on.
                 channels[c["index"]] = {"id": f"{c['index']}:{name}:openclaw", "name": name}
         for m in (sent.get("messages") or [])[:200]:
@@ -275,7 +280,10 @@ def receive_messages(told):
             if text and isinstance(at, (int, float)) and math.isfinite(at):
                 found.append({"id": plain(m.get("id")), "channel": channel["id"], "channelName": channel["name"], "name": plain(m.get("name")) or "Unknown",
                               "text": text, "at": min(at, now)})  # the clock of the gateway can be ahead
-        write(TICKER / f"gateway-{mesh}.json", json.dumps({"channels": list(channels.values()), "messages": found}).encode())
+        write(TICKER / f"gateway-{mesh}.json", json.dumps({"channels": list(channels.values()), "messages": found, "choose": choose, "stored": sent.get("stored") is not False}).encode())
+        wanted[mesh] = [index for index, c in channels.items() if c["id"] in switched_on.get(mesh, [])]
+    if choose:
+        print(json.dumps({"chosen": wanted}))
 
 
 def streets_level(level):
@@ -334,11 +342,12 @@ def receive(data_file):
         doc = json.loads(raw)
     except (ValueError, RecursionError):
         sys.exit("not JSON")
-    if isinstance(doc, dict) and doc.get("version") == 1 and isinstance(doc.get("messages"), dict):
-        try:
-            return receive_messages(doc["messages"])
-        except (TypeError, AttributeError):
-            sys.exit("not messages")
+    for kind in ("messages", "choose"):
+        if isinstance(doc, dict) and doc.get("version") == 1 and isinstance(doc.get(kind), dict):
+            try:
+                return receive_messages(doc[kind], kind == "choose")
+            except (TypeError, AttributeError):
+                sys.exit("not messages")
     for kind in GROUNDS:
         if isinstance(doc, dict) and doc.get("version") == 1 and isinstance(doc.get(kind), dict):
             try:
