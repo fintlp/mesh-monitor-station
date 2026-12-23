@@ -32,6 +32,9 @@
     return node;
   }
 
+  /** Text of others. It can run from right to left, and then it must not mix up the words around it. */
+  const said = (text) => el("bdi", "", String(text ?? ""));
+
   const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
 
   function value(number, unit, warn) {
@@ -275,7 +278,7 @@
   function stationRow(network, station) {
     const facts = [isNumber(station.snr) ? `${station.snr} dB` : "", isNumber(station.hops) ? (station.hops === 0 ? "direct" : `${station.hops} hop${station.hops === 1 ? "" : "s"}`) : "",
       ago(station.ageS + (network.ageS || 0))].filter(Boolean);
-    return el("div", "row station", el("span", "", station.name), el("small", "", facts.join(", ")));
+    return el("div", "row station", el("span", "", said(station.name)), el("small", "", facts.join(", ")));
   }
 
   function note(list) {
@@ -289,11 +292,11 @@
     const open = list.flatMap((n) => openWarnings(n).map((w) => ({ ...w, label: n.label })));
     if (open.length > 0) {
       const more = open.length > 1 ? ` (+${open.length - 1} more)` : "";
-      return el("div", "note", el("b", "warn", "WARNING "), `${open[0].label}: ${open[0].text || open[0].kind}${more}`);
+      return el("div", "note", el("b", "warn", "WARNING "), `${open[0].label}: `, said(open[0].text || open[0].kind), more);
     }
     const [latest] = store.messages || [];
     if (latest) {
-      const line = el("button", "note ticker", el("b", "", `${timeOfMessage(latest)} `), `${latest.channelName}, ${latest.name}: ${latest.text}`);
+      const line = el("button", "note ticker", el("b", "", `${timeOfMessage(latest)} `), said(latest.channelName), ", ", said(latest.name), ": ", said(latest.text));
       line.addEventListener("click", () => openMesh(latest.mesh));
       return line;
     }
@@ -319,14 +322,14 @@
     const bubble = (m, i) => {
       const before = shown[i - 1];
       const same = before && before.name === m.name && before.channelName === m.channelName;
-      const from = names.length > 1 && !chosen ? `${m.name}, ${m.channelName}` : m.name;
-      return el("div", same ? "bubble same" : "bubble", same ? null : el("b", "", from), el("span", "", m.text), el("small", "", timeOfMessage(m)));
+      const from = names.length > 1 && !chosen ? [said(m.name), ", ", said(m.channelName)] : said(m.name);
+      return el("div", same ? "bubble same" : "bubble", same ? null : el("b", "", from), said(m.text), el("small", "", timeOfMessage(m)));
     };
     return el("div", "live",
       el("section", "", row("Heard 1 h", value(network.heard1h)), row("Heard 24 h", value(network.heard24h)), row("Noise", value(network.noiseDbm, "dBm", warned(network, "noise"))),
         row("Channel busy", value(network.channelPercent, "%")), botAirtime(network), row("Battery", batteryValue(network))),
       all.length === 0 ? el("section", "", el("div", "k", "Last heard"), el("div", "list", network.latest.map((s) => stationRow(network, s))))
-        : el("section", "", names.length > 1 ? el("div", "range channels", choose("", "ALL"), names.map((name) => choose(name, name))) : el("div", "k", names[0]),
+        : el("section", "", names.length > 1 ? el("div", "range channels", choose("", "ALL"), names.map((name) => choose(name, said(name)))) : el("div", "k", said(names[0])),
           el("div", "list chat", shown.map(bubble))));
   }
 
@@ -426,7 +429,7 @@
     return [el("div", "k", `Watching on ${network.label}`),
       old ? el("div", "item", "Checks are paused while the radio link is down") : null,
       el("div", "item", [checks.noise && state("Noise", checks.noise), checks.reception && state("Reception", checks.reception)].filter(Boolean).join(", ") || "–"),
-      nodes.map((n) => el("div", "item", n.name, el("span", "when", [
+      nodes.map((n) => el("div", "item", said(n.name), el("span", "when", [
         isNumber(n.silentHours) ? `last heard ${n.silentHours < 1 ? "under 1" : Math.round(n.silentHours)} h ago` : "not heard yet",
         isNumber(n.battery) ? `battery ${n.battery} ${n.unit}` : null].filter(Boolean).join(", "))))];
   }
@@ -445,7 +448,7 @@
     const on = list.filter((n) => n.warnings.enabled);
     const gather = (key) => on.flatMap((n) => (n.warnings[key] || []).map((w) => ({ ...w, label: n.label })))
       .sort((a, b) => (Date.parse(b.until || b.since) || 0) - (Date.parse(a.until || a.since) || 0));
-    const item = (w, open) => el("div", open ? "item open" : "item", `${w.label}: ${w.text || w.kind}`,
+    const item = (w, open) => el("div", open ? "item open" : "item", `${w.label}: `, said(w.text || w.kind),
       el("span", "when", open ? `since ${moment(w.since)}` : `${moment(w.since)} to ${moment(w.until)}`));
     const open = gather("open");
     const past = gather("past");

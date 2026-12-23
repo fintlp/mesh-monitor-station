@@ -15,8 +15,10 @@ import asyncio
 import collections
 import contextlib
 import hashlib
+import importlib.util
 import json
 import logging
+import math
 import os
 import statistics
 import sys
@@ -35,18 +37,23 @@ SHORT_S = 60  # a connection that ends this fast was probably taken by another p
 WAITS_S = (30, 60, 120, 300, 600)
 
 
+def part(name):
+    """Another file of the station. The programs run isolated, so Python does not look beside them."""
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().with_name(f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+plain = part("plain").plain
+
+
 def iso(when):
     return datetime.fromtimestamp(when, timezone.utc).isoformat(timespec="seconds")
 
 
 def number(value):
-    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
-
-
-def plain(text, limit=32):
-    """Names come from strangers. The panel shows them as plain text, and here they lose what can disturb a line."""
-    kept = "".join(c if c.isprintable() else " " for c in text) if isinstance(text, str) else ""
-    return " ".join(kept.split())[:limit]
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
 
 
 class Heard:
@@ -490,12 +497,18 @@ class Station:
             sleep(WAITS_S[min(failures, len(WAITS_S)) - 1])
 
 
+def quiet_libraries():
+    """They log names and keys, and print some packets as a whole. The system log can be on the card, so nothing of that may get there."""
+    logging.basicConfig(level=logging.CRITICAL)
+    sys.stdout = open(os.devnull, "w")  # this program itself writes to stderr
+
+
 def main():
     top = argparse.ArgumentParser(description="Read nodes directly for the mesh monitor station.")
     top.add_argument("--folder", default="/var/lib/mesh-station")
     top.add_argument("--sources", default="/etc/mesh-station/sources.json")
     args = top.parse_args()
-    logging.basicConfig(level=logging.CRITICAL)  # the libraries log names and keys
+    quiet_libraries()
     try:
         sources = json.loads(Path(args.sources).read_text())
     except (OSError, ValueError):

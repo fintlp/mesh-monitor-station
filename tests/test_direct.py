@@ -283,3 +283,11 @@ def test_a_refused_connection_is_named(direct, tmp_path, mesh):
         direct.Station(tmp_path, tmp_path / "data.json").watch(mesh, "127.0.0.1", port, sleep=sleep)
     (network,) = json.loads((tmp_path / "direct.json").read_text())["networks"]
     assert "refuses the network connection" in network["error"]
+
+
+def test_what_the_libraries_print_goes_nowhere(direct, monkeypatch, capsys):
+    monkeypatch.setattr(direct.sys, "stdout", direct.sys.stdout)
+    direct.quiet_libraries()
+    print("a whole packet")
+    direct.sys.stdout.close()
+    assert capsys.readouterr().out == ""

@@ -12,6 +12,7 @@ panel data and do nothing else.
 """
 import argparse
 import contextlib
+import importlib.util
 import json
 import os
 import subprocess
@@ -100,6 +101,17 @@ class Health:
 HEALTH = Health()
 
 
+def part(name):
+    """Another file of the station. The programs run isolated, so Python does not look beside them."""
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().with_name(f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+tidy = part("plain").tidy
+
+
 def messages():
     """The last messages of each mesh from the channels that are switched on, newest first. A channel that is switched off is gone at once."""
     found = []
@@ -126,7 +138,7 @@ def receive(data_file):
         sys.exit("too much data")
     try:
         doc = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         sys.exit("not JSON")
     if not isinstance(doc, dict) or doc.get("version") != 1 or not isinstance(doc.get("networks"), list):
         sys.exit("not panel data")
@@ -180,7 +192,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 raw = path.read_bytes()
                 age = max(0, time.time() - path.stat().st_mtime)
                 data = json.loads(raw)
-            except (OSError, ValueError):
+            except (OSError, ValueError, RecursionError):
                 return {"ageS": None, "data": None}
             return {"ageS": round(age), "data": data}
 
@@ -194,8 +206,8 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 return self.answer(200, kind, (HERE / name).read_bytes())
             if path == "/data.json":
                 found = networks(self.json_file(data_file), self.json_file(data_file.with_name("direct.json")))
-                state = {"networks": found, "settings": settings, "version": version(), "turned": (ETC / "display-turned").exists(),
-                         "splash": not (ETC / "splash-off").exists(), "configured": configured(), "clock": clock(), "updates": updates(), "messages": messages(), "health": HEALTH.view()}
+                state = {"networks": tidy(found), "settings": settings, "version": version(), "turned": (ETC / "display-turned").exists(),
+                         "splash": not (ETC / "splash-off").exists(), "configured": configured(), "clock": clock(), "updates": updates(), "messages": tidy(messages()), "health": HEALTH.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
             if path == "/flash.json":
                 return self.answer(200, "application/json", json.dumps(self.json_file(flash_file)).encode())

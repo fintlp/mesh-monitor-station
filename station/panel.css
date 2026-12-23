@@ -53,7 +53,7 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .live section { display: flex; flex-direction: column; min-height: 0; }
 .channels { margin: 0 0 8px; overflow: hidden; }
 .chat { padding: 6px 0 12px; }
-.bubble { width: fit-content; max-width: 92%; background: var(--panel); border: 1px solid var(--line); border-radius: 4px 12px 12px 12px; padding: 7px 12px; margin-top: 10px; font-size: 18px; line-height: 1.35; overflow-wrap: anywhere; }
+.bubble { width: fit-content; max-width: 92%; background: var(--panel); border: 1px solid var(--line); border-radius: 4px 12px 12px 12px; padding: 7px 12px; margin-top: 10px; font-size: 18px; line-height: 1.35; overflow-wrap: anywhere; overflow: hidden; }
 .bubble.same { margin-top: 4px; border-radius: 12px; }
 .bubble b { display: block; font-size: 15px; font-weight: 600; color: var(--accent); }
 .bubble small { font: 400 14px var(--mono); margin-left: 10px; white-space: nowrap; }
