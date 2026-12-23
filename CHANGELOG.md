@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.3
 
 - **Station update** shows the installed and the available version, what is new, and a button only when there is something to install.
 - Updates show their steps and a progress bar instead of "Working…", and the result stays on the display until you tap OK.
