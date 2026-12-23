@@ -201,3 +201,15 @@ def test_the_header_of_the_skill_is_valid_yaml():
             json.loads(value)
         else:
             assert re.fullmatch(r"[A-Za-z][^\n]*", value) and ": " not in value and " #" not in value and not value.endswith(":"), name
+
+
+def test_the_service_on_linux_keeps_every_character(gateway, monkeypatch, tmp_path):
+    monkeypatch.setattr(gateway.sys, "platform", "linux")
+    monkeypatch.setattr(gateway, "HOME", tmp_path)
+    monkeypatch.setenv("PATH", "/opt/a $b:/usr/bin")
+    _, text, start, stop = gateway.service_files('/opt/über "x"\\50% $HOME/openclaw', {"meshtastic": "main"})
+    lines = text.splitlines()
+    assert 'Environment="PATH=/opt/a $b:/usr/bin"' in lines  # systemd does not expand $ here
+    command = next(line for line in lines if line.startswith("ExecStart="))
+    assert '"--openclaw" "/opt/über \\"x\\"\\\\50%% $$HOME/openclaw" "--account" "meshtastic=main"' in command
+    assert start[0][:2] == stop[0][:2] == ["systemctl", "--user"]
