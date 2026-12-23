@@ -42,7 +42,7 @@
 <text x="735.0" y="305.5" font-size="13" fill="#9aa7b0" text-anchor="middle" font-weight="400">receive</text>
 <rect x="660" y="415" width="150" height="70" rx="6" fill="#131b20" stroke="#26323a" stroke-width="1.5"/>
 <text x="735.0" y="447.5" font-size="15" fill="#f1f5f7" text-anchor="middle" font-weight="600">direct.py</text>
-<text x="735.0" y="465.5" font-size="13" fill="#9aa7b0" text-anchor="middle" font-weight="400">only listens</text>
+<text x="735.0" y="465.5" font-size="13" fill="#9aa7b0" text-anchor="middle" font-weight="400">listens, replies</text>
 <rect x="870" y="255" width="150" height="70" rx="6" fill="#131b20" stroke="#26323a" stroke-width="1.5"/>
 <text x="945.0" y="287.5" font-size="15" fill="#f1f5f7" text-anchor="middle" font-weight="600">Numbers</text>
 <text x="945.0" y="305.5" font-size="13" fill="#9aa7b0" text-anchor="middle" font-weight="400">on the card</text>

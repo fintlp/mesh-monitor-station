@@ -74,6 +74,7 @@ SIGNERS = Path(__file__).resolve().with_name("release-signers")
 MESHES = {"meshtastic": 4403, "meshcore": 5000}
 OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message")  # what a card on the overview can show
 MAX_TRIES = 5
+REPLY_S = 15  # to wait for the node. direct.py ignores a reply that is older than 20 seconds
 MAX_CHANNELS = 8  # through OpenClaw, mesh-station.py sends no more
 LOCKED_S = 5 * 60
 TAG = re.compile(r"v(20\d\d)\.(\d{1,2})\.(\d{1,4})")
@@ -576,6 +577,7 @@ def source_set(mesh, mode, host="", port=None, device=None):
     stored = {name: {k: v for k, v in s.items()} for name, s in sources().items()}
     stored[mesh] = entry
     ticker_forget(mesh)  # another node has other channels
+    reply_forget(mesh)
     save(ETC / "sources.json", json.dumps(stored), 0o644)
     run("systemctl", "restart", *DIRECT_SERVICES)
     return {"message": "Saved"}
@@ -630,6 +632,8 @@ def ticker_set(mesh, channel, on):
         raise Problem(f"At most {MAX_CHANNELS} channels through OpenClaw. Switch one off first.")
     chosen[mesh] = sorted({c for c in chosen[mesh] if c in known and c != channel} | ({channel} if on else set()))
     save(ETC / "ticker.json", json.dumps(chosen), 0o644)
+    if not on and channel in replies()["channels"][mesh]:
+        reply_set(mesh=mesh, channel=channel, allowed=False)
     return {"message": ""}
 
 
@@ -680,6 +684,81 @@ def ticker_forget(mesh):
     chosen = ticker_choice()
     if chosen[mesh]:
         save(ETC / "ticker.json", json.dumps({**chosen, mesh: []}), 0o644)
+
+
+# ---- replies ----------------------------------------------------------------------
+
+QUICK = ["Yes", "No", "On my way", "Thank you"]
+
+
+def replies():
+    """Whether the display may answer on a channel, and on which. direct.py reads the same file and checks it once more."""
+    try:
+        stored = json.loads((ETC / "reply.json").read_text())
+        channels = {mesh: [c for c in stored["channels"].get(mesh, []) if isinstance(c, str)] for mesh in MESHES}
+        return {"on": stored["on"] is True, "pin": stored["pin"] is not False, "quick": [str(q) for q in stored["quick"]][:len(QUICK)], "channels": channels}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {"on": False, "pin": False, "quick": QUICK, "channels": {mesh: [] for mesh in MESHES}}
+
+
+def reply_set(on=None, pin=None, mesh=None, channel=None, allowed=None, quick=None):
+    """One change: the switch, the PIN before each message, a channel to write on, or the quick answers."""
+    now = replies()
+    for name, value in (("on", on), ("pin", pin)):
+        if value is not None:
+            if not isinstance(value, bool):
+                raise Problem("Bad request")
+            now[name] = value
+    if channel is not None:
+        if not isinstance(mesh, str) or mesh not in MESHES or not isinstance(channel, str) or not isinstance(allowed, bool):
+            raise Problem("Bad request")
+        if allowed and (channel not in ticker_choice()[mesh] or sources()[mesh]["mode"] not in ("direct", "usb")):
+            raise Problem("Only for a channel that is switched on, of a node that this station reads itself")
+        now["channels"][mesh] = sorted(set(now["channels"][mesh]) - {channel} | ({channel} if allowed else set()))
+    if quick is not None:
+        if not isinstance(quick, list) or len(quick) != len(QUICK) or not all(isinstance(q, str) and len(q) <= 40 for q in quick):
+            raise Problem("Bad request")
+        now["quick"] = [" ".join(q.split()) for q in quick]
+    save(ETC / "reply.json", json.dumps(now), 0o644)
+    return {"message": "", "reply": now}
+
+
+def reply_forget(mesh):
+    now = replies()
+    if now["channels"][mesh]:
+        save(ETC / "reply.json", json.dumps({**now, "channels": {**now["channels"], mesh: []}}), 0o644)
+
+
+def reply(ask):
+    """Hands one text to direct.py and waits until it is sent. This works without the PIN, unless the settings ask for it:
+    the switch behind the PIN is the permission."""
+    rules, mesh, text = replies(), ask.get("mesh"), ask.get("text")
+    if not rules["on"]:
+        raise Problem("Replies are switched off.")
+    if rules["pin"]:
+        check_pin(ask.get("pin"))
+    if not isinstance(mesh, str) or mesh not in MESHES or not isinstance(text, str) or not text.strip() or len(text) > 240 or not isinstance(ask.get("answers", ""), str):
+        raise Problem("Bad request")
+    if sources()[mesh]["mode"] not in ("direct", "usb") or ask.get("channel") not in rules["channels"][mesh]:
+        raise Problem("Replies are not switched on for this channel.")
+    if not TICKER.is_dir():
+        raise Problem("The station is not connected to this node. Nothing was sent.")
+    letter, box, answer = secrets.token_hex(8), TICKER / f"send-{mesh}.json", TICKER / f"answer-{mesh}.json"
+    with exclusive():
+        save(box, json.dumps({"id": letter, "at": time.time(), "channel": ask["channel"], "text": text, "answers": ask.get("answers", "")}), 0o644)
+        for _ in range(REPLY_S * 5):
+            time.sleep(0.2)
+            with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+                told = json.loads(answer.read_text())
+                if told["id"] == letter:
+                    if told["sent"] is not True:
+                        raise Problem(str(told["message"])[:160])
+                    return {"message": ""}
+        try:
+            box.unlink()  # whoever takes the file away decides: from here on it can not be sent any more
+        except FileNotFoundError:
+            raise Problem("The node has not answered. The message may have been sent.") from None
+        raise Problem("The node does not answer. Nothing was sent.")
 
 
 def gateway_meshes():
@@ -1204,6 +1283,7 @@ def info():
         "ticker": ticker_info(),
         "throughOpenClaw": through_openclaw(),
         "show": show(),
+        "reply": replies(),
         "flash": flash_info(),
         "autoUpdates": auto_updates(),
         "timeServer": time_server(),
@@ -1338,9 +1418,11 @@ def request(raw):
         action = ask.get("action")
     except (ValueError, AttributeError):
         raise Problem("Bad request") from None
-    if action == "wifi-again":  # the only action without the PIN: it changes no setting and does nothing while the WiFi works
+    if action == "wifi-again":  # without the PIN: it changes no setting and does nothing while the WiFi works
         with exclusive():
             return wifi_again()
+    if action == "reply":  # it checks the PIN itself, when the settings ask for it before each message
+        return reply(ask)
     check_pin(ask.get("pin"))
     if action == "info":
         return info()
@@ -1394,6 +1476,8 @@ def request(raw):
         return ticker_set(ask.get("mesh"), ask.get("channel"), ask.get("on"))
     if action == "show-set":
         return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"), ask.get("map"), ask.get("quiet"), ask.get("mesh"), ask.get("stations"))
+    if action == "reply-set":
+        return reply_set(ask.get("on"), ask.get("pinEach"), ask.get("mesh"), ask.get("channel"), ask.get("allowed"), ask.get("quick"))
     if action == "setup-done":
         return setup_done()
     raise Problem("Unknown action")

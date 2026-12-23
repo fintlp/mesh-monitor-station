@@ -90,6 +90,22 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .words.short { font-size: 50px; }
 .words.middle { font-size: 36px; }
 .words.long { font-size: 27px; }
+.latest .sent { font: 600 15px/1.4 var(--mono); color: var(--muted); margin-top: 8px; }
+.latest .sent.warn, .said small.warn { color: var(--warn); }
+.both { display: flex; gap: 10px; flex: none; }
+.both .key { flex: 1; }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quote { border-left: 4px solid var(--line); padding: 4px 0 4px 14px; margin: 12px 0 4px; font-size: 18px; line-height: 1.35; color: var(--muted); max-height: 84px; overflow: hidden; }
+.quote b { color: var(--accent); font-weight: 600; }
+.quick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0 2px; }
+.quick .key { height: 58px; font: 600 18px Inter, "DejaVu Sans", system-ui, sans-serif; overflow: hidden; text-overflow: ellipsis; }
+.tiny { font: 15px/1.45 var(--mono); color: var(--muted); }
+.meter { display: flex; justify-content: space-between; gap: 12px; margin-top: 5px; font: 15px/20px var(--mono); color: var(--muted); white-space: nowrap; }
+.meter span { flex: none; }
+.meter span:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A long text shows its end, where the next letter goes. */
+.entry.tail { display: flex; justify-content: flex-end; }
+.entry.tail span { margin-right: auto; }
 .said b { font-weight: 600; margin: 0 10px; }
 .said small { font: 400 15px var(--mono); }
 .said.new b { color: var(--accent); }

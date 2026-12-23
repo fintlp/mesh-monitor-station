@@ -1,6 +1,6 @@
 # System architecture
 
-The station only shows. It receives a few numbers or listens to a node, and nothing it does goes on air. Everything that changes a setting needs the PIN and runs in a part of its own.
+The station shows. It receives a few numbers or listens to a node, and by itself it sends nothing on air. One thing can go on air: a reply that somebody types at the display, off until it is switched on with the PIN. Everything that changes a setting needs the PIN and runs in a part of its own.
 
 ![The parts of the station and the ways between them, explained below](images/architecture.svg)
 
@@ -11,11 +11,12 @@ The station only shows. It receives a few numbers or listens to a node, and noth
 | 1 | node A to OpenClaw | the plugin's own connection | everything the plugin needs. The station never connects to this node |
 | 2 | OpenClaw to `mesh-station.py` | the read-only method `<plugin>.dashboard.snapshot`, every minute | the state of the mesh. `mesh-station.py` picks a fixed list of fields and drops the rest. Messages of allowed channels come from the group log of the plugin, and the map and the list of stations from its node list, all files on the same computer |
 | 3 | `mesh-station.py` to `server.py receive` | SSH with a key made for this. sshd allows it one command | one JSON file with the numbers, one with messages if the owner allowed a channel, and one each with the list of stations and the map if the owner switched them on, each at most 256 KB. A street map and a satellite picture come once each, at most 2 MB. The station has no way back, with one exception: if the owner lets it choose the channels, it answers with their numbers |
-| 4 | node B to `direct.py` | network (Meshtastic 4403, MeshCore 5000) or USB | numbers every minute, the list of stations, and messages of the channels that are switched on. It changes no setting and sends nothing on air |
+| 4 | node B to `direct.py` | network (Meshtastic 4403, MeshCore 5000) or USB | numbers every minute, the list of stations, and messages of the channels that are switched on. It changes no setting. The only thing it asks the node to send is a reply from the display, on the channels that are switched on for it |
 | 5 | `server.py serve` to Chromium | HTTP on this computer only (127.0.0.1:8137), every 10 seconds | text that `plain.py` has cleaned |
-| 6 | the settings page to `admin.py` | one sudo rule with one fixed command | a request with the PIN. `admin.py` checks the PIN itself, so the page and the server cannot do anything without it |
+| 6 | the settings page to `admin.py` | one sudo rule with one fixed command | a request with the PIN. `admin.py` checks the PIN itself, so the page and the server cannot do anything without it. Two requests work without the PIN: to try the known WiFi networks again, and a reply on a channel, once the owner has switched that on with the PIN and does not ask for it each time |
 | 7 | a job to `flash.py`, only with `--flash` | started by systemd as another user, for one task | backup, firmware or restore, for nodes on the list of root |
 | 8 | the internet to the station | HTTPS and signed packages | downloads only: station releases, firmware, system packages. No mesh data leaves your network |
+| 9 | `admin.py` to `direct.py` | one file in memory (`/run/mesh-station-direct`), and one back | a reply: channel and text. `direct.py` deletes the file before it sends, so nothing goes out twice. It checks the switches in `/etc/mesh-station`, which only root can write, once more, and keeps the limits |
 
 Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serves one connection at a time, so `direct.py` stops when the gateway reports the same mesh.
 
