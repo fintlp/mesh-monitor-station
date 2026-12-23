@@ -684,13 +684,15 @@
     const info = s.info || {};
     const left = info.binding ? info.binding.waitingS : 0;
     const bound = info.binding && info.binding.bound;
+    const address = (info.address || [])[0] || "mesh-station.local";
     const cancel = key(left ? "CANCEL" : "BACK", () => { if (!s.waiting) stopBind("bind-stop"); }, "small");
     if (!left) {
-      return [head("Bind to OpenClaw", cancel), el("p", bound ? "question" : "question warn", bound ? `Bound to ${bound.name}. The numbers appear about a minute after the service is installed there.` : "The code has expired or was used up. Go back and start again.")];
+      return [head("Bind to OpenClaw", cancel), el("p", bound ? "question" : "question warn", bound ? `Bound to ${bound.name}. The numbers appear within two minutes.` : "The code has expired or was used up. Go back and start again.")];
     }
-    return [head("Bind to OpenClaw", cancel), el("p", "text", "Type this on the computer that runs OpenClaw:"),
-      el("div", "command", `python3 mesh-station.py bind ${(info.address || [])[0] || "mesh-station.local"} ${s.code}`),
-      el("div", "code", s.code), el("p", "text", `Valid once, for ${duration(left)}. Do not share the code.`)];
+    return [head("Bind to OpenClaw", cancel), el("p", "text", "Send this to your OpenClaw agent, for example by WhatsApp:"),
+      el("div", "command", `Connect my mesh station. Code ${s.code}, address ${address}`),
+      el("div", "code", s.code), el("p", "text", `Valid once, for ${duration(left)}. Send it only to your own agent.`),
+      el("p", "text", `The agent needs the skill ${SKILL}. Without an agent, see Help.`)];
   }
 
   /* Nodes on USB: backup, firmware, restore. The list comes from the command line, see admin.py. */
@@ -1068,8 +1070,8 @@
     if (s.guide === "bind") {
       const bound = info.binding && info.binding.bound;
       return page("OpenClaw", [el("p", "text", bound ? `Bound to ${bound.name}.` : "Bind the station with a code. Then OpenClaw can send its numbers here, and nothing else."),
-        open(bound ? "Bind again" : "Show the code", bound ? "for another computer" : "valid for five minutes", startBind, !bound),
-        el("p", "text", "You need the file mesh-station.py on that computer. Help explains where to get it.")], bound ? "NEXT" : "SKIP");
+        bound ? null : el("p", "text", `First send your agent: Install the skill ${SKILL} and check if you can connect my mesh station.`),
+        open(bound ? "Bind again" : "Show the code", bound ? "for another computer" : "valid for five minutes", startBind, !bound)], bound ? "NEXT" : "SKIP");
     }
     if (s.guide === "check") {
       const results = Object.keys(MESHES).map((mesh) => [mesh, ...meshResult(mesh)]);
@@ -1086,6 +1088,7 @@
   /* Help, About and Licences. They hold nothing private, so they need no PIN. */
 
   const REPO = "github.com/fintlp/mesh-monitor-station";
+  const SKILL = "@fintlp/mesh-station-connect";
   // QR codes, one hexadecimal number per line. The second one opens DONATE.md, so that the page can change without an update.
   const DONATE_QR = ["1fc364c7f","104cd4441","174111c5d","175138b5d","17583fe5d","104309841","1fd55557f","650600","18ea68718","1b90ef36","a547893a","529351f4","1eeb96663","1f182fa43","fcf69df2","21623095","1ece897b2","aadb7a6b","e6e26b11","1e09054a4","3c9ca412","1c34efe3a","1177705ea","141e466dc","1b6c321fa","153f91d","1fdc7975a","105d4271c","17450a5f0","174037b90","1749e7e95","105e3548c","1fd30d74a"];
   const REPO_QR = ["1fde487f","10430341","174ae55d","17468b5d","1747165d","104a8941","1fd5557f","19c700","1b491841","1e84e2b6","bc92d34","9906fe9","fd1761","125bc7f","1bc52bd5","1e352235","7df8388","15376616","1863aa19","1f02d24c","196359fe","1a6518","1fce7b58","104c4b10","175913f8","175ea081","1748fdb7","1051506d","1fd58350"];
@@ -1108,10 +1111,10 @@
       "NO LINK: this station cannot reach the node. Check its power, its WiFi and the address under Mesh setup.",
       "LINK DOWN: OpenClaw has lost the node. Ask your agent for the status of the mesh."]],
     ["Bind the station to OpenClaw", [
-      "1. On the computer that runs OpenClaw, get a copy of the repository below.",
+      `1. Send your agent, for example by WhatsApp: Install the skill ${SKILL} and check if you can connect my mesh station.`,
       "2. Here: Settings, Mesh setup, OpenClaw. A code appears.",
-      "3. There: type the command from the display. It is in the folder gateway.",
-      "4. There: python3 mesh-station.py service install"]],
+      "3. Send your agent the text from the display. It does the rest.",
+      "Without an agent: get a copy of the repository below. On the computer that runs OpenClaw, in the folder skills/mesh-station-connect: python3 mesh-station.py connect, then the code and the address from the display."]],
     ["Read a node over the network or USB", [
       "Network: Settings, Mesh setup, the mesh, Network. Type the IP address of the node.",
       "The usual port is 4403 for Meshtastic and 5000 for MeshCore.",

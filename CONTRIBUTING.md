@@ -33,3 +33,7 @@ To check a branch on your machine:
 ```sh
 node scripts/privacy-guard.mjs --range origin/main..HEAD
 ```
+
+## The skill
+
+`skills/mesh-station-connect` is a listing of its own on ClawHub (`@fintlp/mesh-station-connect`) with its own version. Publish only what is merged on `main`. The display names the skill, so publish it before a station release that mentions it for the first time.

@@ -87,7 +87,7 @@ It downloads the browser, fonts for all common scripts and the Python libraries,
 
 If the picture is upside down, run `sudo mesh-station-admin turn-display`. Touch follows the picture.
 
-Then tap **SET UP** on the display. The assistant asks for the PIN, checks the network, asks how to read each node, pairs with OpenClaw and shows whether the numbers arrive. You can start it again under the cog wheel. For OpenClaw, follow [docs/OPENCLAW.md](docs/OPENCLAW.md).
+Then tap **SET UP** on the display. The assistant asks for the PIN, checks the network, asks how to read each node, pairs with OpenClaw by a message to your agent, for example on WhatsApp, and shows whether the numbers arrive. You can start it again under the cog wheel. For OpenClaw, follow [docs/OPENCLAW.md](docs/OPENCLAW.md).
 
 ![The setup assistant](docs/images/setup.png)
 

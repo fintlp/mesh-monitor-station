@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Mesh monitor station: the part for the OpenClaw gateway machine.
 
-  python3 mesh-station.py bind mesh-station.local CODE   pair with the station (code on its display)
-  python3 mesh-station.py show                           show what would be sent, send nothing
-  python3 mesh-station.py service install                send the numbers every minute from now on
-  python3 mesh-station.py service remove
-  python3 mesh-station.py push                           send once
+  python3 mesh-station.py check [STATION]            is everything ready? changes nothing
+  python3 mesh-station.py connect CODE [STATION]     pair, send once, then OpenClaw sends every minute
+  python3 mesh-station.py status                     does it still work?
+  python3 mesh-station.py show                       show what is sent, send nothing
+  python3 mesh-station.py disconnect                 stop sending and forget the station
+
+STATION is the name or address of the station, mesh-station.local if you leave it out.
+The steps one by one: bind, push, and "service install" for a background service of its own
+instead of an automation in OpenClaw.
 
 It reads the read-only dashboard feed of openclaw-meshtastic and
 openclaw-meshcore (whichever is installed) and hands the numbers to the station
@@ -14,6 +18,7 @@ Station names, ids of strangers, positions, keys and message text are left out.
 The only names it sends are the ones on your own warning list.
 """
 import argparse
+import errno
 import hashlib
 import hmac
 import json
@@ -36,6 +41,10 @@ BIND_PORT = 8138
 USER = "mesh-station"
 HOME = Path(os.environ.get("MESH_STATION_HOME", Path.home() / ".config" / "mesh-station"))
 SERVICE = "mesh-station-push"
+STATION = "mesh-station.local"
+CODE = re.compile(r"[A-HJ-NP-Z2-9]{12}")
+JOB_NAME = "Mesh Monitor Station: send numbers"
+WORKS = "sending works"
 
 
 def number(value):
@@ -190,9 +199,21 @@ def write_private(path, text):
     os.replace(temp, path)
 
 
-def bind(host, code, name, port=BIND_PORT):
+def clean_address(host):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", host):
-        sys.exit("The station address is a name or an IPv4 address, for example mesh-station.local")
+        sys.exit(f"The station address is a name or an IPv4 address, for example {STATION}")
+    return host
+
+
+def clean_code(code):
+    code = re.sub(r"[^A-Z0-9]", "", code.upper())
+    if not CODE.fullmatch(code):
+        sys.exit("This is not a code of the station. It has 12 letters and digits, for example K7QM-2XPA-9RTD.")
+    return code
+
+
+def bind(host, code, name, port=None):
+    clean_address(host)
     HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
     new_key = HOME / "key.new"
     for old in (new_key, HOME / "key.new.pub"):
@@ -202,17 +223,18 @@ def bind(host, code, name, port=BIND_PORT):
     nonce = secrets.token_hex(16)
     ask = {"key": key, "nonce": nonce, "name": name, "proof": bind_proof(code, "gateway", key, nonce, name)}
     try:
-        with socket.create_connection((host, port), timeout=10) as link_:
+        with socket.create_connection((host, port or BIND_PORT), timeout=10) as link_:
             link_.sendall(json.dumps(ask).encode() + b"\n")
             answer = json.loads(link_.makefile("rb").readline(4096) or b"{}")
     except (OSError, ValueError) as error:
-        sys.exit(f"The station does not answer ({error}). Is the code still on its display?")
+        sys.exit(f"The station does not answer ({error}). Is the code still on its display?" + local_network_hint(error))
     if answer.get("error"):
         sys.exit("The station refused the code. Check it, and get a new one after three tries.")
     host_key, proof = str(answer.get("hostKey", "")), str(answer.get("proof", ""))
     if not re.fullmatch(r"ssh-ed25519 [A-Za-z0-9+/]{68}", host_key) or not hmac.compare_digest(
             bind_proof(code, "station", host_key, key, nonce).encode(), proof.encode()):
         sys.exit("The answer does not come from the station with this code. Nothing was saved.")
+    # The station has taken the new key by now, so the old one is of no use any more.
     new_key.replace(HOME / "key")
     (HOME / "key.new.pub").replace(HOME / "key.pub")
     write_private(HOME / "known_hosts", f"mesh-station {host_key}\n")
@@ -234,7 +256,7 @@ def send(text):
         raise OSError(done.stderr.strip()[:200] or f"ssh ended with code {done.returncode}")
 
 
-def push(openclaw, accounts, every):
+def push(openclaw, accounts, every, job=False):
     last_problem = None
     while True:
         started = time.monotonic()
@@ -244,11 +266,143 @@ def push(openclaw, accounts, every):
         except (OSError, subprocess.TimeoutExpired) as error:
             problem = str(error)
         if problem != last_problem or not every:  # one line per change, not one per minute
-            print(f"{datetime.now().isoformat(timespec='seconds')} {problem or 'sending works'}", file=sys.stderr, flush=True)
+            print(f"{datetime.now().isoformat(timespec='seconds')} {problem or WORKS}", file=sys.stderr, flush=True)
             last_problem = problem
         if not every:
-            return 1 if problem else 0
+            return 1 if problem and not job else 0  # OpenClaw waits up to an hour after errors, but a station may be off for a while
         time.sleep(max(1, max(30, every) - (time.monotonic() - started)))
+
+
+# ---- the way a user takes: check, connect, status, disconnect -----------------------
+
+def local_network_hint(error):
+    if sys.platform != "darwin" or getattr(error, "errno", None) != errno.EHOSTUNREACH:
+        return ""
+    return (" On a Mac this usually means that macOS blocks the local network for this program. A person must allow it once at the screen:"
+            " System Settings, Privacy & Security, Local Network, often the entry named node.")
+
+
+def reach(host):
+    """None when the station answers, else what is wrong. SSH is the one port that is always open there."""
+    try:
+        socket.create_connection((host, 22), timeout=8).close()
+    except socket.gaierror:
+        return f"The name {host} is not known here. Use the address from the display."
+    except OSError as error:
+        return f"The station {host} does not answer ({error}). Is it on, and in the same network?" + local_network_hint(error)
+    return None
+
+
+def feed_problem(networks):
+    if not networks:
+        return "OpenClaw has no mesh numbers. It needs openclaw-meshtastic or openclaw-meshcore, version 2026.12.9 or newer, switched on."
+    if all("error" in n for n in networks):
+        return "The OpenClaw gateway does not answer, or the mesh plugins have no numbers yet."
+    return None
+
+
+def check(openclaw, accounts, host):
+    """What connect needs, before the code with its five minutes is on the display. Returns the problems."""
+    if not shutil.which(openclaw):
+        return ["The openclaw command was not found. Add --openclaw with its full path."]
+    networks = collect(openclaw, accounts)["networks"]
+    for n in networks:
+        print(f"{n['label']}: " + (n.get("error") or f"{n['heard24h'] or 0} stations heard in 24 hours"))
+    return [p for p in (feed_problem(networks), reach(host)) if p]
+
+
+def openclaw_json(openclaw, *args, timeout=60):
+    """The answer of an openclaw command, or an OSError with its last words."""
+    try:
+        done = subprocess.run([openclaw, *args], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        raise OSError("OpenClaw does not answer in time") from None
+    answer = first_json(done.stdout)
+    if done.returncode != 0 or not isinstance(answer, dict):
+        words = (done.stderr.strip() or done.stdout.strip()).splitlines()
+        raise OSError(words[-1][:200] if words else f"openclaw ended with code {done.returncode}")
+    return answer
+
+
+def find_jobs(openclaw):
+    jobs = openclaw_json(openclaw, "cron", "list", "--all", "--json").get("jobs")
+    return [j for j in jobs or [] if isinstance(j, dict) and j.get("declarationKey") == SERVICE]
+
+
+def install_job(openclaw, accounts):
+    """OpenClaw itself starts the sender every minute. So there is no second service, and on a Mac the
+    network permission of the gateway is enough. The key makes sure that there is only one such job."""
+    copy_program()
+    command = [shutil.which("python3") or sys.executable, "-I", str(HOME / "mesh-station.py"), "push", "--job", "--openclaw", openclaw]
+    for plugin, account in accounts.items():
+        command += ["--account", f"{plugin}={account}"]
+    more = ["--command-env", f"MESH_STATION_HOME={HOME}"] if "MESH_STATION_HOME" in os.environ else []
+    for job in find_jobs(openclaw):  # a new one also takes over changed paths, and a job that was switched off
+        openclaw_json(openclaw, "cron", "rm", job["id"], "--json")
+    openclaw_json(openclaw, "cron", "add", "--declaration-key", SERVICE, "--name", JOB_NAME, "--every", "1m",
+                  "--command-argv", json.dumps(command), *more, "--timeout-seconds", "150", "--no-deliver", "--json")
+    return find_jobs(openclaw)[0]["id"]
+
+
+def last_run(openclaw, job):
+    """The words of the last run, or None if there was none."""
+    entries = openclaw_json(openclaw, "cron", "runs", "--id", job, "--limit", "1").get("entries")
+    if not entries:
+        return None
+    return str(entries[0].get("summary") or entries[0].get("error") or entries[0].get("status"))[:300]
+
+
+def connect(openclaw, accounts, host, code, name):
+    code = clean_code(code)
+    clean_address(host)
+    problems = check(openclaw, accounts, host)
+    if problems:
+        sys.exit("\n".join(["Not connected, the code was not used.", *problems]))
+    found = shutil.which(openclaw)
+    bind(host, code, name)
+    print("Paired with the station.")
+    send(json.dumps(collect(openclaw, accounts), separators=(",", ":")))
+    print("The first numbers are on the display.")
+    if service_files(found, {})[0].exists():
+        service("remove", openclaw, {})
+    try:
+        job = install_job(found, accounts)
+        openclaw_json(found, "cron", "run", job, "--wait", "--wait-timeout", "2m", timeout=150)
+        words = last_run(found, job) or "it did not run"
+    except OSError as error:
+        sys.exit(f"The pairing works, but OpenClaw could not start sending every minute: {error}")
+    if WORKS not in words:
+        sys.exit(f"The pairing works, but the first automatic run did not: {words}")
+    print("OpenClaw sends the numbers every minute from now on.")
+
+
+def status(openclaw):
+    try:
+        host = json.loads((HOME / "config.json").read_text())["host"]
+    except (OSError, ValueError, KeyError):
+        print("Not connected to a station.")
+        return 1
+    print(f"Paired with {host}.")
+    own = service_files(openclaw, {})[0].exists()
+    if own:
+        print(f"A background service of its own sends the numbers. Its messages: {HOME / 'push.log'}")
+    jobs = find_jobs(openclaw)
+    if not jobs:
+        print("" if own else "But nothing sends the numbers. Connect again with a new code.", end="" if own else "\n")
+        return 0 if own else 1
+    words = last_run(openclaw, jobs[0]["id"]) or "no run yet"
+    print("The automation in OpenClaw is " + ("on" if jobs[0].get("enabled") else "OFF") + f". Last run: {words}")
+    return 0 if jobs[0].get("enabled") and WORKS in words else 1
+
+
+def disconnect(openclaw):
+    if service_files(openclaw, {})[0].exists():
+        service("remove", openclaw, {})
+    for job in find_jobs(openclaw):
+        openclaw_json(openclaw, "cron", "rm", job["id"], "--json")
+    for name in ("config.json", "key", "key.pub", "known_hosts", "mesh-station.py"):
+        (HOME / name).unlink(missing_ok=True)
+    print("Nothing is sent any more. On the display: Mesh setup, OpenClaw, UNBIND.")
 
 
 # ---- background service -------------------------------------------------------------
@@ -280,6 +434,13 @@ def service_files(openclaw, accounts):
     return path, text, start, [["systemctl", "--user", "disable", "--now", path.name]]
 
 
+def copy_program():
+    """What runs every minute must not depend on a folder you may delete."""
+    source = Path(__file__).resolve()
+    if source != HOME / "mesh-station.py":
+        shutil.copyfile(source, HOME / "mesh-station.py")
+
+
 def service(action, openclaw, accounts):
     found = shutil.which(openclaw)
     if action == "install" and not found:
@@ -294,9 +455,7 @@ def service(action, openclaw, accounts):
         return
     if not (HOME / "config.json").exists():
         sys.exit("Bind this machine to the station first.")
-    source = Path(__file__).resolve()
-    if source != HOME / "mesh-station.py":  # the service must not depend on a folder you may delete
-        shutil.copyfile(source, HOME / "mesh-station.py")
+    copy_program()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
     for cmd in start:
@@ -312,20 +471,29 @@ def service(action, openclaw, accounts):
 def main():
     top = argparse.ArgumentParser(description="Send the numbers of the OpenClaw mesh plugins to the mesh monitor station.")
     sub = top.add_subparsers(dest="command", required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--account", action="append", default=[], metavar="PLUGIN=ID", help="a named account")
+    common.add_argument("--openclaw", default="openclaw", help="path of the openclaw command")
+    look = sub.add_parser("check", parents=[common], help="is everything ready? changes nothing")
+    look.add_argument("station", nargs="?", default=STATION)
+    join = sub.add_parser("connect", parents=[common], help="pair with the station and keep sending")
+    join.add_argument("code", help="the code on its display")
+    join.add_argument("station", nargs="?", default=STATION)
+    join.add_argument("--name", default="OpenClaw gateway", help="shown on the station")
+    sub.add_parser("status", parents=[common], help="does it still work?")
+    sub.add_parser("disconnect", parents=[common], help="stop sending and forget the station")
     pair = sub.add_parser("bind", help="pair this machine with the station")
     pair.add_argument("station", help="name or IP address of the station")
     pair.add_argument("code", help="the code on its display")
     pair.add_argument("--name", default="OpenClaw gateway", help="shown on the station")
-    common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--account", action="append", default=[], metavar="PLUGIN=ID", help="a named account")
-    common.add_argument("--openclaw", default="openclaw", help="path of the openclaw command")
     sub.add_parser("show", parents=[common], help="show the data and send nothing")
-    sub.add_parser("push", parents=[common], help="send once").add_argument(
-        "--every", type=int, metavar="SECONDS", help="keep sending (at least 30)")
+    once = sub.add_parser("push", parents=[common], help="send once")
+    once.add_argument("--every", type=int, metavar="SECONDS", help="keep sending (at least 30)")
+    once.add_argument("--job", action="store_true", help="for the automation: a station that is off is no error")
     sub.add_parser("service", parents=[common], help="send in the background").add_argument("action", choices=("install", "remove"))
     args = top.parse_args()
     if args.command == "bind":
-        bind(args.station, args.code, args.name)
+        bind(args.station, clean_code(args.code), args.name)
         print("Bound. Next: python3 mesh-station.py show, then python3 mesh-station.py service install")
         return 0
     accounts = dict(a.split("=", 1) for a in args.account if "=" in a)
@@ -334,7 +502,17 @@ def main():
         return 0
     if args.command == "service":
         return service(args.action, args.openclaw, accounts)
-    return push(args.openclaw, accounts, args.every)
+    if args.command == "check":
+        problems = check(args.openclaw, accounts, clean_address(args.station))
+        print("\n".join(problems) if problems else "Everything is ready. Now the code from the display is needed.")
+        return 1 if problems else 0
+    if args.command == "connect":
+        return connect(args.openclaw, accounts, args.station, args.code, args.name)
+    if args.command == "status":
+        return status(args.openclaw)
+    if args.command == "disconnect":
+        return disconnect(args.openclaw)
+    return push(args.openclaw, accounts, args.every, args.job)
 
 
 if __name__ == "__main__":
@@ -342,3 +520,5 @@ if __name__ == "__main__":
         sys.exit(main())
     except KeyboardInterrupt:
         sys.exit(0)
+    except OSError as error:
+        sys.exit(str(error))

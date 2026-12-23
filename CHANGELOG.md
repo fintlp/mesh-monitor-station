@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.5
+
+- Connect the station to OpenClaw by chat: the display shows a text with the code, you send it to your agent, for example by WhatsApp, and the agent does the rest. It uses the new skill `mesh-station-connect`.
+- One command instead of four: `mesh-station.py connect` checks everything before it uses the code, pairs, sends, and creates an automation in OpenClaw that sends every minute. New are also `check`, `status` and `disconnect`. On a Mac, no second permission for the local network is needed if the gateway already has it.
+- The file `mesh-station.py` moved from `gateway/` to `skills/mesh-station-connect/`. A station that is already bound keeps working.
+
 ## 2026.12.4
 
 - A tap on a mesh in the overview opens its new page LIVE: the numbers on the left, the messages on the right like in a chat. Without messages it shows the stations that were heard last. (#20)

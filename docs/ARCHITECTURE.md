@@ -23,7 +23,7 @@ Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serv
 
 | Part | Where | Job |
 | --- | --- | --- |
-| `gateway/mesh-station.py` | computer with OpenClaw | pairs with the station and sends the numbers. Needs only Python and `ssh` |
+| `skills/mesh-station-connect/mesh-station.py` | computer with OpenClaw | pairs with the station and sends the numbers. An automation in OpenClaw starts it every minute. Needs only Python and `ssh`. `SKILL.md` next to it tells an agent how to use it |
 | `station/server.py` | Raspberry Pi | `receive` stores the numbers, `serve` gives them to the display. Also watches voltage and heat |
 | `station/direct.py` | Raspberry Pi | reads a node without OpenClaw |
 | `station/plain.py` | Raspberry Pi | makes text from strangers safe to show, in every language |
