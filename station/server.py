@@ -11,11 +11,13 @@ Use "receive" as the forced command of the SSH key, so that the key can store
 panel data and do nothing else.
 """
 import argparse
+import base64
 import contextlib
 import importlib.util
 import json
 import math
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -34,6 +36,10 @@ OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message") 
 MAP_FILE = "map-gateway.json"  # receive writes it into the same folder, so it is never on the card
 MAP_LASTS_S = 15 * 60
 MAP_KM = 1000
+GROUNDS = ("streets", "satellite")  # their files are beside the numbers, on the card: they are sent only once
+GROUND_BYTES = 2 * 1024 * 1024
+PICTURE_PIXELS = 2048
+STREETS_LINES = ("water", "river", "motor", "road", "border")
 LOCALTIME = Path("/etc/localtime")
 SENSORS = Path("/sys/class/hwmon")
 HEAT = Path("/sys/class/thermal/thermal_zone0/temp")
@@ -142,9 +148,9 @@ def show():
     """What the display shows, from the settings. admin.py has checked it."""
     try:
         stored = json.loads((ETC / "show.json").read_text())
-        return {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], "map": stored.get("map") is True}
+        return {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], "map": stored.get("map") is True, "quiet": stored.get("quiet") is True}
     except (OSError, ValueError, KeyError, TypeError):
-        return {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False}
+        return {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "quiet": False}
 
 
 def is_number(value, low, high):
@@ -172,6 +178,10 @@ def maps():
             stations = [s for s in map(on_the_map, one["stations"][:500]) if s]
             total = one["total"] if is_number(one["total"], 0, 1e6) else 0
             found[mesh] = {"ageS": round(age), "centre": "own" if one["centre"] == "own" else "middle", "total": max(len(stations), total), "stations": stations}
+            for kind in GROUNDS:
+                ground = one.get(kind)
+                if isinstance(ground, list) and len(ground) == 3 and is_number(ground[1], -100, 100) and is_number(ground[2], -100, 100):
+                    found[mesh][kind] = [plain(ground[0], 40), *ground[1:]]
         return found
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return {}
@@ -213,9 +223,57 @@ def receive_messages(told):
         write(TICKER / f"gateway-{mesh}.json", json.dumps({"channels": list(channels.values()), "messages": found}).encode())
 
 
+def streets_level(level):
+    """One level of the street map: lines as steps of 10 m, and names of towns with their place in km."""
+    if not is_number(level["km"], 1, MAP_KM):
+        raise ValueError("size")
+    out = {"km": level["km"], "names": []}
+    for key in STREETS_LINES:
+        for line in level[key]:
+            if not isinstance(line, list) or len(line) % 2 or not all(type(step) is int and abs(step) <= 1_000_000 for step in line):
+                raise ValueError("line")
+        out[key] = level[key]
+    for name, east, north in level["names"][:200]:
+        if is_number(east, -MAP_KM, MAP_KM) and is_number(north, -MAP_KM, MAP_KM) and plain(name, 40):
+            out["names"].append([plain(name, 40), east, north])
+    return out
+
+
+def satellite_picture(one):
+    """A square JPEG of a size that a small computer can hold. Only the browser unpacks it."""
+    km, text = one
+    raw = base64.b64decode(text, validate=True)
+    at = 2
+    while raw[:3] == b"\xff\xd8\xff" and at + 9 <= len(raw) and raw[at] == 0xFF:
+        mark, size = struct.unpack_from(">BH", raw, at + 1)
+        if mark == 0xC0:
+            high, wide = struct.unpack_from(">HH", raw, at + 5)
+            if is_number(km, 1, MAP_KM) and high == wide and 0 < wide <= PICTURE_PIXELS:
+                return [km, text]
+            break
+        at += 2 + size
+    raise ValueError("picture")
+
+
+def receive_ground(kind, told, file):
+    """A street map or a satellite picture comes once and stays on the card. An empty one deletes it."""
+    if not told:
+        return file.unlink(missing_ok=True)
+    parts = {"levels": [streets_level(level) for level in told["levels"][:6]]} if kind == "streets" else {"pictures": [satellite_picture(one) for one in told["pictures"][:3]]}
+    write(file, json.dumps({"id": plain(told["id"], 40), **parts}, separators=(",", ":"), ensure_ascii=False).encode())
+
+
+def ground_sent(file):
+    """Changes with every new one, so that the panel loads it only once."""
+    try:
+        return str(file.stat().st_mtime_ns)
+    except OSError:
+        return None
+
+
 def receive(data_file):
-    raw = sys.stdin.buffer.read(MAX_BYTES + 1)
-    if len(raw) > MAX_BYTES:
+    raw = sys.stdin.buffer.read(GROUND_BYTES + 1)
+    if len(raw) > GROUND_BYTES or (len(raw) > MAX_BYTES and not any(f'"{kind}":{{'.encode() in raw[:40] for kind in GROUNDS)):
         sys.exit("too much data")
     try:
         doc = json.loads(raw)
@@ -226,6 +284,15 @@ def receive(data_file):
             return receive_messages(doc["messages"])
         except (TypeError, AttributeError):
             sys.exit("not messages")
+    for kind in GROUNDS:
+        if isinstance(doc, dict) and doc.get("version") == 1 and isinstance(doc.get(kind), dict):
+            try:
+                data_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                return receive_ground(kind, doc[kind], data_file.with_name(f"{kind}.json"))
+            except (TypeError, ValueError, KeyError, AttributeError, struct.error):
+                sys.exit("not a map")
+    if len(raw) > MAX_BYTES:
+        sys.exit("too much data")
     if isinstance(doc, dict) and doc.get("version") == 1 and isinstance(doc.get("maps"), dict):
         if not TICKER.is_dir():
             sys.exit("no place for the map, run install.sh once more")
@@ -300,9 +367,14 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 found = [{**{k: v for k, v in n.items() if k != "map"}, **({"map": around[n["id"]]} if shown["map"] and n.get("id") in around and not n.get("direct") else {})} for n in found]
                 state = {"networks": tidy(found), "settings": settings, "pinSet": (ETC / "pin.json").exists(), "version": version(), "turned": (ETC / "display-turned").exists(),
                          "splash": not (ETC / "splash-off").exists(), "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
-                         "mapSent": bool(around),
+                         "mapSent": bool(around), **{kind: ground_sent(data_file.with_name(f"{kind}.json")) if shown["map"] else None for kind in GROUNDS},
                          "health": HEALTH.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
+            if path in [f"/{kind}.json" for kind in GROUNDS] and show()["map"]:
+                try:
+                    return self.answer(200, "application/json", data_file.with_name(path[1:]).read_bytes())
+                except OSError:
+                    return self.answer(404, "text/plain", b"not found")
             if path == "/flash.json":
                 return self.answer(200, "application/json", json.dumps(self.json_file(flash_file)).encode())
             if path == "/job.json":
