@@ -2,7 +2,7 @@
    The station never learns a coordinate. If the owner has sent a street map, a button puts it behind the stations.
    It lies on this computer, nothing is loaded from the internet. panel.js shows the page. */
 "use strict";
-window.stationMap = ({ el, key, said, duration, redraw }) => {
+window.stationMap = ({ el, key, said, duration, redraw, onMesh = () => {} }) => {
   const SPANS = [[1, "1 H"], [24, "24 H"], [168, "7 D"]];
   const TOGETHER = 36; // pixels. Stations closer than this become one group, so that a finger can hit it
   const BESIDE = 32; // the own radio stays visible, so what is right at it moves this far to the side
@@ -404,6 +404,12 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       line("Position", chosen.blurKm === null ? "–" : chosen.blurKm ? `± ${near(chosen.blurKm)}` : "as reported"));
   }
 
+  /** Another mesh starts with its whole view. The pages of a mesh use this, too. */
+  function choose(id) {
+    if (id !== mesh) view = chosen = null;
+    mesh = id;
+  }
+
   /** The whole page. The canvas stays the same one, so that the view survives new numbers. */
   function render(list, now) {
     networks = list;
@@ -415,7 +421,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const shown = from.map.stations.filter((s) => s[3] !== null && s[3] + (from.map.ageS || 0) <= hours * 3600).length;
     const facts = [`${shown} on the map`, `${from.map.total - from.map.stations.length} without a usable position`].join(", ");
     root.replaceChildren(canvas,
-      el("div", "over range left", networks.length > 1 ? networks.map((n) => choice(n.label.toUpperCase(), n === from, change(() => { mesh = n.id; view = null; chosen = null; }))) : null),
+      el("div", "over range left", networks.length > 1 ? networks.map((n) => choice(n.label.toUpperCase(), n === from, change(() => { choose(n.id); onMesh(n.id); }))) : null),
       ...[chosen ? card() : el("div", "over range right", SPANS.map(([h, label]) => choice(label, h === hours, change(() => { hours = h; }))))],
       el("div", "over zoom", key("+", () => zoom(1.6)), key("−", () => zoom(1 / 1.6)), key("ALL", change(() => { view = null; chosen = null; }), "word"),
         streets && from.map.streets && streets.id === from.map.streets[0] ? key(wanted ? "RINGS" : "MAP", change(() => { wanted = !wanted; }), "word") : null),
@@ -426,5 +432,5 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     return [root];
   }
 
-  return { render, busy: () => fingers.size > 0, reset: () => { view = null; chosen = null; } };
+  return { render, choose, busy: () => fingers.size > 0, reset: () => { view = null; chosen = null; } };
 };
