@@ -1,6 +1,6 @@
 ---
 name: mesh-station-connect
-description: Connect a Mesh Monitor Station (Raspberry Pi touch display) to OpenClaw by chat, check it, or disconnect it. Also choose which channels may show their messages on it, and switch its map of stations on or off. For Meshtastic and MeshCore.
+description: Connect a Mesh Monitor Station to OpenClaw by chat, check or disconnect it, allow channels whose messages it shows, and switch its map on or off.
 homepage: https://github.com/fintlp/mesh-monitor-station
 metadata: { "openclaw": { "os": ["darwin", "linux"], "requires": { "bins": ["python3", "ssh", "ssh-keygen", "openclaw"] } } }
 ---
