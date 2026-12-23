@@ -41,13 +41,22 @@ def number(value):
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
+def plain(text, limit=32):
+    """Names come from strangers. The panel shows them as plain text, and here they lose what can disturb a line."""
+    kept = "".join(c if c.isprintable() else " " for c in text) if isinstance(text, str) else ""
+    return " ".join(kept.split())[:limit]
+
+
 class Heard:
-    """When each station was last heard. Ids stay in memory, only counts are written."""
+    """When each station was last heard. Ids stay in memory. Counts are kept, names only of the latest stations."""
 
     def __init__(self):
         self.last = {}
+        self.about = {}
 
-    def add(self, station, when):
+    def add(self, station, when, name=None, snr=None, hops=None):
+        if station and name:
+            self.about[station] = {"name": plain(name), "snr": number(snr), "hops": number(hops)}
         now = time.time()
         # Clocks on a mesh are often wrong, so a time ahead of ours does not count.
         if station and number(when) and now - 24 * HOUR < when <= now + 60:
@@ -58,9 +67,14 @@ class Heard:
         self.last = {k: v for k, v in self.last.items() if v > time.time() - 24 * HOUR}
         return sum(1 for v in self.last.values() if v > limit)
 
+    def latest(self, most=20):
+        order = sorted(self.last, key=self.last.get, reverse=True)
+        self.about = {k: v for k, v in self.about.items() if k in self.last}
+        return [{**self.about[k], "ageS": max(0, round(time.time() - self.last[k]))} for k in order if k in self.about][:most]
+
 
 class Load:
-    """Percent of the last hour, from counters of seconds that only grow."""
+    """What happened in the last hour, from counters that only grow."""
 
     def __init__(self):
         self.points = collections.deque()
@@ -72,15 +86,27 @@ class Load:
         while self.points[0][0] < now - HOUR:
             self.points.popleft()
 
-    def percent(self):
+    def per_second(self):
         if len(self.points) < 2 or self.points[-1][0] - self.points[0][0] < 5 * 60:
             return None
         (t0, s0), (t1, s1) = self.points[0], self.points[-1]
-        return round(min(100, 100 * (s1 - s0) / (t1 - t0)), 1)
+        return (s1 - s0) / (t1 - t0)
+
+    def percent(self):
+        """For counters of seconds."""
+        rate = self.per_second()
+        return None if rate is None else round(min(100, 100 * rate), 1)
+
+    def per_hour(self):
+        rate = self.per_second()
+        return None if rate is None else round(rate * HOUR)
+
+
+FIELDS = 7  # of a line: time, noise, heard in 1 h, heard in 24 h, channel load, packets received in 1 h, battery
 
 
 class History:
-    """One line of numbers per hour."""
+    """One line of numbers per hour. Lines of earlier versions have only the first four."""
 
     def __init__(self, path):
         self.path = path
@@ -89,30 +115,30 @@ class History:
             for line in path.read_text().splitlines():
                 with contextlib.suppress(ValueError):
                     row = json.loads(line)
-                    if isinstance(row, list) and len(row) == 4 and number(row[0]):
-                        self.rows.append(row)
+                    if isinstance(row, list) and 4 <= len(row) <= FIELDS and number(row[0]):
+                        self.rows.append(row + [None] * (FIELDS - len(row)))
 
-    def add(self, now, noise, heard1h, heard24h):
+    def add(self, now, noise, heard1h, heard24h, channel=None, packets=None, battery=None):
         slot = int(now // HOUR) * HOUR
         if self.rows and self.rows[-1][0] >= slot:
             return
-        self.rows.append([slot, noise, heard1h, heard24h])
+        self.rows.append([slot, noise, heard1h, heard24h, channel, packets, battery])
         self.rows = [r for r in self.rows if r[0] > now - KEEP_DAYS * 24 * HOUR]
         write(self.path, "".join(json.dumps(r) + "\n" for r in self.rows))
 
     def view(self, now):
         days = {}
-        for ts, noise, _, heard24h in self.rows:
-            if ts > now - 30 * 24 * HOUR:
-                days.setdefault(iso(ts)[:10], []).append((noise, heard24h))
+        for row in self.rows:
+            if row[0] > now - 30 * 24 * HOUR:
+                days.setdefault(iso(row[0])[:10], []).append(row)
 
-        def middle(values):
-            known = [v for v in values if v is not None]
-            return round(statistics.median(known)) if known else None
+        def middle(rows, field, digits=None):
+            known = [row[field] for row in rows if row[field] is not None]
+            return round(statistics.median(known), digits) if known else None
 
         return {
-            "hours": [[iso(ts), noise, heard1h] for ts, noise, heard1h, _ in self.rows if ts > now - 24 * HOUR],
-            "days": [[day, middle(n for n, _ in rows), middle(h for _, h in rows)] for day, rows in days.items()],
+            "hours": [[iso(row[0]), row[1], row[2], *row[4:]] for row in self.rows if row[0] > now - 24 * HOUR],
+            "days": [[day, middle(rows, 1), middle(rows, 3), middle(rows, 4, 1), middle(rows, 5), middle(rows, 6, 2)] for day, rows in days.items()],
         }
 
 
@@ -126,6 +152,44 @@ def write(path, text):
 # ---- one reader per firmware ------------------------------------------------
 # read(host, port, heard, publish, stopped) connects (without a port, host is a serial device), calls publish(values) about
 # once a minute and returns or raises when the connection ends.
+
+def known(values):
+    """Without what the node did not tell."""
+    return {k: v for k, v in values.items() if v is not None and v != ""}
+
+
+def about_meshtastic(link, own, metrics, stats):
+    from meshtastic.protobuf import config_pb2
+
+    lora, kinds = link.localNode.localConfig.lora, config_pb2.Config.LoRaConfig
+    user, told = own.get("user", {}), lora.region != 0
+    total, free = number(stats.get("heapTotalBytes")), number(stats.get("heapFreeBytes"))
+    return known({
+        "name": plain(user.get("longName")),
+        "model": plain(user.get("hwModel")).replace("_", " "),
+        "role": plain(user.get("role", "CLIENT")).replace("_", " ").capitalize(),
+        "firmware": plain(getattr(link.metadata, "firmware_version", "")),
+        "uptimeS": number(stats.get("uptimeSeconds", metrics.get("uptimeSeconds"))),
+        "memoryPercent": round(100 * (total - free) / total) if total and free is not None else None,
+        "region": kinds.RegionCode.Name(lora.region).replace("_", " ") if told and lora.region in kinds.RegionCode.values() else None,
+        "preset": kinds.ModemPreset.Name(lora.modem_preset).replace("_", " ").capitalize()
+        if told and lora.use_preset and lora.modem_preset in kinds.ModemPreset.values() else None,
+        "bandwidthKhz": lora.bandwidth if told and not lora.use_preset else None,
+        "spreadingFactor": lora.spread_factor if told and not lora.use_preset else None,
+        "codingRate": lora.coding_rate if told and not lora.use_preset else None,
+        "slot": lora.channel_num or None,
+        "hopLimit": lora.hop_limit if told else None,
+        "powerDbm": lora.tx_power or None,  # 0 means the most that is allowed
+    })
+
+
+def packets_meshtastic(stats):
+    if not stats:  # comes some minutes after the start
+        return None
+    names = {"received": "numPacketsRx", "sent": "numPacketsTx", "damaged": "numPacketsRxBad", "repeated": "numTxRelay",
+             "doubled": "numRxDupe", "dropped": "numTxDropped"}
+    return {name: number(stats.get(key)) or 0 for name, key in names.items()}
+
 
 def read_meshtastic(host, port, heard, publish, stopped):
     from meshtastic.tcp_interface import TCPInterface
@@ -141,6 +205,7 @@ def read_meshtastic(host, port, heard, publish, stopped):
         link = SerialInterface(host, timeout=60)
     else:
         link = OneConnection(host, portNumber=port, timeout=60)
+    traffic = Load()
     try:
         while not stopped():
             if link._wantExit or not link._rxThread.is_alive():
@@ -148,15 +213,21 @@ def read_meshtastic(host, port, heard, publish, stopped):
             own = link.getMyNodeInfo() or {}
             for station, node in list(link.nodes.items()):
                 if node.get("num") != own.get("num") and not node.get("viaMqtt"):
-                    heard.add(station, node.get("lastHeard"))
+                    heard.add(station, node.get("lastHeard"), node.get("user", {}).get("longName"), node.get("snr"), node.get("hopsAway"))
             metrics, stats = own.get("deviceMetrics", {}), own.get("localStats", {})
             level = number(metrics.get("batteryLevel"))
             channel, sent = (number(stats.get(k, metrics.get(k))) for k in ("channelUtilization", "airUtilTx"))
+            packets = packets_meshtastic(stats)
+            if packets:
+                traffic.add(packets["received"], time.time())
             publish({
                 "noiseDbm": number(stats.get("noiseFloor")) or None,  # 0 means unknown
                 "channelPercent": None if channel is None else round(channel, 1),
                 "ownPercent": None if sent is None else round(sent, 1),
                 "battery": None if level is None else {"usb": True} if level > 100 else {"percent": level},
+                "node": about_meshtastic(link, own, metrics, stats),
+                "packets": packets,
+                "packets1h": traffic.per_hour(),
             })
             for _ in range(READ_EVERY_S):
                 if stopped() or link._wantExit:
@@ -168,6 +239,23 @@ def read_meshtastic(host, port, heard, publish, stopped):
 
 def read_meshcore(host, port, heard, publish, stopped):
     asyncio.run(read_meshcore_async(host, port, heard, publish, stopped))
+
+
+def about_meshcore(own, device, core, radio):
+    return known({
+        "name": plain(own.get("name")),
+        "model": plain(device.get("model")),
+        "firmware": plain(device.get("ver")),
+        "uptimeS": number(core.get("uptime_secs")),
+        "queue": number(core.get("queue_len")),
+        "frequencyMhz": number(own.get("radio_freq")),
+        "bandwidthKhz": number(own.get("radio_bw")),
+        "spreadingFactor": number(own.get("radio_sf")),
+        "codingRate": number(own.get("radio_cr")),
+        "powerDbm": number(own.get("tx_power")),
+        "lastRssi": number(radio.get("last_rssi")) or None,
+        "lastSnr": number(radio.get("last_snr")) if radio.get("last_rssi") else None,
+    })
 
 
 async def read_meshcore_async(host, port, heard, publish, stopped):
@@ -183,9 +271,16 @@ async def read_meshcore_async(host, port, heard, publish, stopped):
         node = await asyncio.wait_for(MeshCore.create_tcp(host, port), 30)
         if node is None:
             raise ConnectionError("the node does not answer")
-    sent, busy, since = Load(), Load(), 0
+
+    async def stats(ask, kind):
+        """Older firmware does not know every question."""
+        answer = await ask()
+        return answer.payload if answer.type == kind else {}
+
+    sent, busy, traffic, since = Load(), Load(), Load(), 0
     try:
         node.subscribe(EventType.ADVERTISEMENT, lambda event: heard.add(event.payload.get("public_key"), time.time()))
+        device = await stats(node.commands.send_device_query, EventType.DEVICE_INFO)
         while not stopped():
             radio = await node.commands.get_stats_radio()
             if not node.is_connected or radio.type != EventType.STATS_RADIO:
@@ -194,9 +289,14 @@ async def read_meshcore_async(host, port, heard, publish, stopped):
             contacts = await node.commands.get_contacts(lastmod=since)
             if contacts.type == EventType.CONTACTS:
                 for key, contact in contacts.payload.items():
-                    heard.add(key, contact.get("last_advert"))
+                    hops = contact.get("out_path_len")
+                    heard.add(key, contact.get("last_advert"), contact.get("adv_name"), None, hops if number(hops) is not None and hops >= 0 else None)
                     since = max(since, contact.get("lastmod") or 0)
+            core = await stats(node.commands.get_stats_core, EventType.STATS_CORE)
+            counts = await stats(node.commands.get_stats_packets, EventType.STATS_PACKETS)
             now = time.time()
+            if counts:
+                traffic.add(counts["recv"], now)
             sent.add(radio.payload["tx_air_secs"], now)
             busy.add(radio.payload["tx_air_secs"] + radio.payload["rx_air_secs"], now)
             level = power.payload.get("level") if power.type == EventType.BATTERY else None
@@ -205,6 +305,10 @@ async def read_meshcore_async(host, port, heard, publish, stopped):
                 "channelPercent": busy.percent(),
                 "ownPercent": sent.percent(),
                 "battery": {"volts": round(level / 1000, 2)} if level else None,
+                "node": about_meshcore(node.self_info or {}, device, core, radio.payload),
+                "packets": {"received": counts["recv"], "sent": counts["sent"], "damaged": counts["recv_errors"], "flood": counts["flood_rx"],
+                            "direct": counts["direct_rx"]} if counts else None,
+                "packets1h": traffic.per_hour(),
             })
             for _ in range(READ_EVERY_S):
                 if stopped() or not node.is_connected:
@@ -250,8 +354,9 @@ class Station:
             def publish(values, started=started):
                 now = time.time()
                 h1, h24 = heard.count(HOUR), heard.count(24 * HOUR)
-                history.add(now, values["noiseDbm"], h1, h24)
-                self.save(mesh, {"link": {"connected": True, "since": iso(started)}, "heard1h": h1, "heard24h": h24,
+                battery = values["battery"] or {}
+                history.add(now, values["noiseDbm"], h1, h24, values["channelPercent"], values.get("packets1h"), battery.get("volts", battery.get("percent")))
+                self.save(mesh, {"link": {"connected": True, "since": iso(started)}, "heard1h": h1, "heard24h": h24, "latest": heard.latest(),
                                  "history": history.view(now), **values})
 
             try:

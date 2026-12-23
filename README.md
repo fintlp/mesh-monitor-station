@@ -5,6 +5,7 @@ A small touch display on the wall that shows how your LoRa mesh is doing: one [M
 ![Overview with both networks](docs/images/overview.png)
 
 - **Overview:** stations heard, noise floor, channel load and airtime of both networks.
+- **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic, latest stations, and the node itself. For nodes that the station reads directly.
 - **History:** the last 24 hours and 30 days, per network.
 - **Warnings:** open and past radio warnings, when the numbers come through OpenClaw.
 - **Settings behind a PIN:** WiFi, node addresses, pairing with OpenClaw, system updates, station updates, a security check, time zone and time server, brightness, restart.
@@ -23,6 +24,7 @@ You choose per network, on the display under **Mesh setup**.
 | Use it when | [openclaw-meshtastic](https://github.com/fintlp/openclaw-meshtastic) or [openclaw-meshcore](https://github.com/fintlp/openclaw-meshcore) uses the node | nothing else uses the node | nothing else uses the node |
 | You need | pairing with a code (below) | IP address and port of the node (Meshtastic 4403, MeshCore 5000) | the node plugged into the Raspberry Pi. MeshCore only with the USB build of its firmware |
 | Warnings | yes, if [radio warnings](docs/OPENCLAW.md#history-and-warnings) are on | no | no |
+| Node pages | no | yes | yes |
 | History | yes, if the station history of the plugin is on | yes, starts with the first full hour | yes, starts with the first full hour |
 
 **A node serves one connection at a time.** The station only monitors over the network, it never changes a node there. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports, and it tries again only slowly when it loses a node.

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New pages for nodes that the station reads directly over the network or USB: RADIO, TRAFFIC, STATIONS and NODE. They show what the small display of a node shows, with trends for packets, channel load and battery. Nothing goes on air for this.
+- With only one mesh, the overview uses the whole display: it adds the noise of the last 24 hours and the latest stations.
+
 ## 2026.12.3
 
 - **Station update** shows the installed and the available version, what is new, and a button only when there is something to install.

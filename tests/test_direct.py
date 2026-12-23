@@ -33,6 +33,37 @@ def test_load_needs_time_and_survives_a_restart(direct):
     assert load.percent() is None
 
 
+def test_packets_per_hour_and_the_latest_stations(direct):
+    load, heard, now = direct.Load(), direct.Heard(), time.time()
+    load.add(1000, 0)
+    load.add(1050, 1800)
+    assert load.per_hour() == 100
+    for i in range(30):
+        heard.add(str(i), now - i * 60, f"Station {i}" + "x" * 50, 5, 1)
+    heard.add("old", now - 48 * HOUR, "Old")
+    heard.add("nameless", now)
+    heard.count(HOUR)
+    latest = heard.latest()
+    assert len(latest) == 20 and latest[0]["name"].startswith("Station 0x") and len(latest[0]["name"]) == 32
+    assert "old" not in heard.about
+
+
+def test_history_reads_the_lines_of_earlier_versions(direct, tmp_path):
+    file, base = tmp_path / "h.jsonl", 1_800_000_000 // HOUR * HOUR
+    file.write_text(json.dumps([base, -100, 3, 9]) + "\n")
+    history = direct.History(file)
+    history.add(base + HOUR, -101, 4, 9, 11.2, 250, 4.12)
+    view = direct.History(file).view(base + HOUR)
+    assert [row[1:] for row in view["hours"]] == [[-100, 3, None, None, None], [-101, 4, 11.2, 250, 4.12]]
+    assert view["days"][-1][3:] == [11.2, 250, 4.12]
+
+
+def test_meshtastic_packets(direct):
+    assert direct.packets_meshtastic({}) is None
+    found = direct.packets_meshtastic({"numPacketsRx": 90, "numPacketsRxBad": 4, "uptimeSeconds": 5})
+    assert found == {"received": 90, "sent": 0, "damaged": 4, "repeated": 0, "doubled": 0, "dropped": 0}
+
+
 def test_history_keeps_one_line_per_hour(direct, tmp_path):
     file, base = tmp_path / "h.jsonl", 1_800_000_000 // HOUR * HOUR
     history = direct.History(file)
@@ -42,7 +73,7 @@ def test_history_keeps_one_line_per_hour(direct, tmp_path):
     file.write_text(file.read_text() + "broken\n[1]\n")
     view = direct.History(file).view(base + 29 * HOUR + 10)
     assert len(view["hours"]) == 24
-    assert view["hours"][-1][1:] == [-99, 29]
+    assert view["hours"][-1][1:3] == [-99, 29]
     assert all(day[2] == 50 for day in view["days"])
 
 
@@ -131,8 +162,11 @@ def test_meshcore_library_against_a_pretend_node(direct, over):
             commands.append(body[0])
             if body[0] == 0x01:  # app start: self info
                 send(bytes([5, 1, 22, 22]) + b"K" * 32 + struct.pack("<ii", 0, 0) + bytes(4) + struct.pack("<II", 869618, 62500) + bytes([8, 8]) + b"Node")
+            elif body[0] == 0x16:
+                send(bytes([13, 3, 50, 8]) + bytes(4) + b"1 Dec 2026".ljust(12, b"\0") + b"Example board".ljust(40, b"\0") + b"v1.19.0".ljust(20, b"\0"))
             elif body[0] == 0x38:
-                send(struct.pack("<BBhbbII", 24, 1, -112, -80, 20, 100, 900))
+                send({0: struct.pack("<BBHIHB", 24, 0, 4120, 90000, 0, 2), 1: struct.pack("<BBhbbII", 24, 1, -112, -80, 20, 100, 900),
+                      2: struct.pack("<BB7I", 24, 2, 500, 40, 30, 10, 450, 50, 7)}[body[1]])
             elif body[0] == 0x14:
                 send(struct.pack("<BH", 12, 4120))
             elif body[0] == 0x04:
@@ -142,15 +176,21 @@ def test_meshcore_library_against_a_pretend_node(direct, over):
                 send(struct.pack("<BI", 4, now))
 
     heard, values = read_once(direct, direct.read_meshcore, talk, over)
-    assert values == {"noiseDbm": -112, "channelPercent": None, "ownPercent": None, "battery": {"volts": 4.12}}
+    assert values == {
+        "noiseDbm": -112, "channelPercent": None, "ownPercent": None, "battery": {"volts": 4.12}, "packets1h": None,
+        "packets": {"received": 500, "sent": 40, "damaged": 7, "flood": 450, "direct": 50},
+        "node": {"name": "Node", "model": "Example board", "firmware": "v1.19.0", "uptimeS": 90000, "queue": 2, "frequencyMhz": 869.618, "bandwidthKhz": 62.5,
+                 "spreadingFactor": 8, "codingRate": 8, "powerDbm": 22, "lastRssi": -80, "lastSnr": 5.0}}
     assert heard.count(HOUR) == 1
+    (station,) = heard.latest()
+    assert (station["name"], station["hops"]) == ("Hill", 0)
     assert set(commands) <= {0x01, 0x16, 0x38, 0x14, 0x04}  # only questions, nothing that sends or changes
 
 
 @pytest.mark.parametrize("over", ["network", "usb"])
 def test_meshtastic_library_against_a_pretend_node(direct, over):
     pytest.importorskip("meshtastic")
-    from meshtastic.protobuf import mesh_pb2, telemetry_pb2
+    from meshtastic.protobuf import config_pb2, mesh_pb2, telemetry_pb2
 
     received = []
 
@@ -170,15 +210,22 @@ def test_meshtastic_library_against_a_pretend_node(direct, over):
                 now = int(time.time())
                 send(my_info=mesh_pb2.MyNodeInfo(my_node_num=1))
                 send(metadata=mesh_pb2.DeviceMetadata(firmware_version="2.7.26"))
-                own = telemetry_pb2.DeviceMetrics(battery_level=101, channel_utilization=11.24, air_util_tx=0.51)
-                send(node_info=mesh_pb2.NodeInfo(num=1, user=mesh_pb2.User(id="!00000001"), last_heard=now, device_metrics=own))
-                send(node_info=mesh_pb2.NodeInfo(num=2, user=mesh_pb2.User(id="!00000002"), last_heard=now - 30))
+                own = telemetry_pb2.DeviceMetrics(battery_level=101, channel_utilization=11.24, air_util_tx=0.51, uptime_seconds=7200)
+                send(node_info=mesh_pb2.NodeInfo(num=1, user=mesh_pb2.User(id="!00000001", long_name="My node", hw_model="HELTEC_V4", role="ROUTER"),
+                                                last_heard=now, device_metrics=own))
+                lora = config_pb2.Config.LoRaConfig(use_preset=True, region="EU_868", hop_limit=3)
+                send(config=config_pb2.Config(lora=lora))
+                send(node_info=mesh_pb2.NodeInfo(num=2, user=mesh_pb2.User(id="!00000002", long_name="Bad\n\x1bname"), last_heard=now - 30, snr=6.5, hops_away=2))
                 send(node_info=mesh_pb2.NodeInfo(num=3, user=mesh_pb2.User(id="!00000003"), last_heard=now - 30, via_mqtt=True))
                 send(config_complete_id=message.want_config_id)
 
     heard, values = read_once(direct, direct.read_meshtastic, talk, over)
-    assert values == {"noiseDbm": None, "channelPercent": 11.2, "ownPercent": 0.5, "battery": {"usb": True}}
+    assert values == {
+        "noiseDbm": None, "channelPercent": 11.2, "ownPercent": 0.5, "battery": {"usb": True}, "packets": None, "packets1h": None,
+        "node": {"name": "My node", "model": "HELTEC V4", "role": "Router", "firmware": "2.7.26", "uptimeS": 7200, "region": "EU 868", "preset": "Long fast", "hopLimit": 3}}
     assert heard.count(HOUR) == 1
+    (station,) = heard.latest()
+    assert (station["name"], station["snr"], station["hops"]) == ("Bad name", 6.5, 2)
     assert "packet" not in received
 
 
