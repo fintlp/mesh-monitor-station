@@ -27,7 +27,7 @@ def tiff(colour_at, side=64, block=32):
                 last = [0] * 4
                 for x in range(block):
                     now = [*colour_at((left + x) / side, (top + y) / side), 7]
-                    raw.extend((a - b) & 0xFFFF for a, b in zip(now, last, strict=True))
+                    raw.extend((a - b) & 0xFFFF for a, b in zip(now, last))
                     last = now
             blocks.append(zlib.compress(raw.tobytes()))
     count = len(blocks)
