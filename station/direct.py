@@ -477,10 +477,13 @@ class Station:
                 continue
             except Exception as error:  # one node must not stop the other one
                 print(f"{mesh}: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+                refused = isinstance(error, ConnectionRefusedError)  # for example Meshtastic with the colour screen, or a wrong port
             failures = failures + 1 if time.time() - started < SHORT_S * 2 else 1
             reason = "cannot reach the node"
             if failures >= 3 and port is None and mesh == "meshcore":
                 reason = "no answer on USB, only the USB build of the MeshCore firmware can do that"
+            elif refused:
+                reason = "the node refuses the network connection. Try USB or another port"
             elif failures >= 3:
                 reason = "cannot reach the node, or another program uses it"
             self.save(mesh, {"link": {"connected": False}, "error": reason, "history": history.view(time.time())})

@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -27,6 +28,10 @@ ETC = Path(os.environ.get("MESH_STATION_ETC", "/etc/mesh-station"))  # admin.py 
 SYNCED = Path("/run/systemd/timesync/synchronized")  # there once the clock was set from the network
 TICKER = Path(os.environ.get("MESH_STATION_TICKER", "/run/mesh-station-direct"))  # direct.py writes there
 LOCALTIME = Path("/etc/localtime")
+SENSORS = Path("/sys/class/hwmon")
+HEAT = Path("/sys/class/thermal/thermal_zone0/temp")
+TOO_HOT = 80  # degrees. A Raspberry Pi slows down from here
+CALM_S = 60  # a short dip stays visible this long, so that the light does not flicker
 ADMIN = os.environ.get("MESH_STATION_ADMIN", "/usr/local/sbin/mesh-station-admin")
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 STATIC = {
@@ -66,8 +71,37 @@ def updates():
         return {"station": None, "system": None}
 
 
+class Health:
+    """Voltage and heat of this computer. Without a sensor there is no value, and the display shows nothing."""
+
+    def __init__(self):
+        self.low = self.last_low = self.degrees = None
+
+    def look(self):
+        for name in SENSORS.glob("*/name"):
+            with contextlib.suppress(OSError, ValueError):
+                if name.read_text().strip() == "rpi_volt":
+                    self.low = name.with_name("in0_lcrit_alarm").read_text().strip() == "1"
+                    if self.low:
+                        self.last_low = time.time()
+        with contextlib.suppress(OSError, ValueError):
+            self.degrees = round(int(HEAT.read_text()) / 1000)
+
+    def watch(self):
+        while True:  # the kernel looks every two seconds, too
+            self.look()
+            time.sleep(2)
+
+    def view(self):
+        return {"power": None if self.low is None else "low" if self.last_low and time.time() - self.last_low < CALM_S else "ok",
+                "lastLow": self.last_low, "degrees": self.degrees, "hot": self.degrees is not None and self.degrees >= TOO_HOT}
+
+
+HEALTH = Health()
+
+
 def messages():
-    """The last messages of the channels that are switched on. A channel that is switched off is gone at once."""
+    """The last messages of each mesh from the channels that are switched on, newest first. A channel that is switched off is gone at once."""
     found = []
     try:
         chosen = json.loads((ETC / "ticker.json").read_text())
@@ -77,7 +111,7 @@ def messages():
                 found += [{**m, "mesh": mesh} for m in kept if m["channel"] in ids and m["at"] > time.time() - 24 * 3600]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return []
-    return [{k: m[k] for k in ("mesh", "channelName", "name", "text", "at")} for m in sorted(found, key=lambda m: m["at"], reverse=True)[:20]]
+    return [{k: m[k] for k in ("mesh", "channelName", "name", "text", "at")} for m in sorted(found, key=lambda m: m["at"], reverse=True)]
 
 
 def clock():
@@ -161,7 +195,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
             if path == "/data.json":
                 found = networks(self.json_file(data_file), self.json_file(data_file.with_name("direct.json")))
                 state = {"networks": found, "settings": settings, "version": version(), "turned": (ETC / "display-turned").exists(),
-                         "splash": not (ETC / "splash-off").exists(), "configured": configured(), "clock": clock(), "updates": updates(), "messages": messages()}
+                         "splash": not (ETC / "splash-off").exists(), "configured": configured(), "clock": clock(), "updates": updates(), "messages": messages(), "health": HEALTH.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
             if path == "/flash.json":
                 return self.answer(200, "application/json", json.dumps(self.json_file(flash_file)).encode())
@@ -204,6 +238,7 @@ def main():
     if args.command == "receive":
         return receive(data_file)
     addon = Path(args.addon_dir).expanduser() if args.addon_dir else None
+    threading.Thread(target=HEALTH.watch, daemon=True).start()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler(data_file, addon, args.port, args.settings))
     server.daemon_threads = True
     print(f"mesh monitor at http://127.0.0.1:{args.port}", flush=True)

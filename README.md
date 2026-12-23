@@ -32,12 +32,15 @@ You choose per network, on the display under **Mesh setup**.
 
 One node per network is supported.
 
-**Messages on the display** shows the newest message of the channels you choose at the bottom of the overview. There is a switch per channel under **Mesh setup**, and all are off at first, because everybody in the room can read the display. Direct messages are never shown. A MeshCore node hands out each message only once: if you switch a channel on, the station takes all messages from the node, and an app that you connect later does not get them.
+Meshtastic devices with the colour screen, for example a T-Deck, refuse the network connection. USB works, but the screen and the station share the messages, so some are missing on the screen.
+
+**Messages on the display** shows the newest message of the channels you choose at the bottom of the overview, and all of them on the page LIVE of the mesh, next to the numbers. There is a switch per channel under **Mesh setup**, and all are off at first, because everybody in the room can read the display. Direct messages are never shown. A MeshCore node hands out each message only once: if you switch a channel on, the station takes all messages from the node, and an app that you connect later does not get them.
 
 ## What you need
 
 - Raspberry Pi 3B or newer with a display. The layout is made for the official 7 inch touch display (800 x 480) and scales to others, also upright.
 - Raspberry Pi OS Lite, 64-bit, based on Debian 13 (Trixie) or newer.
+- A power supply that is strong enough. A Raspberry Pi 3B with display needs 5.1 V and 2.5 A. Nodes on USB need more, or a USB hub with its own supply. The display warns with LOW POWER.
 - SSH access for yourself. Use a key, not a password, see [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md#your-own-login).
 
 ## Install

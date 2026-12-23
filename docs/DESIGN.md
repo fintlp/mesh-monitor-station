@@ -8,7 +8,7 @@ The station stands on a shelf. You look at it from two metres away and want to k
 
 1. **One glance.** The light at the top answers "is everything fine?" without reading.
 2. **One look.** The overview shows the few numbers that matter, large.
-3. **One tap.** Details, history and settings are one tap away, never in the way.
+3. **One tap.** A card on the overview opens its mesh. Details, history and settings are one tap away, never in the way.
 
 ## Colour
 
