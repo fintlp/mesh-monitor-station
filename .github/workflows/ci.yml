@@ -26,3 +26,4 @@ jobs:
       - run: bash -n install.sh scripts/sign-release.sh
       - run: sudo visudo -cf system/sudoers
       - run: sed s/SSH_PORTS/22/ system/firewall.nft | sudo nft --check -f -
+      - run: udevadm verify system/input.rules

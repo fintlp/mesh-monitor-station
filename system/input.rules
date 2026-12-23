@@ -1,0 +1,3 @@
+# The remote control channel of the HDMI port reports itself as a pointer, so a mouse
+# pointer would stay in the middle of the display. The station does not need that channel.
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{id/bustype}=="001e", ENV{LIBINPUT_IGNORE_DEVICE}="1"
