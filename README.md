@@ -17,7 +17,7 @@ The overview, as the display shows it:
 - **Status light and clock** on every screen: green all fine, orange some trouble, red no data, grey not set up.
 - **Setup assistant, help and licences** on the display itself.
 
-**Status: early version.** Installation, display and touch are tested on a Raspberry Pi 3B with the official 7 inch display. The connections to nodes and to OpenClaw are tested with automated tests, pretend nodes and a real SSH login, but **not** with real nodes yet.
+**Status: early version.** Installation, display and touch are tested on a Raspberry Pi 3B with the official 7 inch display. The connection to a node also works with a real T-Deck. In addition, the connections to nodes and to OpenClaw are tested with automated tests, pretend nodes and a real SSH login.
 
 ## Three ways to get the numbers
 
