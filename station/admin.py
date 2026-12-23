@@ -32,6 +32,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -47,6 +48,8 @@ FLASH = Path(os.environ.get("MESH_STATION_FLASH", "/var/lib/mesh-flash"))
 DIRECT_SERVICES = ["mesh-station-direct.service"]
 SERVICES = ["mesh-station-server.service", "mesh-station-kiosk.service"]
 JOB = "mesh-station-job"
+# What the running job does. The display reads it without the PIN. In /run, so it is gone after a restart.
+PROGRESS = Path(os.environ.get("MESH_STATION_PROGRESS", "/run/mesh-station-job.json"))
 UPDATE_TIMER = "mesh-station-update.timer"
 SSHD_DIR = Path(os.environ.get("MESH_STATION_SSHD", "/etc/ssh/sshd_config.d"))
 TIMESYNC = Path(os.environ.get("MESH_STATION_TIMESYNC", "/etc/systemd/timesyncd.conf.d/mesh-station.conf"))
@@ -563,10 +566,32 @@ def download(url, limit=1024 * 1024):
 
 def latest_release():
     repo, folder = SOURCE
-    tag = json.loads(download(f"https://api.github.com/repos/{repo}/releases/latest")).get("tag_name")
+    try:
+        release = json.loads(download(f"https://api.github.com/repos/{repo}/releases/latest"))
+    except urllib.error.HTTPError as error:
+        raise Problem("There is no release yet" if error.code == 404 else f"GitHub answers with error {error.code}. Try again later.") from None
+    except OSError:
+        raise Problem("No answer from GitHub. Is the station connected to the internet?") from None
+    tag = release.get("tag_name")
     if not isinstance(tag, str) or not TAG.fullmatch(tag):
         raise Problem("The latest release has an unknown version")
-    return tag, f"https://raw.githubusercontent.com/{repo}/{tag}/{folder}"
+    return tag, f"https://raw.githubusercontent.com/{repo}/{tag}/{folder}", summary(release.get("body"))
+
+
+def summary(notes):
+    """The first paragraph of the release notes as plain text. It is not signed, so it is only shown."""
+    first = str(notes or "").replace("\r", "").strip().split("\n\n")[0]
+    first = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", first)
+    first = " ".join("".join(c if c.isprintable() else " " for c in re.sub(r"[*`#]", "", first)).split())
+    return first if len(first) <= 300 else first[:299].rstrip() + "…"
+
+
+def station_check():
+    """Only looks. The signature is checked before the installation."""
+    tag, _, notes = latest_release()
+    newer = version_key(tag) > version_key(installed())
+    remember(station=tag if newer else None)
+    return {"installed": installed(), "latest": tag, "newer": newer, "notes": notes}
 
 
 def check_signature(tag, manifest, signature):
@@ -601,7 +626,8 @@ def panel_answers():
 
 
 def panel_update():
-    tag, base = latest_release()
+    step("Looking for the latest version", 0)
+    tag, base, _ = latest_release()
     before = installed()
     if version_key(tag) <= version_key(before):
         return f"The station is up to date ({before})"
@@ -612,12 +638,15 @@ def panel_update():
         if error.code == 404:
             raise Problem(f"Release {tag} has no signed station files") from None
         raise
+    step("Checking the signature", 5)
     check_signature(tag, manifest, signature)
     new = OPT / "releases" / f".{tag}"
     shutil.rmtree(new, ignore_errors=True)
     new.mkdir(parents=True)
     try:
-        for line in manifest.decode().splitlines():
+        lines = manifest.decode().splitlines()
+        for i, line in enumerate(lines):
+            step(f"Downloading file {i + 1} of {len(lines)}", 10 + 60 * i // len(lines))
             want, name = line.split()
             if not FILE_NAME.fullmatch(name):
                 raise Problem("The file list is not valid")
@@ -636,6 +665,7 @@ def panel_update():
         shutil.rmtree(new, ignore_errors=True)
         raise
     activate(tag, before)
+    remember(station=None)
     for old in (OPT / "releases").iterdir():
         if old.name not in (tag, before):
             shutil.rmtree(old, ignore_errors=True)
@@ -643,9 +673,11 @@ def panel_update():
 
 
 def activate(version, before):
+    step(f"Starting {version}", 75)
     switch_to(version)
     save(OPT / "previous", before, 0o644)
     run("systemctl", "restart", *DIRECT_SERVICES, *SERVICES)
+    step(f"Checking that {version} runs", 90)
     if not panel_answers():
         switch_to(before)
         run("systemctl", "restart", *DIRECT_SERVICES, *SERVICES)
@@ -660,24 +692,128 @@ def rollback():
     if not before or not (OPT / "releases" / before).is_dir():
         raise Problem("There is no earlier version")
     activate(before, installed())
+    if auto_updates()["station"]:  # or the version you left would come back by itself
+        auto_update_set("station", False)
+        return f"Back on {before}. New versions wait for your tap now."
     return f"Back on {before}"
 
 
+APT_STATUS = re.compile(r"(dl|pm)status:([^:]*):([0-9.]+):(.*)")
+
+
+def apt(*args, base, download, install, timeout):
+    """apt-get reports its progress on a pipe. base, download and install are the parts of the whole bar, in percent."""
+
+    def follow(read):
+        shown = None
+        with open(read, errors="replace") as pipe:
+            for line in pipe:
+                found = APT_STATUS.match(line)
+                if not found:
+                    continue
+                kind, package, percent, text = found.groups()
+                if kind == "dl":
+                    count = re.search(r"file \d+ of \d+", text)
+                    now = ("Downloading" + (f" {count.group()}" if count and install else ""), base + float(percent) * download / 100)
+                else:
+                    now = (f"Installing {package}" if package != "dpkg-exec" else "Installing", base + download + float(percent) * install / 100)
+                now = (now[0] if install else "Looking for updates", min(100, int(now[1])))
+                if now != shown:
+                    step(*now)
+                    shown = now
+
+    read, write = os.pipe()
+    with tempfile.TemporaryFile("w+", errors="replace") as log:
+        try:
+            process = subprocess.Popen([*APT_ENV, "apt-get", "-o", f"APT::Status-Fd={write}", *args],
+                                       pass_fds=[write], stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+        except BaseException:
+            os.close(read)
+            raise
+        finally:
+            os.close(write)
+        # In its own thread: a program that a package starts can keep the pipe open after apt-get is done.
+        reader = threading.Thread(target=follow, args=(read,), daemon=True)
+        reader.start()
+        try:
+            code = process.wait(timeout)
+        except BaseException:
+            process.kill()
+            process.wait()
+            raise
+        reader.join(5)
+        if code != 0:
+            log.seek(0)
+            lines = [line.strip() for line in log if line.strip()]
+            errors = [line for line in lines if line.startswith("E: ")]
+            raise Problem((errors or lines or ["apt-get failed"])[-1][:160])
+
+
+APT_ENV = ["env", "DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_MODE=l"]
+
+
 def system_update():
-    env = ["env", "DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_MODE=l"]
     if run("dpkg", "--audit", check=False).strip():  # an earlier update was cut off, for example by a power cut
-        run(*env, "dpkg", "--force-confold", "--configure", "-a", timeout=60 * 60)
-    run(*env, "apt-get", "update", timeout=15 * 60)
+        step("Repairing an earlier update", 0)
+        run(*APT_ENV, "dpkg", "--force-confold", "--configure", "-a", timeout=60 * 60)
+    step("Looking for updates", 0)
+    apt("update", base=0, download=10, install=0, timeout=15 * 60)
     # Adds packages a new kernel needs, never removes one.
-    run(*env, "apt-get", "-y", "-o", "DPkg::Lock::Timeout=900", "-o", "Dpkg::Options::=--force-confold", "--with-new-pkgs", "upgrade", timeout=2 * 60 * 60)
+    apt("-y", "-o", "DPkg::Lock::Timeout=900", "-o", "Dpkg::Options::=--force-confold", "--with-new-pkgs", "upgrade", base=10, download=30, install=60, timeout=2 * 60 * 60)
+    remember(system=0)
     return "System updated. Restart to put it to use." if audit().restart_needed() else "The system is up to date"
 
 
-def auto_update_set(on):
-    if not isinstance(on, bool):
+def remember(**found):
+    """Updates that wait: a version of the station, a number of system packages. The display shows them without the PIN."""
+    file = ETC / "updates-found.json"
+    try:
+        known = json.loads(file.read_text())
+    except (OSError, ValueError):
+        known = {}
+    save(file, json.dumps({**known, **found}), 0o644)
+
+
+def auto_updates():
+    """What the weekly job installs by itself. The rest it only reports."""
+    choice = {"system": run("systemctl", "is-enabled", UPDATE_TIMER, check=False).strip() == "enabled", "station": False}
+    with contextlib.suppress(OSError, ValueError):
+        choice.update(json.loads((ETC / "auto-updates.json").read_text()))
+    return choice
+
+
+def auto_update_set(what, on):
+    if what not in ("system", "station") or not isinstance(on, bool):
         raise Problem("Bad request")
-    run("systemctl", "enable" if on else "disable", "--now", UPDATE_TIMER)
-    return {"message": f"Weekly update {'on' if on else 'off'}"}
+    save(ETC / "auto-updates.json", json.dumps({**auto_updates(), what: on}), 0o644)
+    run("systemctl", "enable", "--now", UPDATE_TIMER)  # earlier versions switched the timer off
+    return {"message": "Installs in the night to Sunday" if on else "The display tells you when there is something new"}
+
+
+def system_check():
+    step("Looking for updates", 0)
+    apt("update", base=0, download=100, install=0, timeout=15 * 60)
+    waiting = run("apt-get", "-s", "--with-new-pkgs", "upgrade", timeout=5 * 60)
+    remember(system=sum(line.startswith("Inst ") for line in waiting.splitlines()))
+    return "Looked for updates"
+
+
+def weekly():
+    """Both parts run, also when one of them fails."""
+    auto = auto_updates()
+    parts = [("System", system_update if auto["system"] else system_check), ("Station", panel_update if auto["station"] else station_check)]
+    failed = []
+    for name, part in parts:
+        try:
+            part()
+        except Exception as error:
+            print(repr(error), file=sys.stderr)
+            failed.append(f"{name}: {error if isinstance(error, Problem) else type(error).__name__}")
+    if auto["system"] and audit().restart_needed():
+        run("systemctl", "--no-block", "reboot")
+    if failed:
+        raise Problem(". ".join(failed))
+    return "Done"
 
 
 # ---- security ----------------------------------------------------------------
@@ -715,7 +851,38 @@ def ssh_keys_only():
     print(f"To undo it: sudo rm {path} && sudo systemctl reload ssh")
 
 
-JOBS = {"system-update": system_update, "auto-update": system_update, "station-update": panel_update, "station-rollback": rollback, "flash": flash_job}
+JOBS = {"system-update": system_update, "auto-update": weekly, "station-update": panel_update, "station-rollback": rollback, "flash": flash_job}
+
+
+running = None  # the name of the job in this process
+
+
+def step(text, percent=None):
+    if running:
+        save(PROGRESS, json.dumps({"action": running, "busy": True, "step": text, "percent": percent}), 0o644)
+
+
+@contextlib.contextmanager
+def shown(name):
+    """Keeps the file fresh while a long step runs, so that the display can tell a slow job from a dead one."""
+    global running
+    done = threading.Event()
+
+    def beat():
+        while not done.wait(5):
+            with contextlib.suppress(OSError):
+                os.utime(PROGRESS)
+
+    running = name
+    step("Starting")
+    thread = threading.Thread(target=beat, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        done.set()
+        thread.join()
+        running = None
 
 
 def job_state():
@@ -742,18 +909,16 @@ def start_job(name, *args):
 def run_job(name, *args):
     try:
         with exclusive():
-            ok, message = True, JOBS[name](*args)
+            with shown(name) if name != "flash" else contextlib.nullcontext():  # flash.py has its own file
+                ok, message = True, JOBS[name](*args)
     except Problem as error:
         ok, message = False, str(error)
     except Exception as error:  # the panel must always get an answer
         ok, message = False, f"Failed: {type(error).__name__}"
         print(repr(error), file=sys.stderr)
-    again = name == "auto-update" and ok and audit().restart_needed()
-    if again:
-        message = "System updated and restarted"
     save(STATE / "job.json", json.dumps({"name": name, "busy": False, "ok": ok, "message": message}))
-    if again:
-        restart()
+    if name != "flash":
+        save(PROGRESS, json.dumps({"action": name, "busy": False, "ok": ok, "step": message, "percent": None}), 0o644)
     return 0 if ok else 1
 
 
@@ -768,7 +933,7 @@ def info():
         "binding": bind_state(),
         "sources": sources(),
         "flash": flash_info(),
-        "autoUpdate": run("systemctl", "is-enabled", UPDATE_TIMER, check=False).strip() == "enabled",
+        "autoUpdates": auto_updates(),
         "timeServer": time_server(),
         "brightness": brightness(),
         "setUp": (ETC / "setup-done").exists(),
@@ -913,10 +1078,12 @@ def request(raw):
             return wifi_set(ask.get("ssid"), ask.get("password", ""))
     if action == "flash-start":
         return flash_start(ask.get("task"), ask.get("node"), ask.get("item"))
+    if action == "station-check":
+        return station_check()
     if action == "security-check":
         return {"checks": audit().audit()}
     if action == "auto-update-set":
-        return auto_update_set(ask.get("on"))
+        return auto_update_set(ask.get("what"), ask.get("on"))
     if action == "brightness-set":
         return brightness_set(ask)
     if action == "zone-list":

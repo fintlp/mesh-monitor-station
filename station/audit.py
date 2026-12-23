@@ -167,7 +167,13 @@ def check_updates():
 
 def check_automatic():
     if not enabled("mesh-station-update.timer"):
-        return TIP, "The weekly system update is off. Debian's security updates still come every day."
+        return TIP, "The weekly look for updates is off. Debian's security updates still come every day."
+    try:
+        auto = json.loads((ROOT / "etc/mesh-station/auto-updates.json").read_text())["system"]
+    except (OSError, ValueError, KeyError):
+        auto = True
+    if not auto:
+        return TIP, "System updates wait for your tap. Debian's security updates still come every day."
     return OK, "The system updates itself every week"
 
 
