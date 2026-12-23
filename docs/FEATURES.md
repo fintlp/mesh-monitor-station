@@ -77,7 +77,7 @@ One node per network, and one way per network.
 | Setup assistant | offered until it is done | [Install](../README.md#install) | `test_admin` |
 | WiFi, back to the old network if the new one fails | - | [Install](../README.md#install) | `test_admin` |
 | Choose the source of each mesh, pair with OpenClaw or undo it | - | [OpenClaw](OPENCLAW.md) | `test_admin`, `test_bind` |
-| What to show: first page, numbers, channels, map, menu | all numbers, no channel, no map, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
+| What to show: first page, numbers of each mesh, channels, map, menu | all numbers, no channel, no map, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
 | Brightness for day and night | - | [Design rules](DESIGN.md) | `test_admin` |
 | Time zone and time server | from the system | [README](../README.md) | `test_admin` |
 | Turn the picture, switch off the start animation | - | [Install](../README.md#install) | `test_admin` |
