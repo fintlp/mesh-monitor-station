@@ -9,6 +9,8 @@
   python3 mesh-station.py channels allow meshtastic 1 --name Family
   python3 mesh-station.py channels remove meshtastic 1
   python3 mesh-station.py map on                     also send the stations around you, map off ends it
+  python3 mesh-station.py map streets on             load a street map once and store it on the station
+  python3 mesh-station.py map satellite on           the same with a satellite picture
   python3 mesh-station.py disconnect                 stop sending and forget the station
 
 STATION is the name or address of the station, mesh-station.local if you leave it out.
@@ -25,11 +27,15 @@ texts of one channel, with the names of the senders. Direct messages never leave
 because the plugins do not write them to the file that this program reads.
 With "map on" it also sends the names of the stations that share a position, and
 how far away and in which direction they are. Never a coordinate, also not yours.
+"map streets on" and "map satellite on" also send a picture of the region, so the
+display then shows where you are.
 """
 import argparse
+import base64
 import errno
 import hashlib
 import hmac
+import importlib.util
 import json
 import math
 import os
@@ -63,6 +69,8 @@ JOB_NAME = "Mesh Monitor Station: send numbers"
 WORKS = "sending works"
 MAP_KM = 1000
 MAP_STATIONS = 300
+MAP_SHIFT_KM = 50  # further away from the middle of the street map, it does not fit any more
+GROUNDS = {"streets": ("street map", 10), "satellite": ("satellite picture", 100)}  # MB to load, once
 MAP_BLUR_KM = 50  # a position less exact than this says nothing
 
 
@@ -378,26 +386,44 @@ def meshcore_stations(account):
     return place(status.get("position")), found
 
 
-def around(plugin, account, now):
-    """The map of one mesh in km from the own radio, or None if the plugin has no list. No coordinate is in it."""
+def km_from(centre, spot):
+    """How far east and north a place is. street-map.py uses the same numbers."""
+    return (((spot[1] - centre[1] + 540) % 360 - 180) * 111.32 * math.cos(math.radians(centre[0])), (spot[0] - centre[0]) * 110.574)
+
+
+def middle_of(plugin, account):
+    """The centre of a map, whether it is the own radio, all stations, and the ones with a usable position."""
     own, stations = (meshtastic_stations if plugin == "meshtastic" else meshcore_stations)(account)
-    if not stations:
-        return None
     usable = [s for s in stations if s[1] and (s[4] is None or s[4] <= MAP_BLUR_KM)]
     centre = own or place(state_file(named(f"{plugin}-map-centre", account)))
     known = bool(centre)
     if not centre and usable:
         centre = tuple(sorted(s[1][axis] for s in usable)[len(usable) // 2] for axis in (0, 1))
+    return centre, known, stations, usable
+
+
+def around(plugin, account, now):
+    """The map of one mesh in km from the own radio, or None if the plugin has no list. No coordinate is in it."""
+    centre, known, stations, usable = middle_of(plugin, account)
+    if not stations:
+        return None
     found = []
     for name, spot, heard, hops, blur in usable:
-        east = ((spot[1] - centre[1] + 540) % 360 - 180) * 111.32 * math.cos(math.radians(centre[0]))
-        north = (spot[0] - centre[0]) * 110.574
+        east, north = km_from(centre, spot)
         # A clock that runs ahead tells nothing. Up to five minutes count as now.
         age = round(max(0, now - heard)) if heard and heard <= now + 300 else None
         if math.hypot(east, north) <= MAP_KM:
             found.append([str(name or "")[:40], round(east, 1), round(north, 1), age, hops, blur and round(blur, 1)])
     found.sort(key=lambda s: math.inf if s[3] is None else s[3])
-    return {"centre": "own" if known else "middle", "total": len(stations), "stations": found[:MAP_STATIONS]}
+    out = {"centre": "own" if known else "middle", "total": len(stations), "stations": found[:MAP_STATIONS]}
+    for kind in GROUNDS:
+        ground = ground_centre(kind)
+        if ground and centre:
+            # Each mesh has a centre of its own, so the display must know how far the street map is moved against it.
+            shift = [round(km, 2) for km in km_from(centre, ground[1])]
+            if math.hypot(*shift) <= MAP_SHIFT_KM:
+                out[kind] = [ground[0], *shift]
+    return out
 
 
 def collect_map(accounts):
@@ -420,6 +446,79 @@ def send_map(accounts):
     return None
 
 
+def ground_centre(kind):
+    """The name of the street map or satellite picture on the station and its middle. The middle stays on this computer."""
+    try:
+        stored = json.loads((HOME / f"{kind}.json").read_text())
+        return (stored["id"], place(stored)) if isinstance(stored["id"], str) and place(stored) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def skill_part(name):
+    """A program that only loads a region. It is only in the folder of the skill, the copy for the automation does not need it."""
+    path = Path(__file__).resolve().with_name(f"{name}.py")
+    if not path.exists():
+        sys.exit(f"{path.name} is missing. Run this command from the folder of the skill.")
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), path)
+    part = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(part)
+    return part
+
+
+def load_ground(kind, centre, source):
+    """What the station gets, without a coordinate."""
+    street_map = skill_part("street-map")
+    if kind == "streets":
+        return {"levels": street_map.cut(*centre, source or street_map.SOURCE)}
+    found = skill_part("satellite").pictures(*centre, street_map.reader)
+    return {"pictures": [[km, base64.b64encode(jpeg).decode()] for km, jpeg in found]}
+
+
+def forget_ground(kind):
+    """Returns what went wrong. The station keeps this on its card, so it must hear about it."""
+    if not ground_centre(kind):
+        return None
+    try:
+        send(json.dumps({"version": 1, kind: {}}))
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return str(error)
+    (HOME / f"{kind}.json").unlink(missing_ok=True)
+    return None
+
+
+def switch_ground(kind, on, accounts, source=None):
+    name, size = GROUNDS[kind]
+    if not on:
+        problem = forget_ground(kind)
+        print(f"The station could not delete the {name}: {problem}. Try again when it is on." if problem else f"There is no {name} on the station any more.")
+        return 1 if problem else 0
+    if not map_is_on():
+        sys.exit("Switch the map on first: map on")
+    centres = [middle_of(plugin, accounts.get(plugin))[:2] for plugin, _ in PLUGINS]
+    centre = next((c for c, known in centres if c and known), None) or next((c for c, _ in centres if c), None)
+    if not centre:
+        sys.exit("No position is known yet, neither of your radio nor of another station.")
+    print(f"Loading the region, about {size} MB ...", flush=True)
+    try:
+        found = load_ground(kind, centre, source)
+    except (OSError, ValueError) as error:
+        sys.exit(f"The {name} could not be loaded: {error}")
+    key = secrets.token_hex(8)
+    text = json.dumps({"version": 1, kind: {"id": key, **found}}, separators=(",", ":"), ensure_ascii=False)
+    try:
+        send(text)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        old = any(words in str(error) for words in (OLD_STATION, "too much data"))
+        sys.exit(f"The station needs version 2026.12.6 or newer for the {name}." if old else str(error))
+    write_private(HOME / f"{kind}.json", json.dumps({"id": key, "lat": centre[0], "lon": centre[1]}))
+    copy_program()
+    problem = send_map(accounts)
+    print(f"The {name} is on the station, {round(len(text.encode()) / 1000)} KB. It stays there and is not loaded again."
+          + (f" But the stations could not be sent now: {problem}" if problem else ""))
+    return 1 if problem else 0
+
+
 def switch_map(action, accounts):
     if action == "on":
         if not (HOME / "config.json").exists():
@@ -431,11 +530,17 @@ def switch_map(action, accounts):
         try:
             send(json.dumps({"version": 1, "maps": {}}))
         except (OSError, subprocess.TimeoutExpired):
-            print("The station does not answer. It forgets the map by itself after 15 minutes.")
+            print("The station does not answer. It forgets the stations by itself after 15 minutes.")
+        for kind, (name, _) in GROUNDS.items():
+            if forget_ground(kind):
+                print(f"The {name} is still on its card. Delete it later with: map {kind} off")
     problem = send_map(accounts) if action == "on" else None
     print(f"The map is {'on' if map_is_on() else 'off'}." + (" Now switch it on at the display, too: Settings, What to show, Map." if action == "on" else ""))
     if problem:
         print(f"But it could not be sent now: {problem}")
+    for kind, (name, _) in GROUNDS.items():
+        if ground_centre(kind):
+            print(f"A {name} is on the station.")
     for plugin, label in PLUGINS:
         one = around(plugin, accounts.get(plugin), time.time())
         if one and action != "off":
@@ -661,11 +766,13 @@ def status(openclaw):
 
 
 def disconnect(openclaw):
+    for kind in GROUNDS:
+        forget_ground(kind)  # if the station is off, UNBIND there deletes it, too
     if service_files(openclaw, {})[0].exists():
         service("remove", openclaw, {})
     for job in find_jobs(openclaw):
         openclaw_json(openclaw, "cron", "rm", job["id"], "--json")
-    for name in ("config.json", "channels.json", "key", "key.pub", "known_hosts", "map-on", "mesh-station.py"):
+    for name in ("config.json", "channels.json", "key", "key.pub", "known_hosts", "map-on", *(f"{kind}.json" for kind in GROUNDS), "mesh-station.py"):
         (HOME / name).unlink(missing_ok=True)
     print("Nothing is sent any more. On the display: Mesh setup, OpenClaw, UNBIND.")
 
@@ -747,7 +854,10 @@ def main():
     join.add_argument("--name", default="OpenClaw gateway", help="shown on the station")
     sub.add_parser("status", parents=[common], help="does it still work?")
     sub.add_parser("disconnect", parents=[common], help="stop sending and forget the station")
-    sub.add_parser("map", parents=[common], help="send the stations around you, too").add_argument("action", nargs="?", choices=("on", "off", "state"), default="state")
+    chart = sub.add_parser("map", parents=[common], help="send the stations around you, too")
+    chart.add_argument("action", nargs="?", choices=("on", "off", "state", *GROUNDS), default="state")
+    chart.add_argument("switch", nargs="?", choices=("on", "off"), default="on", help="with streets or satellite: store it on the station, or delete it")
+    chart.add_argument("--source", metavar="FILE", help="with streets: another PMTiles file with the layers of Protomaps, an https address or a file")
     pair = sub.add_parser("bind", help="pair this machine with the station")
     pair.add_argument("station", help="name or IP address of the station")
     pair.add_argument("code", help="the code on its display")
@@ -785,6 +895,8 @@ def main():
         return 1 if problems else 0
     if args.command == "connect":
         return connect(args.openclaw, accounts, args.station, args.code, args.name)
+    if args.command == "map" and args.action in GROUNDS:
+        return switch_ground(args.action, args.switch == "on", accounts, args.source)
     if args.command == "map":
         return switch_map(args.action, accounts)
     if args.command == "status":

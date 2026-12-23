@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026.12.6
+
+- A shorter menu: OVERVIEW, MESSAGES, MAP and WARNINGS. The two meshes have no button of their own any more. A tap on a mesh in the overview opens its pages, with a switch to the other mesh and BACK. The map shows the mesh that you chose there, and the other way round. All buttons fit on an upright display now, too.
+- **Hide the menu**, a new switch under What to show for a display with MESSAGES as the first page: only the messages, READ and MENU are left. MENU brings the other pages back until nobody has touched the display for two minutes. It is off at first, and it is not a lock.
+- The page MESSAGES says when its mesh has no connection, and since when if that is known, because new messages may then be missing.
+- A tap on the latest message in the overview opens the page MESSAGES.
+- A street map behind the stations on the page MAP: main roads, waters, borders and towns from OpenStreetMap. Your gateway cuts out your region once, about 10 MB, and sends the station less than 1 MB. It then lies on the card and works without the internet. A button switches between MAP and RINGS. Off at first: ask your agent, or run `mesh-station.py map streets on`. With it, everybody at the display sees where you are. This needs version 1.2.0 of the skill `mesh-station-connect`.
+- A satellite picture as a third choice of the same button, SAT: without clouds, from ESA WorldCover 2021. One pixel is about 25 m near you and 200 m further away. Your gateway loads about 100 MB once, and the station gets less than 1 MB. Off at first: `mesh-station.py map satellite on`.
+
 ## 2026.12.5
 
 - Messages of channels through OpenClaw: you allow a channel on the gateway, public or private, and switch it on at the display. Both are off at first. Direct messages never leave the gateway. A new message takes about a minute. This needs version 1.1.0 of the skill `mesh-station-connect`, and no new version of the plugins. (#17)
