@@ -10,7 +10,7 @@ The station only shows. It receives a few numbers or listens to a node, and noth
 | --- | --- | --- | --- |
 | 1 | node A to OpenClaw | the plugin's own connection | everything the plugin needs. The station never connects to this node |
 | 2 | OpenClaw to `mesh-station.py` | the read-only method `<plugin>.dashboard.snapshot`, every minute | the state of the mesh. `mesh-station.py` picks a fixed list of fields and drops the rest. Messages of allowed channels come from the group log of the plugin, and the map from its list of stations, both files on the same computer |
-| 3 | `mesh-station.py` to `server.py receive` | SSH with a key made for this. sshd allows it one command | one JSON file with the numbers, one with messages if the owner allowed a channel, and one with the map if the owner switched it on, each at most 256 KB. A street map and a satellite picture come once each, at most 2 MB. The station has no way back |
+| 3 | `mesh-station.py` to `server.py receive` | SSH with a key made for this. sshd allows it one command | one JSON file with the numbers, one with messages if the owner allowed a channel, and one with the map if the owner switched it on, each at most 256 KB. A street map and a satellite picture come once each, at most 2 MB. The station has no way back, with one exception: if the owner lets it choose the channels, it answers with their numbers |
 | 4 | node B to `direct.py` | network (Meshtastic 4403, MeshCore 5000) or USB | numbers every minute, names of the latest stations, and messages of the channels that are switched on. It changes no setting and sends nothing on air |
 | 5 | `server.py serve` to Chromium | HTTP on this computer only (127.0.0.1:8137), every 10 seconds | text that `plain.py` has cleaned |
 | 6 | the settings page to `admin.py` | one sudo rule with one fixed command | a request with the PIN. `admin.py` checks the PIN itself, so the page and the server cannot do anything without it |
@@ -56,7 +56,7 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 | `/var/lib/mesh-station` | the latest numbers, and an hourly history of 90 days for nodes read directly. The street map and the satellite picture, if you asked for them. No messages. The latest station names are in the file with the current numbers | yes |
 | `/run/mesh-station-direct` | messages for the display, at most 20 per mesh, or 20 per channel through OpenClaw, and the map | no |
 | `/var/lib/mesh-flash` | backups of nodes, with their private keys | yes |
-| `~/.config/mesh-station` on the computer with OpenClaw | the key and the address of the station, the channels that you allowed, whether the map is on, and the middle of the street map and the satellite picture | yes |
+| `~/.config/mesh-station` on the computer with OpenClaw | the key and the address of the station, the channels that you allowed or that the station chose, with their names, whether the map is on, and the middle of the street map and the satellite picture | yes |
 
 ## Services
 

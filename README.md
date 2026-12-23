@@ -62,7 +62,7 @@ Meshtastic devices with the colour screen, for example a T-Deck, refuse the netw
 ### A notice board at home
 
 1. Make a channel with its own key on your nodes, for example "Family", also on the node that the station or OpenClaw uses.
-2. Let the station see it: through OpenClaw, [allow the channel](docs/OPENCLAW.md#messages-of-a-channel) first.
+2. Let the station see it: through OpenClaw, [allow the channel](docs/OPENCLAW.md#messages-of-a-channel) first, or [let the station choose](docs/OPENCLAW.md#choose-the-channels-at-the-station).
 3. On the display: **What to show**, **Channels**, switch it on. Then choose it as the channel of the page MESSAGES, and MESSAGES as the first page. With **Hide the menu**, only the messages, READ and MENU are left. That is not a lock: MENU opens the other pages.
 
    ![The notice board without a menu: a large message, READ and MENU](docs/images/messages-only.png)

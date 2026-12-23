@@ -6,6 +6,9 @@
 - You choose the PIN of the settings on the display. The installer no longer asks for it.
 - A station update can also bring new system files and libraries, so later releases do not need `install.sh` by hand any more. In the night, such a version waits for your tap. **Earlier version** puts the old system files back, too. A station with 2026.12.6 or older has to tap **Station update** twice this one time: first for the program, then for the system files.
 - Fixed: after a station update, the security check could not compare the files of the station.
+- Choose the channels at the station, also for a node behind OpenClaw: you permit it once on the gateway, and then every channel has its switch under **What to show**, **Channels**. Only the messages of channels that are switched on leave the gateway, and never direct messages. Off at first: `mesh-station.py channels station-on`, or ask your agent. This needs version 1.3.0 of the skill `mesh-station-connect`.
+- The page **Channels** says for each mesh whether its node is read by the station or through OpenClaw, and what to do when OpenClaw does not store the messages of channels.
+- After pairing, the skill guides you through what the display may show: messages, the map, and streets or a satellite picture. It asks before each one, and everything stays off without a yes.
 
 ## 2026.12.6
 
