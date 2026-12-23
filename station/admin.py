@@ -7,6 +7,8 @@ web page and the server cannot do anything without it.
 
   sudo mesh-station-admin set-pin     set or change the PIN (6 to 12 digits)
   sudo mesh-station-admin rollback    go back to the version before the last update
+  sudo mesh-station-admin flash-node  let the station back up or flash a node on USB
+  sudo mesh-station-admin flash-forget NAME    take a node off that list
 
 For Raspberry Pi OS (NetworkManager, apt, systemd).
 """
@@ -36,10 +38,12 @@ OPT = Path(os.environ.get("MESH_STATION_OPT", "/opt/mesh-station"))
 STATE = Path(os.environ.get("MESH_STATION_STATE", "/var/lib/mesh-station-admin"))
 NM_DIR = Path(os.environ.get("MESH_STATION_NM", "/etc/NetworkManager/system-connections"))
 DATA = Path(os.environ.get("MESH_STATION_DATA", "/var/lib/mesh-station/data.json"))
+FLASH = Path(os.environ.get("MESH_STATION_FLASH", "/var/lib/mesh-flash"))
 DIRECT_SERVICES = ["mesh-station-direct.service"]
 SERVICES = ["mesh-station-server.service", "mesh-station-kiosk.service"]
 JOB = "mesh-station-job"
 BIND_JOB = "mesh-station-bind"
+FLASH_JOB = "mesh-station-flash"
 BIND_PORT = int(os.environ.get("MESH_STATION_BIND_PORT", "8138"))
 BIND_S = 5 * 60
 SERIAL = Path(os.environ.get("MESH_STATION_SERIAL", "/dev/serial/by-id"))
@@ -407,6 +411,121 @@ def gateway_meshes():
         return set()
 
 
+# ---- nodes on USB: backup, firmware, restore ------------------------------------
+#
+# flash.py does the work, as its own user. This part keeps the list of nodes,
+# which only root can change: being on the list is the permission.
+
+def flash_ready():
+    """Only there when the station was installed with --flash."""
+    return FLASH.is_dir() and (OPT / "venv/bin/esptool").exists()
+
+
+def flash_nodes():
+    try:
+        return json.loads((ETC / "flash.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def flash_backups(name, serial):
+    """Newest first. The name holds the time: NAME-SERIAL-20261201-120000.bin"""
+    try:
+        found = [p.name for p in (FLASH / "backups").iterdir() if re.fullmatch(rf"{name}-{serial}-\d{{8}}-\d{{6}}(-before-restore)?\.bin", p.name)]
+    except OSError:
+        return []
+    return sorted(found, key=lambda n: n.split(f"{serial}-", 1)[1], reverse=True)
+
+
+def flash_info():
+    if not flash_ready():
+        return None
+    plugged = [plain(d["id"]) for d in usb_list()["devices"]]
+    firmware = json.loads(Path(__file__).resolve().with_name("firmware.json").read_text())
+    return {
+        "nodes": [{"name": name, "mesh": n["mesh"], "allowed": n["allowed"], "usb": any(n["serial"] in d for d in plugged),
+                   "backups": flash_backups(name, n["serial"])[:12]} for name, n in flash_nodes().items()],
+        "firmware": [{key: f[key] for key in ("id", "mesh", "name", "board")} for f in firmware],
+    }
+
+
+def plain(text):
+    return re.sub(r"[^0-9a-z]", "", text.lower())
+
+
+def flash_start(task, name, item):
+    known = flash_info()
+    node = next((n for n in known["nodes"] if n["name"] == name), None) if known else None
+    if not node:
+        raise Problem("This node is not on the list")
+    if not node["usb"]:
+        raise Problem("The node is not on USB")
+    if task != "backup" and not node["allowed"]:
+        raise Problem("Writing to this node is not allowed")
+    items = {"backup": [None], "restore": node["backups"], "install": [f["id"] for f in known["firmware"] if f["mesh"] == node["mesh"]]}
+    if item not in items.get(task, []):
+        raise Problem("Bad request")
+    return start_job("flash", *(x for x in (task, name, item) if x))
+
+
+def flash_job(*args):
+    """Nothing else may use the serial port meanwhile, so the reader of the nodes stops."""
+    (FLASH / "status.json").unlink(missing_ok=True)
+    run("systemctl", "stop", *DIRECT_SERVICES)
+    try:
+        run("systemd-run", f"--unit={FLASH_JOB}", "--collect", "--wait", "--quiet", "--property=User=mesh-flash", "--property=SupplementaryGroups=dialout",
+            "--property=NoNewPrivileges=yes", "--property=CapabilityBoundingSet=", "--property=ProtectSystem=strict", "--property=ProtectHome=yes",
+            "--property=PrivateTmp=yes", "--property=TimeoutStopSec=15min", f"--property=ReadWritePaths={FLASH}", "--property=DevicePolicy=closed",
+            "--property=DeviceAllow=char-ttyACM rw", "--property=DeviceAllow=char-ttyUSB rw",
+            str(OPT / "venv/bin/python"), "-I", str(Path(__file__).resolve().with_name("flash.py")), *args, timeout=3 * 60 * 60, check=False)
+    finally:
+        run("systemctl", "start", *DIRECT_SERVICES)
+    try:
+        state = json.loads((FLASH / "status.json").read_text())
+        ok, text = state["ok"], str(state["step"])[:200]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise Problem("The job did not start") from None
+    if ok is not True:
+        raise Problem(text)
+    return text
+
+
+def flash_node():
+    """Asks on the command line, because this is the permission to touch a node."""
+    if not flash_ready():
+        sys.exit("Flashing is not installed. Run: sudo bash install.sh --flash")
+    devices = [d["id"] for d in usb_list()["devices"] if re.search(r"[0-9a-f]{12}", plain(d["id"]))]
+    if not devices:
+        sys.exit("No node found on USB. Use a cable that carries data.")
+    print("Never add a node that OpenClaw or anything else depends on.\n")
+    for number, device in enumerate(devices, 1):
+        print(f"  {number}  {device}")
+    choice = input("Which one? Number: ").strip()
+    if not choice.isdigit() or not 1 <= int(choice) <= len(devices):
+        sys.exit("Not on the list.")
+    serial = re.findall(r"(?=([0-9a-f]{12}))", plain(re.sub(r"-(if|port)\d+$", "", devices[int(choice) - 1])))[-1]
+    name = input("A short name for it, for example test-1: ").strip().lower()
+    if not re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,18}[a-z0-9])?", name):
+        sys.exit("Use up to 20 letters, digits and hyphens.")
+    mesh = input("Its firmware, meshtastic or meshcore: ").strip().lower()
+    if mesh not in MESHES:
+        sys.exit("Type meshtastic or meshcore.")
+    allowed = input("May this station write to it? Type yes to allow, anything else allows backups only: ").strip().lower() == "yes"
+    nodes = {n: v for n, v in flash_nodes().items() if n != name and v["serial"] != serial}
+    nodes[name] = {"mesh": mesh, "serial": serial, "allowed": allowed}
+    save(ETC / "flash.json", json.dumps(nodes, indent=1), 0o644)
+    print(f"Saved. {name}: {'backup, update and restore' if allowed else 'backup only'}")
+
+
+def flash_forget(name):
+    nodes = flash_nodes()
+    if name not in nodes:
+        sys.exit(f"No such node. Known: {', '.join(nodes) or 'none'}")
+    del nodes[name]
+    save(ETC / "flash.json", json.dumps(nodes, indent=1), 0o644)
+    print("Removed. Its backups are still in " + str(FLASH / "backups"))
+
+
 # ---- updates ---------------------------------------------------------------
 
 def version_key(tag):
@@ -540,7 +659,7 @@ def system_update():
     return "System updated. Restart to use a new kernel."
 
 
-JOBS = {"system-update": system_update, "station-update": panel_update, "station-rollback": rollback}
+JOBS = {"system-update": system_update, "station-update": panel_update, "station-rollback": rollback, "flash": flash_job}
 
 
 def job_state():
@@ -553,19 +672,21 @@ def job_state():
     return state
 
 
-def start_job(name):
+def start_job(name, *args):
     with exclusive():  # only a check; the job takes the locks itself
         pass
     save(STATE / "job.json", json.dumps({"name": name, "busy": True, "message": "Working"}))
     # Its own unit, because an update restarts the panel that asked for it.
-    run("systemd-run", f"--unit={JOB}", "--collect", "/usr/bin/python3", "-I", str(Path(__file__).resolve()), "job", name)
+    # If a job is cut off, the reader of the nodes must come back.
+    run("systemd-run", f"--unit={JOB}", "--collect", f"--property=ExecStopPost=/usr/bin/systemctl --no-block start {DIRECT_SERVICES[0]}",
+        "/usr/bin/python3", "-I", str(Path(__file__).resolve()), "job", name, *args)
     return {"message": "Started"}
 
 
-def run_job(name):
+def run_job(name, *args):
     try:
         with exclusive():
-            ok, message = True, JOBS[name]()
+            ok, message = True, JOBS[name](*args)
     except Problem as error:
         ok, message = False, str(error)
     except Exception as error:  # the panel must always get an answer
@@ -585,6 +706,7 @@ def info():
         "job": job_state(),
         "binding": bind_state(),
         "sources": sources(),
+        "flash": flash_info(),
         "setUp": (ETC / "setup-done").exists(),
     }
 
@@ -616,7 +738,9 @@ def request(raw):
     if action == "wifi-set":
         with exclusive():
             return wifi_set(ask.get("ssid"), ask.get("password", ""))
-    if action in JOBS:
+    if action == "flash-start":
+        return flash_start(ask.get("task"), ask.get("node"), ask.get("item"))
+    if action in JOBS and action != "flash":
         return start_job(action)
     if action == "restart":
         return restart()
@@ -627,7 +751,8 @@ def request(raw):
     if action == "unbind":
         return unbind()
     if action == "source-set":
-        return source_set(ask.get("mesh"), ask.get("mode"), ask.get("host", ""), ask.get("port"), ask.get("device"))
+        with exclusive():  # it restarts the reader, which must stay off while a node is flashed
+            return source_set(ask.get("mesh"), ask.get("mode"), ask.get("host", ""), ask.get("port"), ask.get("device"))
     if action == "setup-done":
         return setup_done()
     raise Problem("Unknown action")
@@ -647,8 +772,12 @@ def main():
         except Problem as error:
             sys.exit(str(error))
         return 0
-    if len(args) == 2 and args[0] == "job" and args[1] in JOBS:
-        return run_job(args[1])
+    if args == ["flash-node"]:
+        return flash_node()
+    if len(args) == 2 and args[0] == "flash-forget":
+        return flash_forget(args[1])
+    if len(args) >= 2 and args[0] == "job" and args[1] in JOBS:
+        return run_job(*args[1:])
     if args == ["bind-listen"]:
         return bind_listen()
     if args == ["request"]:

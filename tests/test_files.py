@@ -51,7 +51,7 @@ def test_the_station_shows_its_own_licence():
 
 def test_every_installed_library_is_listed_with_its_licence(server):
     listed = json.loads((ROOT / "station" / "licences.json").read_text())
-    pinned = re.findall(r"^([\w.-]+)==", (ROOT / "requirements-direct.txt").read_text(), re.M)
+    pinned = {name for part in ("direct", "flash", "build") for name in re.findall(r"^([\w.-]+)==", (ROOT / f"requirements-{part}.txt").read_text(), re.M)}
     assert sorted(item["name"] for item in listed if "file" not in item) == sorted(pinned)
     for item in listed:
         assert item["licence"]
