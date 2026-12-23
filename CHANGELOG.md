@@ -3,6 +3,7 @@
 ## 2026.12.6
 
 - A street map behind the stations on the page MAP: main roads, waters, borders and towns from OpenStreetMap. Your gateway cuts out your region once, about 10 MB, and sends the station less than 1 MB. It then lies on the card and works without the internet. A button switches between MAP and RINGS. Off at first: ask your agent, or run `mesh-station.py map streets on`. With it, everybody at the display sees where you are. This needs version 1.2.0 of the skill `mesh-station-connect`.
+- A satellite picture as a third choice of the same button, SAT: without clouds, from ESA WorldCover 2021. One pixel is about 25 m near you and 200 m further away. Your gateway loads about 100 MB once, and the station gets less than 1 MB. Off at first: `mesh-station.py map satellite on`.
 
 ## 2026.12.5
 

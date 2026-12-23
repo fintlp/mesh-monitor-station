@@ -126,6 +126,18 @@ python3 {baseDir}/mesh-station.py map streets on
 
 On the page MAP, a button then switches between MAP and RINGS. `map streets off` deletes the street map from the station. Use `--source` only with an address or a file that the owner gives you.
 
+### A satellite picture
+
+Only when the owner asks for it. The rules are the same as for the streets: say it first, and wait for a clear yes.
+
+> I load a satellite picture of the region around you from ESA WorldCover once, about 100 MB, and store less than 1 MB of it on the station. Everybody at the display can then see where you are, and it is also on its memory card. The server sees our internet address and which region we load. Shall I do it?
+
+```bash
+python3 {baseDir}/mesh-station.py map satellite on
+```
+
+This takes up to a minute. The button on the page MAP then also has SAT. `map satellite off` deletes the picture.
+
 ## Check and disconnect
 
 ```bash
@@ -167,4 +179,4 @@ The folder can differ: `openclaw skills info mesh-station-connect` shows it.
 
 ## What it leaves on the computer
 
-`~/.config/mesh-station` with a key that can only hand numbers, allowed messages and the map to this one station, the address, the list of allowed channels, whether the map is on, the middle of the street map, and a copy of the program. `disconnect` removes all of it.
+`~/.config/mesh-station` with a key that can only hand numbers, allowed messages and the map to this one station, the address, the list of allowed channels, whether the map is on, the middle of the street map and the satellite picture, and a copy of the program. `disconnect` removes all of it.

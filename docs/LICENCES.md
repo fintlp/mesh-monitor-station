@@ -11,16 +11,17 @@ The station's own code is under the [MIT licence](../LICENSE). This page lists e
 
 There is no other code from third parties in it. The panel uses no JavaScript library.
 
-## The street map, only after you ask for it
+## The street map and the satellite picture, only after you ask for them
 
-Nothing of it is in this repository. `mesh-station.py map streets on` loads one region and stores it on your station.
+Nothing of them is in this repository, except in the example pictures of the guides. `mesh-station.py map streets on` and `map satellite on` load one region and store it on your station. It is made smaller and darker there.
 
 | Name | Licence |
 | --- | --- |
 | OpenStreetMap (map data) | ODbL 1.0, © OpenStreetMap contributors, openstreetmap.org/copyright |
+| ESA WorldCover (satellite picture) | CC BY 4.0, © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium |
 | Protomaps (form of the map data) | ODbL 1.0 |
 
-The page MAP shows "© OpenStreetMap" as long as the street map is visible. If you publish a picture of it, keep this line. The tiles of openstreetmap.org are not used, because their rules forbid to store them for use without a connection.
+The page MAP shows "© OpenStreetMap" as long as the street map is visible, and "ESA WorldCover 2021" with the satellite picture. If you publish a picture of the page, keep this line. The tiles of openstreetmap.org are not used, because their rules forbid to store them for use without a connection.
 
 ## Python libraries, installed from PyPI
 

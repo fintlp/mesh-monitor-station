@@ -109,11 +109,11 @@ def bound(gateway, tmp_path, monkeypatch):
 
 def test_the_owner_switches_the_streets_on_and_off(gateway, bound, capsys):
     with pytest.raises(SystemExit):
-        gateway.switch_streets(True, {}, bound.source)
+        gateway.switch_ground("streets", True, {}, bound.source)
     assert not bound.sent
     gateway.switch_map("on", {})
     assert "streets" not in bound.sent[-1]["maps"]["meshtastic"]
-    assert gateway.switch_streets(True, {}, bound.source) == 0
+    assert gateway.switch_ground("streets", True, {}, bound.source) == 0
     streets, stations = bound.sent[-2:]
     assert set(streets) == {"version", "streets"} and set(streets["streets"]) == {"id", "levels"}
     assert stations["maps"]["meshtastic"]["streets"] == [streets["streets"]["id"], 0.0, 0.0]
@@ -124,7 +124,7 @@ def test_the_owner_switches_the_streets_on_and_off(gateway, bound, capsys):
     assert gateway.around("meshtastic", None, 0)["streets"][1:] == [0.0, -11.06]
     gateway.switch_map("off", {})
     assert bound.sent[-1] == {"version": 1, "streets": {}}
-    assert gateway.streets_centre() is None
+    assert gateway.ground_centre("streets") is None
 
 
 def test_an_old_station_is_named_as_the_reason(gateway, bound, monkeypatch):
@@ -135,8 +135,8 @@ def test_an_old_station_is_named_as_the_reason(gateway, bound, monkeypatch):
 
     monkeypatch.setattr(gateway, "send", refuse)
     with pytest.raises(SystemExit, match=r"2026\.12\.6"):
-        gateway.switch_streets(True, {}, bound.source)
-    assert gateway.streets_centre() is None
+        gateway.switch_ground("streets", True, {}, bound.source)
+    assert gateway.ground_centre("streets") is None
 
 
 @pytest.fixture
@@ -157,7 +157,7 @@ def level(**more):
 def test_the_station_stores_and_deletes_the_streets(receive, server, tmp_path):
     found = receive({"version": 1, "streets": {"id": "a1", "levels": [level(names=[["\u202eevil\x1b", 1, 1], ["far", 1e9, 0], ["Harbour", 1.5, 2]], more="SECRET")]}})
     assert found == {"id": "a1", "levels": [level(names=[["evil", 1, 1], ["Harbour", 1.5, 2]])]}
-    assert server.streets_sent(tmp_path / "card" / "streets.json")
+    assert server.ground_sent(tmp_path / "card" / "streets.json")
     big = level(road=[[7] * 100] * 3000)
     assert receive({"version": 1, "streets": {"id": "a2", "levels": [big]}})["id"] == "a2"
     assert receive({"version": 1, "streets": {}}) is None

@@ -11,6 +11,7 @@ But roads and towns show anybody where this is.
 import functools
 import math
 import struct
+import urllib.error
 import urllib.request
 import zlib
 from concurrent.futures import ThreadPoolExecutor
@@ -25,8 +26,8 @@ KM_LAT = 110.574  # the same numbers as for the stations in mesh-station.py, so 
 KM_LON = 111.32
 
 
-def reader(source):
-    """A function that gives bytes from a place in the file."""
+def reader(source, most=MAX_PART):
+    """A function that gives bytes from a place in the file. satellite.py uses it, too."""
     def web(start, length):
         ask = urllib.request.Request(source, headers={"Range": f"bytes={start}-{start + length - 1}", "User-Agent": "mesh-monitor-station"})
         for attempt in range(3):
@@ -35,6 +36,11 @@ def reader(source):
                     if answer.status != 206:
                         raise OSError("the server of the map does not give parts of a file")
                     return answer.read(length)
+            except urllib.error.HTTPError as error:
+                if error.code == 404:
+                    raise FileNotFoundError("the file is not on the server") from None
+                if attempt == 2:
+                    raise
             except OSError:
                 if attempt == 2:
                     raise
@@ -48,7 +54,7 @@ def reader(source):
     part = web if source.startswith("https://") else disk
 
     def read(start, length):
-        if not 0 < length <= MAX_PART:
+        if not 0 < length <= most:
             raise ValueError("a part of the map has an odd size")
         found = part(start, length)
         if len(found) != length:

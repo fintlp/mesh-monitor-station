@@ -87,6 +87,8 @@ Then on the display: **What to show**, **Map**.
 - **The centre:** the position of your own radio, or one that you saved with `station-map.py --set-center` of the plugin. Without both, distances count from the middle of all stations, and the display says so.
 - **After `map off`**, the display forgets the map at once, or after 15 minutes if it could not be reached.
 
+![A station on the map](images/map-station.png)
+
 ### A street map behind it
 
 Off at first. Write to your agent: "Show streets on the map of my mesh station." Or in a terminal, in the folder of the skill:
@@ -101,6 +103,14 @@ python3 mesh-station.py map streets off
 - **What it tells others:** the display then shows where you are, to everybody in the room, and the region is on the card of the station. The server of the map sees the internet address of your gateway and which region it loads, exact to a few kilometres.
 - **Your own source:** `--source` takes another PMTiles file with the layers of Protomaps, as an https address or as a file on the gateway.
 - **To delete it:** `map streets off`, `map off`, or UNBIND at the display.
+
+### A satellite picture
+
+Also off at first, with or without the street map: "Show the satellite picture on my mesh station", or `python3 mesh-station.py map satellite on`. The button on the page then has SAT, too, and draws the roads and towns of the street map over it.
+
+- **What you get:** one picture up to 20 km around you with about 25 m per pixel, and one up to 130 km with about 200 m. You see woods, fields, lakes and towns, but no houses.
+- **Where it comes from:** the public files of ESA WorldCover, made from all Sentinel-2 images of the year 2021, so there are no clouds. Mountains can show snow. The gateway loads about 100 MB, once, and works on it for up to a minute. The station gets less than 1 MB and keeps it on its card.
+- **What it tells others:** the same as the street map, see above.
 
 ## History and warnings
 

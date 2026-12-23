@@ -16,14 +16,14 @@ The overview, as the display shows it:
 | --- | --- |
 | ![The page MESSAGES with one large message](docs/images/messages.png) | ![The settings page What to show](docs/images/show.png) |
 
-| The stations around you | One tap on a station | With a street map, if you ask for it |
+| The stations around you | With a street map, if you ask for it | Or with a satellite picture |
 | --- | --- | --- |
-| ![The page MAP with distance rings](docs/images/map.png) | ![A station on the map with its distance and direction](docs/images/map-station.png) | ![The page MAP with roads, rivers and towns from OpenStreetMap](docs/images/map-streets.png) |
+| ![The page MAP with distance rings](docs/images/map.png) | ![The page MAP with roads, rivers and towns from OpenStreetMap](docs/images/map-streets.png) | ![The page MAP with a satellite picture](docs/images/map-satellite.png) |
 
 - **Overview:** stations heard, noise floor, channel load and airtime of both networks.
 - **Live page:** a tap on a mesh shows its numbers and, if you want, the messages of the channels you choose.
 - **Messages page:** the newest message of a channel, large enough to read from across the room.
-- **Map:** if you want, the stations around your radio with distance and direction. No coordinates are sent. A street map from OpenStreetMap can lie behind them: your gateway loads it once, and the display needs no internet for it.
+- **Map:** if you want, the stations around your radio with distance and direction. No coordinates are sent. A street map from OpenStreetMap or a satellite picture can lie behind them: your gateway loads it once, and the display needs no internet for it.
 - **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic, latest stations, and the node itself. For nodes that the station reads directly.
 - **History:** the last 24 hours and 30 days, per network.
 - **Warnings:** open and past radio warnings, when the numbers come through OpenClaw. LOW POWER and TOO HOT for the Raspberry Pi itself.
