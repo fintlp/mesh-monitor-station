@@ -11,9 +11,12 @@
 
 - **PIN:** stored as a salted scrypt hash. Five wrong tries lock it for five minutes. The PIN protects against people who can touch the display. It does not protect against someone who takes the memory card.
 - **Binding:** the code has 59 random bits, works once, for five minutes and three tries. Both sides prove that they know it, so neither can be replaced by another device in the network. After that, SSH accepts only the exchanged keys, and sshd allows that key exactly one command.
-- **Open ports:** SSH, and port 8138 only while a code is on the display.
+- **Open ports:** SSH, the name service for `mesh-station.local` (UDP 5353), and port 8138 only while a code is on the display. A firewall drops everything else that comes in.
+- **Unused services:** the installer switches off Bluetooth, ModemManager and Raspberry Pi Connect, and nothing can start them again.
+- **Kernel and SSH:** a few stricter settings, see `system/sysctl.conf` and `system/sshd.conf`. The user root cannot log in over SSH.
 - **Updates:** only from the published releases of this repository, over HTTPS, never to an older version. The address is fixed in the program. The list of files with their checksums must be signed with the maintainer's release key, which is not on GitHub. The signature covers the version, so an old release cannot return under a new number. Somebody who takes over the repository can therefore not send an update to stations that are already running. The first installation trusts the copy you download.
 - **Nodes on USB:** a node can be written only when somebody with root rights has put it on the list and allowed it, and then only with the PIN. Firmware comes only from the two official repositories, whose names are fixed in the program, and must match a checksum in the signed station update. A verified full backup comes first. See [FLASHING.md](FLASHING.md).
+- **System updates:** Debian's security updates install themselves every day. In the night to Sunday the station installs all updates of the system, also those from Raspberry Pi, and restarts if packages changed since the last start. You can switch the weekly update off under **System update**.
 - **Libraries:** pinned by version and checksum. A station update does not change them, `install.sh` does.
 - **Before the PIN:** the station's version, the help, the licences and the progress of a job on a node can be seen without the PIN. They hold nothing private.
 - **Jobs:** updates, WiFi changes and restarts never run at the same time.
@@ -21,11 +24,26 @@
 
 ## Your own login
 
-Log in with an SSH key. When that works, switch password login off:
+Best from the start: choose public-key authentication for SSH in Raspberry Pi Imager when you write the card. Otherwise copy your key to the station with `ssh-copy-id`, log in with it and switch password login off:
 
 ```sh
-echo "PasswordAuthentication no" | sudo tee /etc/ssh/sshd_config.d/00-keys-only.conf
-sudo systemctl reload ssh
+sudo mesh-station-admin ssh-keys-only
 ```
 
-Keep the open session until a second login with the key has worked. Your user name and password are not on the settings screen on purpose.
+The command refuses if your login has no key on the station. Keep the open session until a second login with the key has worked. Your user name and password are not on the settings screen on purpose.
+
+If you change the port of SSH, run `install.sh` again before you log out, so that the firewall knows the new port.
+
+## Security check
+
+**Settings, Security check** on the display, or on the command line:
+
+```sh
+sudo mesh-station-admin security-check
+```
+
+![The security check](images/security.png)
+
+It looks at password login, root login, accounts, root rights, the firewall, open ports, unused services, updates, the files of the station, the rights on private files and the pairing. It changes nothing. **FIX** is a weak point and comes with the way to close it, **TIP** is your choice.
+
+It finds settings that were forgotten or changed. It does not find malware, and somebody with root rights could change the check too. Whoever takes the memory card can read everything on it: the card is not encrypted.

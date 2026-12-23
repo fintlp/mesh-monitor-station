@@ -1,0 +1,17 @@
+[Unit]
+Description=Mesh monitor station: firewall
+DefaultDependencies=no
+After=systemd-modules-load.service local-fs.target
+Before=network-pre.target sysinit.target shutdown.target
+Wants=network-pre.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/mesh-station/firewall.nft
+ExecReload=/usr/sbin/nft -f /etc/mesh-station/firewall.nft
+ExecStop=/usr/sbin/nft delete table inet mesh_station
+
+[Install]
+WantedBy=sysinit.target

@@ -7,6 +7,8 @@ web page and the server cannot do anything without it.
 
   sudo mesh-station-admin set-pin     set or change the PIN (6 to 12 digits)
   sudo mesh-station-admin rollback    go back to the version before the last update
+  sudo mesh-station-admin security-check    look for weak settings on this computer
+  sudo mesh-station-admin ssh-keys-only     switch password login over SSH off
   sudo mesh-station-admin flash-node  let the station back up or flash a node on USB
   sudo mesh-station-admin flash-forget NAME    take a node off that list
 
@@ -18,8 +20,10 @@ import getpass
 import hashlib
 import hmac
 import ipaddress
+import importlib.util
 import json
 import os
+import pwd
 import re
 import secrets
 import shutil
@@ -42,6 +46,8 @@ FLASH = Path(os.environ.get("MESH_STATION_FLASH", "/var/lib/mesh-flash"))
 DIRECT_SERVICES = ["mesh-station-direct.service"]
 SERVICES = ["mesh-station-server.service", "mesh-station-kiosk.service"]
 JOB = "mesh-station-job"
+UPDATE_TIMER = "mesh-station-update.timer"
+SSHD_DIR = Path(os.environ.get("MESH_STATION_SSHD", "/etc/ssh/sshd_config.d"))
 BIND_JOB = "mesh-station-bind"
 FLASH_JOB = "mesh-station-flash"
 BIND_PORT = int(os.environ.get("MESH_STATION_BIND_PORT", "8138"))
@@ -614,8 +620,8 @@ def panel_update():
                 raise Problem(f"Checksum differs: {name}")
             (new / name).write_bytes(data)
             os.chmod(new / name, 0o644)
-        for name in ("server.py", "admin.py"):
-            compile((new / name).read_bytes(), name, "exec")
+        for path in {new / "server.py", new / "admin.py", *new.glob("*.py")}:
+            compile(path.read_bytes(), path.name, "exec")
         os.chmod(new, 0o755)  # noqa: S103, the station user must read it
         final = OPT / "releases" / tag
         shutil.rmtree(final, ignore_errors=True)
@@ -653,13 +659,57 @@ def rollback():
 
 def system_update():
     env = ["env", "DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_MODE=l"]
+    if run("dpkg", "--audit", check=False).strip():  # an earlier update was cut off, for example by a power cut
+        run(*env, "dpkg", "--force-confold", "--configure", "-a", timeout=60 * 60)
     run(*env, "apt-get", "update", timeout=15 * 60)
     # Adds packages a new kernel needs, never removes one.
-    run(*env, "apt-get", "-y", "-o", "Dpkg::Options::=--force-confold", "--with-new-pkgs", "upgrade", timeout=2 * 60 * 60)
-    return "System updated. Restart to use a new kernel."
+    run(*env, "apt-get", "-y", "-o", "DPkg::Lock::Timeout=900", "-o", "Dpkg::Options::=--force-confold", "--with-new-pkgs", "upgrade", timeout=2 * 60 * 60)
+    return "System updated. Restart to put it to use." if audit().restart_needed() else "The system is up to date"
 
 
-JOBS = {"system-update": system_update, "station-update": panel_update, "station-rollback": rollback, "flash": flash_job}
+def auto_update_set(on):
+    if not isinstance(on, bool):
+        raise Problem("Bad request")
+    run("systemctl", "enable" if on else "disable", "--now", UPDATE_TIMER)
+    return {"message": f"Weekly update {'on' if on else 'off'}"}
+
+
+# ---- security ----------------------------------------------------------------
+
+def audit():
+    """The module audit.py. Python does not look in this folder by itself (-I), so it is named here."""
+    sys.dont_write_bytecode = True
+    spec = importlib.util.spec_from_file_location("audit", Path(__file__).resolve().with_name("audit.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def ssh_keys_only():
+    """Refuses when the caller has no key here, because that would lock them out."""
+    try:
+        user = pwd.getpwnam(os.environ.get("SUDO_USER") or "root")
+        keys = (Path(user.pw_dir) / ".ssh/authorized_keys").read_text()
+    except (KeyError, OSError):
+        keys = ""
+    if not re.search(r"^(?!\s*#).*\b(ssh-(ed25519|rsa)|ecdsa-sha2-\S+|sk-\S+) AAAA", keys, re.M):
+        sys.exit("Your login has no SSH key on this station yet, so this would lock you out.\n"
+                 "On your own computer run: ssh-copy-id YOUR-NAME@ADDRESS-OF-THE-STATION")
+    path = SSHD_DIR / "00-keys-only.conf"
+    save(path, "PasswordAuthentication no\nKbdInteractiveAuthentication no\n", 0o644)
+    try:
+        run("sshd", "-t")
+        if audit().check_ssh_password()[0] != "ok":
+            raise Problem("Another file in /etc/ssh still allows passwords")
+        run("systemctl", "reload", "ssh")
+    except Problem as error:
+        path.unlink()
+        sys.exit(f"Nothing was changed: {error}")
+    print("SSH accepts keys only now. Keep this window open until a second login has worked.")
+    print(f"To undo it: sudo rm {path} && sudo systemctl reload ssh")
+
+
+JOBS = {"system-update": system_update, "auto-update": system_update, "station-update": panel_update, "station-rollback": rollback, "flash": flash_job}
 
 
 def job_state():
@@ -692,7 +742,12 @@ def run_job(name, *args):
     except Exception as error:  # the panel must always get an answer
         ok, message = False, f"Failed: {type(error).__name__}"
         print(repr(error), file=sys.stderr)
+    again = name == "auto-update" and ok and audit().restart_needed()
+    if again:
+        message = "System updated and restarted"
     save(STATE / "job.json", json.dumps({"name": name, "busy": False, "ok": ok, "message": message}))
+    if again:
+        restart()
     return 0 if ok else 1
 
 
@@ -707,6 +762,7 @@ def info():
         "binding": bind_state(),
         "sources": sources(),
         "flash": flash_info(),
+        "autoUpdate": run("systemctl", "is-enabled", UPDATE_TIMER, check=False).strip() == "enabled",
         "setUp": (ETC / "setup-done").exists(),
     }
 
@@ -740,7 +796,11 @@ def request(raw):
             return wifi_set(ask.get("ssid"), ask.get("password", ""))
     if action == "flash-start":
         return flash_start(ask.get("task"), ask.get("node"), ask.get("item"))
-    if action in JOBS and action != "flash":
+    if action == "security-check":
+        return {"checks": audit().audit()}
+    if action == "auto-update-set":
+        return auto_update_set(ask.get("on"))
+    if action in JOBS and action not in ("flash", "auto-update"):
         return start_job(action)
     if action == "restart":
         return restart()
@@ -769,6 +829,16 @@ def main():
         try:
             with exclusive():
                 print(rollback())
+        except Problem as error:
+            sys.exit(str(error))
+        return 0
+    if args == ["security-check"]:
+        return audit().main()
+    if args == ["ssh-keys-only"]:
+        return ssh_keys_only()
+    if args == ["auto-update"]:
+        try:
+            print(start_job("auto-update")["message"])
         except Problem as error:
             sys.exit(str(error))
         return 0

@@ -38,6 +38,12 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .item { border-top: 1px solid var(--line); padding: 9px 0; font-size: 18px; line-height: 1.35; }
 .item .when { display: block; font: 14px var(--mono); color: var(--muted); margin-top: 3px; }
 .item.open { border-left: 6px solid var(--warn); padding-left: 12px; }
+.item.check { display: flex; gap: 14px; }
+.item.check b { font-weight: 600; }
+.mark { flex: 0 0 40px; font: 600 14px/25px var(--mono); color: var(--accent); }
+.mark.bad { color: var(--warn); }
+.mark.tip { color: var(--muted); }
+.buttons { display: flex; gap: 8px; }
 .charts svg { display: block; width: 100%; }
 svg text { font: 14px var(--mono); fill: var(--muted); }
 .bar { fill: var(--accent); }

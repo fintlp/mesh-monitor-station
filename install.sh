@@ -29,7 +29,7 @@ fi
 (cd "$HERE/station" && sha256sum --quiet --check <(sed 's/ /  /' MANIFEST))
 
 apt-get update
-apt-get install -y python3-venv sudo curl cage chromium openssh-server network-manager unattended-upgrades
+apt-get install -y python3-venv sudo curl cage chromium openssh-server network-manager unattended-upgrades nftables iproute2
 
 id mesh-station > /dev/null 2>&1 || useradd --system --home-dir /var/lib/mesh-station --shell /bin/sh mesh-station
 id mesh-kiosk > /dev/null 2>&1 || useradd --create-home --shell /usr/sbin/nologin mesh-kiosk
@@ -93,10 +93,46 @@ EOF
 printf 'cdc_acm\nusbserial\n' > /etc/modules-load.d/mesh-station.conf
 modprobe -a cdc_acm usbserial || true
 
-for unit in server direct kiosk; do
-  install -m 644 "$HERE/system/mesh-station-$unit.service" /etc/systemd/system/
+# Services that a station does not need. Off, and nothing can start them.
+for unit in bluetooth.service hciuart.service ModemManager.service; do
+  systemctl disable --now "$unit" 2> /dev/null || true
+  systemctl mask "$unit"
+done
+# Raspberry Pi Connect runs per user, so its units are masked for all users.
+for package in rpi-connect rpi-connect-lite; do
+  for unit in $(dpkg -L "$package" 2> /dev/null | sed -n 's#^\(/usr\)\?/lib/systemd/user/\([^/]*\.\(service\|path\|socket\|timer\)\)$#\2#p'); do
+    systemctl --global mask "$unit"
+  done
+done
+pkill -x rpi-connectd || true
+
+install -m 644 "$HERE/system/sysctl.conf" /etc/sysctl.d/90-mesh-station.conf
+/usr/lib/systemd/systemd-sysctl /etc/sysctl.d/90-mesh-station.conf || true
+
+SSH_PORTS="$(sshd -T | awk '$1 == "port" { print $2 }' | sort -un | paste -sd, -)"
+sed "s/SSH_PORTS/${SSH_PORTS:-22}/" "$HERE/system/firewall.nft" > /etc/mesh-station/firewall.nft
+chmod 644 /etc/mesh-station/firewall.nft
+nft --check -f /etc/mesh-station/firewall.nft
+
+# The weekly update starts switched on. Later runs of this script keep your choice.
+FIRST_TIMER=""
+[ -f /etc/systemd/system/mesh-station-update.timer ] || FIRST_TIMER="yes"
+for unit in server.service direct.service kiosk.service firewall.service update.service update.timer; do
+  install -m 644 "$HERE/system/mesh-station-$unit" /etc/systemd/system/
 done
 systemctl daemon-reload
+systemctl enable mesh-station-firewall.service
+systemctl restart mesh-station-firewall.service
+if [ -n "$FIRST_TIMER" ]; then systemctl enable --now mesh-station-update.timer; fi
+
+# For the security check: what this script put in place.
+sha256sum /etc/sudoers.d/mesh-station /etc/ssh/sshd_config.d/mesh-station.conf /etc/pam.d/mesh-station-kiosk \
+  /etc/chromium/policies/managed/mesh-station.json /etc/sysctl.d/90-mesh-station.conf /etc/mesh-station/firewall.nft \
+  /etc/apt/apt.conf.d/20auto-upgrades /usr/local/sbin/mesh-station-admin \
+  /etc/systemd/system/mesh-station-{server,direct,kiosk,firewall,update}.service /etc/systemd/system/mesh-station-update.timer \
+  > /etc/mesh-station/installed
+chmod 644 /etc/mesh-station/installed
+
 systemctl enable mesh-station-server.service mesh-station-direct.service mesh-station-kiosk.service
 systemctl set-default graphical.target
 
@@ -107,4 +143,7 @@ fi
 
 systemctl restart mesh-station-server.service mesh-station-direct.service
 systemctl restart mesh-station-kiosk.service
+echo
+/usr/local/sbin/mesh-station-admin security-check || echo "Please fix the lines that start with FIX."
+echo
 echo "Done. Tap the cog wheel on the display, then Mesh setup."
