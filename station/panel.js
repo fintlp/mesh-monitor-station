@@ -573,6 +573,62 @@
     if (current === "flash" || before !== flashAlive()) draw();
   }
 
+  /* System update, station update and the security check. */
+
+  function wideKey(s, title, detail, action, className = "") {
+    const button = key(title, () => { if (!s.waiting) action(); }, `wide ${className}`.trim());
+    button.append(el("small", "", detail));
+    return button;
+  }
+
+  async function setAutoUpdate(on) {
+    const answer = await ask("auto-update-set", { on });
+    if (answer.left) return;
+    const message = settings.message;
+    await reloadInfo();
+    settings.message = message;
+    draw();
+  }
+
+  function systemScreen(s, back, message) {
+    const on = s.info.autoUpdate;
+    return [head("System update", back("menu")), message, el("div", "list",
+      wideKey(s, "Update now", "install all waiting updates", confirmFirst("Install all waiting system updates now? This can take a while. Leave the power on.", "system-update")),
+      wideKey(s, "Every week", on ? "on, tap to switch off" : "off, tap to switch on", () => setAutoUpdate(!on), on ? "main" : ""),
+      el("p", "text", "The weekly update runs in the night to Sunday, about 4 o'clock. It installs all updates of the system and restarts this station if needed. It waits while a node is being flashed."),
+      el("p", "text", "Debian's security updates come every day, also when the weekly update is off."))];
+  }
+
+  function versionScreen(s, back, message) {
+    return [head("Station update", back("menu")), message, el("div", "list",
+      wideKey(s, "Update now", "latest version from GitHub", confirmFirst("Get the latest published version of this station from GitHub?", "station-update")),
+      wideKey(s, "Earlier version", "undo the last update", confirmFirst("Go back to the version before the last update?", "station-rollback")),
+      el("p", "text", "Installed: ", el("b", "", s.info.panel || "unknown")),
+      el("p", "text", "The station installs only versions that the maintainer has signed, and only when you tap here."))];
+  }
+
+  async function openSecurity() {
+    Object.assign(settings, { view: "security", checks: null });
+    const answer = await ask("security-check");
+    if (answer.left) return;
+    if (answer.ok) settings.checks = answer.checks;
+    draw();
+  }
+
+  function securityScreen(s, back, message) {
+    const list = s.checks;
+    const again = key("AGAIN", () => { if (!s.waiting) openSecurity(); }, "small");
+    const buttons = el("div", "buttons", list ? again : null, back(home("menu")));
+    if (!list) return [head("Security check", buttons), s.waiting ? el("p", "question", "Checking this computer. This can take half a minute.") : message];
+    const bad = list.filter((check) => check.state === "bad").length;
+    const words = { bad: "FIX", tip: "TIP", ok: "OK" };
+    return [head("Security check", buttons),
+      el("p", bad ? "text warn" : "text", bad ? `${bad} of ${list.length} checks ${bad === 1 ? "needs" : "need"} your attention.` : "No weak setting found."),
+      el("div", "list gap", list.map((check) => el("div", `item check${check.state === "bad" ? " open" : ""}`,
+        el("span", `mark ${check.state}`, words[check.state]),
+        el("div", "", el("b", "", check.title), el("div", "", check.text), check.fix ? el("span", "when", check.fix) : null))))];
+  }
+
   /* Setup assistant: the same screens as Mesh setup, one after the other. */
 
   const throughOpenClaw = () => Object.values(settings.info.sources).some((source) => source.mode === "gateway");
@@ -641,7 +697,7 @@
     return page("Ready", [el("div", "ready", el("div", "", el("p", "text", "The station is set up. Worth doing next:"),
       el("div", "item", "Install the waiting system updates", el("span", "when", "Settings, System update")),
       throughOpenClaw() ? el("div", "item", "Turn on history and warnings", el("span", "when", "Ask your agent, see Help")) : null,
-      el("div", "item", "Log in with an SSH key only, not a password", el("span", "when", "The guide in the repository explains how"))),
+      el("div", "item", "Run the security check", el("span", "when", "Settings, Security check"))),
       el("div", "", qrCode(DONATE_QR), el("div", "k", "Buy me a beer"), el("small", "", "if you like it")))], "DONE", () => { if (!s.waiting) endGuide(); });
   }
 
@@ -680,9 +736,13 @@
       "Every change starts with a full backup. If the node does not come back, the backup is written back.",
       "The firmware comes from the official projects. This station installs only versions on its approved list, and checks each file.",
       "Backups hold the private keys and the WiFi password of the node. They stay on the memory card of this station."]],
+    ["The security check", [
+      "Settings, Security check. It looks at the login, the firewall, open ports, updates and the files of this station. It changes nothing.",
+      "FIX: a weak point, with the way to close it. TIP: good to know, your choice.",
+      "To allow SSH with a key only, and no password, log in with SSH and type:", "sudo mesh-station-admin ssh-keys-only"]],
     ["PIN forgotten", ["Log in to this station with SSH and type:", "sudo mesh-station-admin set-pin"]],
     ["An update went wrong", [
-      "A station update that does not start goes back by itself. To go back by hand: Settings, Earlier version.",
+      "A station update that does not start goes back by itself. To go back by hand: Settings, Station update, Earlier version.",
       "If the display stays dark, log in with SSH and type:", "sudo mesh-station-admin rollback"]],
   ];
 
@@ -767,6 +827,9 @@
     if (s.view === "source") return sourceScreen(s, back, message);
     if (s.view === "flash") return flashScreen(s, back, message);
     if (s.view === "flash-node") return flashNodeScreen(s, back, message);
+    if (s.view === "system") return systemScreen(s, back, message);
+    if (s.view === "version") return versionScreen(s, back, message);
+    if (s.view === "security") return securityScreen(s, back, message);
     if (s.view === "usb") return usbScreen(s, back, message);
     if (s.view === "address") return addressScreen(s, back, message);
     if (s.view === "bind") return bindScreen(s);
@@ -811,16 +874,16 @@
       button.disabled = busy;
       return button;
     };
-    const names = { "system-update": "System update", "station-update": "Station update", "station-rollback": "Earlier version", flash: "Flash nodes" };
+    const names = { "system-update": "System update", "auto-update": "Weekly update", "station-update": "Station update", "station-rollback": "Earlier version", flash: "Flash nodes" };
     const jobLine = job ? `${names[job.name] || job.name}: ${job.message}` : "";
     return [head("Settings", key("LOCK", () => { leaveSettings(); draw(); }, "small")),
       el("div", "menu",
         choice("Setup assistant", "step by step", () => { Object.assign(s, { view: "guide", guide: "welcome", message: "" }); draw(); }),
         choice("Mesh setup", "OpenClaw, node address", () => { Object.assign(s, { view: "mesh", message: "" }); draw(); }),
         choice("WiFi", info.wifi || "not connected", openWifi),
-        choice("System update", "install all waiting updates", confirmFirst("Install all waiting system updates now? This can take a while. Leave the power on.", "system-update")),
-        choice("Station update", `now ${info.panel || "unknown"}`, confirmFirst("Get the latest published version of this station from GitHub?", "station-update")),
-        choice("Earlier version", "undo the last station update", confirmFirst("Go back to the version before the last update?", "station-rollback")),
+        choice("System update", info.autoUpdate ? "every week" : "weekly update is off", () => { Object.assign(s, { view: "system", message: "" }); draw(); }),
+        choice("Station update", `now ${info.panel || "unknown"}`, () => { Object.assign(s, { view: "version", message: "" }); draw(); }),
+        choice("Security check", "look for weak settings", openSecurity),
         choice("Restart", "takes about a minute", confirmFirst("Restart this computer now?", "restart")),
         info.flash ? choice("Flash nodes", "backup, firmware, restore", () => { Object.assign(s, { view: "flash", message: "" }); draw(); }) : null,
         info.flash ? choice("Help and about", "what it means, licences", () => openInfo("help")) : choice("Help", "what it means, what to do", () => openInfo("help")),

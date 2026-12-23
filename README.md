@@ -7,7 +7,7 @@ A small touch display on the wall that shows how your LoRa mesh is doing: one [M
 - **Overview:** stations heard, noise floor, channel load and airtime of both networks.
 - **History:** the last 24 hours and 30 days, per network.
 - **Warnings:** open and past radio warnings, when the numbers come through OpenClaw.
-- **Settings behind a PIN:** WiFi, node addresses, pairing with OpenClaw, system updates, station updates, restart.
+- **Settings behind a PIN:** WiFi, node addresses, pairing with OpenClaw, system updates, station updates, a security check, restart.
 - **Setup assistant, help and licences** on the display itself.
 
 **Status: not released yet.** It is tested with automated tests, with pretend nodes and with a real SSH login. It is **not** tested on a Raspberry Pi or with real nodes yet.
@@ -31,7 +31,7 @@ One node per network is supported.
 
 - Raspberry Pi 3B or newer with a display. The layout is made for the official 7 inch touch display (800 x 480) and scales to others, also upright.
 - Raspberry Pi OS Lite, 64-bit, based on Debian 13 (Trixie) or newer.
-- SSH access for yourself. Use a key and switch password login off, see [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md#your-own-login).
+- SSH access for yourself. Use a key, not a password, see [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md#your-own-login).
 
 ## Install
 
@@ -54,8 +54,12 @@ Optional, for spare and test nodes: with `sudo bash install.sh --flash` the stat
 ## Updates
 
 - **Station update** gets the latest published release of this repository, checks its signature and files, and goes back by itself if the new version does not start. **Earlier version** undoes it.
-- **System update** installs all waiting updates of the operating system. Security updates install themselves every day.
-- Nothing else is ever installed by itself, and never anything on a node.
+- **System update** installs all waiting updates of the operating system, now or every week in the night to Sunday, with a restart if needed. The weekly update is on at first, and you can switch it off. Debian's security updates install themselves every day.
+- Nothing else is ever installed by itself: no station version, and never anything on a node.
+
+## Security
+
+The installer expects a Raspberry Pi that does nothing else. It sets up a firewall and switches off services that the station does not need, such as Bluetooth. **Security check** in the settings looks for weak spots, for example password login over SSH. See [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md).
 
 ## Development
 
