@@ -1174,11 +1174,12 @@
 
   /* The start: nodes appear, find each other and carry one message through the mesh. A tap ends it. */
 
-  const SPLASH_MS = 3600;
+  const SPLASH_HOLD_MS = 1200;
+  const SPLASH_LIMIT_MS = 15_000; // whatever happens, it must not hide the numbers
   const SPLASH_NODES = [[400, 170], [300, 120], [500, 110], [330, 235], [480, 230], [200, 185], [600, 180], [235, 75], [570, 60], [250, 290], [560, 290]];
   const SPLASH_LINKS = [[0, 1], [0, 2], [0, 3], [0, 4], [1, 5], [2, 6], [1, 7], [2, 8], [3, 9], [4, 10], [1, 2], [3, 4], [3, 5], [4, 6], [5, 7], [6, 8], [5, 9], [6, 10]];
 
-  function splash() {
+  async function splash() {
     const after = (node, ms) => { node.style.animationDelay = `${ms}ms`; return node; };
     const hops = SPLASH_NODES.map(() => 9);
     hops[0] = 0;
@@ -1187,17 +1188,23 @@
     for (const [a, b] of SPLASH_LINKS) {
       const [from, to] = hops[a] <= hops[b] ? [a, b] : [b, a];
       const [[x1, y1], [x2, y2]] = [SPLASH_NODES[from], SPLASH_NODES[to]];
-      picture.append(after(svg("line", { x1, y1, x2, y2, pathLength: 1 }), 500 + hops[from] * 350));
+      picture.append(after(svg("line", { x1, y1, x2, y2, pathLength: 1 }), 800 + hops[from] * 600));
     }
     SPLASH_NODES.forEach(([cx, cy], i) => {
-      picture.append(after(svg("circle", { class: "wave", cx, cy, r: 26 }), 1700 + hops[i] * 300), after(svg("circle", { class: "node", cx, cy, r: i ? 7 : 11 }), 100 + hops[i] * 350));
+      picture.append(after(svg("circle", { class: "wave", cx, cy, r: 26 }), 2700 + hops[i] * 500), after(svg("circle", { class: "node", cx, cy, r: i ? 7 : 11 }), 200 + hops[i] * 600));
     });
     const cover = el("div", "", picture, el("div", "name", "Mesh monitor station"), el("div", "k", store.version || "starting"));
     cover.id = "splash";
+    $("stage").append(cover);
     const end = () => { cover.classList.add("gone"); setTimeout(() => cover.remove(), 300); };
     cover.addEventListener("click", end);
-    setTimeout(end, SPLASH_MS);
-    $("stage").append(cover);
+    setTimeout(end, SPLASH_LIMIT_MS);
+    // A slow computer is still busy when the page opens. So wait for the fonts and a drawn frame, and count from the end of the animation.
+    await document.fonts.ready;
+    await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+    cover.classList.add("play");
+    await Promise.allSettled(cover.getAnimations({ subtree: true }).map((a) => a.finished));
+    setTimeout(end, SPLASH_HOLD_MS);
   }
 
   addEventListener("pointerdown", () => { lastTouch = Date.now(); });
