@@ -857,6 +857,46 @@
       el("p", "text warn", ONE_CONNECTION))];
   }
 
+  async function setIp(manual) {
+    const { ip, mask, router, dns } = settings.ip;
+    const answer = await ask("address-set", manual ? { manual, ip, mask, router, dns } : { manual });
+    if (answer.left) return;
+    const message = settings.message;
+    if (answer.ok) {
+      await reloadInfo();
+      const now = settings.info.network;
+      if (now) Object.assign(settings, { manual: now.manual, ip: { ...now } });
+    }
+    settings.message = message;
+    draw();
+  }
+
+  /** The address of this station: from the router (DHCP), or entered here. */
+  function ipScreen(s, back, message) {
+    const saved = s.info.network || {};
+    const toggle = switchKey(s, "Address from the router (DHCP)", !s.manual, () => {
+      if (s.manual && saved.manual) return void setIp(false);
+      Object.assign(s, { manual: !s.manual, message: "" });
+      draw();
+    });
+    const names = [["ip", "Address"], ["mask", "Network mask"], ["router", "Router"], ["dns", "Name server (DNS)"]];
+    if (!s.manual) {
+      return [head("Address", back("wifi")), message, el("div", "list", toggle,
+        el("div", "ips", names.map(([name, label]) => el("div", "", el("div", "k", label), el("div", "v", saved[name] || "–")))),
+        el("p", "text", "Tip: most routers can give this station the same address every time. Then nothing has to be set here."))];
+    }
+    const press = (c) => () => { if (s.ip[s.field].length < 15) s.ip[s.field] += c; draw(); };
+    const fields = names.map(([name, label]) => {
+      const box = el("div", s.field === name ? "entry" : "entry idle", s.ip[name] || " ");
+      box.addEventListener("click", () => { s.field = name; draw(); });
+      return el("div", "", el("div", "k", label), box);
+    });
+    const pad = el("div", "pad", ["123", "456", "789"].map((l) => [...l].map((d) => key(d, press(d)))), key(".", press(".")), key("0", press("0")),
+      key("DELETE", () => { s.ip[s.field] = s.ip[s.field].slice(0, -1); draw(); }, "word"));
+    return [head("Address", back("wifi")), toggle,
+      el("div", "pinrow ip", el("div", "", el("div", "ips", fields), message, el("div", "keys", key("SAVE", () => { if (!s.waiting) setIp(true); }, "word main"))), pad)];
+  }
+
   function addressScreen(s, back, message) {
     const field = (name, label) => {
       const box = el("div", s.field === name ? "entry" : "entry idle", s[name] || " ");
@@ -1449,13 +1489,18 @@
     if (s.view === "security") return securityScreen(s, back, message);
     if (s.view === "usb") return usbScreen(s, back, message);
     if (s.view === "address") return addressScreen(s, back, message);
+    if (s.view === "ip") return ipScreen(s, back, message);
     if (s.view === "bind") return bindScreen(s);
     if (s.view === "bound") {
       return [head("OpenClaw", back("mesh")), el("p", "question", `Bound to ${s.info.binding.bound.name} since ${moment(s.info.binding.bound.since)}.`), message,
         el("div", "choices", key("BIND AGAIN", () => { if (!s.waiting) startBind(); }, "word"), key("UNBIND", () => { if (!s.waiting) stopBind("unbind"); }, "word"))];
     }
     if (s.view === "wifi") {
-      return [head("WiFi", back(home("menu"))), message, el("div", "list", (s.wifi || []).map((n) => {
+      const { network } = s.info;
+      return [head("Network", back(home("menu"))), message, el("div", "list", network ? wideKey(s, "Address", `${network.ip || "–"}, ${network.manual ? "manual" : "automatic"}`, () => {
+        Object.assign(s, { view: "ip", manual: network.manual, ip: { ...network }, field: "ip", message: "" });
+        draw();
+      }) : null, network && s.wifi ? el("div", "k", "WiFi") : null, (s.wifi || []).map((n) => {
         const button = key(n.ssid, () => {
           if (s.waiting || n.active) return;
           if (n.known) return void rejoinWifi(n.ssid);
@@ -1495,7 +1540,7 @@
         choice("Setup assistant", "step by step", () => { Object.assign(s, { view: "guide", guide: "welcome", message: "" }); draw(); }),
         choice("Mesh setup", "OpenClaw, node address", () => { Object.assign(s, { view: "mesh", message: "" }); draw(); }),
         choice("What to show", "numbers, messages, map", () => { Object.assign(s, { view: "show", message: "" }); draw(); }),
-        choice("WiFi", info.wifi || "not connected", openWifi),
+        choice("Network", info.wifi || (info.network ? "cable" : "not connected"), openWifi),
         choice("System update", store.updates && store.updates.system > 0 ? `${store.updates.system} waiting` : info.autoUpdates.system ? "every week" : "when you tap", () => { Object.assign(s, { view: "system", message: "" }); draw(); }),
         choice("Station update", store.updates && store.updates.station && store.updates.station !== info.panel ? `new: ${number(store.updates.station)}` : `now ${number(info.panel)}`, openVersion),
         choice("Security check", "look for weak settings", openSecurity),
