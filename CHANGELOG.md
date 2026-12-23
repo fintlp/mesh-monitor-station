@@ -3,6 +3,8 @@
 ## Unreleased
 
 - New pages for nodes that the station reads directly over the network or USB: RADIO, TRAFFIC, STATIONS and NODE. They show what the small display of a node shows, with trends for packets, channel load and battery. Nothing goes on air for this.
+- Messages on the display: the newest message of the channels you choose is at the bottom of the overview, and a tap shows the last 20. Off at first, with a switch per channel under Mesh setup. Direct messages are never shown, and nothing is stored on the card. Only for nodes that the station reads directly. This also needs `install.sh` once more. (#17)
+- The name is written Mesh Monitor Station everywhere on the display.
 - A calm start: a dark screen and one line of text instead of the messages of the system, the right way up also on a turned display. This needs `install.sh` once more, see the README.
 - With only one mesh, the overview uses the whole display: it adds the noise of the last 24 hours and the latest stations.
 

@@ -45,6 +45,9 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .pages .space { flex: 1; }
 .upright .pages .space { flex-basis: 100%; }
 .upright .pages button { flex: 1; padding: 0 8px; }
+.ticker { flex: none; width: 100%; background: none; border-width: 1px 0 0; color: var(--ink); font-family: inherit; text-align: left; min-height: 44px; }
+.ticker b { color: var(--muted); font: 400 16px var(--mono); }
+.message-line { overflow-wrap: anywhere; }
 .station span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; }
 .station small { flex: none; font: 400 15px var(--mono); }
 .row .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

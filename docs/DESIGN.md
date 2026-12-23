@@ -52,7 +52,7 @@ Colour never stands alone. A word is always next to it, because not everybody se
 
 ## Privacy and safety
 
-- Everybody in the room can read the display. Messages, positions, passwords and keys are never shown without the PIN.
+- Everybody in the room can read the display. Positions, passwords and keys are never shown without the PIN. Messages are shown only from channels that somebody has switched on with the PIN, and direct messages never.
 - Text from the mesh comes from strangers. It is shown as plain text and cut to a safe length.
 - After two minutes without a touch, the display goes back to the overview and the settings are locked.
 

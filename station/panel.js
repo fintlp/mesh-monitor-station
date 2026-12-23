@@ -275,7 +275,22 @@
       const more = open.length > 1 ? ` (+${open.length - 1} more)` : "";
       return el("div", "note", el("b", "warn", "WARNING "), `${open[0].label}: ${open[0].text || open[0].kind}${more}`);
     }
+    const [latest] = store.messages || [];
+    if (latest) {
+      const line = el("button", "note ticker", el("b", "", `${timeOfMessage(latest)} `), `${latest.channelName}, ${latest.name}: ${latest.text}`);
+      line.addEventListener("click", () => { current = "messages"; draw(); });
+      return line;
+    }
     return list.some((n) => n.warnings && n.warnings.enabled) ? el("div", "note", "No open warnings") : null;
+  }
+
+  const timeOfMessage = (m) => (store.clock && store.clock.synced ? new Date(m.at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...inZone() }) : "--:--");
+
+  /** The last messages of the channels that are switched on. They come from strangers. */
+  function messagesScreen() {
+    const back = key("BACK", () => { current = "overview"; draw(); }, "small");
+    return [head("Messages", back), el("div", "list gap", store.messages.map((m) => el("div", "item message-line", m.text,
+      el("span", "when", `${timeOfMessage(m)} ${MESHES[m.mesh]} ${m.channelName}, ${m.name}`))))];
   }
 
   function detail(network) {
@@ -480,15 +495,15 @@
     draw();
   }
 
-  async function runJob(action, extra) {
-    settings.view = "menu";
+  async function runJob(action, extra, view) {
+    settings.view = view;
     const answer = await ask(action, extra);
     if (answer.ok && action !== "restart") await reloadInfo();
     draw();
   }
 
-  const confirmFirst = (question, action, extra = {}) => () => {
-    Object.assign(settings, { view: "confirm", question, action, extra, message: "" });
+  const confirmFirst = (question, action, extra = {}, after = "menu") => () => {
+    Object.assign(settings, { view: "confirm", question, action, extra, after, message: "" });
     draw();
   };
 
@@ -581,8 +596,27 @@
     };
     const pair = key("OpenClaw", () => { if (!s.waiting) { if (bound) { Object.assign(s, { view: "bound", message: "" }); draw(); } else startBind(); } }, "wide");
     pair.append(el("small", "", bound ? `bound to ${bound.name}` : "not bound, tap to bind"));
-    return [head("Mesh setup", back("menu")), message, el("div", "list", pair, Object.keys(MESHES).map(line),
+    const direct = Object.keys(info.ticker);
+    const shown = direct.flatMap((mesh) => info.ticker[mesh] || []).filter((c) => c.on).length;
+    const texts = direct.length === 0 ? null : wideKey(s, "Messages on the display", shown === 0 ? "off" : `${shown} channel${shown === 1 ? "" : "s"}`,
+      () => { Object.assign(s, { view: "ticker", message: "" }); reloadInfo(); });
+    return [head("Mesh setup", back("menu")), message, el("div", "list", pair, Object.keys(MESHES).map(line), texts,
       el("p", "text", "One node per mesh. Read a mesh through OpenClaw when one of its plugins uses the node. Use the network or a USB cable when nothing else does."))];
+  }
+
+  /** One switch per channel, all off at first, because everybody in the room can read the display. */
+  function tickerScreen(s, back, message) {
+    const set = (mesh, channel) => {
+      const change = { mesh, channel: channel.id, on: !channel.on };
+      const first = mesh === "meshcore" && !s.info.ticker.meshcore.some((c) => c.on);
+      if (first) confirmFirst("A MeshCore node hands out each message only once. The station then takes them all, and an app that you connect later no longer gets them, direct messages too. Switch it on?", "ticker-set", change, "ticker")();
+      else runJob("ticker-set", change, "ticker");
+    };
+    return [head("Messages on the display", back("mesh")), message, el("div", "list", Object.entries(s.info.ticker).map(([mesh, channels]) => [
+      el("div", "k", MESHES[mesh]),
+      channels && channels.length > 0 ? channels.map((c) => switchKey(s, c.public ? c.name : `${c.name} (own key)`, c.on, () => set(mesh, c)))
+        : el("p", "text", "The node has not told its channels yet. If this stays so, run install.sh once more."),
+    ]), el("p", "text", "Everybody in the room can read the display. The newest message is at the bottom of the overview, and a tap shows the last 20. Direct messages are never shown. Nothing is stored on the card."))];
   }
 
   function sourceScreen(s, back, message) {
@@ -1041,6 +1075,9 @@
       "The usual port is 4403 for Meshtastic and 5000 for MeshCore.",
       "USB: plug the node in here, then choose USB cable. MeshCore needs the USB build of its firmware for this.",
       "A node serves one connection at a time. Close the app on your phone, or both push each other off."]],
+    ["Messages on the display", [
+      "Settings, Mesh setup, Messages on the display. One switch per channel. This works for nodes that the station reads over the network or USB.",
+      "Messages are gone after a restart. Direct messages are never shown, and the station never answers."]],
     ["No history or warnings", [
       "Over the network or USB: the history starts with the first full hour. Warnings need OpenClaw.",
       "Through OpenClaw: ask your agent to turn on the station history and to set up radio warnings."]],
@@ -1138,6 +1175,7 @@
     if (s.view === "text") return [head(s.title, back("info")), el("div", "list", el("pre", "licence", s.text))];
     if (s.view === "guide") return guideScreen(s, message);
     if (s.view === "mesh") return meshScreen(s, back, message);
+    if (s.view === "ticker") return tickerScreen(s, back, message);
     if (s.view === "source") return sourceScreen(s, back, message);
     if (s.view === "flash") return flashScreen(s, back, message);
     if (s.view === "flash-node") return flashNodeScreen(s, back, message);
@@ -1177,7 +1215,7 @@
         })];
     }
     if (s.view === "confirm") {
-      return [head("Settings", null), el("p", "question", s.question), el("div", "choices", key("CANCEL", () => { s.view = "menu"; draw(); }, "word"), key("YES", () => runJob(s.action, s.extra), "word main"))];
+      return [head("Settings", null), el("p", "question", s.question), el("div", "choices", key("CANCEL", () => { s.view = s.after; draw(); }, "word"), key("YES", () => runJob(s.action, s.extra, s.after), "word main"))];
     }
     const info = s.info || {};
     const job = info.job;
@@ -1223,6 +1261,7 @@
 
   function screens() {
     const list = [{ id: "overview", label: "OVERVIEW", render: overview }];
+    if ((store.messages || []).length > 0) list.push({ id: "messages", label: "", hidden: true, render: messagesScreen });
     for (const network of networks()) {
       list.push({ id: network.id, label: network.label.toUpperCase(), render: () => detail(network) });
     }
@@ -1247,8 +1286,8 @@
     $("main").replaceChildren(...screen.render().filter(Boolean));
     const again = document.querySelector(".list");
     if (again) again.scrollTop = at;
-    $("tabs").replaceChildren(...list.map((s) => {
-      const button = el("button", [s.id === current ? "on" : "", s.alert ? "alert" : "", s.icon ? "icon" : ""].join(" ").trim(), s.icon ? s.icon() : s.label);
+    $("tabs").replaceChildren(...list.filter((s) => !s.hidden).map((s) => {
+      const button = el("button", [s.id === current || (current === "messages" && s.id === "overview") ? "on" : "", s.alert ? "alert" : "", s.icon ? "icon" : ""].join(" ").trim(), s.icon ? s.icon() : s.label);
       button.setAttribute("aria-label", s.label);
       button.addEventListener("click", () => {
         if (current === "settings" && s.id !== "settings") leaveSettings();

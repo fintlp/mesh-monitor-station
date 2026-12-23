@@ -13,7 +13,7 @@ def ask(admin, action, pin="123456", **more):
 
 def test_every_action_needs_the_pin(admin):
     actions = ["info", "wifi-list", "wifi-set", "system-update", "station-update", "station-rollback", "station-check", "restart",
-               "bind-start", "bind-stop", "unbind", "source-set"]
+               "bind-start", "bind-stop", "unbind", "source-set", "ticker-set"]
     for action in actions:
         (admin.STATE / "tries.json").unlink(missing_ok=True)
         with pytest.raises(admin.Problem, match="Wrong PIN"):

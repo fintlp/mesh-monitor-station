@@ -25,11 +25,14 @@ You choose per network, on the display under **Mesh setup**.
 | You need | pairing with a code (below) | IP address and port of the node (Meshtastic 4403, MeshCore 5000) | the node plugged into the Raspberry Pi. MeshCore only with the USB build of its firmware |
 | Warnings | yes, if [radio warnings](docs/OPENCLAW.md#history-and-warnings) are on | no | no |
 | Node pages | no | yes | yes |
+| Messages on the display | no | yes, off at first | yes, off at first |
 | History | yes, if the station history of the plugin is on | yes, starts with the first full hour | yes, starts with the first full hour |
 
 **A node serves one connection at a time.** The station only monitors over the network, it never changes a node there. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports, and it tries again only slowly when it loses a node.
 
 One node per network is supported.
+
+**Messages on the display** shows the newest message of the channels you choose at the bottom of the overview. There is a switch per channel under **Mesh setup**, and all are off at first, because everybody in the room can read the display. Direct messages are never shown. A MeshCore node hands out each message only once: if you switch a channel on, the station takes all messages from the node, and an app that you connect later does not get them.
 
 ## What you need
 
@@ -62,7 +65,7 @@ Optional, for spare and test nodes: with `sudo bash install.sh --flash` the stat
 - **Station update** shows the installed and the latest version and what is new. It gets the published release of this repository, checks its signature and files, and goes back by itself if the new version does not start. **Earlier version** undoes it.
 - **System update** installs all waiting updates of the operating system. Debian's security updates install themselves every day.
 - **Every week**, in the night to Sunday, the station looks for both kinds of updates. Each kind has a switch **Install automatically**. When it is on, the station installs what it finds, with a restart if the system needs one. When it is off, a note at the top of the display tells you. At first it is on for system updates and off for station updates.
-- Debian's security updates install themselves every day. On a node, nothing is ever installed by itself.
+- On a node, nothing is ever installed by itself.
 
 ## Security
 

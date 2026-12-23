@@ -138,18 +138,30 @@ def serial_port(talk):
     return os.ttyname(theirs)
 
 
-def read_once(direct, reader, talk, over):
+def ticker_for(direct, folder, mesh, *chosen):
+    choice = folder / "choice.json"
+    choice.write_text(json.dumps({mesh: chosen}))
+    return direct.Ticker(mesh, folder, choice)
+
+
+def read_once(direct, reader, talk, over, ticker, enough=lambda: True):
     """Runs the real library against a pretend node and returns the first reading."""
     heard, found = direct.Heard(), []
+    limit = time.time() + 8
     where = (serial_port(talk), None) if over == "usb" else ("127.0.0.1", serve(talk))
-    reader(*where, heard, found.append, lambda: bool(found))
+    reader(*where, heard, found.append, lambda: bool(found) and (enough() or time.time() > limit), ticker)
     return heard, found[0]
 
 
+@pytest.mark.parametrize("shown", [True, False])
 @pytest.mark.parametrize("over", ["network", "usb"])
-def test_meshcore_library_against_a_pretend_node(direct, over):
+def test_meshcore_library_against_a_pretend_node(direct, over, shown, tmp_path):
     pytest.importorskip("meshcore")
     commands = []
+    sent = struct.pack("<I", int(time.time()) - 50)
+    queue = [bytes([16, 20, 0, 0]) + b"D" * 6 + bytes([255, 0]) + sent + b"a secret for you",  # a direct message
+             bytes([17, 20, 0, 0, 0, 0, 0]) + sent + b"Hill: Good\x07 morning", bytes([17, 20, 0, 0, 1, 0, 0]) + sent + b"Hill: family only"]
+    channels = [(b"Public", bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")), (b"Family", b"S" * 16), (b"", bytes(16))]
 
     def talk(peer):
         stream = peer.makefile("rb")
@@ -163,19 +175,25 @@ def test_meshcore_library_against_a_pretend_node(direct, over):
             if body[0] == 0x01:  # app start: self info
                 send(bytes([5, 1, 22, 22]) + b"K" * 32 + struct.pack("<ii", 0, 0) + bytes(4) + struct.pack("<II", 869618, 62500) + bytes([8, 8]) + b"Node")
             elif body[0] == 0x16:
-                send(bytes([13, 3, 50, 8]) + bytes(4) + b"1 Dec 2026".ljust(12, b"\0") + b"Example board".ljust(40, b"\0") + b"v1.19.0".ljust(20, b"\0"))
+                send(bytes([13, 3, 50, 3]) + bytes(4) + b"1 Dec 2026".ljust(12, b"\0") + b"Example board".ljust(40, b"\0") + b"v1.19.0".ljust(20, b"\0"))
             elif body[0] == 0x38:
                 send({0: struct.pack("<BBHIHB", 24, 0, 4120, 90000, 0, 2), 1: struct.pack("<BBhbbII", 24, 1, -112, -80, 20, 100, 900),
                       2: struct.pack("<BB7I", 24, 2, 500, 40, 30, 10, 450, 50, 7)}[body[1]])
             elif body[0] == 0x14:
                 send(struct.pack("<BH", 12, 4120))
+            elif body[0] == 0x1F:
+                name, secret = channels[body[1]]
+                send(bytes([18, body[1]]) + name.ljust(32, b"\0") + secret)
+            elif body[0] == 0x0A:
+                send(queue.pop(0) if queue else b"\x0a")
             elif body[0] == 0x04:
                 now = int(time.time())
                 send(struct.pack("<BI", 2, 1))
                 send(b"\x03" + b"C" * 32 + bytes([2, 0, 0]) + bytes(64) + b"Hill".ljust(32, b"\0") + struct.pack("<IiiI", now - 60, 0, 0, now))
                 send(struct.pack("<BI", 4, now))
 
-    heard, values = read_once(direct, direct.read_meshcore, talk, over)
+    ticker = ticker_for(direct, tmp_path, "meshcore", *["0:Public:public"] * shown)
+    heard, values = read_once(direct, direct.read_meshcore, talk, over, ticker, lambda: ticker.messages or not shown)
     assert values == {
         "noiseDbm": -112, "channelPercent": None, "ownPercent": None, "battery": {"volts": 4.12}, "packets1h": None,
         "packets": {"received": 500, "sent": 40, "damaged": 7, "flood": 450, "direct": 50},
@@ -184,13 +202,18 @@ def test_meshcore_library_against_a_pretend_node(direct, over):
     assert heard.count(HOUR) == 1
     (station,) = heard.latest()
     assert (station["name"], station["hops"]) == ("Hill", 0)
-    assert set(commands) <= {0x01, 0x16, 0x38, 0x14, 0x04}  # only questions, nothing that sends or changes
+    told = json.loads((tmp_path / "ticker-meshcore.json").read_text())
+    assert told["channels"] == [{"id": "0:Public:public", "name": "Public", "public": True}, {"id": "1:Family:private", "name": "Family", "public": False}]
+    assert [(m["name"], m["text"]) for m in told["messages"]] == [("Hill", "Good morning")] * shown
+    questions = {0x01, 0x16, 0x38, 0x14, 0x04, 0x1F}  # nothing that sends or changes
+    assert set(commands) == questions | ({0x0A} if shown else set())  # taking the messages only when a channel is on
+    assert len(queue) == (0 if shown else 3)
 
 
 @pytest.mark.parametrize("over", ["network", "usb"])
-def test_meshtastic_library_against_a_pretend_node(direct, over):
+def test_meshtastic_library_against_a_pretend_node(direct, over, tmp_path):
     pytest.importorskip("meshtastic")
-    from meshtastic.protobuf import config_pb2, mesh_pb2, telemetry_pb2
+    from meshtastic.protobuf import channel_pb2, config_pb2, mesh_pb2, telemetry_pb2
 
     received = []
 
@@ -217,9 +240,19 @@ def test_meshtastic_library_against_a_pretend_node(direct, over):
                 send(config=config_pb2.Config(lora=lora))
                 send(node_info=mesh_pb2.NodeInfo(num=2, user=mesh_pb2.User(id="!00000002", long_name="Bad\n\x1bname"), last_heard=now - 30, snr=6.5, hops_away=2))
                 send(node_info=mesh_pb2.NodeInfo(num=3, user=mesh_pb2.User(id="!00000003"), last_heard=now - 30, via_mqtt=True))
+                for index, role, name, psk in ((0, "PRIMARY", "", b"\1"), (1, "SECONDARY", "Family", b"S" * 32), (2, "DISABLED", "", b"")):
+                    send(channel=channel_pb2.Channel(index=index, role=role, settings=channel_pb2.ChannelSettings(name=name, psk=psk)))
                 send(config_complete_id=message.want_config_id)
+                time.sleep(0.5)  # the reader starts to listen after the settings
+                for to, channel, text, emoji in ((1, 0, "a secret for you", 0), (0xFFFFFFFF, 1, "family only", 0), (0xFFFFFFFF, 0, "\U0001f44d", 1), (0xFFFFFFFF, 0, "Good\nmorning", 0)):
+                    data = mesh_pb2.Data(portnum="TEXT_MESSAGE_APP", payload=text.encode(), emoji=emoji)
+                    send(packet=mesh_pb2.MeshPacket(**{"from": 2}, to=to, channel=channel, id=9, rx_time=now, decoded=data))
 
-    heard, values = read_once(direct, direct.read_meshtastic, talk, over)
+    ticker = ticker_for(direct, tmp_path, "meshtastic", "0:LongFast:public")
+    heard, values = read_once(direct, direct.read_meshtastic, talk, over, ticker, lambda: ticker.messages)
+    told = json.loads((tmp_path / "ticker-meshtastic.json").read_text())
+    assert told["channels"] == [{"id": "0:LongFast:public", "name": "LongFast", "public": True}, {"id": "1:Family:private", "name": "Family", "public": False}]
+    assert [(m["name"], m["text"]) for m in told["messages"]] == [("Bad name", "Good morning")]
     assert values == {
         "noiseDbm": None, "channelPercent": 11.2, "ownPercent": 0.5, "battery": {"usb": True}, "packets": None, "packets1h": None,
         "node": {"name": "My node", "model": "HELTEC V4", "role": "Router", "firmware": "2.7.26", "uptimeS": 7200, "region": "EU 868", "preset": "Long fast", "hopLimit": 3}}
@@ -233,5 +266,5 @@ def test_a_silent_usb_node_is_named_and_released(direct):
     pytest.importorskip("meshcore")
     device = serial_port(lambda peer: None)
     with pytest.raises(ConnectionError, match="does not answer"):
-        direct.read_meshcore(device, None, direct.Heard(), pytest.fail, lambda: False)
+        direct.read_meshcore(device, None, direct.Heard(), pytest.fail, lambda: False, None)
     assert not [f for f in os.listdir("/proc/self/fd") if os.path.exists(f"/proc/self/fd/{f}") and os.readlink(f"/proc/self/fd/{f}") == device][1:]

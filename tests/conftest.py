@@ -17,7 +17,7 @@ def load(path, name):
 def admin(tmp_path, monkeypatch):
     """admin.py with its folders in a temporary place, a PIN of 123456 and no system commands."""
     module = load("station/admin.py", "station_admin")
-    for name in ("ETC", "OPT", "STATE", "NM_DIR"):
+    for name in ("ETC", "OPT", "STATE", "NM_DIR", "TICKER"):
         folder = tmp_path / name.lower()
         folder.mkdir()
         monkeypatch.setattr(module, name, folder)
