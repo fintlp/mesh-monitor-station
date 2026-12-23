@@ -8,7 +8,8 @@ The station stands on a shelf. You look at it from two metres away and want to k
 
 1. **One glance.** The light at the top answers "is everything fine?" without reading.
 2. **One look.** The overview shows the few numbers that matter, large.
-3. **One tap.** A card on the overview opens its mesh. Details, history and settings are one tap away, never in the way.
+3. **From across the room.** The page MESSAGES has one large text, and what is new keeps its mark until somebody taps.
+4. **One tap.** A card on the overview opens its mesh. Details, history and settings are one tap away, never in the way.
 
 ## Colour
 
@@ -52,7 +53,7 @@ Colour never stands alone. A word is always next to it, because not everybody se
 
 ## Privacy and safety
 
-- Everybody in the room can read the display. Positions, passwords and keys are never shown without the PIN. Messages are shown only from channels that somebody has switched on with the PIN, and direct messages never.
+- Everybody in the room can read the display. Passwords and keys are never shown without the PIN. Distance and direction of stations are shown only after somebody has switched on the map with the PIN, and coordinates never. Messages are shown only from channels that somebody has switched on with the PIN, and direct messages never.
 - Text from the mesh comes from strangers. It is shown as plain text and cut to a safe length. Every language and emoji stays readable, but control signs, signs that turn the direction and piles of accents are removed (`station/plain.py`). In the panel, put such text through `said()`, so that Arabic or Hebrew does not mix up the words around it.
 - After two minutes without a touch, the display goes back to the overview and the settings are locked.
 

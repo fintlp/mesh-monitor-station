@@ -71,6 +71,7 @@ SOURCE = ("fintlp/mesh-monitor-station", "station")
 # The maintainer's public key. Every update must be signed with it, see scripts/sign-release.sh.
 SIGNERS = Path(__file__).resolve().with_name("release-signers")
 MESHES = {"meshtastic": 4403, "meshcore": 5000}
+OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message")  # what a card on the overview can show
 MAX_TRIES = 5
 LOCKED_S = 5 * 60
 TAG = re.compile(r"v(20\d\d)\.(\d{1,2})\.(\d{1,4})")
@@ -382,6 +383,11 @@ def bind_listen():
 def unbind():
     for name in ("authorized_keys", "binding.json"):
         (ETC / name).unlink(missing_ok=True)
+    for mesh, source in sources().items():
+        (TICKER / f"gateway-{mesh}.json").unlink(missing_ok=True)
+        if source["mode"] == "gateway":
+            ticker_forget(mesh)
+    (TICKER / "map-gateway.json").unlink(missing_ok=True)
     DATA.unlink(missing_ok=True)  # so that a mesh can be read directly from now on
     return {"message": "The gateway can no longer send data"}
 
@@ -449,10 +455,11 @@ def ticker_choice():
 
 
 def ticker_channels(mesh):
-    """What the node told direct.py. None: nothing yet."""
+    """What the node told direct.py, or what the owner allowed on the gateway. None: nothing yet. OpenClaw does not say which channels are public."""
+    file = "gateway" if sources()[mesh]["mode"] == "gateway" else "ticker"
     try:
-        told = json.loads((TICKER / f"ticker-{mesh}.json").read_text())["channels"]
-        return [{"id": str(c["id"]), "name": str(c["name"]), "public": c["public"] is True} for c in told]
+        told = json.loads((TICKER / f"{file}-{mesh}.json").read_text())["channels"]
+        return [{"id": str(c["id"]), "name": str(c["name"]), "public": c.get("public") is not False} for c in told]
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -460,7 +467,7 @@ def ticker_channels(mesh):
 def ticker_info():
     chosen = ticker_choice()
     return {mesh: None if (found := ticker_channels(mesh)) is None else [{**c, "on": c["id"] in chosen[mesh]} for c in found]
-            for mesh, source in sources().items() if source["mode"] in ("direct", "usb")}
+            for mesh, source in sources().items() if source["mode"] != "off"}
 
 
 def ticker_set(mesh, channel, on):
@@ -473,6 +480,37 @@ def ticker_set(mesh, channel, on):
     chosen[mesh] = sorted({c for c in chosen[mesh] if c in known and c != channel} | ({channel} if on else set()))
     save(ETC / "ticker.json", json.dumps(chosen), 0o644)
     return {"message": ""}
+
+
+def show():
+    """What the display shows. server.py knows the same standard."""
+    try:
+        return json.loads((ETC / "show.json").read_text())
+    except (OSError, ValueError):
+        return {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False}
+
+
+def show_set(first=None, part=None, on=None, channel=None, around=None):
+    """One change: the page that comes back by itself, one part of the overview, the channel of the page MESSAGES (empty for all), or the map."""
+    now = show()
+    if first is not None:
+        if first not in ("numbers", "messages"):
+            raise Problem("Bad request")
+        now["first"] = first
+    if part is not None:
+        if part not in OVERVIEW or not isinstance(on, bool):
+            raise Problem("Bad request")
+        now["overview"] = [p for p in OVERVIEW if (on if p == part else p in now["overview"])]
+    if channel is not None:
+        if channel != "" and channel not in [c for ids in ticker_choice().values() for c in ids]:
+            raise Problem("This channel is not switched on")
+        now["channel"] = channel
+    if around is not None:
+        if not isinstance(around, bool):
+            raise Problem("Bad request")
+        now["map"] = around
+    save(ETC / "show.json", json.dumps(now), 0o644)
+    return {"message": "", "show": now}
 
 
 def ticker_forget(mesh):
@@ -1087,6 +1125,7 @@ def info():
         "binding": bind_state(),
         "sources": sources(),
         "ticker": ticker_info(),
+        "show": show(),
         "flash": flash_info(),
         "autoUpdates": auto_updates(),
         "timeServer": time_server(),
@@ -1268,6 +1307,8 @@ def request(raw):
             return source_set(ask.get("mesh"), ask.get("mode"), ask.get("host", ""), ask.get("port"), ask.get("device"))
     if action == "ticker-set":
         return ticker_set(ask.get("mesh"), ask.get("channel"), ask.get("on"))
+    if action == "show-set":
+        return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"), ask.get("map"))
     if action == "setup-done":
         return setup_done()
     raise Problem("Unknown action")

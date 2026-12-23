@@ -54,24 +54,25 @@ def test_the_server_hides_a_channel_at_once(direct, tmp_path, monkeypatch):
     server = load("station/server.py", "station_server")
     monkeypatch.setattr(server, "ETC", tmp_path)
     monkeypatch.setattr(server, "TICKER", tmp_path)
-    assert server.messages() == []
+    assert server.heard()[1] == []
     seen = ticker(direct, tmp_path, PUBLIC, FAMILY)
     seen.add(0, "!1", "Hill", "hello", time.time() - 5)
     seen.add(1, "!1", "Hill", "family", time.time() - 1)
-    assert [m["text"] for m in server.messages()] == ["family", "hello"]
-    assert set(server.messages()[0]) == {"mesh", "channelName", "name", "text", "at"}
+    assert [m["text"] for m in server.heard()[1]] == ["family", "hello"]
+    assert set(server.heard()[1][0]) == {"id", "mesh", "channel", "channelName", "name", "text", "at"}
     (tmp_path / "ticker.json").write_text(json.dumps({"meshtastic": [PUBLIC], "meshcore": [PUBLIC]}))
-    assert [m["text"] for m in server.messages()] == ["hello"]
+    assert [m["text"] for m in server.heard()[1]] == ["hello"]
     for broken in ("[]", "{", '{"meshtastic": 3}'):
         (tmp_path / "ticker.json").write_text(broken)
-        assert server.messages() == []
+        assert server.heard()[1] == []
 
 
 def test_switches_in_the_settings(admin):
     def info():
         return admin.ticker_info()
 
-    assert info() == {}  # both through OpenClaw
+    assert info() == {"meshtastic": None, "meshcore": None}  # both through OpenClaw, which has sent no channel
+    admin.source_set("meshcore", "off")
     admin.source_set("meshtastic", "direct", "192.0.2.31", 4403)
     assert info() == {"meshtastic": None}
     with pytest.raises(admin.Problem, match="does not have"):

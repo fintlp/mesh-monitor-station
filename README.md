@@ -12,8 +12,18 @@ The overview, as the display shows it:
 | --- | --- |
 | ![The page LIVE: numbers on the left, messages on the right](docs/images/live.png) | ![The page TRAFFIC with trends](docs/images/traffic.png) |
 
+| A notice board for the family | You choose what it shows |
+| --- | --- |
+| ![The page MESSAGES with one large message](docs/images/messages.png) | ![The settings page What to show](docs/images/show.png) |
+
+| The stations around you | One tap on a station |
+| --- | --- |
+| ![The page MAP with distance rings](docs/images/map.png) | ![A station on the map with its distance and direction](docs/images/map-station.png) |
+
 - **Overview:** stations heard, noise floor, channel load and airtime of both networks.
 - **Live page:** a tap on a mesh shows its numbers and, if you want, the messages of the channels you choose.
+- **Messages page:** the newest message of a channel, large enough to read from across the room.
+- **Map:** if you want, the stations around your radio with distance and direction. No street map, no coordinates, nothing from the internet.
 - **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic, latest stations, and the node itself. For nodes that the station reads directly.
 - **History:** the last 24 hours and 30 days, per network.
 - **Warnings:** open and past radio warnings, when the numbers come through OpenClaw. LOW POWER and TOO HOT for the Raspberry Pi itself.
@@ -35,7 +45,7 @@ You choose per network, on the display under **Mesh setup**.
 | You need | pairing with a code (below) | IP address and port of the node (Meshtastic 4403, MeshCore 5000) | the node plugged into the Raspberry Pi. MeshCore only with the USB build of its firmware |
 | Warnings | yes, if [radio warnings](docs/OPENCLAW.md#history-and-warnings) are on | no | no |
 | Node pages | no | yes | yes |
-| Messages on the display | no | yes, off at first | yes, off at first |
+| Messages on the display | yes, off at first, [allow a channel](docs/OPENCLAW.md#messages-of-a-channel) | yes, off at first | yes, off at first |
 | History | yes, if the station history of the plugin is on | yes, starts with the first full hour | yes, starts with the first full hour |
 
 **A node serves one connection at a time.** The station only monitors over the network, it never changes a node there. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports, and it tries again only slowly when it loses a node.
@@ -44,7 +54,15 @@ One node per network is supported.
 
 Meshtastic devices with the colour screen, for example a T-Deck, refuse the network connection. USB works, but the screen and the station share the messages, so some are missing on the screen.
 
-**Messages on the display** shows the newest message of the channels you choose at the bottom of the overview, and all of them on the page LIVE of the mesh, next to the numbers. There is a switch per channel under **Mesh setup**, and all are off at first, because everybody in the room can read the display. Direct messages are never shown. A MeshCore node hands out each message only once: if you switch a channel on, the station takes all messages from the node, and an app that you connect later does not get them.
+**Messages on the display** shows the newest message of the channels you choose at the bottom of the overview, and all of them on the page LIVE of the mesh, next to the numbers. The page MESSAGES shows the newest one large. There is a switch per channel under **What to show**, **Channels**, and all are off at first, because everybody in the room can read the display. Direct messages are never shown. When the station reads the node itself: a MeshCore node hands out each message only once: if you switch a channel on, the station takes all messages from the node, and an app that you connect later does not get them.
+
+### A notice board at home
+
+1. Make a channel with its own key on your nodes, for example "Family", also on the node that the station or OpenClaw uses.
+2. Let the station see it: through OpenClaw, [allow the channel](docs/OPENCLAW.md#messages-of-a-channel) first.
+3. On the display: **What to show**, **Channels**, switch it on. Then choose it as the channel of the page MESSAGES, and MESSAGES as the first page.
+
+What somebody sends on that channel then appears large, and stays marked as new until somebody taps READ. Only people with the key can write there. The station cannot answer, and it does not tell the sender that the message was read.
 
 ## How it works
 

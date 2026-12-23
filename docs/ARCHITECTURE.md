@@ -9,8 +9,8 @@ The station only shows. It receives a few numbers or listens to a node, and noth
 | | From, to | How | What |
 | --- | --- | --- | --- |
 | 1 | node A to OpenClaw | the plugin's own connection | everything the plugin needs. The station never connects to this node |
-| 2 | OpenClaw to `mesh-station.py` | the read-only method `<plugin>.dashboard.snapshot`, every minute | the state of the mesh. `mesh-station.py` picks a fixed list of fields and drops the rest |
-| 3 | `mesh-station.py` to `server.py receive` | SSH with a key made for this. sshd allows it one command | one JSON file, at most 256 KB. The station has no way back |
+| 2 | OpenClaw to `mesh-station.py` | the read-only method `<plugin>.dashboard.snapshot`, every minute | the state of the mesh. `mesh-station.py` picks a fixed list of fields and drops the rest. Messages of allowed channels come from the group log of the plugin, and the map from its list of stations, both files on the same computer |
+| 3 | `mesh-station.py` to `server.py receive` | SSH with a key made for this. sshd allows it one command | one JSON file with the numbers, one with messages if the owner allowed a channel, and one with the map if the owner switched it on, each at most 256 KB. The station has no way back |
 | 4 | node B to `direct.py` | network (Meshtastic 4403, MeshCore 5000) or USB | numbers every minute, names of the latest stations, and messages of the channels that are switched on. It changes no setting and sends nothing on air |
 | 5 | `server.py serve` to Chromium | HTTP on this computer only (127.0.0.1:8137), every 10 seconds | text that `plain.py` has cleaned |
 | 6 | the settings page to `admin.py` | one sudo rule with one fixed command | a request with the PIN. `admin.py` checks the PIN itself, so the page and the server cannot do anything without it |
@@ -28,6 +28,7 @@ Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serv
 | `station/direct.py` | Raspberry Pi | reads a node without OpenClaw |
 | `station/plain.py` | Raspberry Pi | makes text from strangers safe to show, in every language |
 | `station/panel.html`, `panel.js`, `panel.css` | Chromium | the whole display. Plain JavaScript, no framework, no build step |
+| `station/map.js` | Chromium | the page MAP: distance and direction, drawn on this computer, without a map from the internet |
 | `station/admin.py` | Raspberry Pi, root | settings, pairing, updates, restart |
 | `station/audit.py` | Raspberry Pi, root | the security check |
 | `station/flash.py` | Raspberry Pi, optional | works on a node on USB, with `esptool` as a separate program |
@@ -37,7 +38,7 @@ Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serv
 ## Borders of trust
 
 1. **Radio.** Every text and every number from the mesh can be hostile. It is cut and cleaned, and the display shows it only as text, never as HTML.
-2. **Computer with OpenClaw.** It can hand over numbers and nothing else. If somebody takes it over, the station can show wrong numbers, but the key opens no shell and no tunnel. In the other direction, the station has no login on that computer.
+2. **Computer with OpenClaw.** It can hand over numbers and messages, and nothing else. If somebody takes it over, the station can show wrong numbers and messages, but the key opens no shell and no tunnel. In the other direction, the station has no login on that computer.
 3. **Display.** Anybody in the room can touch it. Without the PIN they can only look.
 4. **Internet.** A station update must be signed by the maintainer, a firmware must match the approved list, and system packages are checked by apt.
 5. **Memory card.** It is not encrypted. Whoever takes it can read it.
@@ -53,9 +54,9 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 | `/opt/mesh-station/venv` | the Python libraries | yes |
 | `/etc/mesh-station` | the settings, the hash of the PIN, the key of the gateway | yes |
 | `/var/lib/mesh-station` | the latest numbers, and an hourly history of 90 days for nodes read directly. No messages. The latest station names are in the file with the current numbers | yes |
-| `/run/mesh-station-direct` | messages for the display, at most 20 per mesh | no |
+| `/run/mesh-station-direct` | messages for the display, at most 20 per mesh, or 20 per channel through OpenClaw, and the map | no |
 | `/var/lib/mesh-flash` | backups of nodes, with their private keys | yes |
-| `~/.config/mesh-station` on the computer with OpenClaw | the key and the address of the station | yes |
+| `~/.config/mesh-station` on the computer with OpenClaw | the key and the address of the station, the channels that you allowed, and whether the map is on | yes |
 
 ## Services
 

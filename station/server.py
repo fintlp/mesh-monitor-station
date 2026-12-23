@@ -14,6 +14,7 @@ import argparse
 import contextlib
 import importlib.util
 import json
+import math
 import os
 import subprocess
 import sys
@@ -28,6 +29,11 @@ MAX_BYTES = 256 * 1024
 ETC = Path(os.environ.get("MESH_STATION_ETC", "/etc/mesh-station"))  # admin.py writes there
 SYNCED = Path("/run/systemd/timesync/synchronized")  # there once the clock was set from the network
 TICKER = Path(os.environ.get("MESH_STATION_TICKER", "/run/mesh-station-direct"))  # direct.py writes there
+MESHES = ("meshtastic", "meshcore")
+OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message")  # what a card on the overview can show
+MAP_FILE = "map-gateway.json"  # receive writes it into the same folder, so it is never on the card
+MAP_LASTS_S = 15 * 60
+MAP_KM = 1000
 LOCALTIME = Path("/etc/localtime")
 SENSORS = Path("/sys/class/hwmon")
 HEAT = Path("/sys/class/thermal/thermal_zone0/temp")
@@ -38,6 +44,7 @@ CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'sel
 STATIC = {
     "/": ("panel.html", "text/html; charset=utf-8"),
     "/panel.js": ("panel.js", "text/javascript; charset=utf-8"),
+    "/map.js": ("map.js", "text/javascript; charset=utf-8"),
     "/panel.css": ("panel.css", "text/css; charset=utf-8"),
     "/inter.woff2": ("inter.woff2", "font/woff2"),
     "/licences.json": ("licences.json", "application/json"),
@@ -110,27 +117,100 @@ def part(name):
     return module
 
 
-tidy = part("plain").tidy
+plain, tidy = part("plain").plain, part("plain").tidy
 
 
-def messages():
-    """The last messages of each mesh from the channels that are switched on, newest first. A channel that is switched off is gone at once."""
-    found = []
+def heard(off=()):
+    """The channels that are switched on, and their messages, newest first. A channel that is switched off is gone at once."""
+    channels, found = [], []
     try:
         chosen = json.loads((ETC / "ticker.json").read_text())
         for mesh, ids in chosen.items():
-            with contextlib.suppress(OSError):
-                kept = json.loads((TICKER / f"ticker-{mesh}.json").read_text())["messages"]
-                found += [{**m, "mesh": mesh} for m in kept if m["channel"] in ids and m["at"] > time.time() - 24 * 3600]
+            for file in (f"ticker-{mesh}.json", f"gateway-{mesh}.json"):  # from direct.py, or from OpenClaw. Their ids differ
+                if mesh in off:
+                    continue
+                with contextlib.suppress(OSError):
+                    kept = json.loads((TICKER / file).read_text())
+                    channels += [{"id": c["id"], "mesh": mesh, "name": c["name"]} for c in kept["channels"] if c["id"] in ids]
+                    found += [{"id": f"{m['at']} {m['name']}", **m, "mesh": mesh} for m in kept["messages"] if m["channel"] in ids and m["at"] > time.time() - 24 * 3600]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return []
-    return [{k: m[k] for k in ("mesh", "channelName", "name", "text", "at")} for m in sorted(found, key=lambda m: m["at"], reverse=True)]
+        return [], []
+    return channels, [{k: m[k] for k in ("id", "mesh", "channel", "channelName", "name", "text", "at")} for m in sorted(found, key=lambda m: m["at"], reverse=True)]
+
+
+def show():
+    """What the display shows, from the settings. admin.py has checked it."""
+    try:
+        stored = json.loads((ETC / "show.json").read_text())
+        return {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], "map": stored.get("map") is True}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False}
+
+
+def is_number(value, low, high):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high
+
+
+def on_the_map(row):
+    """One station as the gateway sends it: name, km east, km north, seconds since it was heard, hops, blur in km."""
+    if not isinstance(row, list) or len(row) != 6 or not is_number(row[1], -MAP_KM, MAP_KM) or not is_number(row[2], -MAP_KM, MAP_KM):
+        return None
+    name, east, north, age, hops, blur = row
+    return [plain(name, 40), east, north, age if is_number(age, 0, 1e9) else None,
+            hops if hops == "MQTT" or is_number(hops, 0, 64) else None, blur if is_number(blur, 0, 100) else None]
+
+
+def maps():
+    """The stations around each mesh. They are in memory only, and gone when the gateway stops sending them."""
+    try:
+        file = TICKER / MAP_FILE
+        age = max(0, time.time() - file.stat().st_mtime)
+        if age > MAP_LASTS_S:
+            return {}
+        found = {}
+        for mesh, one in json.loads(file.read_text())["maps"].items():
+            stations = [s for s in map(on_the_map, one["stations"][:500]) if s]
+            total = one["total"] if is_number(one["total"], 0, 1e6) else 0
+            found[mesh] = {"ageS": round(age), "centre": "own" if one["centre"] == "own" else "middle", "total": max(len(stations), total), "stations": stations}
+        return found
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return {}
 
 
 def clock():
     """The time zone by name. A Raspberry Pi has no battery clock, so its time counts only after a sync."""
     zone = os.path.realpath(LOCALTIME).partition("/zoneinfo/")[2]
     return {"synced": SYNCED.exists(), "zone": zone or "UTC"}
+
+
+def write(path, raw):
+    handle, temp = tempfile.mkstemp(dir=path.parent, prefix=".panel-")
+    with os.fdopen(handle, "wb") as out:
+        out.write(raw)
+    os.replace(temp, path)
+
+
+def receive_messages(told):
+    """Texts from the channels that the owner allowed on the gateway. In memory only (/run), never on the card."""
+    if not TICKER.is_dir():
+        sys.exit("no place for messages, run install.sh once more")
+    now = time.time()
+    for mesh in MESHES:
+        sent = told.get(mesh)
+        sent = sent if isinstance(sent, dict) else {}
+        channels, found = {}, []
+        for c in sent.get("channels") or []:
+            name = plain(c.get("name")) if isinstance(c, dict) else ""
+            if name and isinstance(c.get("index"), int) and len(channels) < 8:
+                # Another name is another channel, and that one is off until somebody switches it on.
+                channels[c["index"]] = {"id": f"{c['index']}:{name}:openclaw", "name": name}
+        for m in (sent.get("messages") or [])[:200]:
+            channel = channels.get(m.get("channel")) if isinstance(m, dict) and isinstance(m.get("channel"), int) else None
+            text, at = plain(m.get("text"), 240) if channel else "", m.get("at") if channel else None
+            if text and isinstance(at, (int, float)) and math.isfinite(at):
+                found.append({"id": plain(m.get("id")), "channel": channel["id"], "channelName": channel["name"], "name": plain(m.get("name")) or "Unknown",
+                              "text": text, "at": min(at, now)})  # the clock of the gateway can be ahead
+        write(TICKER / f"gateway-{mesh}.json", json.dumps({"channels": list(channels.values()), "messages": found}).encode())
 
 
 def receive(data_file):
@@ -141,13 +221,19 @@ def receive(data_file):
         doc = json.loads(raw)
     except (ValueError, RecursionError):
         sys.exit("not JSON")
+    if isinstance(doc, dict) and doc.get("version") == 1 and isinstance(doc.get("messages"), dict):
+        try:
+            return receive_messages(doc["messages"])
+        except (TypeError, AttributeError):
+            sys.exit("not messages")
+    if isinstance(doc, dict) and doc.get("version") == 1 and isinstance(doc.get("maps"), dict):
+        if not TICKER.is_dir():
+            sys.exit("no place for the map, run install.sh once more")
+        return write(TICKER / MAP_FILE, raw)
     if not isinstance(doc, dict) or doc.get("version") != 1 or not isinstance(doc.get("networks"), list):
         sys.exit("not panel data")
     data_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    handle, temp = tempfile.mkstemp(dir=data_file.parent, prefix=".panel-")
-    with os.fdopen(handle, "wb") as out:
-        out.write(raw)
-    os.replace(temp, data_file)
+    write(data_file, raw)
 
 
 def ask_admin(raw):
@@ -209,8 +295,13 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 found = networks(self.json_file(data_file), self.json_file(data_file.with_name("direct.json")))
                 nodes = configured()
                 found = [n for n in found if n.get("id") not in nodes["off"]]
+                channels, texts = heard(nodes["off"])
+                around, shown = maps(), show()
+                found = [{**{k: v for k, v in n.items() if k != "map"}, **({"map": around[n["id"]]} if shown["map"] and n.get("id") in around and not n.get("direct") else {})} for n in found]
                 state = {"networks": tidy(found), "settings": settings, "pinSet": (ETC / "pin.json").exists(), "version": version(), "turned": (ETC / "display-turned").exists(),
-                         "splash": not (ETC / "splash-off").exists(), "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(messages()), "health": HEALTH.view()}
+                         "splash": not (ETC / "splash-off").exists(), "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
+                         "mapSent": bool(around),
+                         "health": HEALTH.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
             if path == "/flash.json":
                 return self.answer(200, "application/json", json.dumps(self.json_file(flash_file)).encode())
