@@ -6,7 +6,7 @@ Everything the station can do, on one page: what it is, whether it is on, where 
 - **Tests:** `test_map` stands for `tests/test_map.py`. A dash means that no automated test covers it. How things look and feel is checked by eye.
 - **(next)** is on `main` but not in a release yet. The [changelog](../CHANGELOG.md) says since when a feature exists.
 
-This page lists what the station can do. The way to each page on the display is in the [design rules](DESIGN.md#finding-your-way).
+This page lists what the station can do. The way to each page on the display is in the [design rules](DESIGN.md#finding-your-way), and what must be on in the plugin, at the gateway and at the display is in [What to switch on, and where](WHAT-TO-SWITCH-ON.md).
 
 ## The feature tree
 

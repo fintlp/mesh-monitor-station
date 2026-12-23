@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 610" width="1240" height="610" font-family="Inter, -apple-system, 'Segoe UI', Roboto, 'DejaVu Sans', sans-serif" role="img" aria-label="Through OpenClaw there are three switches: the plugin stores, the gateway sends, the display shows. A node that the station reads itself needs only the switch at the display.">
+<defs><marker id="t" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#2dd4bf"/></marker></defs>
+<rect width="1240" height="610" rx="12" fill="#0b1013"/>
+<text x="24" y="46" font-size="24" fill="#f1f5f7" text-anchor="start" font-weight="700">Through OpenClaw: three switches</text>
+<rect x="240" y="72" width="620" height="270" rx="10" fill="#0f161a" stroke="#26323a" stroke-width="1.5"/>
+<text x="260" y="102" font-size="18" fill="#f1f5f7" text-anchor="start" font-weight="700">Computer with OpenClaw</text>
+<rect x="930" y="72" width="286" height="510" rx="10" fill="#0f161a" stroke="#2dd4bf" stroke-width="1.5"/>
+<text x="950" y="102" font-size="18" fill="#f1f5f7" text-anchor="start" font-weight="700">Mesh Monitor Station</text>
+<rect x="24" y="190" width="160" height="90" rx="10" fill="#131b20" stroke="#26323a" stroke-width="1.5"/>
+<text x="104" y="230" font-size="20" fill="#f1f5f7" text-anchor="middle" font-weight="600">Node A</text>
+<text x="104" y="256" font-size="16" fill="#9aa7b0" text-anchor="middle" font-weight="400">used by the plugin</text>
+<rect x="262" y="126" width="246" height="195" rx="10" fill="#131b20" stroke="#26323a" stroke-width="1.5"/>
+<circle cx="294" cy="162" r="17" fill="#2dd4bf"/>
+<text x="294" y="169" font-size="20" fill="#0b1013" text-anchor="middle" font-weight="700">1</text>
+<text x="322" y="170" font-size="24" fill="#f1f5f7" text-anchor="start" font-weight="700">STORE</text>
+<rect x="440" y="148" width="52" height="28" rx="14" fill="#2dd4bf"/><circle cx="478" cy="162" r="10" fill="#0b1013"/>
+<text x="278" y="212" font-size="18" fill="#f1f5f7" text-anchor="start" font-weight="600">The plugin</text>
+<text x="278" y="242" font-size="17" fill="#9aa7b0" text-anchor="start" font-weight="400">keeps history, warnings</text>
+<text x="278" y="267" font-size="17" fill="#9aa7b0" text-anchor="start" font-weight="400">and channel messages.</text>
+<text x="278" y="292" font-size="17" fill="#9aa7b0" text-anchor="start" font-weight="400">You ask your agent.</text>
+<rect x="592" y="126" width="246" height="195" rx="10" fill="#131b20" stroke="#26323a" stroke-width="1.5"/>
+<circle cx="624" cy="162" r="17" fill="#2dd4bf"/>
+<text x="624" y="169" font-size="20" fill="#0b1013" text-anchor="middle" font-weight="700">2</text>
+<text x="652" y="170" font-size="24" fill="#f1f5f7" text-anchor="start" font-weight="700">SEND</text>
+<rect x="770" y="148" width="52" height="28" rx="14" fill="#2dd4bf"/><circle cx="808" cy="162" r="10" fill="#0b1013"/>
+<text x="608" y="212" font-size="18" fill="#f1f5f7" text-anchor="start" font-weight="600">The skill at the gateway</text>
+<text x="608" y="242" font-size="17" fill="#9aa7b0" text-anchor="start" font-weight="400">hands over only what</text>
+<text x="608" y="267" font-size="17" fill="#9aa7b0" text-anchor="start" font-weight="400">you allowed.</text>
+<text x="608" y="292" font-size="17" fill="#9aa7b0" text-anchor="start" font-weight="400">You ask your agent.</text>
+<rect x="950" y="126" width="246" height="195" rx="10" fill="#131b20" stroke="#26323a" stroke-width="1.5"/>
+<circle cx="982" cy="162" r="17" fill="#2dd4bf"/>
+<text x="982" y="169" font-size="20" fill="#0b1013" text-anchor="middle" font-weight="700">3</text>
+<text x="1010" y="170" font-size="24" fill="#f1f5f7" text-anchor="start" font-weight="700">SHOW</text>
+<rect x="1128" y="148" width="52" height="28" rx="14" fill="#2dd4bf"/><circle cx="1166" cy="162" r="10" fill="#0b1013"/>
+<text x="966" y="212" font-size="18" fill="#f1f5f7" text-anchor="start" font-weight="600">The display</text>
+<text x="966" y="242" font-size="17" fill="#9aa7b0" text-anchor="start" font-weight="400">What to show, behind</text>
+<text x="966" y="267" font-size="17" fill="#9aa7b0" text-anchor="start" font-weight="400">the PIN. Everybody in the</text>
+<text x="966" y="292" font-size="17" fill="#9aa7b0" text-anchor="start" font-weight="400">room can read it.</text>
+<path d="M186 235 L260 235" fill="none" stroke="#2dd4bf" stroke-width="2.5" marker-end="url(#t)"/>
+<path d="M510 235 L590 235" fill="none" stroke="#2dd4bf" stroke-width="2.5" marker-end="url(#t)"/>
+<path d="M840 235 L948 235" fill="none" stroke="#2dd4bf" stroke-width="2.5" marker-end="url(#t)"/>
+<text x="24" y="404" font-size="24" fill="#f1f5f7" text-anchor="start" font-weight="700">Directly: one switch</text>
+<rect x="24" y="446" width="160" height="90" rx="10" fill="#131b20" stroke="#26323a" stroke-width="1.5"/>
+<text x="104" y="486" font-size="20" fill="#f1f5f7" text-anchor="middle" font-weight="600">Node B</text>
+<text x="104" y="512" font-size="16" fill="#9aa7b0" text-anchor="middle" font-weight="400">WiFi, cable or USB</text>
+<path d="M186 491 L948 491" fill="none" stroke="#2dd4bf" stroke-width="2.5" marker-end="url(#t)"/>
+<text x="567" y="475" font-size="18" fill="#f1f5f7" text-anchor="middle" font-weight="600">OpenClaw is not involved</text>
+<text x="567" y="523" font-size="17" fill="#9aa7b0" text-anchor="middle" font-weight="400">no map and no radio warnings on this way</text>
+<rect x="950" y="384" width="246" height="180" rx="10" fill="#131b20" stroke="#26323a" stroke-width="1.5"/>
+<circle cx="982" cy="420" r="17" fill="#2dd4bf"/>
+<text x="982" y="427" font-size="20" fill="#0b1013" text-anchor="middle" font-weight="700">3</text>
+<text x="1010" y="428" font-size="24" fill="#f1f5f7" text-anchor="start" font-weight="700">SHOW</text>
+<rect x="1128" y="406" width="52" height="28" rx="14" fill="#2dd4bf"/><circle cx="1166" cy="420" r="10" fill="#0b1013"/>
+<text x="966" y="470" font-size="18" fill="#f1f5f7" text-anchor="start" font-weight="600">The display</text>
+<text x="966" y="500" font-size="17" fill="#9aa7b0" text-anchor="start" font-weight="400">Mesh setup: which node.</text>
+<text x="966" y="525" font-size="17" fill="#9aa7b0" text-anchor="start" font-weight="400">What to show: the rest.</text>
+</svg>

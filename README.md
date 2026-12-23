@@ -40,7 +40,7 @@ The complete list, with defaults and tests, is in [docs/FEATURES.md](docs/FEATUR
 
 ## Three ways to get the numbers
 
-You choose per network, on the display under **Mesh setup**.
+You choose per network, on the display under **Mesh setup**. What must be switched on for each page, in the plugin, at the gateway and at the display, is in [What to switch on, and where](docs/WHAT-TO-SWITCH-ON.md).
 
 | | Through OpenClaw | Network (WiFi or cable) | USB cable |
 | --- | --- | --- | --- |
