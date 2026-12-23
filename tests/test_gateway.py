@@ -1,9 +1,11 @@
 import json
 import plistlib
+import re
 import stat
 import sys
 
 import pytest
+from conftest import ROOT
 
 SNAPSHOT = {"accounts": [{
     "accountId": "default",
@@ -75,3 +77,115 @@ def test_service_files(gateway, monkeypatch):
     assert plist["ProgramArguments"][-2:] == ["--account", "meshcore=a b"]
     monkeypatch.setattr(gateway.sys, "platform", "linux")
     assert '"meshcore=a b"' in gateway.service_files("/opt/bin/openclaw", {"meshcore": "a b"})[1]
+
+
+FAKE = """#!PYTHON
+import json, sys
+from pathlib import Path
+store = Path(__file__).with_name("jobs.json")
+jobs = json.loads(store.read_text()) if store.exists() else []
+args = sys.argv[1:]
+if args[:2] == ["gateway", "call"]:
+    if "meshcore" in args[2]:
+        sys.exit("Error: unknown method: meshcore.dashboard.snapshot")
+    print(json.dumps({"accounts": [{"stations": {"heard24h": 28}}]}))
+elif args[:2] == ["cron", "list"]:
+    print(json.dumps({"jobs": jobs}))
+elif args[:2] == ["cron", "rm"]:
+    store.write_text(json.dumps([j for j in jobs if j["id"] != args[2]]))
+    print("{}")
+elif args[:2] == ["cron", "add"]:
+    value = lambda name: args[args.index(name) + 1]
+    new = {"id": f"job-{len(jobs) + 7}", "enabled": True, "declarationKey": value("--declaration-key"), "argv": json.loads(value("--command-argv")), "all": args}
+    store.write_text(json.dumps([*jobs, new]))
+    print(json.dumps(new))
+elif args[:2] == ["cron", "run"]:
+    print("{}")
+elif args[:2] == ["cron", "runs"]:
+    print(json.dumps({"entries": [{"status": "ok", "summary": Path(__file__).with_name("words").read_text()}]}))
+else:
+    sys.exit("what?")
+"""
+
+
+@pytest.fixture
+def host(gateway, tmp_path, monkeypatch):
+    """A computer with OpenClaw, and a station that answers and takes everything."""
+    file = tmp_path / "openclaw"
+    file.write_text(FAKE.replace("PYTHON", sys.executable))
+    file.chmod(0o755)
+    (tmp_path / "words").write_text("2026-01-10T12:00:00 sending works")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    calls = []
+
+    def bind(host, code, name):
+        calls.append(("bind", host, code))
+        gateway.write_private(gateway.HOME / "config.json", json.dumps({"host": host}))
+
+    monkeypatch.setattr(gateway, "bind", bind)
+    monkeypatch.setattr(gateway, "send", lambda text: calls.append(("send", json.loads(text)["networks"][0]["heard24h"])))
+    monkeypatch.setattr(gateway, "reach", lambda host: None)
+    return str(file), calls, tmp_path / "jobs.json"
+
+
+def test_connect_status_disconnect(gateway, host, capsys):
+    openclaw, calls, jobs = host
+    for _ in range(2):  # connecting again leaves one job, not two
+        gateway.connect(openclaw, {"meshtastic": "home"}, "192.0.2.20", "k7qm 2xpa 9rtd", "x")
+    assert calls[:2] == [("bind", "192.0.2.20", "K7QM2XPA9RTD"), ("send", 28)]
+    (job,) = json.loads(jobs.read_text())
+    assert job["argv"][1:] == ["-I", str(gateway.HOME / "mesh-station.py"), "push", "--job", "--openclaw", openclaw, "--account", "meshtastic=home"]
+    assert "--no-deliver" in job["all"]
+    assert (gateway.HOME / "mesh-station.py").exists()
+    assert gateway.status(openclaw) == 0
+    assert "every minute" in capsys.readouterr().out
+    gateway.disconnect(openclaw)
+    assert json.loads(jobs.read_text()) == []
+    assert list(gateway.HOME.iterdir()) == []
+    assert gateway.status(openclaw) == 1
+
+
+def test_a_code_is_not_wasted(gateway, host, monkeypatch):
+    openclaw, calls, _ = host
+    monkeypatch.setattr(gateway, "reach", lambda host: "The station does not answer")
+    with pytest.raises(SystemExit, match="the code was not used"):
+        gateway.connect(openclaw, {}, "192.0.2.20", "K7QM-2XPA-9RTD", "x")
+    for code in ("K7QM", "K7QM-2XPA-9RT0", "$(touch x)"):
+        with pytest.raises(SystemExit, match="not a code"):
+            gateway.connect(openclaw, {}, "192.0.2.20", code, "x")
+    with pytest.raises(SystemExit, match="station address"):
+        gateway.connect(openclaw, {}, "-oProxyCommand=x", "K7QM-2XPA-9RTD", "x")
+    assert calls == []
+
+
+def test_the_first_automatic_run_must_work(gateway, host, tmp_path):
+    openclaw, _, jobs = host
+    (tmp_path / "words").write_text("2026-01-10T12:00:00 No route to host")
+    with pytest.raises(SystemExit, match="No route to host"):
+        gateway.connect(openclaw, {}, "192.0.2.20", "K7QM-2XPA-9RTD", "x")
+    assert len(json.loads(jobs.read_text())) == 1  # it tries again every minute
+
+
+def test_a_station_that_is_off_is_no_error_for_the_automation(gateway, openclaw, capsys):
+    assert gateway.push(openclaw, {}, None, job=True) == 0
+    assert "not bound" in capsys.readouterr().err
+
+
+def test_the_hint_for_a_mac(gateway, monkeypatch):
+    blocked = OSError(gateway.errno.EHOSTUNREACH, "No route to host")
+    monkeypatch.setattr(gateway.sys, "platform", "linux")
+    assert gateway.local_network_hint(blocked) == ""
+    monkeypatch.setattr(gateway.sys, "platform", "darwin")
+    assert "Local Network" in gateway.local_network_hint(blocked)
+    assert gateway.local_network_hint(OSError("refused")) == ""
+
+
+def test_the_skill_fits_the_program_and_the_display(gateway):
+    text = (ROOT / "skills/mesh-station-connect/SKILL.md").read_text()
+    description = next(line for line in text.splitlines() if line.startswith("description: "))
+    assert len(description) < 175
+    assert "name: mesh-station-connect\n" in text
+    program = (ROOT / "skills/mesh-station-connect/mesh-station.py").read_text()
+    for command in set(re.findall(r"mesh-station\.py ([a-z]+)", text)):
+        assert f'add_parser("{command}"' in program
+    assert "@fintlp/mesh-station-connect" in (ROOT / "station/panel.js").read_text()

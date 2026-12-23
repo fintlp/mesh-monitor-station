@@ -42,7 +42,7 @@ def admin(tmp_path, monkeypatch):
 
 @pytest.fixture
 def gateway(tmp_path, monkeypatch):
-    module = load("gateway/mesh-station.py", "gateway_part")
+    module = load("skills/mesh-station-connect/mesh-station.py", "gateway_part")
     monkeypatch.setattr(module, "HOME", tmp_path / "gateway")
     return module
 
