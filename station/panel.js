@@ -685,30 +685,34 @@
     if (open === "stations") return [...parts, ...stationsPage(network)];
     if (open === "node") return [...parts, nodePage(network)];
     const traffic = open === "traffic";
-    parts.push(traffic ? trafficTiles(network)
+    if (traffic && !network.packets) return [...parts, kindsList(network)]; // through OpenClaw
+    const tiles = traffic ? trafficTiles(network)
       : el("div", "tiles",
         tile("Heard 1 h", value(network.heard1h)),
         tile("Noise", value(network.noiseDbm, "dBm", warned(network, "noise"))),
         tile("Channel busy", value(network.channelPercent, "%")),
-        tile("Battery", batteryValue(network))));
-    const views = { hours: hourly(network), days: daily(network) };
-    if (!views.hours && !views.days) {
+        tile("Battery", batteryValue(network)));
+    const views = { hours: hourly(network), days: daily(network), kinds: traffic && network.kinds };
+    if (!views.hours && !views.days && !views.kinds) {
+      parts.push(tiles);
       if (network.direct) parts.push(el("p", "hint", network.error ? `${network.label}: ${network.error}.` : "The history starts with the first full hour."));
       else parts.push(el("p", "hint", "History is off. To see how noise and stations change over time, ask your agent: ", el("b", "", "“Turn on the station history.”")));
       return parts;
     }
-    const shown = views[range] ? range : views.hours ? "hours" : "days";
-    const buttons = [["hours", "24 HOURS"], ["days", "30 DAYS"]].filter(([key]) => views[key]).map(([key, label]) => {
+    const shown = views[range] ? range : views.hours ? "hours" : views.days ? "days" : "kinds";
+    const buttons = (views.kinds ? [["hours", "24 H"], ["days", "30 D"], ["kinds", "KINDS"]] : [["hours", "24 HOURS"], ["days", "30 DAYS"]]).filter(([key]) => views[key]).map(([key, label]) => {
       const button = el("button", key === shown ? "on" : "", label);
       button.addEventListener("click", () => { range = key; draw(); });
       return button;
     });
+    if (switches) switches.append(el("span", "space"), ...(shown === "kinds" && buttons.length === 1 ? [] : buttons));
+    if (shown === "kinds") return [...parts, kindsList(network)];
+    parts.push(tiles);
     const rows = views[shown];
     const before = range;
     range = shown;
     const graph = (title, index, kind) => el("div", "", el("div", "k", title), chart(rows, index, kind, { height: switches ? 160 : 172 }));
-    if (switches) switches.append(el("span", "space"), ...buttons);
-    else parts.push(el("div", "range", buttons));
+    if (!switches) parts.push(el("div", "range", buttons));
     parts.push(el("div", "cols charts", ...(traffic
       ? [graph("Packets received per hour", 4, "bars"), graph("Channel busy, %", 3, "line")]
       : [graph("Noise floor, dBm", 1, "line"), graph(shown === "hours" ? "Stations heard per hour" : "Stations heard per day", 2, "bars")])));
@@ -716,11 +720,11 @@
     return parts;
   }
 
-  /* What the small display of a node shows, page by page. A node that is read through OpenClaw tells only the first page. */
+  /* What the small display of a node shows, page by page. Through OpenClaw a node tells less. */
 
   function nodePages(network) {
     const live = lastHeard(network).length > 0 || messagesOf(network).length > 0;
-    return [live && ["live", "LIVE"], ["radio", "RADIO"], network.packets && ["traffic", "TRAFFIC"], everybody(network).length > 0 && ["stations", "STATIONS"], network.node && ["node", "NODE"]].filter(Boolean);
+    return [live && ["live", "LIVE"], ["radio", "RADIO"], (network.packets || network.kinds) && ["traffic", "TRAFFIC"], everybody(network).length > 0 && ["stations", "STATIONS"], network.node && ["node", "NODE"]].filter(Boolean);
   }
 
   const whole = (count) => (isNumber(count) ? count.toLocaleString("en-GB") : null);
@@ -733,6 +737,23 @@
       tile(isNumber(flood) ? "Sent" : "Sent, repeated", value(whole(sent), isNumber(repeated) ? `/ ${whole(repeated)}` : "")),
       tile("Damaged", isNumber(damaged) ? share(damaged) : value(null)),
       isNumber(flood) ? tile("By flood", share(flood)) : tile("Heard twice", share(doubled)));
+  }
+
+  const PACKETS = { text: "Messages", position: "Positions", telemetry: "Telemetry", name: "Names", request: "Requests", confirmation: "Confirmations", path: "Path search", other: "Other", hidden: "Not readable" };
+
+  /** What fills the channel: one bar for each kind of packet, the longest first. */
+  function kindsList(network) {
+    const { counts, sinceS } = network.kinds;
+    const kinds = Object.keys(PACKETS).filter((kind) => counts[kind] > 0).sort((a, b) => counts[b] - counts[a]);
+    const total = kinds.reduce((sum, kind) => sum + counts[kind], 0);
+    const line = (kind) => {
+      const bar = el("i", "");
+      bar.style.width = `${(100 * counts[kind]) / counts[kinds[0]]}%`;
+      const share = (100 * counts[kind]) / total;
+      return el("div", "row share", el("span", "", kind === "name" && network.id === "meshcore" ? "Adverts" : PACKETS[kind]), el("div", "bar", bar), value(whole(counts[kind])), el("small", "", share < 1 ? "< 1 %" : `${Math.round(share)} %`));
+    };
+    const time = isNumber(sinceS) && sinceS < 23.5 * 3600 ? `last ${duration(sinceS)}` : "24 h";
+    return el("div", "list", el("div", "k", `Packets received by kind, ${time}`), kinds.length > 0 ? kinds.map(line) : el("p", "hint", "No packets yet."));
   }
 
   const KINDS = { client: "Client", router: "Router", repeater: "Repeater", room: "Room", tracker: "Tracker", sensor: "Sensor" };
@@ -1692,6 +1713,8 @@
       "Airtime: how much of the last hour your own node was sending.",
       "Damaged: packets that arrived broken, often because two nodes sent at the same time or the signal was weak.",
       "Heard twice: copies of packets that other nodes repeated. That is normal in a mesh, but many copies fill the channel.",
+      "Kinds of packets: what the packets carry that your node heard in 24 hours. Telemetry is battery, load and weather. Names are what a node tells about itself, and on MeshCore (Adverts) also its place. Not readable are packets of a channel whose key your node does not have.",
+      "A MeshCore node counts repeated packets each time. A Meshtastic node counts each one once, and only those for everybody or for itself.",
       "By flood: packets sent to everybody and repeated by every node, because no direct way was known.",
       "Hops: how many nodes passed a message on before you heard it. The dB value is the signal compared with the noise, higher is better.",
       "Strong, good or weak: how much of the signal is left before your radio could no longer read it. Weak is less than 6 dB, strong 15 dB or more. The settings of the radio count, so the same dB value can be weak in one mesh and good in the other."]],

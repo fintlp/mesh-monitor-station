@@ -67,6 +67,7 @@ class Heard:
         self.last = {}
         self.about = {}
         self.everybody = []
+        self.kinds = Kinds()
 
     def add(self, station, when, name=None, snr=None, hops=None):
         if station and name:
@@ -85,6 +86,30 @@ class Heard:
         order = sorted(self.last, key=self.last.get, reverse=True)
         self.about = {k: v for k, v in self.about.items() if k in self.last}
         return [{**self.about[k], "ageS": max(0, round(time.time() - self.last[k]))} for k in order if k in self.about][:most]
+
+
+class Kinds:
+    """How many packets of each kind came in during the last 24 hours. Only counts, in memory: no sender and no content."""
+
+    def __init__(self):
+        self.since, self.hours = None, {}
+
+    def add(self, kind, now=None):
+        now = now or time.time()
+        self.since = self.since or now
+        self.hours.setdefault(int(now // HOUR), collections.Counter())[kind] += 1
+
+    def view(self, now):
+        first = int(now // HOUR) - 23
+        self.hours = {hour: counts for hour, counts in self.hours.items() if hour >= first}
+        total = sum(self.hours.values(), collections.Counter())
+        return {"sinceS": round(min(now - self.since, 24 * HOUR)), "counts": dict(total)} if total else None
+
+
+# What a packet carries, in the few words that the display knows. The plugins for OpenClaw have the same lists.
+PACKETS_MESHTASTIC = {"TEXT_MESSAGE_APP": "text", "TEXT_MESSAGE_COMPRESSED_APP": "text", "POSITION_APP": "position", "NODEINFO_APP": "name", "TELEMETRY_APP": "telemetry",
+                      "ROUTING_APP": "confirmation", "TRACEROUTE_APP": "path"}
+PACKETS_MESHCORE = {0: "request", 1: "request", 2: "text", 3: "confirmation", 4: "name", 5: "text", 7: "request", 8: "path", 9: "path"}
 
 
 # What a station is for, in the few words that the display knows. mesh-station.py has the same list.
@@ -509,6 +534,12 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
             key = packet["raw"].public_key if packet.get("pkiEncrypted") else b""
             ticker.private.add(packet.get("from"), name, decoded.get("text"), packet.get("rxTime"), packet.get("id"), weak=len(key) != 32, key=key)
 
+    def on_packet(packet, interface):
+        """The node hands on what is for everybody or for itself. What came over the internet did not fill the channel."""
+        if interface is link and packet.get("from") != link.myInfo.my_node_num and not packet.get("viaMqtt"):
+            port = packet.get("decoded", {}).get("portnum")
+            heard.kinds.add(PACKETS_MESHTASTIC.get(port, "other") if port else "hidden")
+
     def on_routing(packet, interface):
         """The node tells whether another one has repeated a message, or that it has given up after three tries."""
         decoded = packet.get("decoded", {})
@@ -539,6 +570,7 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
         ticker.outbox.offer((link.getMyNodeInfo() or {}).get("user", {}).get("longName"), MESHTASTIC_BYTES, MESHTASTIC_BYTES)
         pub.subscribe(on_text, "meshtastic.receive.text")
         pub.subscribe(on_routing, "meshtastic.receive.routing")
+        pub.subscribe(on_packet, "meshtastic.receive")
         while not stopped():
             if link._wantExit or not link._rxThread.is_alive():
                 raise ConnectionError("the node closed the connection")
@@ -568,9 +600,9 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
                 send_reply()
                 time.sleep(1)
     finally:
-        for listener, topic in ((on_text, "text"), (on_routing, "routing")):
+        for listener, topic in ((on_text, ".text"), (on_routing, ".routing"), (on_packet, "")):
             with contextlib.suppress(Exception):  # not subscribed yet
-                pub.unsubscribe(listener, f"meshtastic.receive.{topic}")
+                pub.unsubscribe(listener, f"meshtastic.receive{topic}")
         link.close()
 
 
@@ -670,6 +702,7 @@ async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
     waiting.set()  # there can be messages from before
     try:
         node.subscribe(EventType.ADVERTISEMENT, lambda event: heard.add(event.payload.get("public_key"), time.time()))
+        node.subscribe(EventType.RX_LOG_DATA, lambda event: "payload_type" in event.payload and heard.kinds.add(PACKETS_MESHCORE.get(event.payload["payload_type"], "other")))
         node.subscribe(EventType.MESSAGES_WAITING, lambda _: waiting.set())
         node.subscribe(EventType.ACK, lambda event: ticker.private.heard_back(event.payload.get("code"), "delivered"))
         device = await stats(node.commands.send_device_query, EventType.DEVICE_INFO)
@@ -761,7 +794,7 @@ class Station:
                 battery = values["battery"] or {}
                 ticker.outbox.busy = values["channelPercent"]
                 history.add(now, values["noiseDbm"], h1, h24, values["channelPercent"], values.get("packets1h"), battery.get("volts", battery.get("percent")))
-                self.save(mesh, {"link": {"connected": True, "since": iso(started)}, "heard1h": h1, "heard24h": h24, "latest": heard.latest(),
+                self.save(mesh, {"link": {"connected": True, "since": iso(started)}, "heard1h": h1, "heard24h": h24, "latest": heard.latest(), "kinds": heard.kinds.view(now),
                                  "history": history.view(now), **values})
                 if self.memory:
                     rows = sorted(heard.everybody, key=lambda row: -(row[1] or 0))

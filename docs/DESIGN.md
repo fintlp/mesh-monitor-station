@@ -36,7 +36,7 @@ home                    both meshes side by side, or one with more numbers
   a mesh                its pages, from its card or the line at the top
     LIVE                numbers, and the messages of this mesh or the latest stations
     RADIO               noise and stations heard, 24 hours or 30 days
-    TRAFFIC             packets, for a node that the station reads itself
+    TRAFFIC             packets and their KINDS. Through OpenClaw only the kinds
     STATIONS            all stations: ALL, 1 H, DIRECT or REPEATERS, latest first
     NODE                the node itself, if it is read by the station
   the line below        the page MESSAGES, or a warning in words
