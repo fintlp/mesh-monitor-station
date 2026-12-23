@@ -3,7 +3,8 @@
 
 Runs as root on the display computer, started by server.py through one
 sudo rule. Every action needs the PIN, and this script checks it itself, so the
-web page and the server cannot do anything without it.
+web page and the server cannot do anything without it. The only exception is
+"wifi-again", which connects to a saved network when the WiFi is gone.
 
   sudo mesh-station-admin set-pin     set or change the PIN (6 to 12 digits)
   sudo mesh-station-admin rollback    go back to the version before the last update
@@ -190,14 +191,26 @@ def split_terse(line):
     return [*parts, part]
 
 
+def saved_wifi():
+    """The networks this computer knows, as (id of the profile, name of the network)."""
+    found = []
+    for line in run("nmcli", "-t", "-f", "UUID,TYPE", "connection").splitlines():
+        uid, kind = (split_terse(line) + [""])[:2]
+        if kind == "802-11-wireless":
+            ssid = run("nmcli", "-g", "802-11-wireless.ssid", "-e", "no", "connection", "show", "uuid", uid, check=False)
+            found.append((uid, ssid.removesuffix("\n")))
+    return found
+
+
 def wifi_list():
     best = {}
+    known = {ssid for _, ssid in saved_wifi()}
     for line in run("nmcli", "-t", "-f", "IN-USE,SIGNAL,SECURITY,SSID", "device", "wifi", "list", "--rescan", "yes").splitlines():
         parts = split_terse(line)
         if len(parts) < 4 or not parts[3]:
             continue
         ssid = ":".join(parts[3:])
-        entry = {"ssid": ssid, "signal": int(parts[1] or 0), "secure": parts[2] not in ("", "--"), "active": parts[0] == "*"}
+        entry = {"ssid": ssid, "signal": int(parts[1] or 0), "secure": parts[2] not in ("", "--"), "active": parts[0] == "*", "known": ssid in known}
         if ssid not in best or entry["active"] or (entry["signal"] > best[ssid]["signal"] and not best[ssid]["active"]):
             best[ssid] = entry
     return {"networks": sorted(best.values(), key=lambda n: (not n["active"], -n["signal"]))[:20]}
@@ -228,6 +241,39 @@ def keyfile_text(name, uid, ssid, password):
             escaped = "\\s" + escaped[1:]
         lines += ["[wifi-security]", "key-mgmt=wpa-psk", f"psk={escaped}", ""]
     return "\n".join([*lines, "[ipv4]", "method=auto", "", "[ipv6]", "method=auto", ""])
+
+
+def wifi_join(ssid):
+    """Use a network again that this computer knows, with the password it has."""
+    uid = next((uid for uid, name in saved_wifi() if name == ssid), None)
+    if not uid:
+        raise Problem("This network is not known yet. Enter its password.")
+    _, old = wifi_device()
+    try:
+        run("nmcli", "-w", "45", "connection", "up", "uuid", uid, timeout=60)
+    except (Problem, subprocess.TimeoutExpired):
+        if old:
+            run("nmcli", "-w", "45", "connection", "up", "id", old, timeout=60, check=False)
+        raise Problem("Could not connect with the saved password. Enter it again.") from None
+    return {"message": f"Connected to {ssid}"}
+
+
+def wifi_again():
+    """server.py asks for this without the PIN when the WiFi is gone. It only tries the networks that are saved here.
+
+    When a router refuses the login once, NetworkManager takes the saved password for wrong, waits
+    for somebody to enter a new one and never tries again by itself.
+    """
+    if wifi_device()[1]:
+        return {"message": "The WiFi is in use or about to connect"}
+    # The system log is in memory only and gone after a restart, so the reason is kept here. For root only: it names networks.
+    with contextlib.suppress(OSError, Problem, subprocess.TimeoutExpired):
+        save(STATE / "wifi-lost.log", run("journalctl", "-b", "-n", "150", "--no-pager", "-u", "NetworkManager", "-u", "wpa_supplicant", timeout=20))
+    for uid, ssid in saved_wifi():
+        with contextlib.suppress(Problem, subprocess.TimeoutExpired):
+            run("nmcli", "-w", "25", "connection", "up", "uuid", uid, timeout=40)
+            return {"message": f"Connected to {ssid}"}
+    raise Problem("No known network answers")
 
 
 def wifi_set(ssid, password):
@@ -1156,6 +1202,9 @@ def request(raw):
         action = ask.get("action")
     except (ValueError, AttributeError):
         raise Problem("Bad request") from None
+    if action == "wifi-again":  # the only action without the PIN: it changes no setting and does nothing while the WiFi works
+        with exclusive():
+            return wifi_again()
     check_pin(ask.get("pin"))
     if action == "info":
         return info()
@@ -1166,6 +1215,9 @@ def request(raw):
     if action == "wifi-set":
         with exclusive():
             return wifi_set(ask.get("ssid"), ask.get("password", ""))
+    if action == "wifi-join":
+        with exclusive():
+            return wifi_join(ask.get("ssid"))
     if action == "flash-start":
         return flash_start(ask.get("task"), ask.get("node"), ask.get("item"))
     if action == "station-check":

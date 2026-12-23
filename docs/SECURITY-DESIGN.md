@@ -28,6 +28,7 @@ How the parts work together is in [ARCHITECTURE.md](ARCHITECTURE.md).
 - **Progress:** the display shows the steps of a running update without the PIN. This file holds no private data.
 - **Libraries:** pinned by version and checksum. A station update does not change them, `install.sh` does.
 - **Before the PIN:** the station's version, the help, the licences and the progress of a job on a node can be seen without the PIN. They hold nothing private.
+- **WiFi that is gone:** the station connects again without the PIN, because nobody may be there to enter it. This action only tries networks that are already saved, takes no input and does nothing while the WiFi works. Anybody at the display could ask for it, and gains nothing.
 - **Jobs:** updates, WiFi changes and restarts never run at the same time.
 
 ## Your own login
