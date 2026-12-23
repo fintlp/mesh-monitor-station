@@ -266,6 +266,8 @@
     }
     const columns = list.map((network) => {
       const hours = hourly(network);
+      const chosen = store.show && store.show.numbers[network.id];
+      const shows = (part) => !chosen || chosen.includes(part);
       const card = el("section", "card",
         head([network.label, el("i", "more", "›")], linkState(network)),
         shows("day") ? el("div", "big", el("div", "", el("div", "k", "Heard 24 h"), el("b", "", isNumber(network.heard24h) ? String(network.heard24h) : "–")), hours ? spark(hours) : null) : null,
@@ -283,8 +285,6 @@
   }
 
   const chosenMesh = () => networks().find((n) => n.id === mesh) || networks()[0];
-
-  const shows = (part) => !store.show || store.show.overview.includes(part);
 
   /** The pages of one mesh, from the first one. They are below the overview and not in the bar. */
   function openMesh(id) {
@@ -330,7 +330,7 @@
       return el("div", "note", el("b", "warn", "WARNING "), `${open[0].label}: `, said(open[0].text || open[0].kind), more);
     }
     const [latest] = store.messages || [];
-    if (latest && shows("message")) {
+    if (latest && (!store.show || store.show.overview.includes("message"))) {
       const line = el("button", "note ticker", el("b", "", `${timeOfMessage(latest)} `), said(latest.channelName), ", ", said(latest.name), ": ", said(latest.text));
       line.addEventListener("click", () => {
         if (!hasBoard() || !board().some((m) => m.id === latest.id)) return openMesh(latest.mesh);
@@ -786,7 +786,9 @@
 
   /* What to show: the first page, the parts of the overview, and the channels. */
 
-  const PARTS = [["day", "Heard in 24 hours, large"], ["hour", "Heard in 1 hour"], ["noise", "Noise"], ["channel", "Channel busy"], ["airtime", "Airtime"], ["battery", "Battery"], ["message", "Latest message"]];
+  const NUMBERS = [["day", "Heard 24 h, large"], ["hour", "Heard 1 h"], ["noise", "Noise"], ["channel", "Channel busy"], ["airtime", "Airtime"], ["battery", "Battery"]];
+
+  const meshesIn = (s) => Object.keys(MESHES).filter((mesh) => s.info.sources[mesh].mode !== "off");
 
   async function setShow(change) {
     const answer = await ask("show-set", change);
@@ -805,18 +807,22 @@
     return [head("What to show", back("menu")), s.message ? message : null, el("div", "list gap",
       el("div", "levels first", el("span", "", "First page"), first("numbers", "NUMBERS"), first("messages", "MESSAGES")),
       plan.first === "messages" ? switchKey(s, "Hide the menu", plan.quiet === true, () => setShow({ quiet: plan.quiet !== true })) : null,
-      wideKey(s, "Numbers on the overview", `${plan.overview.length} of ${PARTS.length}`, go("overview")),
+      wideKey(s, "Numbers on the overview", meshesIn(s).map((mesh) => plan.numbers[mesh].length).join(" and ") + ` of ${NUMBERS.length}`, go("overview")),
       wideKey(s, "Map", !plan.map ? "off" : store.mapSent ? "on" : "on, nothing sent", go("map")),
       wideKey(s, "Channels", on.length === 0 ? "no messages" : `${on.length} on`, go("ticker")),
       on.length > 1 || plan.channel ? wideKey(s, "Channel on the page MESSAGES", large ? said(large.name) : plan.channel ? "is off" : "all", go("board")) : null,
       el("p", "text", plan.first === "messages" && (plan.channel ? !large : on.length === 0) ? "The page MESSAGES appears as soon as its channel is on. Until then the display shows the numbers."
-        : "After two minutes without a touch, the display goes back to the first page. MESSAGES shows the newest message large, for example as a notice board for the family. Without the menu, only READ and MENU are left. That is no lock: MENU opens the other pages."))];
+        : "After two minutes without a touch, the display goes back to the first page. MESSAGES shows the newest message large, for example as a notice board for the family."
+          + (plan.first === "messages" ? " Without the menu, only READ and MENU are left. That is no lock: MENU opens the other pages." : "")))];
   }
 
   function overviewScreen(s, back, message) {
-    const shown = s.info.show.overview;
-    return [head("Numbers on the overview", back("show")), s.message ? message : null, el("div", "list gap ticks",
-      PARTS.map(([id, label]) => switchKey(s, label, shown.includes(id), () => setShow({ part: id, on: !shown.includes(id) }))))];
+    const { overview: line, numbers } = s.info.show;
+    const latest = line.includes("message");
+    return [head("Numbers on the overview", back("show")), s.message ? message : null, el("div", "list",
+      el("div", "ticks", meshesIn(s).map((mesh) => el("div", "", el("div", "k", MESHES[mesh]),
+        NUMBERS.map(([id, label]) => switchKey(s, label, numbers[mesh].includes(id), () => setShow({ mesh, part: id, on: !numbers[mesh].includes(id) })))))),
+      switchKey(s, "Latest message", latest, () => setShow({ part: "message", on: !latest })))];
   }
 
   /** Two switches must be on: the one of the owner at the gateway, and this one, because everybody in the room can read the display. */
