@@ -136,7 +136,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
             if path == "/data.json":
                 found = networks(self.json_file(data_file), self.json_file(data_file.with_name("direct.json")))
                 state = {"networks": found, "settings": settings, "version": version(), "turned": (ETC / "display-turned").exists(),
-                         "configured": configured(), "clock": clock()}
+                         "splash": not (ETC / "splash-off").exists(), "configured": configured(), "clock": clock()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
             if path == "/flash.json":
                 return self.answer(200, "application/json", json.dumps(self.json_file(flash_file)).encode())

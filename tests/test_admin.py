@@ -339,3 +339,12 @@ def test_time_server(admin, monkeypatch, tmp_path):
     assert admin.time_server() == "ntp.example.org"
     ask(admin, "time-server-set", host="")
     assert not file.exists()
+
+
+def test_start_animation_can_be_switched_off(admin):
+    flag = admin.ETC / "splash-off"
+    for on in (False, False, True, True):
+        assert ask(admin, "splash-set", on=on)["splash"] is on
+        assert flag.exists() is not on
+    with pytest.raises(admin.Problem):
+        ask(admin, "splash-set", on="no")

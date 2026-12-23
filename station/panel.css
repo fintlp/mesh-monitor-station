@@ -127,3 +127,16 @@ progress { -webkit-appearance: none; appearance: none; display: block; width: 10
 progress::-webkit-progress-bar { background: none; }
 progress::-webkit-progress-value { background: var(--accent); }
 .stop { background: var(--warn); color: #231a00; font: 700 24px var(--mono); text-align: center; padding: 12px; margin-top: 20px; }
+/* Start animation. Only opacity and transform where many things move, a small computer draws it. */
+#splash { position: absolute; inset: 0; z-index: 1; text-align: center; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#splash.gone { opacity: 0; transition: opacity .3s; }
+#splash svg { width: 500px; max-width: 94%; }
+#splash line { stroke: var(--accent); stroke-width: 2; opacity: .55; stroke-dasharray: 1; stroke-dashoffset: 1; animation: link .35s ease-out forwards; }
+#splash circle { transform-box: fill-box; transform-origin: center; }
+#splash .node { fill: var(--accent); transform: scale(0); animation: node .35s ease-out forwards; }
+#splash .wave { fill: none; stroke: var(--ink); stroke-width: 3; opacity: 0; animation: wave .7s ease-out; }
+#splash .name { font-size: 34px; font-weight: 700; margin: 14px 0 8px; opacity: 0; animation: name .6s ease-out .9s forwards; }
+@keyframes link { to { stroke-dashoffset: 0; } }
+@keyframes node { 70% { transform: scale(1.3); } to { transform: scale(1); } }
+@keyframes wave { from { opacity: .9; transform: scale(.3); } to { opacity: 0; transform: scale(1); } }
+@keyframes name { to { opacity: 1; } }

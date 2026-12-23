@@ -646,6 +646,12 @@
     draw();
   }
 
+  async function setSplash(on) {
+    const answer = await ask("splash-set", { on });
+    if (answer.ok) store.splash = answer.splash;
+    draw();
+  }
+
   async function setBrightness(change) {
     const answer = await ask("brightness-set", change);
     if (answer.ok) settings.info.brightness = answer.brightness;
@@ -760,6 +766,7 @@
   function displayScreen(s, back, message) {
     return [head("Display and restart", back("menu")), message, el("div", "list", turnKey(s),
       s.info.brightness ? wideKey(s, "Brightness", s.info.brightness.on ? "day and night" : `${s.info.brightness.day} %`, () => { Object.assign(s, { view: "brightness", message: "" }); draw(); }) : null,
+      wideKey(s, "Start animation", store.splash ? "on, tap to switch off" : "off, tap to switch on", () => setSplash(!store.splash), store.splash ? "main" : ""),
       wideKey(s, "Restart", "takes about a minute", confirmFirst("Restart this computer now?", "restart")),
       el("p", "text", "Touch follows the picture. The lines of text during a start stay as they are."))];
   }
@@ -1165,11 +1172,39 @@
     setInterval(refreshAddon, 2000);
   };
 
+  /* The start: nodes appear, find each other and carry one message through the mesh. A tap ends it. */
+
+  const SPLASH_MS = 3600;
+  const SPLASH_NODES = [[400, 170], [300, 120], [500, 110], [330, 235], [480, 230], [200, 185], [600, 180], [235, 75], [570, 60], [250, 290], [560, 290]];
+  const SPLASH_LINKS = [[0, 1], [0, 2], [0, 3], [0, 4], [1, 5], [2, 6], [1, 7], [2, 8], [3, 9], [4, 10], [1, 2], [3, 4], [3, 5], [4, 6], [5, 7], [6, 8], [5, 9], [6, 10]];
+
+  function splash() {
+    const after = (node, ms) => { node.style.animationDelay = `${ms}ms`; return node; };
+    const hops = SPLASH_NODES.map(() => 9);
+    hops[0] = 0;
+    for (let i = 0; i < 3; i++) for (const [a, b] of SPLASH_LINKS) { hops[a] = Math.min(hops[a], hops[b] + 1); hops[b] = Math.min(hops[b], hops[a] + 1); }
+    const picture = svg("svg", { viewBox: "150 30 500 300" });
+    for (const [a, b] of SPLASH_LINKS) {
+      const [from, to] = hops[a] <= hops[b] ? [a, b] : [b, a];
+      const [[x1, y1], [x2, y2]] = [SPLASH_NODES[from], SPLASH_NODES[to]];
+      picture.append(after(svg("line", { x1, y1, x2, y2, pathLength: 1 }), 500 + hops[from] * 350));
+    }
+    SPLASH_NODES.forEach(([cx, cy], i) => {
+      picture.append(after(svg("circle", { class: "wave", cx, cy, r: 26 }), 1700 + hops[i] * 300), after(svg("circle", { class: "node", cx, cy, r: i ? 7 : 11 }), 100 + hops[i] * 350));
+    });
+    const cover = el("div", "", picture, el("div", "name", "Mesh monitor station"), el("div", "k", store.version || "starting"));
+    cover.id = "splash";
+    const end = () => { cover.classList.add("gone"); setTimeout(() => cover.remove(), 300); };
+    cover.addEventListener("click", end);
+    setTimeout(end, SPLASH_MS);
+    $("stage").append(cover);
+  }
+
   addEventListener("pointerdown", () => { lastTouch = Date.now(); });
   addEventListener("contextmenu", (event) => event.preventDefault());
   addEventListener("resize", fit);
   fit();
-  refresh();
+  refresh().then(() => { if (store.splash) splash(); });
   setInterval(refresh, 10_000);
   setInterval(() => { if (store.settings) refreshFlash(); }, 2000);
 })();

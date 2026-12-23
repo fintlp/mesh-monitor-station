@@ -44,6 +44,13 @@ def test_the_panel_learns_that_the_picture_is_turned(site, server, monkeypatch, 
     assert json.loads(site.call("GET", "/data.json")[1])["turned"] is True
 
 
+def test_the_panel_learns_whether_to_play_the_start_animation(site, server, monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "ETC", tmp_path)
+    assert json.loads(site.call("GET", "/data.json")[1])["splash"] is True
+    (tmp_path / "splash-off").touch()
+    assert json.loads(site.call("GET", "/data.json")[1])["splash"] is False
+
+
 def test_the_panel_learns_what_is_set_up_and_the_time_zone(site, server, monkeypatch, tmp_path):
     monkeypatch.setattr(server, "ETC", tmp_path)
     monkeypatch.setattr(server, "SYNCED", tmp_path / "synchronized")
