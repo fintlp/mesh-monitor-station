@@ -7,6 +7,7 @@
 - A tap on the WiFi sign next to the time opens the page **Network**, after the PIN when the settings are locked.
 - A network cable has its own sign next to the time. With a cable and WiFi together you see both.
 - The page **Network** has two sections now, **Cable** and **WiFi**. Each one shows if it is connected and has its own address, from the router or entered by hand. With both connected it says which one the station uses. That is the cable, and the WiFi stands by.
+- **MAP** as the first page, a third choice under **What to show** once the map is on. The display then goes back to the map after two minutes without a touch, and to the numbers when no stations arrive.
 - The button **ALL** on the page MAP shows every station now, also the far ones, and none of them under a button. Before, it left out the farthest fifth. The page still starts with the view near you, and **NEAR** brings you back to it.
 - The street map and the satellite picture load on a Mac with the Python that comes with macOS, too. Before, the skill stopped there with `TypeError: zip() takes no keyword arguments`.
 - After pairing, the skill guides you through what the display may show: messages, the map, and streets or a satellite picture. It asks before each one, and everything stays off without a yes.

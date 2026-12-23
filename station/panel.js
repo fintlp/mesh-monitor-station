@@ -459,7 +459,10 @@
   }
 
   /** The page that the display goes back to by itself. */
-  const firstPage = () => (store.show && store.show.first === "messages" && hasBoard() ? "messages" : "overview");
+  const firstPage = () => {
+    const first = store.show && store.show.first;
+    return (first === "messages" && hasBoard()) || (first === "map" && mapped().length > 0) ? first : "overview";
+  };
 
   function detail(network) {
     const since = network.link && network.link.connected && !isStale(network) ? Date.parse(network.link.since) : NaN;
@@ -828,13 +831,14 @@
     const first = (id, label) => key(label, () => { if (!s.waiting) setShow({ first: id }); }, `word${plan.first === id ? " main" : ""}`);
     const large = on.find((c) => c.id === plan.channel);
     return [head("What to show", back("menu")), s.message ? message : null, el("div", "list gap",
-      el("div", "levels first", el("span", "", "First page"), first("numbers", "NUMBERS"), first("messages", "MESSAGES")),
+      el("div", "levels first", el("span", "", "First page"), first("numbers", "NUMBERS"), first("messages", "MESSAGES"), plan.map || plan.first === "map" ? first("map", "MAP") : null),
       plan.first === "messages" ? switchKey(s, "Hide the menu", plan.quiet === true, () => setShow({ quiet: plan.quiet !== true })) : null,
       wideKey(s, "Numbers on the overview", meshesIn(s).map((mesh) => plan.numbers[mesh].length).join(" and ") + ` of ${NUMBERS.length}`, go("overview")),
       wideKey(s, "Map", !plan.map ? "off" : store.mapSent ? "on" : "on, nothing sent", go("map")),
       wideKey(s, "Channels", on.length === 0 ? "no messages" : `${on.length} on`, go("ticker")),
       on.length > 1 || plan.channel ? wideKey(s, "Channel on the page MESSAGES", large ? said(large.name) : plan.channel ? "is off" : "all", go("board")) : null,
       el("p", "text", plan.first === "messages" && (plan.channel ? !large : on.length === 0) ? "The page MESSAGES appears as soon as its channel is on. Until then the display shows the numbers."
+        : plan.first === "map" && !(plan.map && store.mapSent) ? "The page MAP appears as soon as it is on and OpenClaw sends the stations. Until then the display shows the numbers."
         : "After two minutes without a touch, the display goes back to the first page. MESSAGES shows the newest message large, for example as a notice board for the family."
           + (plan.first === "messages" ? " Without the menu, only READ and MENU are left. That is no lock: MENU opens the other pages." : "")))];
   }

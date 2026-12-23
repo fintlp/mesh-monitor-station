@@ -48,6 +48,8 @@ the cog                 settings with the PIN, HELP without it
 
 ### The notice board
 
+The first page is OVERVIEW, MESSAGES or MAP. When MESSAGES or MAP has nothing to show, it is OVERVIEW.
+
 With MESSAGES as the first page, the switch **Hide the menu** leaves only the messages, READ and MENU, for people who want to read and nothing else.
 
 - MENU brings the bar back until nobody has touched the display for two minutes. It is less to look at and not a lock. Only the PIN protects something.
