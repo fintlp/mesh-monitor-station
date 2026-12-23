@@ -1,4 +1,7 @@
 # Changelog
+
+## 2026.12.4
+
 - A tap on a mesh in the overview opens its new page LIVE: the numbers on the left, the messages on the right like in a chat. Without messages it shows the stations that were heard last. (#20)
 - LOW POWER and TOO HOT: the light at the top and the overview warn when the power supply is too weak or the computer slows down because of heat. (#23)
 - A node that refuses the network connection gets its own words, with the hint to use USB. (#24)
