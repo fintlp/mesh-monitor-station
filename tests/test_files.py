@@ -60,3 +60,34 @@ def test_every_installed_library_is_listed_with_its_licence(server):
     for item in listed:
         if "file" not in item:
             assert f"| {item['name']} | {item['licence']} |" in guide
+
+
+def test_the_feature_list_is_complete_and_its_pointers_work():
+    docs = ROOT / "docs"
+    text = (docs / "FEATURES.md").read_text()
+
+    def anchors(path):
+        titles = re.findall(r"^#+ (.+)$", re.sub(r"^```.*?^```", "", path.read_text(), flags=re.M | re.S), re.M)
+        return {re.sub(r"[^\w\s-]", "", title.lower()).replace(" ", "-") for title in titles}
+
+    for target in re.findall(r"\]\(([^)]+)\)", text):
+        file, _, anchor = target.partition("#")
+        path = docs / (file or "FEATURES.md")
+        assert path.exists(), target
+        assert not anchor or anchor in anchors(path), target
+
+    rows = [line for line in text.splitlines() if line.startswith("| ") and not line.startswith("| ---")]
+    cells = [row.strip("| ").split(" | ")[-1] for row in rows]
+    assert len(cells) > 40
+    for cell in cells:
+        names = re.findall(r"`([^`]+)`", cell)
+        assert names or cell in ("-", "Tests"), cell
+        assert all((ROOT / "tests" / f"{name}.py").exists() for name in names), cell
+
+    sender = (ROOT / "skills" / "mesh-station-connect" / "mesh-station.py").read_text()
+    admin = (ROOT / "station" / "admin.py").read_text()
+    commands = re.findall(r'sub\.add_parser\("([^"]+)"', sender) + re.findall(r'args == \["([^"]+)"\]', admin)
+    # Called by other programs of the station, not by people.
+    inside = {"brightness", "auto-update", "bind-listen", "request"}
+    assert len(commands) > 12
+    assert [name for name in commands if name not in inside and f"`{name}`" not in text] == []
