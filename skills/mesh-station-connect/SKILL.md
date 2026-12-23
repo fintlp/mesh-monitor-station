@@ -60,7 +60,7 @@ Then offer, but do not switch on by yourself: the 30 day curves need `stationHis
 
 ## Show messages of a channel
 
-Off at first. The owner can allow single channels, public or private, for example a private channel "Family" as a notice board at home. The station needs version 2026.12.6 or newer.
+Off at first. The owner can allow single channels, public or private, for example a private channel "Family" as a notice board at home. The station needs version 2026.12.5 or newer.
 
 **1. Look.** It changes nothing. It shows the numbers and names of the channels, not the messages:
 
