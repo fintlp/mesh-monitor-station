@@ -3,7 +3,8 @@
 
 Runs as mesh-station-direct.service and does nothing until a mesh is set to
 network or USB in the settings. It only listens: it changes no setting on the node
-and asks it to send nothing on air.
+and asks it to send nothing on air. Messages of the channels that you switched on
+under Mesh setup are kept in memory, never on the card, and direct messages are left out.
 
 A node serves one connection at a time. So a node that OpenClaw or an app uses
 must not be read from here; the settings refuse it, and this script stops when
@@ -13,6 +14,7 @@ import argparse
 import asyncio
 import collections
 import contextlib
+import hashlib
 import json
 import logging
 import os
@@ -41,13 +43,22 @@ def number(value):
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
+def plain(text, limit=32):
+    """Names come from strangers. The panel shows them as plain text, and here they lose what can disturb a line."""
+    kept = "".join(c if c.isprintable() else " " for c in text) if isinstance(text, str) else ""
+    return " ".join(kept.split())[:limit]
+
+
 class Heard:
-    """When each station was last heard. Ids stay in memory, only counts are written."""
+    """When each station was last heard. Ids stay in memory. Counts are kept, names only of the latest stations."""
 
     def __init__(self):
         self.last = {}
+        self.about = {}
 
-    def add(self, station, when):
+    def add(self, station, when, name=None, snr=None, hops=None):
+        if station and name:
+            self.about[station] = {"name": plain(name), "snr": number(snr), "hops": number(hops)}
         now = time.time()
         # Clocks on a mesh are often wrong, so a time ahead of ours does not count.
         if station and number(when) and now - 24 * HOUR < when <= now + 60:
@@ -58,9 +69,14 @@ class Heard:
         self.last = {k: v for k, v in self.last.items() if v > time.time() - 24 * HOUR}
         return sum(1 for v in self.last.values() if v > limit)
 
+    def latest(self, most=20):
+        order = sorted(self.last, key=self.last.get, reverse=True)
+        self.about = {k: v for k, v in self.about.items() if k in self.last}
+        return [{**self.about[k], "ageS": max(0, round(time.time() - self.last[k]))} for k in order if k in self.about][:most]
+
 
 class Load:
-    """Percent of the last hour, from counters of seconds that only grow."""
+    """What happened in the last hour, from counters that only grow."""
 
     def __init__(self):
         self.points = collections.deque()
@@ -72,15 +88,76 @@ class Load:
         while self.points[0][0] < now - HOUR:
             self.points.popleft()
 
-    def percent(self):
+    def per_second(self):
         if len(self.points) < 2 or self.points[-1][0] - self.points[0][0] < 5 * 60:
             return None
         (t0, s0), (t1, s1) = self.points[0], self.points[-1]
-        return round(min(100, 100 * (s1 - s0) / (t1 - t0)), 1)
+        return (s1 - s0) / (t1 - t0)
+
+    def percent(self):
+        """For counters of seconds."""
+        rate = self.per_second()
+        return None if rate is None else round(min(100, 100 * rate), 1)
+
+    def per_hour(self):
+        rate = self.per_second()
+        return None if rate is None else round(rate * HOUR)
+
+
+MESHCORE_PUBLIC = bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")  # the well-known key of the channel "Public"
+
+
+class Ticker:
+    """The last messages of the channels that are switched on. The file is in memory (/run) and goes away with this program."""
+
+    KEEP = 20
+    EACH = 5  # so that one sender cannot fill the display
+
+    def __init__(self, mesh, folder, choice):
+        self.mesh, self.choice = mesh, choice
+        self.file = folder and folder / f"ticker-{mesh}.json"  # no folder: a station that was updated without install.sh
+        self.channels, self.messages = {}, []
+
+    def offer(self, channels):
+        """(number, name, public) of each channel. The id holds all three: a channel that changes is no longer the one you switched on."""
+        self.channels = {index: {"id": f"{index}:{name}:{'public' if public else 'private'}", "name": name, "public": public} for index, name, public in channels}
+        self.save()
+
+    def wanted(self):
+        try:
+            stored = json.loads(self.choice.read_text())[self.mesh]
+        except (OSError, ValueError, KeyError, TypeError):
+            return set()
+        return {index for index, channel in self.channels.items() if channel["id"] in stored} if self.file else set()
+
+    def add(self, index, sender, name, text, sent):
+        if index not in self.wanted() or not plain(text, 1):
+            return
+        now = time.time()
+        channel = self.channels[index]
+        # The time comes from the sender or the node. A clock that is wrong counts as now.
+        at = sent if number(sent) and now - 24 * HOUR < sent <= now + 60 else now
+        self.messages.append({"channel": channel["id"], "channelName": channel["name"], "sender": sender, "name": plain(name) or "Unknown", "text": plain(text, 240), "at": at})
+        self.messages.sort(key=lambda message: message["at"], reverse=True)
+        kept, count = [], collections.Counter()
+        for message in self.messages:
+            count[message["sender"]] += 1
+            if count[message["sender"]] <= self.EACH:
+                kept.append(message)
+        self.messages = kept[:self.KEEP]
+        self.save()
+
+    def save(self):
+        if self.file:
+            shown = [{k: v for k, v in message.items() if k != "sender"} for message in self.messages]
+            write(self.file, json.dumps({"channels": list(self.channels.values()), "messages": shown}))
+
+
+FIELDS = 7  # of a line: time, noise, heard in 1 h, heard in 24 h, channel load, packets received in 1 h, battery
 
 
 class History:
-    """One line of numbers per hour."""
+    """One line of numbers per hour. Lines of earlier versions have only the first four."""
 
     def __init__(self, path):
         self.path = path
@@ -89,30 +166,30 @@ class History:
             for line in path.read_text().splitlines():
                 with contextlib.suppress(ValueError):
                     row = json.loads(line)
-                    if isinstance(row, list) and len(row) == 4 and number(row[0]):
-                        self.rows.append(row)
+                    if isinstance(row, list) and 4 <= len(row) <= FIELDS and number(row[0]):
+                        self.rows.append(row + [None] * (FIELDS - len(row)))
 
-    def add(self, now, noise, heard1h, heard24h):
+    def add(self, now, noise, heard1h, heard24h, channel=None, packets=None, battery=None):
         slot = int(now // HOUR) * HOUR
         if self.rows and self.rows[-1][0] >= slot:
             return
-        self.rows.append([slot, noise, heard1h, heard24h])
+        self.rows.append([slot, noise, heard1h, heard24h, channel, packets, battery])
         self.rows = [r for r in self.rows if r[0] > now - KEEP_DAYS * 24 * HOUR]
         write(self.path, "".join(json.dumps(r) + "\n" for r in self.rows))
 
     def view(self, now):
         days = {}
-        for ts, noise, _, heard24h in self.rows:
-            if ts > now - 30 * 24 * HOUR:
-                days.setdefault(iso(ts)[:10], []).append((noise, heard24h))
+        for row in self.rows:
+            if row[0] > now - 30 * 24 * HOUR:
+                days.setdefault(iso(row[0])[:10], []).append(row)
 
-        def middle(values):
-            known = [v for v in values if v is not None]
-            return round(statistics.median(known)) if known else None
+        def middle(rows, field, digits=None):
+            known = [row[field] for row in rows if row[field] is not None]
+            return round(statistics.median(known), digits) if known else None
 
         return {
-            "hours": [[iso(ts), noise, heard1h] for ts, noise, heard1h, _ in self.rows if ts > now - 24 * HOUR],
-            "days": [[day, middle(n for n, _ in rows), middle(h for _, h in rows)] for day, rows in days.items()],
+            "hours": [[iso(row[0]), row[1], row[2], *row[4:]] for row in self.rows if row[0] > now - 24 * HOUR],
+            "days": [[day, middle(rows, 1), middle(rows, 3), middle(rows, 4, 1), middle(rows, 5), middle(rows, 6, 2)] for day, rows in days.items()],
         }
 
 
@@ -124,10 +201,61 @@ def write(path, text):
 
 
 # ---- one reader per firmware ------------------------------------------------
-# read(host, port, heard, publish, stopped) connects (without a port, host is a serial device), calls publish(values) about
+# read(host, port, heard, publish, stopped, ticker) connects (without a port, host is a serial device), calls publish(values) about
 # once a minute and returns or raises when the connection ends.
 
-def read_meshtastic(host, port, heard, publish, stopped):
+def known(values):
+    """Without what the node did not tell."""
+    return {k: v for k, v in values.items() if v is not None and v != ""}
+
+
+def about_meshtastic(link, own, metrics, stats):
+    from meshtastic.protobuf import config_pb2
+
+    lora, kinds = link.localNode.localConfig.lora, config_pb2.Config.LoRaConfig
+    user, told = own.get("user", {}), lora.region != 0
+    total, free = number(stats.get("heapTotalBytes")), number(stats.get("heapFreeBytes"))
+    return known({
+        "name": plain(user.get("longName")),
+        "model": plain(user.get("hwModel")).replace("_", " "),
+        "role": plain(user.get("role", "CLIENT")).replace("_", " ").capitalize(),
+        "firmware": plain(getattr(link.metadata, "firmware_version", "")),
+        "uptimeS": number(stats.get("uptimeSeconds", metrics.get("uptimeSeconds"))),
+        "memoryPercent": round(100 * (total - free) / total) if total and free is not None else None,
+        "region": kinds.RegionCode.Name(lora.region).replace("_", " ") if told and lora.region in kinds.RegionCode.values() else None,
+        "preset": kinds.ModemPreset.Name(lora.modem_preset).replace("_", " ").capitalize()
+        if told and lora.use_preset and lora.modem_preset in kinds.ModemPreset.values() else None,
+        "bandwidthKhz": lora.bandwidth if told and not lora.use_preset else None,
+        "spreadingFactor": lora.spread_factor if told and not lora.use_preset else None,
+        "codingRate": lora.coding_rate if told and not lora.use_preset else None,
+        "slot": lora.channel_num or None,
+        "hopLimit": lora.hop_limit if told else None,
+        "powerDbm": lora.tx_power or None,  # 0 means the most that is allowed
+    })
+
+
+def packets_meshtastic(stats):
+    if not stats:  # comes some minutes after the start
+        return None
+    names = {"received": "numPacketsRx", "sent": "numPacketsTx", "damaged": "numPacketsRxBad", "repeated": "numTxRelay",
+             "doubled": "numRxDupe", "dropped": "numTxDropped"}
+    return {name: number(stats.get(key)) or 0 for name, key in names.items()}
+
+
+def channels_meshtastic(link):
+    from meshtastic.protobuf import config_pb2
+
+    lora = link.localNode.localConfig.lora
+    presets = config_pb2.Config.LoRaConfig.ModemPreset
+    standard = "".join(w.capitalize() for w in presets.Name(lora.modem_preset).split("_")) if lora.use_preset and lora.modem_preset in presets.values() else "Custom"
+    for channel in link.localNode.channels or []:
+        if channel.role != channel.Role.DISABLED:
+            yield channel.index, plain(channel.settings.name) or standard, len(channel.settings.psk) <= 1  # one byte stands for a well-known key
+
+
+def read_meshtastic(host, port, heard, publish, stopped, ticker):
+    from pubsub import pub
+
     from meshtastic.tcp_interface import TCPInterface
 
     class OneConnection(TCPInterface):
@@ -141,36 +269,101 @@ def read_meshtastic(host, port, heard, publish, stopped):
         link = SerialInterface(host, timeout=60)
     else:
         link = OneConnection(host, portNumber=port, timeout=60)
+    traffic = Load()
+
+    def on_text(packet, interface):
+        decoded = packet.get("decoded", {})
+        if interface is link and packet.get("to") == 0xFFFFFFFF and not decoded.get("emoji"):  # to everybody, and not a reaction
+            sender = packet.get("fromId")
+            ticker.add(packet.get("channel", 0), sender, (link.nodes.get(sender) or {}).get("user", {}).get("longName"), decoded.get("text"), packet.get("rxTime"))
+
     try:
+        ticker.offer(channels_meshtastic(link))
+        pub.subscribe(on_text, "meshtastic.receive.text")
         while not stopped():
             if link._wantExit or not link._rxThread.is_alive():
                 raise ConnectionError("the node closed the connection")
             own = link.getMyNodeInfo() or {}
             for station, node in list(link.nodes.items()):
                 if node.get("num") != own.get("num") and not node.get("viaMqtt"):
-                    heard.add(station, node.get("lastHeard"))
+                    heard.add(station, node.get("lastHeard"), node.get("user", {}).get("longName"), node.get("snr"), node.get("hopsAway"))
             metrics, stats = own.get("deviceMetrics", {}), own.get("localStats", {})
             level = number(metrics.get("batteryLevel"))
             channel, sent = (number(stats.get(k, metrics.get(k))) for k in ("channelUtilization", "airUtilTx"))
+            packets = packets_meshtastic(stats)
+            if packets:
+                traffic.add(packets["received"], time.time())
             publish({
                 "noiseDbm": number(stats.get("noiseFloor")) or None,  # 0 means unknown
                 "channelPercent": None if channel is None else round(channel, 1),
                 "ownPercent": None if sent is None else round(sent, 1),
                 "battery": None if level is None else {"usb": True} if level > 100 else {"percent": level},
+                "node": about_meshtastic(link, own, metrics, stats),
+                "packets": packets,
+                "packets1h": traffic.per_hour(),
             })
             for _ in range(READ_EVERY_S):
                 if stopped() or link._wantExit:
                     break
                 time.sleep(1)
     finally:
+        with contextlib.suppress(Exception):  # not subscribed yet
+            pub.unsubscribe(on_text, "meshtastic.receive.text")
         link.close()
 
 
-def read_meshcore(host, port, heard, publish, stopped):
-    asyncio.run(read_meshcore_async(host, port, heard, publish, stopped))
+def read_meshcore(host, port, heard, publish, stopped, ticker):
+    asyncio.run(read_meshcore_async(host, port, heard, publish, stopped, ticker))
 
 
-async def read_meshcore_async(host, port, heard, publish, stopped):
+async def channels_meshcore(node, most):
+    from meshcore import EventType
+
+    found = []
+    for index in range(most):
+        answer = await node.commands.get_channel(index)
+        if answer.type != EventType.CHANNEL_INFO:
+            break
+        name, secret = answer.payload["channel_name"], answer.payload["channel_secret"]
+        if name:
+            public = secret == MESHCORE_PUBLIC or name.startswith("#") and secret == hashlib.sha256(name.encode()).digest()[:16]
+            found.append((index, plain(name), public))
+    return found
+
+
+async def messages_meshcore(node, ticker):
+    """The node hands out each message once, direct ones too, so this runs only when a channel is switched on. Direct messages are dropped here."""
+    from meshcore import EventType
+
+    for _ in range(300):  # more than a node keeps
+        answer = await node.commands.get_msg()
+        if answer.type in (EventType.NO_MORE_MSGS, EventType.ERROR):
+            break
+        if answer.type == EventType.CHANNEL_MSG_RECV:
+            name, found, text = answer.payload["text"].partition(": ")  # the sender's name is part of the text
+            if not found:
+                name, text = "", answer.payload["text"]
+            ticker.add(answer.payload["channel_idx"], name, name, text, answer.payload["sender_timestamp"])
+
+
+def about_meshcore(own, device, core, radio):
+    return known({
+        "name": plain(own.get("name")),
+        "model": plain(device.get("model")),
+        "firmware": plain(device.get("ver")),
+        "uptimeS": number(core.get("uptime_secs")),
+        "queue": number(core.get("queue_len")),
+        "frequencyMhz": number(own.get("radio_freq")),
+        "bandwidthKhz": number(own.get("radio_bw")),
+        "spreadingFactor": number(own.get("radio_sf")),
+        "codingRate": number(own.get("radio_cr")),
+        "powerDbm": number(own.get("tx_power")),
+        "lastRssi": number(radio.get("last_rssi")) or None,
+        "lastSnr": number(radio.get("last_snr")) if radio.get("last_rssi") else None,
+    })
+
+
+async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
     from meshcore import EventType, MeshCore, SerialConnection
 
     if port is None:
@@ -183,9 +376,20 @@ async def read_meshcore_async(host, port, heard, publish, stopped):
         node = await asyncio.wait_for(MeshCore.create_tcp(host, port), 30)
         if node is None:
             raise ConnectionError("the node does not answer")
-    sent, busy, since = Load(), Load(), 0
+
+    async def stats(ask, kind):
+        """Older firmware does not know every question."""
+        answer = await ask()
+        return answer.payload if answer.type == kind else {}
+
+    sent, busy, traffic, since = Load(), Load(), Load(), 0
+    waiting = asyncio.Event()
+    waiting.set()  # there can be messages from before
     try:
         node.subscribe(EventType.ADVERTISEMENT, lambda event: heard.add(event.payload.get("public_key"), time.time()))
+        node.subscribe(EventType.MESSAGES_WAITING, lambda _: waiting.set())
+        device = await stats(node.commands.send_device_query, EventType.DEVICE_INFO)
+        ticker.offer(await channels_meshcore(node, device.get("max_channels") or 0))
         while not stopped():
             radio = await node.commands.get_stats_radio()
             if not node.is_connected or radio.type != EventType.STATS_RADIO:
@@ -194,9 +398,14 @@ async def read_meshcore_async(host, port, heard, publish, stopped):
             contacts = await node.commands.get_contacts(lastmod=since)
             if contacts.type == EventType.CONTACTS:
                 for key, contact in contacts.payload.items():
-                    heard.add(key, contact.get("last_advert"))
+                    hops = contact.get("out_path_len")
+                    heard.add(key, contact.get("last_advert"), contact.get("adv_name"), None, hops if number(hops) is not None and hops >= 0 else None)
                     since = max(since, contact.get("lastmod") or 0)
+            core = await stats(node.commands.get_stats_core, EventType.STATS_CORE)
+            counts = await stats(node.commands.get_stats_packets, EventType.STATS_PACKETS)
             now = time.time()
+            if counts:
+                traffic.add(counts["recv"], now)
             sent.add(radio.payload["tx_air_secs"], now)
             busy.add(radio.payload["tx_air_secs"] + radio.payload["rx_air_secs"], now)
             level = power.payload.get("level") if power.type == EventType.BATTERY else None
@@ -205,10 +414,17 @@ async def read_meshcore_async(host, port, heard, publish, stopped):
                 "channelPercent": busy.percent(),
                 "ownPercent": sent.percent(),
                 "battery": {"volts": round(level / 1000, 2)} if level else None,
+                "node": about_meshcore(node.self_info or {}, device, core, radio.payload),
+                "packets": {"received": counts["recv"], "sent": counts["sent"], "damaged": counts["recv_errors"], "flood": counts["flood_rx"],
+                            "direct": counts["direct_rx"]} if counts else None,
+                "packets1h": traffic.per_hour(),
             })
             for _ in range(READ_EVERY_S):
                 if stopped() or not node.is_connected:
                     break
+                if waiting.is_set() and ticker.wanted():
+                    waiting.clear()
+                    await messages_meshcore(node, ticker)
                 await asyncio.sleep(1)
     finally:
         await node.disconnect()
@@ -218,8 +434,8 @@ READERS = {"meshtastic": read_meshtastic, "meshcore": read_meshcore}
 
 
 class Station:
-    def __init__(self, folder, gateway_file):
-        self.folder, self.gateway_file = folder, gateway_file
+    def __init__(self, folder, gateway_file, memory=None, choice=Path("/etc/mesh-station/ticker.json")):
+        self.folder, self.gateway_file, self.memory, self.choice = folder, gateway_file, memory, choice
         self.networks = {}
         self.lock = threading.Lock()
 
@@ -239,6 +455,7 @@ class Station:
     def watch(self, mesh, host, port, read=None, sleep=time.sleep):
         read = read or READERS[mesh]
         heard, history = Heard(), History(self.folder / f"history-{mesh}.jsonl")
+        ticker = Ticker(mesh, self.memory, self.choice)
         failures = 0
         while True:
             if self.used_by_gateway(mesh):
@@ -250,12 +467,13 @@ class Station:
             def publish(values, started=started):
                 now = time.time()
                 h1, h24 = heard.count(HOUR), heard.count(24 * HOUR)
-                history.add(now, values["noiseDbm"], h1, h24)
-                self.save(mesh, {"link": {"connected": True, "since": iso(started)}, "heard1h": h1, "heard24h": h24,
+                battery = values["battery"] or {}
+                history.add(now, values["noiseDbm"], h1, h24, values["channelPercent"], values.get("packets1h"), battery.get("volts", battery.get("percent")))
+                self.save(mesh, {"link": {"connected": True, "since": iso(started)}, "heard1h": h1, "heard24h": h24, "latest": heard.latest(),
                                  "history": history.view(now), **values})
 
             try:
-                read(host, port, heard, publish, lambda: self.used_by_gateway(mesh))
+                read(host, port, heard, publish, lambda: self.used_by_gateway(mesh), ticker)
                 continue
             except Exception as error:  # one node must not stop the other one
                 print(f"{mesh}: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
@@ -280,7 +498,8 @@ def main():
     except (OSError, ValueError):
         sources = {}
     folder = Path(args.folder)
-    station = Station(folder, folder / "data.json")
+    memory = os.environ.get("RUNTIME_DIRECTORY")  # from systemd
+    station = Station(folder, folder / "data.json", Path(memory) if memory else None)
     write(folder / "direct.json", json.dumps({"version": 1, "networks": []}))
     for mesh in READERS:
         source = sources.get(mesh) or {}

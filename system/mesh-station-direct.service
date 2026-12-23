@@ -12,6 +12,9 @@ NoNewPrivileges=yes
 CapabilityBoundingSet=
 ProtectSystem=strict
 ReadWritePaths=/var/lib/mesh-station
+# Messages for the display. In memory only, and gone when the service stops.
+RuntimeDirectory=mesh-station-direct
+RuntimeDirectoryMode=0700
 ProtectHome=yes
 PrivateTmp=yes
 # USB serial devices only. The group owns them on Debian.

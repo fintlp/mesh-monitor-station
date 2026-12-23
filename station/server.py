@@ -11,6 +11,7 @@ Use "receive" as the forced command of the SSH key, so that the key can store
 panel data and do nothing else.
 """
 import argparse
+import contextlib
 import json
 import os
 import subprocess
@@ -24,6 +25,7 @@ HERE = Path(__file__).resolve().parent
 MAX_BYTES = 256 * 1024
 ETC = Path(os.environ.get("MESH_STATION_ETC", "/etc/mesh-station"))  # admin.py writes there
 SYNCED = Path("/run/systemd/timesync/synchronized")  # there once the clock was set from the network
+TICKER = Path(os.environ.get("MESH_STATION_TICKER", "/run/mesh-station-direct"))  # direct.py writes there
 LOCALTIME = Path("/etc/localtime")
 ADMIN = os.environ.get("MESH_STATION_ADMIN", "/usr/local/sbin/mesh-station-admin")
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -62,6 +64,20 @@ def updates():
         return {"station": found.get("station"), "system": found.get("system")}
     except (OSError, ValueError, AttributeError):
         return {"station": None, "system": None}
+
+
+def messages():
+    """The last messages of the channels that are switched on. A channel that is switched off is gone at once."""
+    found = []
+    try:
+        chosen = json.loads((ETC / "ticker.json").read_text())
+        for mesh, ids in chosen.items():
+            with contextlib.suppress(OSError):
+                kept = json.loads((TICKER / f"ticker-{mesh}.json").read_text())["messages"]
+                found += [{**m, "mesh": mesh} for m in kept if m["channel"] in ids and m["at"] > time.time() - 24 * 3600]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+    return [{k: m[k] for k in ("mesh", "channelName", "name", "text", "at")} for m in sorted(found, key=lambda m: m["at"], reverse=True)[:20]]
 
 
 def clock():
@@ -145,7 +161,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
             if path == "/data.json":
                 found = networks(self.json_file(data_file), self.json_file(data_file.with_name("direct.json")))
                 state = {"networks": found, "settings": settings, "version": version(), "turned": (ETC / "display-turned").exists(),
-                         "splash": not (ETC / "splash-off").exists(), "configured": configured(), "clock": clock(), "updates": updates()}
+                         "splash": not (ETC / "splash-off").exists(), "configured": configured(), "clock": clock(), "updates": updates(), "messages": messages()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
             if path == "/flash.json":
                 return self.answer(200, "application/json", json.dumps(self.json_file(flash_file)).encode())

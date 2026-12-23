@@ -9,6 +9,7 @@
   const $ = (id) => document.getElementById(id);
   let current = "overview";
   let range = "hours";
+  let page = "radio";
   let store = { networks: [], settings: false };
   let addon = null;
   let addonStore = { ageS: null, data: null };
@@ -133,7 +134,7 @@
     return row("Bot airtime", value(network.botPercent, isNumber(network.botLimitPercent) ? `of ${network.botLimitPercent} %` : "%"));
   }
 
-  /* Charts. rows are [time, noise, heard]; a gap in the data stays a gap. */
+  /* Charts. rows are [time, noise, heard, channel load, packets, battery], the last three only for nodes read directly. A gap in the data stays a gap. */
 
   function spark(rows) {
     const values = rows.map((r) => r[2]);
@@ -154,8 +155,8 @@
     return [1, 2, 5, 10].map((m) => m * power).find((s) => s >= raw);
   }
 
-  function chart(rows, index, kind) {
-    const W = 368, H = 172, left = 46, bottom = 22, top = 9;
+  function chart(rows, index, kind, { span = range, limits = null, height: H = 172 } = {}) {
+    const W = 368, left = 46, bottom = 22, top = 9;
     const values = rows.map((r) => r[index]);
     const known = values.filter(isNumber);
     const node = svg("svg", { viewBox: `0 0 ${W} ${H}` });
@@ -165,17 +166,18 @@
     }
     let low = 0;
     let step = Math.max(1, niceStep(Math.max(...known)));
-    if (kind === "line") {
+    if (kind === "line" && Math.min(...known) < 0) {
       step = 5;
       while (Math.max(...known) > Math.floor(Math.min(...known) / step) * step + 2 * step) step += 5;
       low = Math.floor(Math.min(...known) / step) * step;
     }
+    if (limits) { low = limits[0]; step = (limits[1] - low) / 2; }
     const high = low + 2 * step;
     const inner = H - bottom - top;
     const y = (v) => top + ((high - v) / (high - low)) * inner;
     for (const mark of [low, low + step, high]) {
       node.append(svg("line", { class: "grid", x1: left, x2: W, y1: y(mark), y2: y(mark) }));
-      node.append(svg("text", { x: left - 8, y: y(mark) + 5, "text-anchor": "end" }, String(mark)));
+      node.append(svg("text", { x: left - 8, y: y(mark) + 5, "text-anchor": "end" }, String(Math.round(mark * 10) / 10)));
     }
     const slot = (W - left) / rows.length;
     if (kind === "bars") {
@@ -195,7 +197,7 @@
     const first = new Date(rows[0][0]);
     const label = Number.isNaN(first.getTime())
       ? ""
-      : range === "days"
+      : span === "days"
         ? first.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })
         : first.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...inZone() });
     node.append(svg("text", { x: left, y: H - 4 }, label));
@@ -240,7 +242,27 @@
         row("Channel busy", value(network.channelPercent, "%")),
         botAirtime(network));
     });
+    if (list.length === 1) columns.push(beside(list[0]));
     return [el("div", "cols", columns), note(list)];
+  }
+
+  /** With one mesh there is room for more: the noise, and the latest stations or how many there were. */
+  function beside(network) {
+    const hours = hourly(network);
+    const latest = (network.latest || []).slice(0, 4);
+    if (!hours && latest.length === 0) return null;
+    return el("section", "charts beside",
+      hours ? [el("div", "k", "Noise floor, dBm, 24 h"), chart(hours, 1, "line", { span: "hours", height: 128 })] : null,
+      latest.length > 0 ? [el("div", "k", "Last heard"), latest.map((s) => stationRow(network, s))]
+        : [el("div", "k", "Stations heard per hour"), chart(hours, 2, "bars", { span: "hours", height: 128 })]);
+  }
+
+  const ago = (seconds) => (seconds < 90 ? "now" : `${duration(seconds)} ago`);
+
+  function stationRow(network, station) {
+    const facts = [isNumber(station.snr) ? `${station.snr} dB` : "", isNumber(station.hops) ? (station.hops === 0 ? "direct" : `${station.hops} hop${station.hops === 1 ? "" : "s"}`) : "",
+      ago(station.ageS + (network.ageS || 0))].filter(Boolean);
+    return el("div", "row station", el("span", "", station.name), el("small", "", facts.join(", ")));
   }
 
   function note(list) {
@@ -253,21 +275,46 @@
       const more = open.length > 1 ? ` (+${open.length - 1} more)` : "";
       return el("div", "note", el("b", "warn", "WARNING "), `${open[0].label}: ${open[0].text || open[0].kind}${more}`);
     }
+    const [latest] = store.messages || [];
+    if (latest) {
+      const line = el("button", "note ticker", el("b", "", `${timeOfMessage(latest)} `), `${latest.channelName}, ${latest.name}: ${latest.text}`);
+      line.addEventListener("click", () => { current = "messages"; draw(); });
+      return line;
+    }
     return list.some((n) => n.warnings && n.warnings.enabled) ? el("div", "note", "No open warnings") : null;
+  }
+
+  const timeOfMessage = (m) => (store.clock && store.clock.synced ? new Date(m.at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...inZone() }) : "--:--");
+
+  /** The last messages of the channels that are switched on. They come from strangers. */
+  function messagesScreen() {
+    const back = key("BACK", () => { current = "overview"; draw(); }, "small");
+    return [head("Messages", back), el("div", "list gap", store.messages.map((m) => el("div", "item message-line", m.text,
+      el("span", "when", `${timeOfMessage(m)} ${MESHES[m.mesh]} ${m.channelName}, ${m.name}`))))];
   }
 
   function detail(network) {
     const since = network.link && network.link.connected && !isStale(network) ? Date.parse(network.link.since) : NaN;
     const state = linkState(network);
     if (state && Number.isFinite(since)) state.append(`, ${duration((Date.now() - since) / 1000)}`);
-    const parts = [
-      head(network.label, state),
-      el("div", "tiles",
+    const pages = nodePages(network);
+    const parts = [head(network.label, state)];
+    const open = pages.some(([id]) => id === page) ? page : "radio";
+    const switches = pages.length < 2 ? null : el("div", "range pages", pages.map(([id, label]) => {
+      const button = el("button", id === open ? "on" : "", label);
+      button.addEventListener("click", () => { page = id; draw(); });
+      return button;
+    }));
+    if (switches) parts.push(switches);
+    if (open === "stations") return [...parts, stationsPage(network)];
+    if (open === "node") return [...parts, nodePage(network)];
+    const traffic = open === "traffic";
+    parts.push(traffic ? trafficTiles(network)
+      : el("div", "tiles",
         tile("Heard 1 h", value(network.heard1h)),
         tile("Noise", value(network.noiseDbm, "dBm", warned(network, "noise"))),
         tile("Channel busy", value(network.channelPercent, "%")),
-        tile("Battery", batteryValue(network))),
-    ];
+        tile("Battery", batteryValue(network))));
     const views = { hours: hourly(network), days: daily(network) };
     if (!views.hours && !views.days) {
       if (network.direct) parts.push(el("p", "hint", network.error ? `This station ${network.error}.` : "The history starts with the first full hour."));
@@ -283,11 +330,52 @@
     const rows = views[shown];
     const before = range;
     range = shown;
-    parts.push(el("div", "range", buttons), el("div", "cols charts",
-      el("div", "", el("div", "k", "Noise floor, dBm"), chart(rows, 1, "line")),
-      el("div", "", el("div", "k", shown === "hours" ? "Stations heard per hour" : "Stations heard per day"), chart(rows, 2, "bars"))));
+    const graph = (title, index, kind) => el("div", "", el("div", "k", title), chart(rows, index, kind, { height: switches ? 160 : 172 }));
+    if (switches) switches.append(el("span", "space"), ...buttons);
+    else parts.push(el("div", "range", buttons));
+    parts.push(el("div", "cols charts", ...(traffic
+      ? [graph("Packets received per hour", 4, "bars"), graph("Channel busy, %", 3, "line")]
+      : [graph("Noise floor, dBm", 1, "line"), graph(shown === "hours" ? "Stations heard per hour" : "Stations heard per day", 2, "bars")])));
     range = before;
     return parts;
+  }
+
+  /* What the small display of a node shows, page by page. A node that is read through OpenClaw tells only the first page. */
+
+  function nodePages(network) {
+    return [["radio", "RADIO"], network.packets && ["traffic", "TRAFFIC"], network.latest && network.latest.length > 0 && ["stations", "STATIONS"], network.node && ["node", "NODE"]].filter(Boolean);
+  }
+
+  const whole = (count) => (isNumber(count) ? count.toLocaleString("en-GB") : null);
+
+  function trafficTiles(network) {
+    const { received, sent, damaged, repeated, doubled, flood } = network.packets;
+    const share = received > 0 ? (part) => value(Math.round((100 * part) / received), "%") : () => value(null);
+    return el("div", "tiles",
+      tile("Received 1 h", value(whole(network.packets1h))),
+      tile(isNumber(flood) ? "Sent" : "Sent, repeated", value(whole(sent), isNumber(repeated) ? `/ ${whole(repeated)}` : "")),
+      tile("Damaged", isNumber(damaged) ? share(damaged) : value(null)),
+      isNumber(flood) ? tile("By flood", share(flood)) : tile("Heard twice", share(doubled)));
+  }
+
+  function stationsPage(network) {
+    return el("div", "list gap", network.latest.map((s) => stationRow(network, s)));
+  }
+
+  function nodePage(network) {
+    const n = network.node;
+    const line = (label, content, unit) => (content === undefined || content === null || content === "" ? null : row(label, value(content, unit)));
+    const running = isNumber(n.uptimeS) ? duration(n.uptimeS + (network.ageS || 0)) : null;
+    const settingsOfRadio = [n.region, n.preset, isNumber(n.spreadingFactor) ? `SF${n.spreadingFactor}` : null].filter(Boolean).join(", ");
+    const rows = network.history && network.history.hours ? hourly(network) : [];
+    const battery = network.battery && !network.battery.usb && rows.some((r) => isNumber(r[5]));
+    return el("div", "list gap", el("div", "cols",
+      el("section", "", line("Name", n.name), line("Model", n.model), line("Role", n.role), line("Firmware", n.firmware), line("Running", running),
+        line("Memory used", n.memoryPercent, "%"), line("Queue", n.queue), row("Battery", batteryValue(network))),
+      el("section", "", line("Radio", settingsOfRadio), line("Frequency", n.frequencyMhz, "MHz"), line("Slot", n.slot), line("Bandwidth", n.bandwidthKhz, "kHz"),
+        line("Coding rate", isNumber(n.codingRate) ? `4/${n.codingRate}` : null), line("Power", n.powerDbm, "dBm"), line("Hop limit", n.hopLimit),
+        line("Last signal", n.lastRssi, isNumber(n.lastSnr) ? `dBm, ${n.lastSnr} dB` : "dBm"))),
+      battery ? el("div", "cols charts", el("div", "", el("div", "k", `Battery, ${isNumber(network.battery.volts) ? "V" : "%"}, 24 h`), chart(rows, 5, "line", { span: "hours", limits: isNumber(network.battery.volts) ? [3, 4.4] : [0, 100] }))) : null);
   }
 
   const CHECKS = { off: "off", waiting: "still collecting history", "low-traffic": "too little traffic to judge", ok: "ok", warning: "warning" };
@@ -407,15 +495,15 @@
     draw();
   }
 
-  async function runJob(action, extra) {
-    settings.view = "menu";
+  async function runJob(action, extra, view) {
+    settings.view = view;
     const answer = await ask(action, extra);
     if (answer.ok && action !== "restart") await reloadInfo();
     draw();
   }
 
-  const confirmFirst = (question, action, extra = {}) => () => {
-    Object.assign(settings, { view: "confirm", question, action, extra, message: "" });
+  const confirmFirst = (question, action, extra = {}, after = "menu") => () => {
+    Object.assign(settings, { view: "confirm", question, action, extra, after, message: "" });
     draw();
   };
 
@@ -508,8 +596,27 @@
     };
     const pair = key("OpenClaw", () => { if (!s.waiting) { if (bound) { Object.assign(s, { view: "bound", message: "" }); draw(); } else startBind(); } }, "wide");
     pair.append(el("small", "", bound ? `bound to ${bound.name}` : "not bound, tap to bind"));
-    return [head("Mesh setup", back("menu")), message, el("div", "list", pair, Object.keys(MESHES).map(line),
+    const direct = Object.keys(info.ticker);
+    const shown = direct.flatMap((mesh) => info.ticker[mesh] || []).filter((c) => c.on).length;
+    const texts = direct.length === 0 ? null : wideKey(s, "Messages on the display", shown === 0 ? "off" : `${shown} channel${shown === 1 ? "" : "s"}`,
+      () => { Object.assign(s, { view: "ticker", message: "" }); reloadInfo(); });
+    return [head("Mesh setup", back("menu")), message, el("div", "list", pair, Object.keys(MESHES).map(line), texts,
       el("p", "text", "One node per mesh. Read a mesh through OpenClaw when one of its plugins uses the node. Use the network or a USB cable when nothing else does."))];
+  }
+
+  /** One switch per channel, all off at first, because everybody in the room can read the display. */
+  function tickerScreen(s, back, message) {
+    const set = (mesh, channel) => {
+      const change = { mesh, channel: channel.id, on: !channel.on };
+      const first = mesh === "meshcore" && !s.info.ticker.meshcore.some((c) => c.on);
+      if (first) confirmFirst("A MeshCore node hands out each message only once. The station then takes them all, and an app that you connect later no longer gets them, direct messages too. Switch it on?", "ticker-set", change, "ticker")();
+      else runJob("ticker-set", change, "ticker");
+    };
+    return [head("Messages on the display", back("mesh")), message, el("div", "list", Object.entries(s.info.ticker).map(([mesh, channels]) => [
+      el("div", "k", MESHES[mesh]),
+      channels && channels.length > 0 ? channels.map((c) => switchKey(s, c.public ? c.name : `${c.name} (own key)`, c.on, () => set(mesh, c)))
+        : el("p", "text", "The node has not told its channels yet. If this stays so, run install.sh once more."),
+    ]), el("p", "text", "Everybody in the room can read the display. The newest message is at the bottom of the overview, and a tap shows the last 20. Direct messages are never shown. Nothing is stored on the card."))];
   }
 
   function sourceScreen(s, back, message) {
@@ -946,7 +1053,11 @@
       "Heard 1 h and 24 h: how many different stations your node received.",
       "Noise: the background level at your antenna, in dBm. Lower is better: -115 is quiet, -95 is loud.",
       "Channel busy: how much of the time somebody is sending.",
-      "Airtime: how much of the last hour your own node was sending."]],
+      "Airtime: how much of the last hour your own node was sending.",
+      "Damaged: packets that arrived broken, often because two nodes sent at the same time or the signal was weak.",
+      "Heard twice: copies of packets that other nodes repeated. That is normal in a mesh, but many copies fill the channel.",
+      "By flood: packets sent to everybody and repeated by every node, because no direct way was known.",
+      "Hops: how many nodes passed a message on before you heard it. The dB value is the signal compared with the noise, higher is better."]],
     ["The status light and the clock", [
       "Green: all nodes are fine. Orange: some trouble or an open warning. Red: no node gives data. Grey: not set up yet.",
       "The clock shows --:-- until the time came from the network. Time zone and time server: Settings, Time."]],
@@ -964,6 +1075,9 @@
       "The usual port is 4403 for Meshtastic and 5000 for MeshCore.",
       "USB: plug the node in here, then choose USB cable. MeshCore needs the USB build of its firmware for this.",
       "A node serves one connection at a time. Close the app on your phone, or both push each other off."]],
+    ["Messages on the display", [
+      "Settings, Mesh setup, Messages on the display. One switch per channel. This works for nodes that the station reads over the network or USB.",
+      "Messages are gone after a restart. Direct messages are never shown, and the station never answers."]],
     ["No history or warnings", [
       "Over the network or USB: the history starts with the first full hour. Warnings need OpenClaw.",
       "Through OpenClaw: ask your agent to turn on the station history and to set up radio warnings."]],
@@ -1029,7 +1143,7 @@
       body = el("div", "list gap", HELP.map(([title], i) => key(title, () => { s.topic = i; draw(); }, "wide")));
     } else if (s.tab === "about") {
       body = el("div", "list about", el("div", "",
-        el("p", "text", "Mesh monitor station ", el("b", "", store.version || "development version")),
+        el("p", "text", "Mesh Monitor Station ", el("b", "", store.version || "development version")),
         el("p", "text", "Shows how your LoRa mesh is doing. It sends nothing on the radio, and no numbers leave your network."),
         el("p", "text", "A new version installs only if the maintainer signed it: when you tap Station update, or in the night to Sunday if you switch on \"Install automatically\" there."),
         el("p", "text", "Independent, not made or endorsed by Meshtastic or MeshCore. The names belong to their owners.")),
@@ -1061,6 +1175,7 @@
     if (s.view === "text") return [head(s.title, back("info")), el("div", "list", el("pre", "licence", s.text))];
     if (s.view === "guide") return guideScreen(s, message);
     if (s.view === "mesh") return meshScreen(s, back, message);
+    if (s.view === "ticker") return tickerScreen(s, back, message);
     if (s.view === "source") return sourceScreen(s, back, message);
     if (s.view === "flash") return flashScreen(s, back, message);
     if (s.view === "flash-node") return flashNodeScreen(s, back, message);
@@ -1100,7 +1215,7 @@
         })];
     }
     if (s.view === "confirm") {
-      return [head("Settings", null), el("p", "question", s.question), el("div", "choices", key("CANCEL", () => { s.view = "menu"; draw(); }, "word"), key("YES", () => runJob(s.action, s.extra), "word main"))];
+      return [head("Settings", null), el("p", "question", s.question), el("div", "choices", key("CANCEL", () => { s.view = s.after; draw(); }, "word"), key("YES", () => runJob(s.action, s.extra, s.after), "word main"))];
     }
     const info = s.info || {};
     const job = info.job;
@@ -1146,6 +1261,7 @@
 
   function screens() {
     const list = [{ id: "overview", label: "OVERVIEW", render: overview }];
+    if ((store.messages || []).length > 0) list.push({ id: "messages", label: "", hidden: true, render: messagesScreen });
     for (const network of networks()) {
       list.push({ id: network.id, label: network.label.toUpperCase(), render: () => detail(network) });
     }
@@ -1170,8 +1286,8 @@
     $("main").replaceChildren(...screen.render().filter(Boolean));
     const again = document.querySelector(".list");
     if (again) again.scrollTop = at;
-    $("tabs").replaceChildren(...list.map((s) => {
-      const button = el("button", [s.id === current ? "on" : "", s.alert ? "alert" : "", s.icon ? "icon" : ""].join(" ").trim(), s.icon ? s.icon() : s.label);
+    $("tabs").replaceChildren(...list.filter((s) => !s.hidden).map((s) => {
+      const button = el("button", [s.id === current || (current === "messages" && s.id === "overview") ? "on" : "", s.alert ? "alert" : "", s.icon ? "icon" : ""].join(" ").trim(), s.icon ? s.icon() : s.label);
       button.setAttribute("aria-label", s.label);
       button.addEventListener("click", () => {
         if (current === "settings" && s.id !== "settings") leaveSettings();
@@ -1263,7 +1379,7 @@
     SPLASH_NODES.forEach(([cx, cy], i) => {
       picture.append(after(svg("circle", { class: "wave", cx, cy, r: 26 }), 2700 + hops[i] * 500), after(svg("circle", { class: "node", cx, cy, r: i ? 7 : 11 }), 200 + hops[i] * 600));
     });
-    const cover = el("div", "", picture, el("div", "name", "Mesh monitor station"), el("div", "k", store.version || "starting"));
+    const cover = el("div", "", picture, el("div", "name", "Mesh Monitor Station"), el("div", "k", store.version || "starting"));
     cover.id = "splash";
     $("stage").append(cover);
     const end = () => { cover.classList.add("gone"); setTimeout(() => cover.remove(), 300); };

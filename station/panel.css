@@ -29,7 +29,7 @@ h2 { font-size: 24px; font-weight: 700; }
 .state.off { color: var(--warn); }
 .big { display: flex; align-items: flex-end; justify-content: space-between; padding: 10px 0 8px; min-height: 96px; }
 .big b { font: 600 58px/1 var(--mono); }
-.row { display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--line); padding: 8px 0; }
+.row { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--line); padding: 8px 0; }
 .v { font: 600 21px var(--mono); }
 small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .warn { color: var(--warn); }
@@ -41,6 +41,17 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .range { display: flex; gap: 8px; margin: 10px 0 0; }
 .range button { height: 40px; padding: 0 16px; border: 1px solid var(--line); background: none; color: var(--muted); font: 600 15px var(--mono); }
 .range button.on { border-color: var(--accent); color: var(--accent); }
+.pages { margin-bottom: -2px; flex-wrap: wrap; }
+.pages .space { flex: 1; }
+.upright .pages .space { flex-basis: 100%; }
+.upright .pages button { flex: 1; padding: 0 8px; }
+.ticker { flex: none; width: 100%; background: none; border-width: 1px 0 0; color: var(--ink); font-family: inherit; text-align: left; min-height: 44px; }
+.ticker b { color: var(--muted); font: 400 16px var(--mono); }
+.message-line { overflow-wrap: anywhere; }
+.station span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; }
+.station small { flex: none; font: 400 15px var(--mono); }
+.row .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.beside { margin-top: 0; }
 .hint { margin-top: 26px; font-size: 19px; line-height: 1.5; color: var(--muted); }
 .hint b { color: var(--ink); font-weight: 600; }
 .list { overflow-y: auto; min-height: 0; flex: 1; touch-action: pan-y; }

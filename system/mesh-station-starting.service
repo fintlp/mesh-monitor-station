@@ -1,0 +1,17 @@
+[Unit]
+Description=Mesh monitor station: a line of text while the system starts
+DefaultDependencies=no
+After=local-fs.target systemd-vconsole-setup.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+ExecStart=/bin/sh /opt/mesh-station/current/starting.sh
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
+
+[Install]
+WantedBy=sysinit.target

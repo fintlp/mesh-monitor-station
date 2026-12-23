@@ -44,6 +44,7 @@ OPT = Path(os.environ.get("MESH_STATION_OPT", "/opt/mesh-station"))
 STATE = Path(os.environ.get("MESH_STATION_STATE", "/var/lib/mesh-station-admin"))
 NM_DIR = Path(os.environ.get("MESH_STATION_NM", "/etc/NetworkManager/system-connections"))
 DATA = Path(os.environ.get("MESH_STATION_DATA", "/var/lib/mesh-station/data.json"))
+TICKER = Path(os.environ.get("MESH_STATION_TICKER", "/run/mesh-station-direct"))
 FLASH = Path(os.environ.get("MESH_STATION_FLASH", "/var/lib/mesh-flash"))
 DIRECT_SERVICES = ["mesh-station-direct.service"]
 SERVICES = ["mesh-station-server.service", "mesh-station-kiosk.service"]
@@ -411,9 +412,52 @@ def source_set(mesh, mode, host="", port=None, device=None):
         raise Problem("OpenClaw uses this mesh. A node serves one connection, so read it through OpenClaw.")
     stored = {name: {k: v for k, v in s.items()} for name, s in sources().items()}
     stored[mesh] = entry
+    ticker_forget(mesh)  # another node has other channels
     save(ETC / "sources.json", json.dumps(stored), 0o644)
     run("systemctl", "restart", *DIRECT_SERVICES)
     return {"message": "Saved"}
+
+
+def ticker_choice():
+    """Per mesh the ids of the channels whose messages the display shows."""
+    try:
+        stored = json.loads((ETC / "ticker.json").read_text())
+        return {mesh: [c for c in stored.get(mesh, []) if isinstance(c, str)] for mesh in MESHES}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {mesh: [] for mesh in MESHES}
+
+
+def ticker_channels(mesh):
+    """What the node told direct.py. None: nothing yet."""
+    try:
+        told = json.loads((TICKER / f"ticker-{mesh}.json").read_text())["channels"]
+        return [{"id": str(c["id"]), "name": str(c["name"]), "public": c["public"] is True} for c in told]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def ticker_info():
+    chosen = ticker_choice()
+    return {mesh: None if (found := ticker_channels(mesh)) is None else [{**c, "on": c["id"] in chosen[mesh]} for c in found]
+            for mesh, source in sources().items() if source["mode"] in ("direct", "usb")}
+
+
+def ticker_set(mesh, channel, on):
+    if mesh not in MESHES or not isinstance(channel, str) or not isinstance(on, bool):
+        raise Problem("Bad request")
+    known = {c["id"] for c in ticker_channels(mesh) or []}
+    if on and channel not in known:
+        raise Problem("The node does not have this channel")
+    chosen = ticker_choice()
+    chosen[mesh] = sorted({c for c in chosen[mesh] if c in known and c != channel} | ({channel} if on else set()))
+    save(ETC / "ticker.json", json.dumps(chosen), 0o644)
+    return {"message": ""}
+
+
+def ticker_forget(mesh):
+    chosen = ticker_choice()
+    if chosen[mesh]:
+        save(ETC / "ticker.json", json.dumps({**chosen, mesh: []}), 0o644)
 
 
 def gateway_meshes():
@@ -932,6 +976,7 @@ def info():
         "job": job_state(),
         "binding": bind_state(),
         "sources": sources(),
+        "ticker": ticker_info(),
         "flash": flash_info(),
         "autoUpdates": auto_updates(),
         "timeServer": time_server(),
@@ -1109,6 +1154,8 @@ def request(raw):
     if action == "source-set":
         with exclusive():  # it restarts the reader, which must stay off while a node is flashed
             return source_set(ask.get("mesh"), ask.get("mode"), ask.get("host", ""), ask.get("port"), ask.get("device"))
+    if action == "ticker-set":
+        return ticker_set(ask.get("mesh"), ask.get("channel"), ask.get("on"))
     if action == "setup-done":
         return setup_done()
     raise Problem("Unknown action")

@@ -44,6 +44,7 @@ Colour never stands alone. A word is always next to it, because not everybody se
 
 ## Words
 
+- The name is **Mesh Monitor Station**, or "the station" in a sentence. No abbreviation: MMS already means other things.
 - Short, whole sentences in plain English. No abbreviations that only experts know, except the names of the radio values.
 - An error says what happened and what to do next.
 - "–" stands for "the node does not tell". Never show a guess or a zero instead.
@@ -51,7 +52,7 @@ Colour never stands alone. A word is always next to it, because not everybody se
 
 ## Privacy and safety
 
-- Everybody in the room can read the display. Messages, positions, passwords and keys are never shown without the PIN.
+- Everybody in the room can read the display. Positions, passwords and keys are never shown without the PIN. Messages are shown only from channels that somebody has switched on with the PIN, and direct messages never.
 - Text from the mesh comes from strangers. It is shown as plain text and cut to a safe length.
 - After two minutes without a touch, the display goes back to the overview and the settings are locked.
 
