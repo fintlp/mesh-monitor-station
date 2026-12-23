@@ -38,6 +38,7 @@ This page lists what the station can do. The way to each page on the display is 
 | Radio warnings. Only through OpenClaw, needs a later version of the plugins | off in the plugins | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_gateway` |
 | LOW POWER and TOO HOT for the Raspberry Pi | on | [What you need](../README.md#what-you-need) | `test_health` |
 | Status light and clock on every screen | on | [Design rules](DESIGN.md#the-idea) | - |
+| Signs for cable and WiFi, a tap opens the page Network (next) | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
 | WiFi sign next to the clock, and NO WIFI as the cause | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
 | All languages and emojis, also from right to left | on | [Security design](SECURITY-DESIGN.md) | `test_plain` |
 | Quiet start with an animation | on | [Development](../README.md#development) | `test_start`, `test_admin` |
@@ -80,6 +81,7 @@ One node per network, and one way per network.
 | WiFi, back to the old network if the new one fails | - | [Install](../README.md#install) | `test_admin` |
 | Connects to a saved network again when the WiFi is gone | on | [Security design](SECURITY-DESIGN.md) | `test_network`, `test_admin` |
 | Joins a saved network without its password, and hides a password you type | on | [Design rules](DESIGN.md#privacy-and-safety) | `test_admin` |
+| Cable and WiFi at the same time, each with its own address (next) | - | [Settings](../README.md) | `test_address` |
 | Address from the router (DHCP), or entered by hand | DHCP | [Settings](../README.md) | `test_address` |
 | Choose the source of each mesh, pair with OpenClaw or undo it | - | [OpenClaw](OPENCLAW.md) | `test_admin`, `test_bind` |
 | What to show: first page, numbers of each mesh, channels, map, menu | all numbers, no channel, no map, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |

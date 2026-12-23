@@ -114,21 +114,42 @@
     return system > 0 ? `${system} system update${system === 1 ? "" : "s"}` : "";
   }
 
-  /** Three arcs like on a phone. The word NO WIFI is in the status light. */
-  function networkSign() {
-    const { state, signal } = store.network || {};
-    if (state === "cable") return el("span", "network", "CABLE");
+  /** Three arcs like on a phone, and a socket for the cable. The words NO WIFI are in the status light. */
+  function networkSigns() {
+    const { state, signal, wired } = store.network || {};
+    const signs = [];
+    const sign = (label, className) => {
+      const picture = svg("svg", { class: className, viewBox: "0 0 24 18", role: "img", "aria-label": label });
+      signs.push(picture);
+      return picture;
+    };
+    if (wired || state === "no-cable") {
+      const socket = sign(wired ? "Cable" : "No cable", "cable");
+      socket.append(svg("path", { d: "M3 2 H21 V12.5 H17 V16 H7 V12.5 H3 Z", class: wired ? "lit" : "" }), svg("path", { d: "M8 2 V6 M12 2 V6 M16 2 V6", class: wired ? "lit" : "" }));
+      if (!wired) socket.append(svg("path", { d: "M4 0.5 L20 17.5", class: "cross" }));
+    }
     const gone = state === "no-wifi";
-    if (!gone && !(state === "wifi" && isNumber(signal))) return null;
-    const lit = gone ? 0 : signal >= 60 ? 3 : signal >= 35 ? 2 : 1;
-    const sign = svg("svg", { class: `network${gone ? " gone" : ""}`, viewBox: "0 0 24 18", role: "img", "aria-label": gone ? "No WiFi" : `WiFi ${signal} %` });
-    ["M12 17 L8.6 13.2 A5 5 0 0 1 15.4 13.2 Z", "M5.6 10 A9.4 9.4 0 0 1 18.4 10", "M2.4 6.4 A14.2 14.2 0 0 1 21.6 6.4"]
-      .forEach((d, i) => sign.append(svg("path", { d, class: i < lit ? "lit" : "" })));
-    if (gone) sign.append(svg("path", { d: "M4 1 L20 17", class: "cross" }));
-    return sign;
+    if (gone || (state === "wifi" && isNumber(signal))) {
+      const lit = gone ? 0 : signal >= 60 ? 3 : signal >= 35 ? 2 : 1;
+      const arcs = sign(gone ? "No WiFi" : `WiFi ${signal} %`, "wifi");
+      ["M12 17 L8.6 13.2 A5 5 0 0 1 15.4 13.2 Z", "M5.6 10 A9.4 9.4 0 0 1 18.4 10", "M2.4 6.4 A14.2 14.2 0 0 1 21.6 6.4"]
+        .forEach((d, i) => arcs.append(svg("path", { d, class: i < lit ? "lit" : "" })));
+      if (gone) arcs.append(svg("path", { d: "M4 1 L20 17", class: "cross" }));
+    }
+    return signs;
   }
 
-  const barEnd = () => el("span", "end", networkSign(), el("span", "", timeOfDay()));
+  /** The signs and the clock. A tap on the signs opens the page Network, after the PIN. */
+  function barEnd() {
+    const signs = networkSigns();
+    let box = null;
+    if (signs.length && store.settings && !onlyBoard()) {
+      box = key("", () => { leaveSettings(); settings.goal = "network"; current = "settings"; lastTouch = Date.now(); draw(); }, "signs");
+      box.setAttribute("aria-label", "Network settings");
+    } else if (signs.length) box = el("span", "signs");
+    if (box) box.replaceChildren(...signs);
+    return el("span", "end", box, el("span", "", timeOfDay()));
+  }
 
   function drawBar() {
     const bar = $("bar");
@@ -623,6 +644,7 @@
     if (answer.ok) {
       const guided = settings.start || !answer.setUp;
       Object.assign(settings, { view: guided ? "guide" : "menu", guide: guided ? "welcome" : null, info: answer });
+      if (!guided && settings.goal === "network") return void openWifi();
     }
     else settings.pin = "";
     draw();
@@ -636,6 +658,7 @@
 
   async function openWifi() {
     settings.view = "wifi";
+    if (settings.info.network && settings.info.network.wired && !settings.info.network.wifi) return void draw(); // no WiFi in this computer
     const answer = await ask("wifi-list");
     if (answer.ok) settings.wifi = answer.networks;
     draw();
@@ -871,13 +894,14 @@
 
   async function setIp(manual) {
     const { ip, mask, router, dns } = settings.ip;
-    const answer = await ask("address-set", manual ? { manual, ip, mask, router, dns } : { manual });
+    const { kind } = settings;
+    const answer = await ask("address-set", manual ? { kind, manual, ip, mask, router, dns } : { kind, manual });
     if (answer.left) return;
     const message = settings.message;
     if (answer.ok) {
       await reloadInfo();
-      const now = settings.info.network;
-      if (now) Object.assign(settings, { manual: now.manual, ip: { ...now } });
+      const now = settings.info.network[kind];
+      if (now && now.on) Object.assign(settings, { manual: now.manual, ip: { ...now } });
     }
     settings.message = message;
     draw();
@@ -885,7 +909,8 @@
 
   /** The address of this station: from the router (DHCP), or entered here. */
   function ipScreen(s, back, message) {
-    const saved = s.info.network || {};
+    const saved = s.info.network[s.kind] || {};
+    const title = `Address, ${s.kind === "wifi" ? "WiFi" : "cable"}`;
     const toggle = switchKey(s, "Address from the router (DHCP)", !s.manual, () => {
       if (s.manual && saved.manual) return void setIp(false);
       Object.assign(s, { manual: !s.manual, message: "" });
@@ -893,7 +918,7 @@
     });
     const names = [["ip", "Address"], ["mask", "Network mask"], ["router", "Router"], ["dns", "Name server (DNS)"]];
     if (!s.manual) {
-      return [head("Address", back("wifi")), message, el("div", "list", toggle,
+      return [head(title, back("wifi")), message, el("div", "list", toggle,
         el("div", "ips", names.map(([name, label]) => el("div", "", el("div", "k", label), el("div", "v", saved[name] || "–")))),
         el("p", "text", "Tip: most routers can give this station the same address every time. Then nothing has to be set here."))];
     }
@@ -905,7 +930,7 @@
     });
     const pad = el("div", "pad", ["123", "456", "789"].map((l) => [...l].map((d) => key(d, press(d)))), key(".", press(".")), key("0", press("0")),
       key("DELETE", () => { s.ip[s.field] = s.ip[s.field].slice(0, -1); draw(); }, "word"));
-    return [head("Address", back("wifi")), toggle,
+    return [head(title, back("wifi")), toggle,
       el("div", "pinrow ip", el("div", "", el("div", "ips", fields), message, el("div", "keys", key("SAVE", () => { if (!s.waiting) setIp(true); }, "word main"))), pad)];
   }
 
@@ -1309,8 +1334,8 @@
     }
     if (s.guide === "wifi") {
       const address = (info.address || [])[0];
-      return page("Network", [el("p", "text", address ? `Connected${info.wifi ? ` to ${info.wifi}` : " by cable"}. The address of this station is ${address}.` : "This station has no network yet."),
-        open("WiFi", "choose a network", openWifi), el("p", "text", "Tip: give the station and the nodes fixed addresses in your router.")]);
+      return page("Network", [el("p", "text", address ? `Connected${info.network.wired && info.network.wired.on ? " by cable" : info.wifi ? ` to ${info.wifi}` : ""}. The address of this station is ${address}.` : "This station has no network yet."),
+        open("Network", "WiFi and cable", openWifi), el("p", "text", "Tip: give the station and the nodes fixed addresses in your router.")]);
     }
     if (MESHES[s.guide]) {
       return page(`Your ${MESHES[s.guide]} node`, [waysToRead(s, s.guide), el("p", "text warn", ONE_CONNECTION)], null);
@@ -1508,11 +1533,16 @@
         el("div", "choices", key("BIND AGAIN", () => { if (!s.waiting) startBind(); }, "word"), key("UNBIND", () => { if (!s.waiting) stopBind("unbind"); }, "word"))];
     }
     if (s.view === "wifi") {
-      const { network } = s.info;
-      return [head("Network", back(home("menu"))), message, el("div", "list", network ? wideKey(s, "Address", `${network.ip || "–"}, ${network.manual ? "manual" : "automatic"}`, () => {
-        Object.assign(s, { view: "ip", manual: network.manual, ip: { ...network }, field: "ip", message: "" });
+      const { wired, wifi } = s.info.network;
+      const both = wired && wired.on && wifi && wifi.on;
+      const section = (label, one) => el("div", "k section", `${label}: ${!one.on ? "not connected" : both ? one.used ? "in use" : "stands by" : "connected"}`);
+      const addressOf = (kind, one) => (one.on ? wideKey(s, "Address", `${one.ip || "–"}, ${one.manual ? "manual" : "automatic"}`, () => {
+        Object.assign(s, { view: "ip", kind, manual: one.manual, ip: { ip: one.ip, mask: one.mask, router: one.router, dns: one.dns }, field: "ip", message: "" });
         draw();
-      }) : null, network && s.wifi ? el("div", "k", "WiFi") : null, (s.wifi || []).map((n) => {
+      }) : null);
+      return [head("Network", back(home("menu"))), message, el("div", "list",
+        wired ? [section("Cable", wired), addressOf("wired", wired), wired.on ? null : el("p", "text", "Plug in a network cable, and the station uses it by itself.")] : null,
+        wifi ? [section("WiFi", wifi), addressOf("wifi", wifi)] : null, (s.wifi || []).map((n) => {
         const button = key(n.ssid, () => {
           if (s.waiting || n.active) return;
           if (n.known) return void rejoinWifi(n.ssid);
@@ -1520,7 +1550,7 @@
           Object.assign(settings, { view: "password", ssid: n.ssid, password: "", showPassword: false, layer: "lower", message: "" });
           draw();
         }, "wide");
-        button.append(el("small", "", `${n.active ? "in use, " : n.known ? "saved, " : ""}${n.secure ? "" : "open, "}${n.signal} %`));
+        button.append(el("small", "", `${n.active ? "connected, " : n.known ? "saved, " : ""}${n.secure ? "" : "open, "}${n.signal} %`));
         return button;
       }))];
     }
@@ -1552,7 +1582,7 @@
         choice("Setup assistant", "step by step", () => { Object.assign(s, { view: "guide", guide: "welcome", message: "" }); draw(); }),
         choice("Mesh setup", "OpenClaw, node address", () => { Object.assign(s, { view: "mesh", message: "" }); draw(); }),
         choice("What to show", "numbers, messages, map", () => { Object.assign(s, { view: "show", message: "" }); draw(); }),
-        choice("Network", info.wifi || (info.network ? "cable" : "not connected"), openWifi),
+        choice("Network", [info.network.wired && info.network.wired.on ? "cable" : "", info.wifi].filter(Boolean).join(", ") || "not connected", openWifi),
         choice("System update", store.updates && store.updates.system > 0 ? `${store.updates.system} waiting` : info.autoUpdates.system ? "every week" : "when you tap", () => { Object.assign(s, { view: "system", message: "" }); draw(); }),
         choice("Station update", store.updates && store.updates.station && store.updates.station !== info.panel ? `new: ${number(store.updates.station)}` : `now ${number(info.panel)}`, openVersion),
         choice("Security check", "look for weak settings", openSecurity),
