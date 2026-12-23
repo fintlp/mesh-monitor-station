@@ -198,5 +198,5 @@ def test_the_installer_lists_every_system_file_for_the_check():
     for unit in (ROOT / "system").glob("mesh-station-*"):
         kind = unit.name.removeprefix("mesh-station-").removesuffix(".service")
         assert kind in listed
-    for name in ("sudoers.d", "sshd_config.d", "pam.d", "policies/managed", "sysctl.d", "firewall.nft"):
+    for name in ("sudoers.d", "sshd_config.d", "pam.d", "policies/managed", "sysctl.d", "rules.d", "firewall.nft"):
         assert name in listed

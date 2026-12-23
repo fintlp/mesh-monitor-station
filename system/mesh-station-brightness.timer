@@ -1,0 +1,12 @@
+# The settings add the two times of the night in mesh-station-brightness.timer.d.
+[Unit]
+Description=Mesh monitor station: change the brightness for day and night
+
+[Timer]
+OnBootSec=20s
+OnClockChange=yes
+OnTimezoneChange=yes
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

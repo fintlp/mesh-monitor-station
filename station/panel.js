@@ -43,10 +43,13 @@
     return `${Math.round(seconds / 86400)} d`;
   }
 
+  /** The zone comes with the data, so that a change counts without a new start of the browser. */
+  const inZone = () => (store.clock && store.clock.zone ? { timeZone: store.clock.zone } : {});
+
   function moment(iso) {
     const date = new Date(iso);
     if (Number.isNaN(date.getTime())) return "";
-    return date.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    return date.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", ...inZone() });
   }
 
   const networks = () => store.networks || [];
@@ -56,12 +59,42 @@
   const warned = (network, kind) => openWarnings(network).some((w) => w.kind === kind && !w.node);
   const hasWarnings = () => networks().some((n) => n.warnings);
 
+  /** What is wrong with a node in two words, or nothing. */
+  function trouble(network) {
+    if (isStale(network)) return "OLD DATA";
+    if (network.direct && !network.link.connected) return "NO LINK";
+    if (network.error) return "NO DATA";
+    return network.link && !network.link.connected ? "LINK DOWN" : "";
+  }
+
   function linkState(network) {
-    if (isStale(network)) return el("span", "state off", "OLD DATA");
-    if (network.direct && !network.link.connected) return el("span", "state off", "NO LINK");
-    if (network.error) return el("span", "state off", "NO DATA");
-    if (!network.link) return null;
-    return network.link.connected ? el("span", "state", "LINK OK") : el("span", "state off", "LINK DOWN");
+    const wrong = trouble(network);
+    if (wrong) return el("span", "state off", wrong);
+    return network.link ? el("span", "state", "LINK OK") : null;
+  }
+
+  /** One light for everything: grey not set up, green all fine, orange some trouble, red no node gives data. */
+  function overall() {
+    const seen = networks();
+    const nodes = store.configured || { direct: [], gateway: true };
+    const missing = nodes.direct.filter((id) => !seen.some((n) => n.id === id));
+    if (seen.length + missing.length === 0 && !nodes.gateway && store.settings) return ["", "NOT SET UP"];
+    const faults = [...seen.filter(trouble).map((n) => `${n.label.toUpperCase()}: ${trouble(n)}`), ...missing.map((id) => `${id.toUpperCase()}: NO DATA`)];
+    if (faults.length === seen.length + missing.length) return ["bad", "NO DATA"];
+    if (faults.length > 0) return ["some", faults[0]];
+    const count = seen.reduce((sum, n) => sum + openWarnings(n).length, 0);
+    return count ? ["some", count === 1 ? "1 WARNING" : `${count} WARNINGS`] : ["ok", "ALL OK"];
+  }
+
+  const timeOfDay = () => (store.clock && store.clock.synced ? new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...inZone() }) : "--:--");
+
+  /** Status light and clock. The settings need the space for their buttons. */
+  function drawBar() {
+    const bar = $("bar");
+    bar.hidden = current === "settings" || !store.clock;
+    if (bar.hidden) return;
+    const [state, word] = overall();
+    bar.replaceChildren(el("span", `light ${state}`.trim(), word), el("span", "", timeOfDay()));
   }
 
   function head(title, state) {
@@ -153,7 +186,7 @@
       ? ""
       : range === "days"
         ? first.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })
-        : first.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+        : first.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...inZone() });
     node.append(svg("text", { x: left, y: H - 4 }, label));
     node.append(svg("text", { x: W, y: H - 4, "text-anchor": "end" }, "now"));
     return node;
@@ -183,7 +216,7 @@
   function overview() {
     const list = networks();
     if (list.length === 0) {
-      return [head("Mesh status", el("span", "state off", "NO DATA")), el("p", "hint", store.settings ? "No data yet. The setup assistant helps you to connect your nodes." : "Waiting for data from the gateway."),
+      return [head("Mesh status", null), el("p", "hint", store.settings ? "No data yet. The setup assistant helps you to connect your nodes." : "Waiting for data from the gateway."),
         store.settings ? el("div", "choices gap", key("SET UP", () => { leaveSettings(); settings.start = true; current = "settings"; draw(); }, "word main")) : null];
     }
     const columns = list.map((network) => {
@@ -613,10 +646,120 @@
     draw();
   }
 
+  async function setBrightness(change) {
+    const answer = await ask("brightness-set", change);
+    if (answer.ok) settings.info.brightness = answer.brightness;
+    draw();
+  }
+
+  function brightnessScreen(s, back, message) {
+    const plan = s.info.brightness;
+    const levels = (label, name, choices) => {
+      const nearest = choices.reduce((a, b) => (Math.abs(b - plan[name]) < Math.abs(a - plan[name]) ? b : a));
+      return el("div", "levels", el("span", "", label), choices.map((p) => key(`${p}%`, () => { if (!s.waiting) setBrightness({ [name]: p }); }, `word${p === nearest ? " main" : ""}`)));
+    };
+    const moved = (time, minutes) => {
+      const [h, m] = time.split(":").map(Number);
+      const at = (h * 60 + m + minutes + 24 * 60) % (24 * 60);
+      return `${String(Math.floor(at / 60)).padStart(2, "0")}:${String(at % 60).padStart(2, "0")}`;
+    };
+    const step = (label, name) => {
+      const move = (minutes) => () => {
+        let to = moved(plan[name], minutes);
+        if (to === plan[name === "from" ? "to" : "from"]) to = moved(to, minutes); // a night of no length
+        if (!s.waiting) setBrightness({ [name]: to });
+      };
+      return el("div", "levels", el("span", "", label), key("−", move(-30)), el("b", "v", plan[name]), key("+", move(30)));
+    };
+    return [head("Brightness", back("display")), s.message ? message : null, el("div", "list gap",
+      levels("Day", "day", [20, 40, 60, 80, 100]),
+      wideKey(s, "Darker at night", plan.on ? "on, tap to switch off" : "off, tap to switch on", () => setBrightness({ on: !plan.on }), plan.on ? "main" : ""),
+      plan.on ? [levels("Night", "night", [10, 20, 40, 60, 80]), step("Night starts", "from"), step("Night ends", "to")] : null)];
+  }
+
+  /* Time: the zone brings daylight saving with it, so only the zone and the server are settings. */
+
+  function offsetMinutes(date, zone) {
+    const part = new Intl.DateTimeFormat("en-GB", { timeZone: zone, timeZoneName: "longOffset" }).formatToParts(date).find((p) => p.type === "timeZoneName").value;
+    const [, sign, hours, minutes] = /GMT(?:([+-])(\d\d):(\d\d))?/.exec(part);
+    return sign ? (sign === "-" ? -1 : 1) * (Number(hours) * 60 + Number(minutes)) : 0;
+  }
+
+  /** "UTC+1, winter time until 28 March" */
+  function zoneText(zone, now = new Date()) {
+    const offset = offsetMinutes(now, zone);
+    const minutes = Math.abs(offset) % 60;
+    const name = `UTC${offset < 0 ? "-" : "+"}${Math.floor(Math.abs(offset) / 60)}${minutes ? `:${String(minutes).padStart(2, "0")}` : ""}`;
+    for (let day = 1; day <= 366; day++) {
+      const then = new Date(now.getTime() + day * 24 * HOUR);
+      const change = offsetMinutes(then, zone) - offset;
+      if (change) return `${name}, ${change > 0 ? "winter" : "summer"} time until ${then.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: zone })}`;
+    }
+    return `${name}, no daylight saving`;
+  }
+
+  const cityName = (zone) => zone.split("/").slice(1).join(", ").replaceAll("_", " ") || zone;
+
+  async function openZones() {
+    Object.assign(settings, { view: "zone", region: null, message: "" });
+    const answer = settings.zones ? { ok: true, zones: settings.zones } : await ask("zone-list");
+    if (answer.ok) settings.zones = answer.zones;
+    draw();
+  }
+
+  async function saveTime(action, extra) {
+    const answer = await ask(action, extra);
+    if (answer.left) return;
+    if (answer.ok) {
+      settings.view = "time";
+      const message = settings.message;
+      store = await loadNetworks();
+      await reloadInfo();
+      settings.message = message;
+    }
+    draw();
+  }
+
+  function timeScreen(s, back, message) {
+    const { zone, synced } = store.clock;
+    const server = s.info.timeServer;
+    return [head("Time", back("menu")), message, el("div", "list",
+      wideKey(s, "Time zone", cityName(zone), openZones),
+      wideKey(s, "Time server", server || "automatic", () => { Object.assign(s, { view: "time-server", host: server, layer: "lower", message: "" }); draw(); }),
+      el("p", "text", el("b", "", timeOfDay()), `  ${zoneText(zone)}. Daylight saving changes by itself.`),
+      el("p", synced ? "text" : "text warn", synced ? "The time comes from the network." : `No time from the network yet${server ? `. Check that ${server} answers` : ""}. The clock shows --:-- until then.`))];
+  }
+
+  function zoneScreen(s, back, message) {
+    const zones = s.zones || [];
+    if (s.region) {
+      return [head(s.region, key("BACK", () => { s.region = null; draw(); }, "small")), message, el("div", "list", zones.filter((z) => z.startsWith(`${s.region}/`)).map((z) =>
+        wideKey(s, cityName(z), "", () => saveTime("zone-set", { zone: z }), z === store.clock.zone ? "main" : "")))];
+    }
+    const regions = [...new Set(zones.map((z) => z.split("/")[0]))];
+    return [head("Time zone", back("time")), message, el("div", "list", regions.map((r) =>
+      wideKey(s, r, "", () => (r === "UTC" ? saveTime("zone-set", { zone: r }) : (Object.assign(s, { region: r, message: "" }), draw())))))];
+  }
+
+  function timeServerScreen(s, back, message) {
+    return [head("Time server", back("time")), el("div", "entry", s.host || " "), s.waiting || s.message ? message : el("p", "message", "Empty: automatic. Or a name or IP address, for example your router."),
+      keyboard(s, "host", 253, "SAVE", () => { if (!s.waiting) saveTime("time-server-set", { host: s.host }); })];
+  }
+
+  /** Keys for one text field of the settings. */
+  function keyboard(s, field, limit, label, done) {
+    const type = (c) => () => { if (s[field].length < limit) s[field] += c; if (s.layer === "upper") s.layer = "lower"; draw(); };
+    const layer = (name) => () => { s.layer = s.layer === name ? "lower" : name; draw(); };
+    return el("div", "keyboard", LAYERS[s.layer].map((line) => el("div", "keys", [...line].map((c) => key(c, type(c))))),
+      el("div", "keys", key("SHIFT", layer("upper"), `word${s.layer === "upper" ? " on" : ""}`), key("#+=", layer("signs"), `word${s.layer === "signs" ? " on" : ""}`),
+        key("SPACE", type(" "), "word"), key("DELETE", () => { s[field] = s[field].slice(0, -1); draw(); }, "word"), key(label, done, "word main")));
+  }
+
   const turnKey = (s) => wideKey(s, "Turn the picture", "if it is upside down", turnDisplay);
 
   function displayScreen(s, back, message) {
     return [head("Display and restart", back("menu")), message, el("div", "list", turnKey(s),
+      s.info.brightness ? wideKey(s, "Brightness", s.info.brightness.on ? "day and night" : `${s.info.brightness.day} %`, () => { Object.assign(s, { view: "brightness", message: "" }); draw(); }) : null,
       wideKey(s, "Restart", "takes about a minute", confirmFirst("Restart this computer now?", "restart")),
       el("p", "text", "Touch follows the picture. The lines of text during a start stay as they are."))];
   }
@@ -728,6 +871,9 @@
       "Noise: the background level at your antenna, in dBm. Lower is better: -115 is quiet, -95 is loud.",
       "Channel busy: how much of the time somebody is sending.",
       "Airtime: how much of the last hour your own node was sending."]],
+    ["The status light and the clock", [
+      "Green: all nodes are fine. Orange: some trouble or an open warning. Red: no node gives data. Grey: not set up yet.",
+      "The clock shows --:-- until the time came from the network. Time zone and time server: Settings, Time."]],
     ["OLD DATA, NO LINK, LINK DOWN", [
       "OLD DATA: no new numbers for five minutes. Check that the gateway computer and the network are running.",
       "NO LINK: this station cannot reach the node. Check its power, its WiFi and the address under Mesh setup.",
@@ -812,7 +958,7 @@
         el("p", "text", "A new version comes only when you tap Station update, and only if the maintainer signed it."),
         el("p", "text", "Independent, not made or endorsed by Meshtastic or MeshCore. The names belong to their owners.")),
       el("div", "codes", el("div", "", qrCode(REPO_QR), el("div", "k", "Guide and help")),
-        el("div", "", qrCode(DONATE_QR), el("div", "k", "Buy me a beer")), el("div", "address", REPO)));
+        el("div", "", qrCode(DONATE_QR), el("div", "k", "Buy me a beer")), el("div", "address", REPO, el("div", "gap", "© 2026 fintlp, MIT licence"))));
     } else {
       body = el("div", "list gap", (s.licences || []).map((item) => {
         const button = key(item.name, () => { if (item.file) openText(item.name, item.file); }, "wide");
@@ -843,6 +989,10 @@
     if (s.view === "flash") return flashScreen(s, back, message);
     if (s.view === "flash-node") return flashNodeScreen(s, back, message);
     if (s.view === "system") return systemScreen(s, back, message);
+    if (s.view === "time") return timeScreen(s, back, message);
+    if (s.view === "zone") return zoneScreen(s, back, message);
+    if (s.view === "time-server") return timeServerScreen(s, back, message);
+    if (s.view === "brightness") return brightnessScreen(s, back, message);
     if (s.view === "display") return displayScreen(s, back, message);
     if (s.view === "version") return versionScreen(s, back, message);
     if (s.view === "security") return securityScreen(s, back, message);
@@ -866,17 +1016,12 @@
       }))];
     }
     if (s.view === "password") {
-      const type = (c) => () => { if (s.password.length < 63) s.password += c; if (s.layer === "upper") s.layer = "lower"; draw(); };
-      const layer = (name) => () => { s.layer = s.layer === name ? "lower" : name; draw(); };
       return [head(s.ssid, back("wifi")), el("div", "entry", s.password || " "), message,
-        el("div", "keyboard", LAYERS[s.layer].map((line) => el("div", "keys", [...line].map((c) => key(c, type(c))))),
-          el("div", "keys", key("SHIFT", layer("upper"), `word${s.layer === "upper" ? " on" : ""}`), key("#+=", layer("signs"), `word${s.layer === "signs" ? " on" : ""}`),
-            key("SPACE", type(" "), "word"), key("DELETE", () => { s.password = s.password.slice(0, -1); draw(); }, "word"),
-            key("CONNECT", () => {
-              if (s.waiting) return;
-              if (s.password.length < 8) { s.message = "The password needs at least 8 characters"; return void draw(); }
-              joinWifi(s.ssid, s.password);
-            }, "word main")))];
+        keyboard(s, "password", 63, "CONNECT", () => {
+          if (s.waiting) return;
+          if (s.password.length < 8) { s.message = "The password needs at least 8 characters"; return void draw(); }
+          joinWifi(s.ssid, s.password);
+        })];
     }
     if (s.view === "confirm") {
       return [head("Settings", null), el("p", "question", s.question), el("div", "choices", key("CANCEL", () => { s.view = "menu"; draw(); }, "word"), key("YES", () => runJob(s.action, s.extra), "word main"))];
@@ -892,7 +1037,7 @@
     };
     const names = { "system-update": "System update", "auto-update": "Weekly update", "station-update": "Station update", "station-rollback": "Earlier version", flash: "Flash nodes" };
     const jobLine = job ? `${names[job.name] || job.name}: ${job.message}` : "";
-    return [head("Settings", key("LOCK", () => { leaveSettings(); draw(); }, "small")),
+    return [head("Settings", el("div", "buttons", info.flash ? key("HELP", () => openInfo("help"), "small") : null, key("LOCK", () => { leaveSettings(); draw(); }, "small"))),
       el("div", "menu",
         choice("Setup assistant", "step by step", () => { Object.assign(s, { view: "guide", guide: "welcome", message: "" }); draw(); }),
         choice("Mesh setup", "OpenClaw, node address", () => { Object.assign(s, { view: "mesh", message: "" }); draw(); }),
@@ -900,10 +1045,10 @@
         choice("System update", info.autoUpdate ? "every week" : "weekly update is off", () => { Object.assign(s, { view: "system", message: "" }); draw(); }),
         choice("Station update", `now ${info.panel || "unknown"}`, () => { Object.assign(s, { view: "version", message: "" }); draw(); }),
         choice("Security check", "look for weak settings", openSecurity),
-        choice("Display, restart", "turn the picture", () => { Object.assign(s, { view: "display", message: "" }); draw(); }),
+        choice("Time", `${store.clock.synced ? timeOfDay() : "not set yet"}, ${cityName(store.clock.zone)}`, () => { Object.assign(s, { view: "time", message: "" }); draw(); }),
+        choice("Display, restart", "brightness, turn", () => { Object.assign(s, { view: "display", message: "" }); draw(); }),
         info.flash ? choice("Flash nodes", "backup, firmware, restore", () => { Object.assign(s, { view: "flash", message: "" }); draw(); }) : null,
-        info.flash ? choice("Help and about", "what it means, licences", () => openInfo("help")) : choice("Help", "what it means, what to do", () => openInfo("help")),
-        info.flash ? null : choice("About", "version and licences", () => openInfo("about"))),
+        info.flash ? null : choice("Help and about", "what it means, licences", () => openInfo("help"))),
       el("div", "facts", el("div", "", "Address ", el("b", "", (info.address || [])[0] || "–")), el("div", "", "Free ", el("b", "", `${info.freeGb ?? "–"} GB`))),
       el("p", `message${job && !job.busy && !job.ok ? " warn" : ""}`, s.waiting ? "Working…" : s.message || jobLine)];
   }
@@ -944,6 +1089,7 @@
     const screen = list.find((s) => s.id === current);
     const scroll = document.querySelector(".list");
     const at = scroll ? scroll.scrollTop : 0;
+    drawBar();
     $("main").replaceChildren(...screen.render().filter(Boolean));
     const again = document.querySelector(".list");
     if (again) again.scrollTop = at;
@@ -998,6 +1144,7 @@
       if (current === "settings") leaveSettings();
       current = "overview";
     }
+    drawBar();
     if (current !== "settings" || settings.guide === "check") draw(); // a redraw must not swallow a tap on the keyboard
   }
 

@@ -279,3 +279,63 @@ def test_turn_the_picture_and_back(admin, monkeypatch):
     for expected in (True, False):
         assert admin.main() == 0
         assert flag.exists() is expected
+
+
+def test_brightness_for_day_and_night(admin, monkeypatch, tmp_path):
+    monkeypatch.setattr(admin, "BACKLIGHT", tmp_path / "backlight")
+    monkeypatch.setattr(admin, "NIGHT", tmp_path / "timer.d" / "night.conf")
+    assert admin.brightness() is None
+    with pytest.raises(admin.Problem):
+        ask(admin, "brightness-set", day=50)
+    panel = tmp_path / "backlight" / "panel"
+    panel.mkdir(parents=True)
+    (panel / "max_brightness").write_text("255\n")
+    (panel / "brightness").write_text("255\n")
+    admin.brightness_apply()  # nothing chosen yet, nothing changes
+    assert (panel / "brightness").read_text() == "255\n"
+    assert ask(admin, "brightness-set", day=60)["brightness"]["day"] == 60
+    assert (panel / "brightness").read_text() == "153"
+    assert admin.commands == []
+    ask(admin, "brightness-set", on=True, night=10, **{"from": "21:30"})
+    assert admin.NIGHT.read_text() == "[Timer]\nOnCalendar=*-*-* 21:30:00\nOnCalendar=*-*-* 07:00:00\n"
+    assert ("systemctl", "restart", "mesh-station-brightness.timer") in admin.commands
+    for now, value in (("21:29", "153"), ("21:30", "26"), ("06:59", "26"), ("07:00", "153")):
+        monkeypatch.setattr(admin.time, "strftime", lambda *_, now=now: now)
+        admin.brightness_apply()
+        assert (panel / "brightness").read_text() == value
+    for wrong in ({"day": 9}, {"night": 101}, {"day": True}, {"day": "50"}, {"from": "24:00"}, {"to": "7:00"}, {"from": "07:00"}, {"to": "07:00\n"}, {"on": 1}):
+        with pytest.raises(admin.Problem):
+            ask(admin, "brightness-set", **wrong)
+    ask(admin, "brightness-set", on=False)
+    assert "OnCalendar" not in admin.NIGHT.read_text()
+
+
+def test_only_known_time_zones(admin, monkeypatch):
+    def run(*cmd, **_):
+        admin.commands.append(cmd)
+        return "Europe/Vienna\nAmerica/Argentina/Salta\nEtc/GMT+1\nUTC\n" if "list-timezones" in cmd else ""
+
+    monkeypatch.setattr(admin, "run", run)
+    assert ask(admin, "zone-list")["zones"] == ["Europe/Vienna", "America/Argentina/Salta", "UTC"]
+    ask(admin, "zone-set", zone="Europe/Vienna")
+    assert admin.commands[-1] == ("timedatectl", "set-timezone", "Europe/Vienna")
+    for wrong in ("Etc/GMT+1", "../../etc/passwd", "--help", None, 5):
+        with pytest.raises(admin.Problem):
+            ask(admin, "zone-set", zone=wrong)
+        assert "set-timezone" not in admin.commands[-1]
+
+
+def test_time_server(admin, monkeypatch, tmp_path):
+    file = tmp_path / "timesyncd.conf.d" / "mesh-station.conf"
+    monkeypatch.setattr(admin, "TIMESYNC", file)
+    assert admin.time_server() == ""
+    ask(admin, "time-server-set", host="ntp.example.org")
+    assert file.read_text() == "[Time]\nNTP=ntp.example.org\n"
+    assert admin.time_server() == "ntp.example.org"
+    assert admin.commands[-1] == ("systemctl", "restart", "systemd-timesyncd.service")
+    for wrong in ("a b", "x\nFallbackNTP=evil", "-x", None):
+        with pytest.raises(admin.Problem):
+            ask(admin, "time-server-set", host=wrong)
+    assert admin.time_server() == "ntp.example.org"
+    ask(admin, "time-server-set", host="")
+    assert not file.exists()

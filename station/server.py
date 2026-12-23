@@ -22,7 +22,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 MAX_BYTES = 256 * 1024
-TURNED = Path(os.environ.get("MESH_STATION_ETC", "/etc/mesh-station")) / "display-turned"  # admin.py writes it
+ETC = Path(os.environ.get("MESH_STATION_ETC", "/etc/mesh-station"))  # admin.py writes there
+SYNCED = Path("/run/systemd/timesync/synchronized")  # there once the clock was set from the network
+LOCALTIME = Path("/etc/localtime")
 ADMIN = os.environ.get("MESH_STATION_ADMIN", "/usr/local/sbin/mesh-station-admin")
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 STATIC = {
@@ -41,6 +43,22 @@ STATIC = {
 def version():
     """The installer names the program folder after the release."""
     return HERE.name if HERE.name.startswith("v20") else ""
+
+
+def configured():
+    """The nodes that must show up: the ones read directly, and whether a gateway is bound."""
+    try:
+        stored = json.loads((ETC / "sources.json").read_text())
+        direct = [mesh for mesh, source in stored.items() if source["mode"] in ("direct", "usb")]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        direct = []
+    return {"direct": direct, "gateway": (ETC / "binding.json").exists()}
+
+
+def clock():
+    """The time zone by name. A Raspberry Pi has no battery clock, so its time counts only after a sync."""
+    zone = os.path.realpath(LOCALTIME).partition("/zoneinfo/")[2]
+    return {"synced": SYNCED.exists(), "zone": zone or "UTC"}
 
 
 def receive(data_file):
@@ -117,7 +135,9 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 return self.answer(200, kind, (HERE / name).read_bytes())
             if path == "/data.json":
                 found = networks(self.json_file(data_file), self.json_file(data_file.with_name("direct.json")))
-                return self.answer(200, "application/json", json.dumps({"networks": found, "settings": settings, "version": version(), "turned": TURNED.exists()}).encode())
+                state = {"networks": found, "settings": settings, "version": version(), "turned": (ETC / "display-turned").exists(),
+                         "configured": configured(), "clock": clock()}
+                return self.answer(200, "application/json", json.dumps(state).encode())
             if path == "/flash.json":
                 return self.answer(200, "application/json", json.dumps(self.json_file(flash_file)).encode())
             if path == "/addon.js":
