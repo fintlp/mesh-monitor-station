@@ -9,7 +9,7 @@ The station stands on a shelf. You look at it from two metres away and want to k
 1. **One glance.** The light at the top answers "is everything fine?" without reading. It names the cause and not what follows from it: NO WIFI, not two dead links.
 2. **One look.** The overview shows the few numbers that matter, large.
 3. **From across the room.** The page MESSAGES has one large text, and what is new keeps its mark until somebody taps.
-4. **One tap.** A card on the overview opens its mesh. Details, history and settings are one tap away, never in the way.
+4. **One tap.** A card on the overview, or the choice at the top, opens a mesh. Details, history and settings are one tap away, never in the way.
 
 ## Finding your way
 
@@ -17,36 +17,39 @@ Three questions, and each has one place on the display:
 
 | Question | Place |
 | --- | --- |
-| Where am I? | The bar at the bottom. The page you are on, or the one above it, is turquoise. |
-| What do I see? | The top of the page: its title, or the mesh that is chosen. |
-| How do I get on? | Tap a card or a line to go deeper, BACK to go up, the bar to go anywhere. |
+| Which mesh? | The line at the top: OVERVIEW for all together, or one of them. |
+| What do I see? | The bar at the bottom. The page you are on is turquoise. |
+| How do I get out? | The home symbol at the lower left. It always leads to the overview of all meshes. |
 
-- **A page in the bar answers one question.** Is everything fine? OVERVIEW. What was said? MESSAGES. Who is around me? MAP. What went wrong? WARNINGS. At most these four and the cog. FLASH, or the page of an add-on, may join them while there is something to do. Then look at the bar upright, too.
-- **The bar never names a network.** Meshtastic and MeshCore are two sources of the same answers, not two places.
-- **Both meshes together where it is possible,** as on the overview, in the messages and in the warnings. A switch MESHTASTIC and MESHCORE is only on pages that can show one at a time: the map and the pages of a mesh. It is at the top left, and both share the choice.
-- **A switch never hides a message or a warning.** The light at the top, MESSAGES and WARNINGS always speak for both meshes.
-- **Nothing to choose, nothing to see.** With one mesh there is no switch. A page without content is not in the bar.
+- **A page in the bar answers one question.** Is everything fine? Home. What was said? MESSAGES. Who is around me? MAP. What went wrong? WARNINGS. At most these four and the cog. FLASH, or the page of an add-on, may join them while there is something to do. Then look at the bar upright, too.
+- **The bar at the bottom never names a network.** Meshtastic and MeshCore are two sources of the same answers, not two places. They are at the top, and the choice there stays when the page changes.
+- **Both meshes together at first,** on every page.
+- **The choice never hides that something is new or wrong.** The light at the top and the counts in the bar speak for all meshes. The mesh that is not shown has a number for its new messages and an orange dot for its warnings.
+- **Each mesh has its colour and shape on the map:** a turquoise circle and a violet diamond. A mark with both holds stations of both.
+- **Nothing to choose, nothing to see.** With one mesh there is no line at the top, and BACK leads from its pages to the overview. A page without content is not in the bar.
 - **After two minutes without a touch** the display is as it was at first: the first page, both meshes, the settings locked.
 
 What the display can show, and the way to it:
 
 ```
-OVERVIEW                both meshes side by side, or one with more numbers
-  a card                the pages of this mesh, with the switch to the other one and BACK
+home                    both meshes side by side, or one with more numbers
+  a mesh                its pages, from its card or the line at the top
     LIVE                numbers, and the messages of this mesh or the latest stations
     RADIO               noise and stations heard, 24 hours or 30 days
     TRAFFIC             packets, for a node that the station reads itself
     STATIONS            the stations heard last
     NODE                the node itself, if it is read by the station
   the line below        the page MESSAGES, or a warning in words
-MESSAGES                the newest one large, both meshes or one channel, READ
-MAP                     one mesh at a time: 1 H, 24 H, 7 D, zoom, RINGS, MAP or SAT
+MESSAGES                the newest one large, of all meshes, one mesh or one channel, READ
+MAP                     both meshes or one: 1 H, 24 H, 7 D, zoom, ALL or NEAR, RINGS, MAP or SAT
   a station             distance, direction, when and how it was heard
-WARNINGS                open and past ones of both meshes
+WARNINGS                open and past ones, of both meshes or one
 the cog                 settings with the PIN, HELP without it
 ```
 
 ### The notice board
+
+The first page is the overview, MESSAGES or MAP. When MESSAGES or MAP has nothing to show, it is the overview.
 
 With MESSAGES as the first page, the switch **Hide the menu** leaves only the messages, READ and MENU, for people who want to read and nothing else.
 

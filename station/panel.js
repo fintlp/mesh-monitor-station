@@ -10,7 +10,7 @@
   let current = "overview";
   let range = "hours";
   let page = "live";
-  let mesh = ""; // the one that was looked at last. The map and the pages of a mesh share it
+  let mesh = ""; // the choice at the top, for all pages. Empty is OVERVIEW, all meshes together
   let menuOpen = false; // for a notice board without a menu: somebody has tapped MENU
   let store = { networks: [], settings: false };
   let addon = null;
@@ -114,31 +114,73 @@
     return system > 0 ? `${system} system update${system === 1 ? "" : "s"}` : "";
   }
 
-  /** Three arcs like on a phone. The word NO WIFI is in the status light. */
-  function networkSign() {
-    const { state, signal } = store.network || {};
-    if (state === "cable") return el("span", "network", "CABLE");
+  /** Three arcs like on a phone, and a socket for the cable. The words NO WIFI are in the status light. */
+  function networkSigns() {
+    const { state, signal, wired } = store.network || {};
+    const signs = [];
+    const sign = (label, className) => {
+      const picture = svg("svg", { class: className, viewBox: "0 0 24 18", role: "img", "aria-label": label });
+      signs.push(picture);
+      return picture;
+    };
+    if (wired || state === "no-cable") {
+      const socket = sign(wired ? "Cable" : "No cable", "cable");
+      socket.append(svg("path", { d: "M3 2 H21 V12.5 H17 V16 H7 V12.5 H3 Z", class: wired ? "lit" : "" }), svg("path", { d: "M8 2 V6 M12 2 V6 M16 2 V6", class: wired ? "lit" : "" }));
+      if (!wired) socket.append(svg("path", { d: "M4 0.5 L20 17.5", class: "cross" }));
+    }
     const gone = state === "no-wifi";
-    if (!gone && !(state === "wifi" && isNumber(signal))) return null;
-    const lit = gone ? 0 : signal >= 60 ? 3 : signal >= 35 ? 2 : 1;
-    const sign = svg("svg", { class: `network${gone ? " gone" : ""}`, viewBox: "0 0 24 18", role: "img", "aria-label": gone ? "No WiFi" : `WiFi ${signal} %` });
-    ["M12 17 L8.6 13.2 A5 5 0 0 1 15.4 13.2 Z", "M5.6 10 A9.4 9.4 0 0 1 18.4 10", "M2.4 6.4 A14.2 14.2 0 0 1 21.6 6.4"]
-      .forEach((d, i) => sign.append(svg("path", { d, class: i < lit ? "lit" : "" })));
-    if (gone) sign.append(svg("path", { d: "M4 1 L20 17", class: "cross" }));
-    return sign;
+    if (gone || (state === "wifi" && isNumber(signal))) {
+      const lit = gone ? 0 : signal >= 60 ? 3 : signal >= 35 ? 2 : 1;
+      const arcs = sign(gone ? "No WiFi" : `WiFi ${signal} %`, "wifi");
+      ["M12 17 L8.6 13.2 A5 5 0 0 1 15.4 13.2 Z", "M5.6 10 A9.4 9.4 0 0 1 18.4 10", "M2.4 6.4 A14.2 14.2 0 0 1 21.6 6.4"]
+        .forEach((d, i) => arcs.append(svg("path", { d, class: i < lit ? "lit" : "" })));
+      if (gone) arcs.append(svg("path", { d: "M4 1 L20 17", class: "cross" }));
+    }
+    return signs;
   }
 
-  const barEnd = () => el("span", "end", networkSign(), el("span", "", timeOfDay()));
+  /** The signs and the clock. A tap on the signs opens the page Network, after the PIN. */
+  function barEnd() {
+    const signs = networkSigns();
+    let box = null;
+    if (signs.length && store.settings && !onlyBoard()) {
+      box = key("", () => { leaveSettings(); settings.goal = "network"; current = "settings"; lastTouch = Date.now(); draw(); }, "signs");
+      box.setAttribute("aria-label", "Network settings");
+    } else if (signs.length) box = el("span", "signs");
+    if (box) box.replaceChildren(...signs);
+    return el("span", "end", box, el("span", "", timeOfDay()));
+  }
+
+  const several = () => networks().length > 1;
+  const inView = (id) => !several() || !mesh || id === mesh;
+
+  /** The choice at the top. While one mesh is shown, the others say here what is new or wrong there. */
+  function meshTabs() {
+    if (!several() || !["overview", "messages", "map", "warnings"].includes(current) || onlyBoard()) return null;
+    const tab = (id, label, ...marks) => {
+      const button = el("button", id === mesh ? "on" : "", label, ...marks);
+      button.addEventListener("click", () => { mesh = id; draw(); });
+      return button;
+    };
+    return el("div", "meshes", tab("", "OVERVIEW"), networks().map((n) => {
+      const news = inView(n.id) ? 0 : unreadIn(n.id);
+      const wrong = !inView(n.id) && (trouble(n) || openWarnings(n).length > 0);
+      return tab(n.id, n.label.toUpperCase(), news ? el("em", "", String(news)) : null, wrong ? el("i", "") : null);
+    }));
+  }
 
   function drawBar() {
     const bar = $("bar");
     bar.hidden = current === "settings" || !store.clock;
-    if (bar.hidden) return;
+    bar.className = "";
+    if (bar.hidden) return void bar.replaceChildren();
     const [state, word] = overall();
     if (onlyBoard()) return bar.replaceChildren(state === "ok" ? el("span") : el("span", `light ${state}`.trim(), word), barEnd());
     const waiting = updatesWaiting();
-    const note = waiting ? key(waiting.toUpperCase(), () => { current = "settings"; lastTouch = Date.now(); draw(); }, "waiting") : null;
-    bar.replaceChildren(...[el("span", `light ${state}`.trim(), word), note, barEnd()].filter(Boolean));
+    const tabs = meshTabs();
+    bar.className = tabs ? "tabbed" : "";
+    const note = waiting ? key(tabs ? "UPDATE" : waiting.toUpperCase(), () => { current = "settings"; lastTouch = Date.now(); draw(); }, "waiting") : null;
+    bar.replaceChildren(...[tabs, el("span", `light ${state}`.trim(), word), note, barEnd()].filter(Boolean));
   }
 
   function head(title, state) {
@@ -260,6 +302,7 @@
 
   function overview() {
     const list = networks();
+    if (list.some((n) => n.id === mesh)) return detail(chosenMesh());
     if (list.length === 0) {
       return [head("Mesh status", null), el("p", "hint", store.settings ? "No data yet. The setup assistant helps you to connect your nodes." : "Waiting for data from the gateway."),
         store.settings ? el("div", "choices gap", key("SET UP", () => { leaveSettings(); settings.start = true; current = "settings"; draw(); }, "word main")) : null];
@@ -286,10 +329,10 @@
 
   const chosenMesh = () => networks().find((n) => n.id === mesh) || networks()[0];
 
-  /** The pages of one mesh, from the first one. They are below the overview and not in the bar. */
+  /** The pages of one mesh, from the first one. They take the place of the overview. */
   function openMesh(id) {
     mesh = id;
-    current = "mesh";
+    current = "overview";
     page = "live";
     draw();
   }
@@ -387,6 +430,7 @@
     return (store.messages || []).filter((m) => !one || (m.channel === one.id && m.mesh === one.mesh));
   }
 
+  const unreadIn = (id) => board().filter((m) => m.mesh === id && unread.has(m.id)).length;
   const unreadHere = () => board().filter((m) => unread.has(m.id)).length;
 
   /** What arrived since the last look. After a start, or when a channel was just switched on, its old messages do not count as new. */
@@ -412,15 +456,19 @@
   /** The notice board without a menu, as chosen in the settings. MENU brings the bar until nobody has touched the display for a while. */
   const onlyBoard = () => !menuOpen && current === "messages" && firstPage() === "messages" && store.show.quiet === true;
 
-  const readAll = () => key("READ", () => { board().forEach((m) => unread.delete(m.id)); draw(); }, "word main read");
+  const readAll = () => key("READ", () => { board().filter((m) => inView(m.mesh)).forEach((m) => unread.delete(m.id)); draw(); }, "word main read");
 
   function messagesPage() {
     const one = boardChannel();
-    const all = board();
-    const fresh = unreadHere();
+    const all = board().filter((m) => inView(m.mesh));
+    const fresh = all.filter((m) => unread.has(m.id)).length;
     const [latest, ...earlier] = all;
     const from = (m) => (one || channelsOn().length < 2 ? said(m.name) : [said(m.name), ", ", said(m.channelName)]);
     const title = head(one ? said(one.name) : channelsOn().length === 1 ? said(channelsOn()[0].name) : "Messages", fresh ? el("span", "state new", `${fresh} NEW`) : null);
+    if (!latest && !(one ? [one] : channelsOn()).some((c) => inView(c.mesh))) {
+      const { label } = chosenMesh();
+      return [title, el("p", "hint", one ? ["This page shows only the channel ", el("b", "", said(one.name)), "."] : `No channel of ${label} is switched on.`, " You choose the channels in the settings under ", el("b", "", "What to show"), ".")];
+    }
     if (!latest) return [title, el("p", "hint", "No messages in the last 24 hours."), boardTrouble()];
     const length = [...latest.text].length;
     const large = el("div", `latest${unread.has(latest.id) ? " new" : ""}`,
@@ -438,21 +486,18 @@
   }
 
   /** The page that the display goes back to by itself. */
-  const firstPage = () => (store.show && store.show.first === "messages" && hasBoard() ? "messages" : "overview");
+  const firstPage = () => {
+    const first = store.show && store.show.first;
+    return (first === "messages" && hasBoard()) || (first === "map" && mapped().length > 0) ? first : "overview";
+  };
 
   function detail(network) {
     const since = network.link && network.link.connected && !isStale(network) ? Date.parse(network.link.since) : NaN;
     const state = linkState(network);
     if (state && Number.isFinite(since)) state.append(el("span", "since", `, ${duration((Date.now() - since) / 1000)}`));
     const pages = nodePages(network);
-    const several = networks().length > 1;
-    const back = key("BACK", () => { current = "overview"; draw(); }, "small");
-    const names = !several ? el("h2", "", network.label) : el("div", "range", networks().map((n) => {
-      const button = el("button", n === network ? "on" : "", n.label.toUpperCase());
-      button.addEventListener("click", () => { mesh = n.id; draw(); });
-      return button;
-    }));
-    const parts = [el("div", "head names", names, el("div", "buttons", state, back))];
+    const back = several() ? null : key("BACK", () => { mesh = ""; draw(); }, "small"); // else OVERVIEW is at the top
+    const parts = [el("div", "head names", el("h2", "", network.label), el("div", "buttons", state, back))];
     const open = pages.some(([id]) => id === page) ? page : pages[0][0];
     const switches = pages.length < 2 ? null : el("div", "range pages", pages.map(([id, label]) => {
       const button = el("button", id === open ? "on" : "", label);
@@ -549,7 +594,8 @@
   }
 
   function warningsScreen() {
-    const list = networks().filter((n) => n.warnings);
+    const list = networks().filter((n) => n.warnings && inView(n.id));
+    if (list.length === 0) return [head("Warnings", null), el("p", "hint", `${chosenMesh().label} sends no warnings.`)];
     const count = list.reduce((sum, n) => sum + openWarnings(n).length, 0);
     const allOff = list.every((n) => !n.warnings.enabled);
     const state = list.some(isStale) ? el("span", "state off", "OLD DATA")
@@ -623,6 +669,7 @@
     if (answer.ok) {
       const guided = settings.start || !answer.setUp;
       Object.assign(settings, { view: guided ? "guide" : "menu", guide: guided ? "welcome" : null, info: answer });
+      if (!guided && settings.goal === "network") return void openWifi();
     }
     else settings.pin = "";
     draw();
@@ -651,6 +698,7 @@
 
   async function openWifi() {
     settings.view = "wifi";
+    if (settings.info.network && settings.info.network.wired && !settings.info.network.wifi) return void draw(); // no WiFi in this computer
     const answer = await ask("wifi-list");
     if (answer.ok) settings.wifi = answer.networks;
     draw();
@@ -820,13 +868,14 @@
     const first = (id, label) => key(label, () => { if (!s.waiting) setShow({ first: id }); }, `word${plan.first === id ? " main" : ""}`);
     const large = on.find((c) => c.id === plan.channel);
     return [head("What to show", back("menu")), s.message ? message : null, el("div", "list gap",
-      el("div", "levels first", el("span", "", "First page"), first("numbers", "NUMBERS"), first("messages", "MESSAGES")),
+      el("div", "levels first", el("span", "", "First page"), first("numbers", "NUMBERS"), first("messages", "MESSAGES"), plan.map || plan.first === "map" ? first("map", "MAP") : null),
       plan.first === "messages" ? switchKey(s, "Hide the menu", plan.quiet === true, () => setShow({ quiet: plan.quiet !== true })) : null,
       wideKey(s, "Numbers on the overview", meshesIn(s).map((mesh) => plan.numbers[mesh].length).join(" and ") + ` of ${NUMBERS.length}`, go("overview")),
       wideKey(s, "Map", !plan.map ? "off" : store.mapSent ? "on" : "on, nothing sent", go("map")),
       wideKey(s, "Channels", on.length === 0 ? "no messages" : `${on.length} on`, go("ticker")),
       on.length > 1 || plan.channel ? wideKey(s, "Channel on the page MESSAGES", large ? said(large.name) : plan.channel ? "is off" : "all", go("board")) : null,
       el("p", "text", plan.first === "messages" && (plan.channel ? !large : on.length === 0) ? "The page MESSAGES appears as soon as its channel is on. Until then the display shows the numbers."
+        : plan.first === "map" && !(plan.map && store.mapSent) ? "The page MAP appears as soon as it is on and OpenClaw sends the stations. Until then the display shows the numbers."
         : "After two minutes without a touch, the display goes back to the first page. MESSAGES shows the newest message large, for example as a notice board for the family."
           + (plan.first === "messages" ? " Without the menu, only READ and MENU are left. That is no lock: MENU opens the other pages." : "")))];
   }
@@ -886,13 +935,14 @@
 
   async function setIp(manual) {
     const { ip, mask, router, dns } = settings.ip;
-    const answer = await ask("address-set", manual ? { manual, ip, mask, router, dns } : { manual });
+    const { kind } = settings;
+    const answer = await ask("address-set", manual ? { kind, manual, ip, mask, router, dns } : { kind, manual });
     if (answer.left) return;
     const message = settings.message;
     if (answer.ok) {
       await reloadInfo();
-      const now = settings.info.network;
-      if (now) Object.assign(settings, { manual: now.manual, ip: { ...now } });
+      const now = settings.info.network[kind];
+      if (now && now.on) Object.assign(settings, { manual: now.manual, ip: { ...now } });
     }
     settings.message = message;
     draw();
@@ -900,7 +950,8 @@
 
   /** The address of this station: from the router (DHCP), or entered here. */
   function ipScreen(s, back, message) {
-    const saved = s.info.network || {};
+    const saved = s.info.network[s.kind] || {};
+    const title = `Address, ${s.kind === "wifi" ? "WiFi" : "cable"}`;
     const toggle = switchKey(s, "Address from the router (DHCP)", !s.manual, () => {
       if (s.manual && saved.manual) return void setIp(false);
       Object.assign(s, { manual: !s.manual, message: "" });
@@ -908,7 +959,7 @@
     });
     const names = [["ip", "Address"], ["mask", "Network mask"], ["router", "Router"], ["dns", "Name server (DNS)"]];
     if (!s.manual) {
-      return [head("Address", back("wifi")), message, el("div", "list", toggle,
+      return [head(title, back("wifi")), message, el("div", "list", toggle,
         el("div", "ips", names.map(([name, label]) => el("div", "", el("div", "k", label), el("div", "v", saved[name] || "–")))),
         el("p", "text", "Tip: most routers can give this station the same address every time. Then nothing has to be set here."))];
     }
@@ -920,7 +971,7 @@
     });
     const pad = el("div", "pad", ["123", "456", "789"].map((l) => [...l].map((d) => key(d, press(d)))), key(".", press(".")), key("0", press("0")),
       key("DELETE", () => { s.ip[s.field] = s.ip[s.field].slice(0, -1); draw(); }, "word"));
-    return [head("Address", back("wifi")), toggle,
+    return [head(title, back("wifi")), toggle,
       el("div", "pinrow ip", el("div", "", el("div", "ips", fields), message, el("div", "keys", key("SAVE", () => { if (!s.waiting) setIp(true); }, "word main"))), pad)];
   }
 
@@ -1324,8 +1375,8 @@
     }
     if (s.guide === "wifi") {
       const address = (info.address || [])[0];
-      return page("Network", [el("p", "text", address ? `Connected${info.wifi ? ` to ${info.wifi}` : " by cable"}. The address of this station is ${address}.` : "This station has no network yet."),
-        open("WiFi", "choose a network", openWifi), el("p", "text", "Tip: give the station and the nodes fixed addresses in your router.")]);
+      return page("Network", [el("p", "text", address ? `Connected${info.network.wired && info.network.wired.on ? " by cable" : info.wifi ? ` to ${info.wifi}` : ""}. The address of this station is ${address}.` : "This station has no network yet."),
+        open("Network", "WiFi and cable", openWifi), el("p", "text", "Tip: give the station and the nodes fixed addresses in your router.")]);
     }
     if (MESHES[s.guide]) {
       return page(`Your ${MESHES[s.guide]} node`, [waysToRead(s, s.guide), el("p", "text warn", ONE_CONNECTION)], null);
@@ -1393,6 +1444,7 @@
       "The display keeps messages for a day and stores nothing on the card. Direct messages are never shown, and the station never answers."]],
     ["The map", [
       "It shows how far away stations are and in which direction. North is up, and the house is your radio. Turn it on in Settings, What to show, Map. It works through OpenClaw, and your agent must allow it: Show the map on my mesh station.",
+      "With two meshes, OVERVIEW at the top shows both: the first one as turquoise circles, the second one as violet diamonds. Each tap on ALL shows all stations of the next mesh, then NEAR goes back.",
       "With a street map, the button MAP shows roads, waters and towns, and RINGS hides them. Ask your agent: Show streets on the map of my mesh station. It is loaded once and then lies on this station. © OpenStreetMap contributors, openstreetmap.org/copyright.",
       "SAT shows a satellite picture, also only after you ask your agent for it. One pixel is about 25 m, so you see woods, fields and towns, but no houses. © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0.",
       "A number is a group of stations close together. Tap it to zoom in. If they are all at one place, you get a list.",
@@ -1525,11 +1577,16 @@
         el("div", "choices", key("BIND AGAIN", () => { if (!s.waiting) startBind(); }, "word"), key("UNBIND", () => { if (!s.waiting) stopBind("unbind"); }, "word"))];
     }
     if (s.view === "wifi") {
-      const { network } = s.info;
-      return [head("Network", back(home("menu"))), message, el("div", "list", network ? wideKey(s, "Address", `${network.ip || "–"}, ${network.manual ? "manual" : "automatic"}`, () => {
-        Object.assign(s, { view: "ip", manual: network.manual, ip: { ...network }, field: "ip", message: "" });
+      const { wired, wifi } = s.info.network;
+      const both = wired && wired.on && wifi && wifi.on;
+      const section = (label, one) => el("div", "k section", `${label}: ${!one.on ? "not connected" : both ? one.used ? "in use" : "stands by" : "connected"}`);
+      const addressOf = (kind, one) => (one.on ? wideKey(s, "Address", `${one.ip || "–"}, ${one.manual ? "manual" : "automatic"}`, () => {
+        Object.assign(s, { view: "ip", kind, manual: one.manual, ip: { ip: one.ip, mask: one.mask, router: one.router, dns: one.dns }, field: "ip", message: "" });
         draw();
-      }) : null, network && s.wifi ? el("div", "k", "WiFi") : null, (s.wifi || []).map((n) => {
+      }) : null);
+      return [head("Network", back(home("menu"))), message, el("div", "list",
+        wired ? [section("Cable", wired), addressOf("wired", wired), wired.on ? null : el("p", "text", "Plug in a network cable, and the station uses it by itself.")] : null,
+        wifi ? [section("WiFi", wifi), addressOf("wifi", wifi)] : null, (s.wifi || []).map((n) => {
         const button = key(n.ssid, () => {
           if (s.waiting || n.active) return;
           if (n.known) return void rejoinWifi(n.ssid);
@@ -1537,7 +1594,7 @@
           Object.assign(settings, { view: "password", ssid: n.ssid, password: "", showPassword: false, layer: "lower", message: "" });
           draw();
         }, "wide");
-        button.append(el("small", "", `${n.active ? "in use, " : n.known ? "saved, " : ""}${n.secure ? "" : "open, "}${n.signal} %`));
+        button.append(el("small", "", `${n.active ? "connected, " : n.known ? "saved, " : ""}${n.secure ? "" : "open, "}${n.signal} %`));
         return button;
       }))];
     }
@@ -1569,7 +1626,7 @@
         choice("Setup assistant", "step by step", () => { Object.assign(s, { view: "guide", guide: "welcome", message: "" }); draw(); }),
         choice("Mesh setup", "OpenClaw, node address", () => { Object.assign(s, { view: "mesh", message: "" }); draw(); }),
         choice("What to show", "numbers, messages, map", () => { Object.assign(s, { view: "show", message: "" }); draw(); }),
-        choice("Network", info.wifi || (info.network ? "cable" : "not connected"), openWifi),
+        choice("Network", [info.network.wired && info.network.wired.on ? "cable" : "", info.wifi].filter(Boolean).join(", ") || "not connected", openWifi),
         choice("System update", store.updates && store.updates.system > 0 ? `${store.updates.system} waiting` : info.autoUpdates.system ? "every week" : "when you tap", () => { Object.assign(s, { view: "system", message: "" }); draw(); }),
         choice("Station update", store.updates && store.updates.station && store.updates.station !== info.panel ? `new: ${number(store.updates.station)}` : `now ${number(info.panel)}`, openVersion),
         choice("Security check", "look for weak settings", openSecurity),
@@ -1604,17 +1661,27 @@
   }
 
   /* The page MAP is in map.js. It exists only while the gateway sends positions. */
-  const map = window.stationMap({ el, key, said, duration, redraw: () => draw(), onMesh: (id) => { mesh = id; } });
+  const map = window.stationMap({ el, key, said, duration, redraw: () => draw() });
   const mapped = () => networks().filter((n) => n.map);
 
+  function mapPage() {
+    if (!mapped().some((n) => inView(n.id))) return [head("Map", null), el("p", "hint", `There is no map of ${chosenMesh().label}. It comes only from OpenClaw, when stations around you share their position.`)];
+    return map.render(mapped(), several() ? mesh : "", { streets: store.streets, satellite: store.satellite });
+  }
+
+  function house() {
+    const icon = svg("svg", { viewBox: "0 0 24 24", width: 30, height: 30 });
+    icon.append(svg("path", { d: "M12 3 L22 12 H19 V21 H14 V15 H10 V21 H5 V12 H2 Z", fill: "currentColor" }));
+    return icon;
+  }
+
   function screens() {
-    const list = [{ id: "overview", label: "OVERVIEW", render: overview }];
+    const list = [{ id: "overview", label: "Home", icon: house, render: overview }]; // always at the lower left
     if (hasBoard()) {
       const count = unreadHere();
       list.push({ id: "messages", label: count ? `MESSAGES ${count}` : "MESSAGES", render: messagesPage });
     }
-    if (mapped().length > 0) list.push({ id: "map", label: "MAP", render: () => { map.choose(mesh); return map.render(mapped(), { streets: store.streets, satellite: store.satellite }); } });
-    if (networks().length > 0) list.push({ id: "mesh", under: "overview", render: () => detail(chosenMesh()) }); // no button of its own
+    if (mapped().length > 0) list.push({ id: "map", label: "MAP", render: mapPage });
     if (hasWarnings()) {
       const count = networks().reduce((sum, n) => sum + openWarnings(n).length, 0);
       list.push({ id: "warnings", label: count ? `WARNINGS ${count}` : "WARNINGS", alert: count > 0, render: warningsScreen });
@@ -1643,11 +1710,12 @@
       $("tabs").replaceChildren(unreadHere() ? readAll() : el("span"), key("MENU", () => { menuOpen = true; draw(); }, "word"));
       return;
     }
-    $("tabs").replaceChildren(...list.filter((s) => !s.under).map((s) => {
-      const button = el("button", [s.id === current || s.id === screen.under ? "on" : "", s.alert ? "alert" : "", s.icon ? "icon" : ""].join(" ").trim(), s.icon ? s.icon() : s.label);
+    $("tabs").replaceChildren(...list.map((s) => {
+      const button = el("button", [s.id === current ? "on" : "", s.alert ? "alert" : "", s.icon ? "icon" : ""].join(" ").trim(), s.icon ? s.icon() : s.label);
       button.setAttribute("aria-label", s.label);
       button.addEventListener("click", () => {
         if (current === "settings" && s.id !== "settings") leaveSettings();
+        if (s.id === "overview") mesh = ""; // home is the way out of everything
         current = s.id;
         draw();
       });

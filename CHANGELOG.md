@@ -1,13 +1,25 @@
 # Changelog
 
-## 2026.12.7
+## 2026.12.8
 
 - Set up a new station without SSH and without a command line: write Raspberry Pi OS Lite to a card, copy the file `vendor-data` onto it, switch on. The display shows the installation, and it goes on after a power cut.
 - You choose the PIN of the settings on the display. The installer no longer asks for it.
-- A station update can also bring new system files and libraries, so later releases do not need `install.sh` by hand any more. In the night, such a version waits for your tap. **Earlier version** puts the old system files back, too. A station with 2026.12.6 or older has to tap **Station update** twice this one time: first for the program, then for the system files.
+- A station update can also bring new system files and libraries, so later releases do not need `install.sh` by hand any more. In the night, such a version waits for your tap. **Earlier version** puts the old system files back, too. A station with 2026.12.7 or older has to tap **Station update** twice this one time: first for the program, then for the system files.
 - Fixed: after a station update, the security check could not compare the files of the station.
+
+## 2026.12.7
+
 - Choose the channels at the station, also for a node behind OpenClaw: you permit it once on the gateway, and then every channel has its switch under **What to show**, **Channels**. Only the messages of channels that are switched on leave the gateway, and never direct messages. Off at first: `mesh-station.py channels station-on`, or ask your agent. This needs version 1.3.0 of the skill `mesh-station-connect`.
 - The page **Channels** says for each mesh whether its node is read by the station or through OpenClaw, and what to do when OpenClaw does not store the messages of channels.
+- A tap on the WiFi sign next to the time opens the page **Network**, after the PIN when the settings are locked.
+- A network cable has its own sign next to the time. With a cable and WiFi together you see both.
+- The page **Network** has two sections now, **Cable** and **WiFi**. Each one shows if it is connected and has its own address, from the router or entered by hand. With both connected it says which one the station uses. That is the cable, and the WiFi stands by.
+- A new menu. At the top you choose the mesh: OVERVIEW, MESHTASTIC or MESHCORE, and the choice stays on every page: numbers, MESSAGES, MAP and WARNINGS. At the bottom you choose what you see. While you look at one mesh, the other one shows a number for new messages there and an orange dot for a warning.
+- A home symbol at the lower left brings you to the overview from everywhere, also from the settings.
+- The page MAP shows both meshes on one map, MeshCore as violet diamonds. A tap on **ALL** fits all stations of the first mesh into the picture, the next tap those of the second. This works with a street map or satellite picture, or with version 1.3.0 of the skill `mesh-station-connect`. The gateway then also sends how far the two radios are apart.
+- **MAP** as the first page, a third choice under **What to show** once the map is on. The display then goes back to the map after two minutes without a touch, and to the numbers when no stations arrive.
+- The button **ALL** on the page MAP shows every station now, also the far ones. Before, it left out the farthest fifth. The page still starts with the view near you, and **NEAR** brings you back to it.
+- The street map and the satellite picture load on a Mac with the Python that comes with macOS, too. Before, the skill stopped there with `TypeError: zip() takes no keyword arguments`.
 - After pairing, the skill guides you through what the display may show: messages, the map, and streets or a satellite picture. It asks before each one, and everything stays off without a yes.
 
 ## 2026.12.6

@@ -29,8 +29,9 @@ def allow(gateway, **channels):
 def station(server, tmp_path, monkeypatch):
     """The receiving side, with its settings and its folder in memory."""
     for name in ("ETC", "TICKER"):
-        (tmp_path / name).mkdir()
-        monkeypatch.setattr(server, name, tmp_path / name)
+        folder = tmp_path / f"server-{name.lower()}"  # not only another case than the folders of admin, macOS takes that for the same
+        folder.mkdir()
+        monkeypatch.setattr(server, name, folder)
 
     def receive(doc):
         monkeypatch.setattr(server.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(json.dumps(doc).encode())))
@@ -169,7 +170,9 @@ def test_the_settings_of_the_display(admin, server, monkeypatch):
         admin.show_set(channel=FAMILY)
     admin.ticker_set("meshtastic", FAMILY, True)
     admin.show_set(channel=FAMILY)
-    admin.show_set(first="messages")
+    for page in ("map", "messages"):
+        admin.show_set(first=page)
+        assert server.show()["first"] == page
     admin.show_set(mesh="meshtastic", part="battery", on=True)
     admin.show_set(mesh="meshcore", part="day", on=False)
     admin.show_set(quiet=True)

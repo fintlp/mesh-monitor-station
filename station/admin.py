@@ -249,9 +249,12 @@ def wifi_device():
 
 def wifi_name():
     try:
-        return wifi_device()[1]
+        name = wifi_device()[1]
     except Problem:  # a station on a network cable
         return ""
+    # The profile has a name of its own when the network was chosen at the display.
+    ssid = run("nmcli", "-g", "802-11-wireless.ssid", "-e", "no", "connection", "show", "id", name, check=False).removesuffix("\n") if name else ""
+    return ssid or name
 
 
 def keyfile_text(name, uid, ssid, password):
@@ -332,30 +335,50 @@ def wifi_set(ssid, password):
 IPV4 = ("ipv4.method", "ipv4.addresses", "ipv4.gateway", "ipv4.dns")
 
 
-def in_use():
-    """The device and the profile that connect this computer. WiFi first, as on the display."""
-    lines = [split_terse(line) for line in run("nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CON-UUID", "device").splitlines()]
-    found = [(kind != "wifi", device, uid) for device, kind, _, uid in (p for p in lines if len(p) == 4) if kind in ("wifi", "ethernet") and uid]
-    return min(found)[1:] if found else (None, None)
+KINDS = {"ethernet": "wired", "wifi": "wifi"}
+
+
+def devices():
+    """{"wired": (device, profile), "wifi": ...}. The profile is empty when it is not connected."""
+    found = {}
+    for line in run("nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CON-UUID", "device").splitlines():
+        device, kind, state, uid = (split_terse(line) + [""] * 4)[:4]
+        if kind in KINDS and state != "unmanaged" and not found.get(KINDS[kind], ("", ""))[1]:
+            found[KINDS[kind]] = (device, uid)
+    return found
+
+
+def used_device():
+    """What this computer sends with. Without other settings, Linux prefers the cable."""
+    best = []
+    for line in run("ip", "-4", "route", "show", "default", check=False).splitlines():
+        words = line.split()
+        if "dev" in words[:-1]:
+            metric = words[words.index("metric") + 1] if "metric" in words[:-1] else "0"
+            best.append((int(metric) if metric.isdigit() else 0, words[words.index("dev") + 1]))
+    return min(best)[1] if best else None
 
 
 def values(text):
     return [part.strip() for part in text.replace("|", ",").split(",") if part.strip()]
 
 
-def address():
-    """How this computer got its address, and what it uses now. None without a network."""
-    try:
-        device, uid = in_use()
-        if not uid:
-            return None
-        now = (run("nmcli", "-e", "no", "-g", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS", "device", "show", device).split("\n") + ["", "", ""])[:3]
-        manual = run("nmcli", "-g", "ipv4.method", "connection", "show", "uuid", uid).strip() == "manual"
-        own = values(now[0])
-        net = ipaddress.IPv4Interface(own[0]) if own else None
-    except (Problem, ValueError, OSError, subprocess.TimeoutExpired):
-        return None
+def address(device, uid):
+    """How a connection got its address, and what it uses now."""
+    now = (run("nmcli", "-e", "no", "-g", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS", "device", "show", device).split("\n") + ["", "", ""])[:3]
+    manual = run("nmcli", "-g", "ipv4.method", "connection", "show", "uuid", uid).strip() == "manual"
+    own = values(now[0])
+    net = ipaddress.IPv4Interface(own[0]) if own else None
     return {"manual": manual, "ip": str(net.ip) if net else "", "mask": str(net.netmask) if net else "", "router": now[1].strip(), "dns": (values(now[2]) or [""])[0]}
+
+
+def connections():
+    """The cable and the WiFi of this computer, as far as it has them."""
+    try:
+        used = used_device()
+        return {kind: {"on": bool(uid), "used": bool(uid) and device == used, **(address(device, uid) if uid else {})} for kind, (device, uid) in devices().items()}
+    except (Problem, ValueError, OSError, subprocess.TimeoutExpired):
+        return {}
 
 
 def router_answers(device, router):
@@ -375,9 +398,9 @@ def one_ip(text, what):
         raise Problem(f"{what} is not valid") from None
 
 
-def address_set(manual, ip="", mask="", router="", dns=""):
-    """Changes the profile in use. When the router does not answer afterwards, the old settings come back."""
-    if not isinstance(manual, bool):
+def address_set(kind, manual, ip="", mask="", router="", dns=""):
+    """Changes the profile that the cable or the WiFi uses now. When the router does not answer afterwards, the old settings come back."""
+    if not isinstance(manual, bool) or kind not in KINDS.values():
         raise Problem("Bad request")
     new = ["ipv4.method", "auto", "ipv4.addresses", "", "ipv4.gateway", "", "ipv4.dns", ""]
     if manual:
@@ -394,7 +417,7 @@ def address_set(manual, ip="", mask="", router="", dns=""):
             raise Problem("The router must be in the same network as the address")
         # With this waiting time, the system refuses an address that another device already uses.
         new = ["ipv4.addresses", f"{ip}/{net.prefixlen}", "ipv4.gateway", str(router), "ipv4.dns", str(dns), "ipv4.method", "manual", "ipv4.dad-timeout", "2000"]
-    device, uid = in_use()
+    device, uid = devices().get(kind, ("", ""))
     if not uid:
         raise Problem("Connect to a network first")
     before = [(name, ",".join(values(run("nmcli", "-e", "no", "-g", name, "connection", "show", "uuid", uid)))) for name in IPV4]
@@ -646,7 +669,7 @@ def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=No
     the channel of the page MESSAGES (empty for all), the map, or the page MESSAGES without the menu."""
     now = show()
     if first is not None:
-        if first not in ("numbers", "messages"):
+        if first not in ("numbers", "messages", "map"):
             raise Problem("Bad request")
         now["first"] = first
     if part is not None:
@@ -1272,13 +1295,15 @@ def run_job(name, *args):
 
 
 def info():
+    network = connections()
+    used = [c["ip"] for c in network.values() if c["used"] and c["ip"]]
     disk = shutil.disk_usage("/")
     return {
         "panel": installed(),
-        "address": run("hostname", "-I", check=False).split()[:1],
+        "address": used or run("hostname", "-I", check=False).split()[:1],
         "freeGb": round(disk.free / 1e9, 1),
         "wifi": wifi_name(),
-        "network": address(),
+        "network": network,
         "job": job_state(),
         "binding": bind_state(),
         "sources": sources(),
@@ -1439,7 +1464,7 @@ def request(raw):
             return wifi_join(ask.get("ssid"))
     if action == "address-set":
         with exclusive():
-            return address_set(ask.get("manual"), ask.get("ip"), ask.get("mask"), ask.get("router"), ask.get("dns"))
+            return address_set(ask.get("kind"), ask.get("manual"), ask.get("ip"), ask.get("mask"), ask.get("router"), ask.get("dns"))
     if action == "flash-start":
         return flash_start(ask.get("task"), ask.get("node"), ask.get("item"))
     if action == "station-check":

@@ -10,7 +10,7 @@ from conftest import ROOT
 
 FILE = ROOT / "card/vendor-data"
 STATION = {"server.py": b"x = 1\n"}
-SETUP = {"install.sh": b"echo '== Installing'\n[ \"$(cat \"$(dirname \"$0\")/VERSION\")\" = 2026.12.7 ] || exit 1\necho done\n", "system/a.service": b"[Unit]\n"}
+SETUP = {"install.sh": b"echo '== Installing'\n[ \"$(cat \"$(dirname \"$0\")/VERSION\")\" = 2026.12.8 ] || exit 1\necho done\n", "system/a.service": b"[Unit]\n"}
 
 
 def part(end):
@@ -37,7 +37,7 @@ def github(first, tmp_path, monkeypatch):
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
     monkeypatch.setattr(first, "KEY", "release " + key.with_suffix(".pub").read_text().strip())
 
-    def publish(tag="v2026.12.7", signed=None, change=None):
+    def publish(tag="v2026.12.8", signed=None, change=None):
         station = {**STATION, "setup-files.txt": listing(SETUP)}
         manifest = listing(station)
         message = f"{signed or tag}\n".encode() + manifest
@@ -72,16 +72,16 @@ def test_a_signed_release_is_downloaded_and_installed(first, github, tmp_path):
     github()
     place = first.get_release()
     assert (place / "system/a.service").read_bytes() == SETUP["system/a.service"]
-    assert (place / "station/MANIFEST").exists() and (place / "VERSION").read_text() == "2026.12.7\n"
+    assert (place / "station/MANIFEST").exists() and (place / "VERSION").read_text() == "2026.12.8\n"
     first.install(place, first.time.monotonic())
     assert "LEAVE THE POWER ON" in (tmp_path / "screen").read_text()
 
 
 @pytest.mark.parametrize("how,message", [
-    ({"signed": "v2026.12.6"}, "signature of v2026.12.7 is not valid"), ({"change": "station/MANIFEST"}, "signature"),
+    ({"signed": "v2026.12.7"}, "signature of v2026.12.8 is not valid"), ({"change": "station/MANIFEST"}, "signature"),
     ({"change": "station/setup-files.txt"}, "checksum of setup-files.txt"), ({"change": "station/server.py"}, "checksum of server.py"),
     ({"change": "install.sh"}, "checksum of install.sh"), ({"change": "system/a.service"}, "checksum of system/a.service"),
-    ({"tag": "v2026.12.6"}, "does not work with this file"), ({"tag": "latest"}, "does not work with this file")])
+    ({"tag": "v2026.12.7"}, "does not work with this file"), ({"tag": "latest"}, "does not work with this file")])
 def test_anything_else_is_refused(first, github, how, message):
     github(**how)
     with pytest.raises(first.Problem, match=message):

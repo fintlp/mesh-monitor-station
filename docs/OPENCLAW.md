@@ -1,6 +1,6 @@
 # Connect the station to OpenClaw
 
-The computer that runs OpenClaw sends a few numbers to the station every minute. The station cannot reach OpenClaw or your nodes, it only receives.
+The computer that runs OpenClaw sends a few numbers to the station every minute. The station cannot reach OpenClaw or your nodes, it only receives. After that, [What to switch on, and where](WHAT-TO-SWITCH-ON.md) shows what each page of the display needs.
 
 You need [openclaw-meshtastic](https://github.com/fintlp/openclaw-meshtastic) or [openclaw-meshcore](https://github.com/fintlp/openclaw-meshcore), version 2026.12.9 or newer.
 
@@ -101,7 +101,7 @@ python3 mesh-station.py map off
 Then on the display: **What to show**, **Map**.
 
 - **Where it comes from:** the list of stations that the plugin keeps on your gateway. Nothing goes on air for it, and no plugin update is needed.
-- **What is sent:** of each station that shares a position, its name, how many km east and north of your radio it is, when it was heard, its hops, and how rough the position is. At most 300 per mesh, within 1000 km. No coordinates, also not yours. Who knows where two of these stations are can still work out where your radio is.
+- **What is sent:** of each station that shares a position, its name, how many km east and north of your radio it is, when it was heard, its hops, and how rough the position is. At most 300 per mesh, within 1000 km. No coordinates, also not yours. With two meshes, also how far your two radios are apart, so that both fit on one map. Who knows where two of these stations are can still work out where your radio is.
 - **The centre:** the position of your own radio, or one that you saved with `station-map.py --set-center` of the plugin. Without both, distances count from the middle of all stations, and the display says so.
 - **After `map off`**, the display forgets the map at once, or after 15 minutes if it could not be reached.
 
