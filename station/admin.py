@@ -618,22 +618,26 @@ def ticker_set(mesh, channel, on):
 def show():
     """What the display shows. server.py knows the same standard."""
     try:
-        return json.loads((ETC / "show.json").read_text())
+        now = json.loads((ETC / "show.json").read_text())
     except (OSError, ValueError):
-        return {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "quiet": False}
+        now = {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "quiet": False}
+    # Before 2026.12.6 there was one list for both meshes. It stays, for "message" and for a station that goes back to an earlier version.
+    return {**now, "numbers": now.get("numbers") or {mesh: [part for part in now["overview"] if part != "message"] for mesh in MESHES}}
 
 
-def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=None):
-    """One change: the page that comes back by itself, one part of the overview, the channel of the page MESSAGES (empty for all), the map, or the page MESSAGES without the menu."""
+def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=None, mesh=None):
+    """One change: the page that comes back by itself, one number of a mesh on the overview, the latest message there,
+    the channel of the page MESSAGES (empty for all), the map, or the page MESSAGES without the menu."""
     now = show()
     if first is not None:
         if first not in ("numbers", "messages"):
             raise Problem("Bad request")
         now["first"] = first
     if part is not None:
-        if part not in OVERVIEW or not isinstance(on, bool):
+        if part not in OVERVIEW or not isinstance(on, bool) or (part != "message" and mesh not in MESHES):
             raise Problem("Bad request")
-        now["overview"] = [p for p in OVERVIEW if (on if p == part else p in now["overview"])]
+        shown = now["overview"] if part == "message" else now["numbers"][mesh]
+        shown[:] = [p for p in OVERVIEW if (on if p == part else p in shown)]
     if channel is not None:
         if channel != "" and channel not in [c for ids in ticker_choice().values() for c in ids]:
             raise Problem("This channel is not switched on")
@@ -1455,7 +1459,7 @@ def request(raw):
     if action == "ticker-set":
         return ticker_set(ask.get("mesh"), ask.get("channel"), ask.get("on"))
     if action == "show-set":
-        return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"), ask.get("map"), ask.get("quiet"))
+        return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"), ask.get("map"), ask.get("quiet"), ask.get("mesh"))
     if action == "setup-done":
         return setup_done()
     raise Problem("Unknown action")

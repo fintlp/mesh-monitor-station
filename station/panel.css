@@ -97,8 +97,9 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .menu.many { grid-auto-rows: 60px; gap: 8px; }
 .menu.many small { margin-top: 2px; }
 .levels.first .key { width: 150px; }
-.list.ticks > .key:first-child { margin-top: 0; }
-.ticks { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 12px; align-content: start; }
+.ticks { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 12px; }
+.ticks .k { margin-top: 0; }
+.ticks .key, .ticks + .key { height: 40px; margin-bottom: 5px; }
 .upright .menu.many { grid-auto-rows: 50px; }
 .upright .words.short { font-size: 38px; }
 .upright .words.middle { font-size: 30px; }

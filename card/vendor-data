@@ -32,7 +32,7 @@ RAW = f"https://raw.githubusercontent.com/{REPO}"
 ASSETS = f"https://github.com/{REPO}/releases/download"
 # The key of the maintainer. Only a release that is signed with it is installed. The same key is in station/release-signers.
 KEY = "release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJZ3rkFK+jusNk9JhXSMBa4aloYhFKGquKycwNGCaU6s"
-FIRST = (2026, 12, 6)  # older releases have no list of the system files
+FIRST = (2026, 12, 7)  # older releases have no list of the system files
 TAG = re.compile(r"v(20\d\d)\.(\d{1,2})\.(\d{1,4})")
 NAME = re.compile(r"(system/)?[a-z0-9][a-z0-9.-]{0,60}")
 SETUP_LIST = "setup-files.txt"

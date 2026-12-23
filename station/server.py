@@ -201,9 +201,11 @@ def show():
     """What the display shows, from the settings. admin.py has checked it."""
     try:
         stored = json.loads((ETC / "show.json").read_text())
-        return {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], "map": stored.get("map") is True, "quiet": stored.get("quiet") is True}
+        now = {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], "map": stored.get("map") is True, "quiet": stored.get("quiet") is True}
     except (OSError, ValueError, KeyError, TypeError):
-        return {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "quiet": False}
+        stored, now = {}, {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "quiet": False}
+    # Before 2026.12.6 there was one list for both meshes.
+    return {**now, "numbers": stored.get("numbers") or {mesh: [part for part in now["overview"] if part != "message"] for mesh in MESHES}}
 
 
 def is_number(value, low, high):

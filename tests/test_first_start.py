@@ -81,7 +81,7 @@ def test_a_signed_release_is_downloaded_and_installed(first, github, tmp_path):
     ({"signed": "v2026.12.6"}, "signature of v2026.12.7 is not valid"), ({"change": "station/MANIFEST"}, "signature"),
     ({"change": "station/setup-files.txt"}, "checksum of setup-files.txt"), ({"change": "station/server.py"}, "checksum of server.py"),
     ({"change": "install.sh"}, "checksum of install.sh"), ({"change": "system/a.service"}, "checksum of system/a.service"),
-    ({"tag": "v2026.12.4"}, "does not work with this file"), ({"tag": "latest"}, "does not work with this file")])
+    ({"tag": "v2026.12.6"}, "does not work with this file"), ({"tag": "latest"}, "does not work with this file")])
 def test_anything_else_is_refused(first, github, how, message):
     github(**how)
     with pytest.raises(first.Problem, match=message):
