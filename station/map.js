@@ -15,7 +15,9 @@ window.stationMap = ({ el, key, said, duration, redraw, onMesh = () => {} }) => 
   let networks = [];
   let mesh = "";
   let hours = 24;
-  let view = null; // { x, y, scale }: km east and north in the middle of the picture, pixels per km. null shows everything near
+  let view = null; // { x, y, scale }: km east and north in the middle of the picture, pixels per km. null is the start view
+  let everyone = false; // the button ALL: every station is inside
+  let allKey = null;
   let chosen = null; // one station, or a list of stations at one place
   let moved = false;
   let waiting = false;
@@ -42,10 +44,32 @@ window.stationMap = ({ el, key, said, duration, redraw, onMesh = () => {} }) => 
   }
 
   /** The start view: four of five stations are inside, so that one far away does not make all others tiny. */
-  function wholeView(list) {
+  function startView(list) {
     const far = list.map(distance).sort((a, b) => a - b);
     const reach = Math.max(0.5, far[Math.max(0, Math.ceil(far.length * 0.8) - 1)] || 5);
     return { x: 0, y: 0, scale: Math.min(CLOSEST, (Math.min(canvas.clientWidth, canvas.clientHeight) / 2 - 34) / reach) };
+  }
+
+  /** Every station and the own radio, however far, and none of them under a button. */
+  function allView(list) {
+    const spots = network().map.centre === "middle" && list.length ? list : [...list, { east: 0, north: 0 }];
+    const upright = canvas.clientHeight > canvas.clientWidth;
+    const [left, right, top, bottom] = [92, 34, upright ? 124 : 76, upright ? 100 : 80]; // room for the buttons at the edges
+    const ends = (axis) => [Math.min(...spots.map((s) => s[axis])), Math.max(...spots.map((s) => s[axis]))];
+    const [[west, east], [south, north]] = [ends("east"), ends("north")];
+    const room = [canvas.clientWidth - left - right, canvas.clientHeight - top - bottom];
+    const scale = Math.min(CLOSEST, room[0] / Math.max(east - west, 0.5), room[1] / Math.max(north - south, 0.5));
+    return { x: (west + east) / 2 + (right - left) / 2 / scale, y: (south + north) / 2 + (top - bottom) / 2 / scale, scale };
+  }
+
+  /** What is shown now. */
+  const current = (list) => view || (everyone ? allView(list) : startView(list));
+
+  /** A finger or a button has chosen another part of the map. */
+  function moveTo(place) {
+    view = place;
+    everyone = false;
+    if (allKey) allKey.textContent = "ALL";
   }
 
   function groups(list, scale) {
@@ -218,7 +242,7 @@ window.stationMap = ({ el, key, said, duration, redraw, onMesh = () => {} }) => 
     pen.setTransform(sharp, 0, 0, sharp, 0, 0);
     pen.clearRect(0, 0, W, H);
     const list = stations();
-    const now = view || wholeView(list);
+    const now = current(list);
     const { x, y, scale } = now;
     const at = (s) => [W / 2 + (s.east - x) * scale, H / 2 - (s.north - y) * scale];
     const circle = (cx, cy, r) => { pen.beginPath(); pen.arc(cx, cy, r, 0, 2 * Math.PI); };
@@ -355,22 +379,22 @@ window.stationMap = ({ el, key, said, duration, redraw, onMesh = () => {} }) => 
 
   /** Keeps the place under the finger where it is. */
   function zoom(factor, px = canvas.clientWidth / 2, py = canvas.clientHeight / 2) {
-    const old = view || wholeView(stations());
-    const scale = Math.min(CLOSEST, Math.max(0.15, old.scale * factor));
+    const old = current(stations());
+    const scale = Math.min(CLOSEST, Math.max(Math.min(0.15, old.scale), old.scale * factor));
     const [dx, dy] = [px - canvas.clientWidth / 2, py - canvas.clientHeight / 2];
-    view = { x: old.x + dx / old.scale - dx / scale, y: old.y - dy / old.scale + dy / scale, scale };
+    moveTo({ x: old.x + dx / old.scale - dx / scale, y: old.y - dy / old.scale + dy / scale, scale });
     later();
   }
 
   function pan(dx, dy) {
-    const old = view || wholeView(stations());
-    view = { ...old, x: old.x - dx / old.scale, y: old.y + dy / old.scale };
+    const old = current(stations());
+    moveTo({ ...old, x: old.x - dx / old.scale, y: old.y + dy / old.scale });
     later();
   }
 
   function tap(px, py) {
     const list = stations();
-    const now = view || wholeView(list);
+    const now = current(list);
     const { scale } = now;
     const away = (g) => Math.hypot(g.at[0] - px, g.at[1] - py);
     const hit = marks(list, now).sort((a, b) => away(a) - away(b))[0];
@@ -382,7 +406,7 @@ window.stationMap = ({ el, key, said, duration, redraw, onMesh = () => {} }) => 
       else if (spread * CLOSEST < TOGETHER || scale >= CLOSEST) chosen = members; // no zoom can part them
       else {
         const middle = (axis) => (Math.min(...members.map((s) => s[axis])) + Math.max(...members.map((s) => s[axis]))) / 2;
-        view = { x: middle("east"), y: middle("north"), scale: Math.min(CLOSEST, Math.max(scale * 2, 110 / spread)) };
+        moveTo({ x: middle("east"), y: middle("north"), scale: Math.min(CLOSEST, Math.max(scale * 2, 110 / spread)) });
       }
     }
     if (chosen) clear(chosen[0] || chosen);
@@ -391,10 +415,10 @@ window.stationMap = ({ el, key, said, duration, redraw, onMesh = () => {} }) => 
 
   /** The card covers the right side, or the lower part of an upright display. What it tells about moves out from under it. */
   function clear(s) {
-    const now = view || wholeView(stations());
+    const now = current(stations());
     const [W, H] = [canvas.clientWidth, canvas.clientHeight];
-    if (W > H && W / 2 + (s.east - now.x) * now.scale > W - 350) view = { ...now, x: s.east - (W - 420 - W / 2) / now.scale };
-    if (W <= H && H / 2 - (s.north - now.y) * now.scale > H * 0.4) view = { ...now, y: s.north - (H * 0.2) / now.scale };
+    if (W > H && W / 2 + (s.east - now.x) * now.scale > W - 350) moveTo({ ...now, x: s.east - (W - 420 - W / 2) / now.scale });
+    if (W <= H && H / 2 - (s.north - now.y) * now.scale > H * 0.4) moveTo({ ...now, y: s.north - (H * 0.2) / now.scale });
   }
 
   const spot = () => {
@@ -453,9 +477,14 @@ window.stationMap = ({ el, key, said, duration, redraw, onMesh = () => {} }) => 
       line("Position", chosen.blurKm === null ? "–" : chosen.blurKm ? `± ${near(chosen.blurKm)}` : "as reported"));
   }
 
-  /** Another mesh starts with its whole view. The pages of a mesh use this, too. */
+  function reset() {
+    view = chosen = null;
+    everyone = false;
+  }
+
+  /** Another mesh starts with its start view. The pages of a mesh use this, too. */
   function choose(id) {
-    if (id !== mesh) view = chosen = null;
+    if (id !== mesh) reset();
     mesh = id;
   }
 
@@ -473,10 +502,11 @@ window.stationMap = ({ el, key, said, duration, redraw, onMesh = () => {} }) => 
     const facts = [`${shown} on the map`, `${from.map.total - from.map.stations.length} without a usable position`].join(", ");
     const after = looks()[(looks().indexOf(look()) + 1) % looks().length]; // the button names what the next tap shows
     const credit = look() === "RINGS" ? [] : [shift(streets, "streets") && "© OpenStreetMap", look() === "SAT" && "ESA WorldCover 2021"].filter(Boolean);
+    allKey = key(everyone ? "NEAR" : "ALL", change(() => { const all = !everyone; reset(); everyone = all; }), "word"); // names what the next tap shows
     root.replaceChildren(canvas,
       el("div", "over range left", networks.length > 1 ? networks.map((n) => choice(n.label.toUpperCase(), n === from, change(() => { choose(n.id); onMesh(n.id); }))) : null),
       ...[chosen ? card() : el("div", "over range right", SPANS.map(([h, label]) => choice(label, h === hours, change(() => { hours = h; }))))],
-      el("div", "over zoom", key("+", () => zoom(1.6)), key("−", () => zoom(1 / 1.6)), key("ALL", change(() => { view = null; chosen = null; }), "word"),
+      el("div", "over zoom", key("+", () => zoom(1.6)), key("−", () => zoom(1 / 1.6)), allKey,
         looks().length > 1 ? key(after, change(() => { wanted = after; }), "word") : null),
       ...(credit.length ? [el("div", "over credit", credit.join(", "))] : []),
       el("div", "over facts", el("i", "fresh"), "last hour", el("i", ""), "earlier", el("i", "direct"), "direct, north is up"),
@@ -485,5 +515,5 @@ window.stationMap = ({ el, key, said, duration, redraw, onMesh = () => {} }) => 
     return [root];
   }
 
-  return { render, choose, busy: () => fingers.size > 0, reset: () => { view = null; chosen = null; } };
+  return { render, choose, busy: () => fingers.size > 0, reset };
 };

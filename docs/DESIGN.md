@@ -40,7 +40,7 @@ OVERVIEW                both meshes side by side, or one with more numbers
     NODE                the node itself, if it is read by the station
   the line below        the page MESSAGES, or a warning in words
 MESSAGES                the newest one large, both meshes or one channel, READ
-MAP                     one mesh at a time: 1 H, 24 H, 7 D, zoom, RINGS, MAP or SAT
+MAP                     one mesh at a time: 1 H, 24 H, 7 D, zoom, ALL or NEAR, RINGS, MAP or SAT
   a station             distance, direction, when and how it was heard
 WARNINGS                open and past ones of both meshes
 the cog                 settings with the PIN, HELP without it
