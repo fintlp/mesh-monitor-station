@@ -9,7 +9,7 @@
   const $ = (id) => document.getElementById(id);
   let current = "overview";
   let range = "hours";
-  let page = "radio";
+  let page = "live";
   let store = { networks: [], settings: false };
   let addon = null;
   let addonStore = { ageS: null, data: null };
@@ -77,6 +77,9 @@
   /** One light for everything: grey not set up, green all fine, orange some trouble, red no node gives data. */
   function overall() {
     const seen = networks();
+    const health = store.health || {};
+    if (health.power === "low") return ["some", "LOW POWER"]; // first, because it can be the cause of the rest
+    if (health.hot) return ["some", "TOO HOT"];
     const nodes = store.configured || { direct: [], gateway: true };
     const missing = nodes.direct.filter((id) => !seen.some((n) => n.id === id));
     if (seen.length + missing.length === 0 && !nodes.gateway && store.settings) return ["", "NOT SET UP"];
@@ -234,16 +237,26 @@
     }
     const columns = list.map((network) => {
       const hours = hourly(network);
-      return el("section", "",
-        head(network.label, linkState(network)),
+      const card = el("section", "card",
+        head([network.label, el("i", "more", "›")], linkState(network)),
         el("div", "big", el("div", "", el("div", "k", "Heard 24 h"), el("b", "", isNumber(network.heard24h) ? String(network.heard24h) : "–")), hours ? spark(hours) : null),
         row("Heard 1 h", value(network.heard1h)),
         row("Noise", value(network.noiseDbm, "dBm", warned(network, "noise"))),
         row("Channel busy", value(network.channelPercent, "%")),
         botAirtime(network));
+      card.setAttribute("role", "button");
+      card.addEventListener("click", () => openMesh(network.id));
+      return card;
     });
     if (list.length === 1) columns.push(beside(list[0]));
     return [el("div", "cols", columns), note(list)];
+  }
+
+  /** The whole display for one mesh, from its first page. */
+  function openMesh(id) {
+    current = id;
+    page = "live";
+    draw();
   }
 
   /** With one mesh there is room for more: the noise, and the latest stations or how many there were. */
@@ -266,6 +279,9 @@
   }
 
   function note(list) {
+    const health = store.health || {};
+    if (health.power === "low") return el("div", "note", el("b", "warn", "WARNING "), "The power supply is too weak. Use a better one, or unplug a node.");
+    if (health.hot) return el("div", "note", el("b", "warn", "WARNING "), `This computer is too hot, ${health.degrees} °C. Give it more air.`);
     const stale = list.find(isStale);
     if (stale) return el("div", "note", el("b", "warn", "WARNING "), `${stale.label}: no new data for ${duration(stale.ageS || 0)}`);
     const broken = list.find((n) => n.error);
@@ -278,7 +294,7 @@
     const [latest] = store.messages || [];
     if (latest) {
       const line = el("button", "note ticker", el("b", "", `${timeOfMessage(latest)} `), `${latest.channelName}, ${latest.name}: ${latest.text}`);
-      line.addEventListener("click", () => { current = "messages"; draw(); });
+      line.addEventListener("click", () => openMesh(latest.mesh));
       return line;
     }
     return list.some((n) => n.warnings && n.warnings.enabled) ? el("div", "note", "No open warnings") : null;
@@ -286,11 +302,32 @@
 
   const timeOfMessage = (m) => (store.clock && store.clock.synced ? new Date(m.at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...inZone() }) : "--:--");
 
-  /** The last messages of the channels that are switched on. They come from strangers. */
-  function messagesScreen() {
-    const back = key("BACK", () => { current = "overview"; draw(); }, "small");
-    return [head("Messages", back), el("div", "list gap", store.messages.map((m) => el("div", "item message-line", m.text,
-      el("span", "when", `${timeOfMessage(m)} ${MESHES[m.mesh]} ${m.channelName}, ${m.name}`))))];
+  const messagesOf = (network) => (store.messages || []).filter((m) => m.mesh === network.id);
+  let channel = ""; // on the page LIVE, empty for all
+
+  /** The numbers on the left, the messages on the right like in a chat. Without messages the stations that were heard last. */
+  function livePage(network) {
+    const all = messagesOf(network);
+    const names = [...new Set(all.map((m) => m.channelName))].sort();
+    const chosen = names.includes(channel) ? channel : "";
+    const shown = all.filter((m) => !chosen || m.channelName === chosen).slice(0, 20).reverse();
+    const choose = (name, label) => {
+      const button = el("button", name === chosen ? "on" : "", label);
+      button.addEventListener("click", () => { channel = name; draw(); });
+      return button;
+    };
+    const bubble = (m, i) => {
+      const before = shown[i - 1];
+      const same = before && before.name === m.name && before.channelName === m.channelName;
+      const from = names.length > 1 && !chosen ? `${m.name}, ${m.channelName}` : m.name;
+      return el("div", same ? "bubble same" : "bubble", same ? null : el("b", "", from), el("span", "", m.text), el("small", "", timeOfMessage(m)));
+    };
+    return el("div", "live",
+      el("section", "", row("Heard 1 h", value(network.heard1h)), row("Heard 24 h", value(network.heard24h)), row("Noise", value(network.noiseDbm, "dBm", warned(network, "noise"))),
+        row("Channel busy", value(network.channelPercent, "%")), botAirtime(network), row("Battery", batteryValue(network))),
+      all.length === 0 ? el("section", "", el("div", "k", "Last heard"), el("div", "list", network.latest.map((s) => stationRow(network, s))))
+        : el("section", "", names.length > 1 ? el("div", "range channels", choose("", "ALL"), names.map((name) => choose(name, name))) : el("div", "k", names[0]),
+          el("div", "list chat", shown.map(bubble))));
   }
 
   function detail(network) {
@@ -299,13 +336,14 @@
     if (state && Number.isFinite(since)) state.append(`, ${duration((Date.now() - since) / 1000)}`);
     const pages = nodePages(network);
     const parts = [head(network.label, state)];
-    const open = pages.some(([id]) => id === page) ? page : "radio";
+    const open = pages.some(([id]) => id === page) ? page : pages[0][0];
     const switches = pages.length < 2 ? null : el("div", "range pages", pages.map(([id, label]) => {
       const button = el("button", id === open ? "on" : "", label);
       button.addEventListener("click", () => { page = id; draw(); });
       return button;
     }));
     if (switches) parts.push(switches);
+    if (open === "live") return [...parts, livePage(network)];
     if (open === "stations") return [...parts, stationsPage(network)];
     if (open === "node") return [...parts, nodePage(network)];
     const traffic = open === "traffic";
@@ -317,7 +355,7 @@
         tile("Battery", batteryValue(network))));
     const views = { hours: hourly(network), days: daily(network) };
     if (!views.hours && !views.days) {
-      if (network.direct) parts.push(el("p", "hint", network.error ? `This station ${network.error}.` : "The history starts with the first full hour."));
+      if (network.direct) parts.push(el("p", "hint", network.error ? `${network.label}: ${network.error}.` : "The history starts with the first full hour."));
       else parts.push(el("p", "hint", "History is off. To see how noise and stations change over time, ask your agent: ", el("b", "", "“Turn on the station history.”")));
       return parts;
     }
@@ -343,7 +381,8 @@
   /* What the small display of a node shows, page by page. A node that is read through OpenClaw tells only the first page. */
 
   function nodePages(network) {
-    return [["radio", "RADIO"], network.packets && ["traffic", "TRAFFIC"], network.latest && network.latest.length > 0 && ["stations", "STATIONS"], network.node && ["node", "NODE"]].filter(Boolean);
+    const live = (network.latest || []).length > 0 || messagesOf(network).length > 0;
+    return [live && ["live", "LIVE"], ["radio", "RADIO"], network.packets && ["traffic", "TRAFFIC"], network.latest && network.latest.length > 0 && ["stations", "STATIONS"], network.node && ["node", "NODE"]].filter(Boolean);
   }
 
   const whole = (count) => (isNumber(count) ? count.toLocaleString("en-GB") : null);
@@ -1074,7 +1113,8 @@
       "Network: Settings, Mesh setup, the mesh, Network. Type the IP address of the node.",
       "The usual port is 4403 for Meshtastic and 5000 for MeshCore.",
       "USB: plug the node in here, then choose USB cable. MeshCore needs the USB build of its firmware for this.",
-      "A node serves one connection at a time. Close the app on your phone, or both push each other off."]],
+      "A node serves one connection at a time. Close the app on your phone, or both push each other off.",
+      "Meshtastic with the colour screen, for example on a T-Deck, refuses the network. USB works, but the screen and the station share the messages, so some are missing on the screen."]],
     ["Messages on the display", [
       "Settings, Mesh setup, Messages on the display. One switch per channel. This works for nodes that the station reads over the network or USB.",
       "Messages are gone after a restart. Direct messages are never shown, and the station never answers."]],
@@ -1086,6 +1126,10 @@
       "Every change starts with a full backup. If the node does not come back, the backup is written back.",
       "The firmware comes from the official projects. This station installs only versions on its approved list, and checks each file.",
       "Backups hold the private keys and the WiFi password of the node. They stay on the memory card of this station."]],
+    ["LOW POWER, TOO HOT", [
+      "LOW POWER: the voltage of this computer is too low, and it slows down. That can end in restarts or a damaged memory card.",
+      "A Raspberry Pi 3B with display needs a good supply with 5.1 V and 2.5 A, and a short, thick cable. Nodes on USB need more. A USB hub with its own supply helps.",
+      "TOO HOT: from 80 °C the computer slows down. Give it more air."]],
     ["The security check", [
       "Settings, Security check. It looks at the login, the firewall, open ports, updates and the files of this station. It changes nothing.",
       "FIX: a weak point, with the way to close it. TIP: good to know, your choice.",
@@ -1240,8 +1284,16 @@
         choice("Display, restart", "brightness, turn", () => { Object.assign(s, { view: "display", message: "" }); draw(); }),
         info.flash ? choice("Flash nodes", "backup, firmware, restore", () => { Object.assign(s, { view: "flash", message: "" }); draw(); }) : null,
         info.flash ? null : choice("Help and about", "what it means, licences", () => openInfo("help"))),
-      el("div", "facts", el("div", "", "Address ", el("b", "", (info.address || [])[0] || "–")), el("div", "", "Free ", el("b", "", `${info.freeGb ?? "–"} GB`))),
+      el("div", "facts", el("div", "", "Address ", el("b", "", (info.address || [])[0] || "–")), el("div", "", "Free ", el("b", "", `${info.freeGb ?? "–"} GB`)), power()),
       el("p", `message${job && !job.busy && !job.ok ? " warn" : ""}`, s.waiting ? "Working…" : s.message || jobLine)];
+  }
+
+  /** Voltage and heat, for computers that tell them. */
+  function power() {
+    const { power: state, lastLow, degrees } = store.health || {};
+    const at = lastLow && store.clock && store.clock.synced ? ` at ${timeOfMessage({ at: lastLow })}` : "";
+    return [state ? el("div", "", "Power ", el("b", state === "low" ? "warn" : "", state === "low" ? "too low" : lastLow ? `ok, was low${at}` : "ok")) : null,
+      isNumber(degrees) ? el("div", "", "Heat ", el("b", "", `${degrees} °C`)) : null];
   }
 
   // Follow a running job or a waiting code. A station update restarts this page, so a lost answer is normal.
@@ -1261,7 +1313,6 @@
 
   function screens() {
     const list = [{ id: "overview", label: "OVERVIEW", render: overview }];
-    if ((store.messages || []).length > 0) list.push({ id: "messages", label: "", hidden: true, render: messagesScreen });
     for (const network of networks()) {
       list.push({ id: network.id, label: network.label.toUpperCase(), render: () => detail(network) });
     }
@@ -1281,13 +1332,15 @@
     if (!list.some((s) => s.id === current)) current = "overview";
     const screen = list.find((s) => s.id === current);
     const scroll = document.querySelector(".list");
+    // A chat stays at its newest message, unless you have scrolled up.
+    const atEnd = !scroll || !scroll.classList.contains("chat") || scroll.scrollTop + scroll.clientHeight > scroll.scrollHeight - 30;
     const at = scroll ? scroll.scrollTop : 0;
     drawBar();
     $("main").replaceChildren(...screen.render().filter(Boolean));
     const again = document.querySelector(".list");
-    if (again) again.scrollTop = at;
-    $("tabs").replaceChildren(...list.filter((s) => !s.hidden).map((s) => {
-      const button = el("button", [s.id === current || (current === "messages" && s.id === "overview") ? "on" : "", s.alert ? "alert" : "", s.icon ? "icon" : ""].join(" ").trim(), s.icon ? s.icon() : s.label);
+    if (again) again.scrollTop = again.classList.contains("chat") && atEnd ? again.scrollHeight : at;
+    $("tabs").replaceChildren(...list.map((s) => {
+      const button = el("button", [s.id === current ? "on" : "", s.alert ? "alert" : "", s.icon ? "icon" : ""].join(" ").trim(), s.icon ? s.icon() : s.label);
       button.setAttribute("aria-label", s.label);
       button.addEventListener("click", () => {
         if (current === "settings" && s.id !== "settings") leaveSettings();

@@ -47,7 +47,16 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .upright .pages button { flex: 1; padding: 0 8px; }
 .ticker { flex: none; width: 100%; background: none; border-width: 1px 0 0; color: var(--ink); font-family: inherit; text-align: left; min-height: 44px; }
 .ticker b { color: var(--muted); font: 400 16px var(--mono); }
-.message-line { overflow-wrap: anywhere; }
+.card { cursor: pointer; }
+.more { font-style: normal; font-weight: 400; color: var(--muted); margin-left: 10px; }
+.live { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 0 28px; flex: 1; min-height: 0; margin-top: 12px; }
+.live section { display: flex; flex-direction: column; min-height: 0; }
+.channels { margin: 0 0 8px; overflow: hidden; }
+.chat { padding: 6px 0 12px; }
+.bubble { width: fit-content; max-width: 92%; background: var(--panel); border: 1px solid var(--line); border-radius: 4px 12px 12px 12px; padding: 7px 12px; margin-top: 10px; font-size: 18px; line-height: 1.35; overflow-wrap: anywhere; }
+.bubble.same { margin-top: 4px; border-radius: 12px; }
+.bubble b { display: block; font-size: 15px; font-weight: 600; color: var(--accent); }
+.bubble small { font: 400 14px var(--mono); margin-left: 10px; white-space: nowrap; }
 .station span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; }
 .station small { flex: none; font: 400 15px var(--mono); }
 .row .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -89,8 +98,9 @@ svg text { font: 14px var(--mono); fill: var(--muted); }
 .choice.main { background: none; color: var(--accent); }
 .choice { text-align: left; padding: 0 16px; font-family: inherit; font-size: 21px; }
 .choice small, .wide small { display: block; margin-top: 6px; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.facts { display: flex; gap: 28px; margin-top: 16px; font-size: 16px; color: var(--muted); }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 16px; font-size: 16px; color: var(--muted); }
 .facts b { color: var(--ink); font: 600 16px var(--mono); }
+.facts b.warn { color: var(--warn); }
 .wide { display: flex; justify-content: space-between; align-items: center; width: 100%; height: 56px; padding: 0 16px; margin-bottom: 8px; font: 600 19px inherit; font-family: inherit; }
 .wide small { margin: 0; }
 .switch { flex: none; position: relative; width: 58px; height: 32px; border-radius: 16px; background: var(--line) }
@@ -136,6 +146,7 @@ svg text { font: 14px var(--mono); fill: var(--muted); }
 .upright .menu { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 60px; gap: 8px; }
 .upright .menu.two { grid-auto-rows: 78px; }
 .upright .about { grid-template-columns: minmax(0, 1fr); }
+.upright .live { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 14px 0; }
 .upright .note { white-space: normal; }
 /* For add-on screens */
 .question.near { margin: 6px 0 20px; }

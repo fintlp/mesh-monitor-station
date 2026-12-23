@@ -268,3 +268,18 @@ def test_a_silent_usb_node_is_named_and_released(direct):
     with pytest.raises(ConnectionError, match="does not answer"):
         direct.read_meshcore(device, None, direct.Heard(), pytest.fail, lambda: False, None)
     assert not [f for f in os.listdir("/proc/self/fd") if os.path.exists(f"/proc/self/fd/{f}") and os.readlink(f"/proc/self/fd/{f}") == device][1:]
+
+
+@pytest.mark.parametrize("mesh", ["meshtastic", "meshcore"])
+def test_a_refused_connection_is_named(direct, tmp_path, mesh):
+    pytest.importorskip(mesh)
+    with socket.create_server(("127.0.0.1", 0)) as free:
+        port = free.getsockname()[1]
+
+    def sleep(_):
+        raise Stop
+
+    with pytest.raises(Stop):
+        direct.Station(tmp_path, tmp_path / "data.json").watch(mesh, "127.0.0.1", port, sleep=sleep)
+    (network,) = json.loads((tmp_path / "direct.json").read_text())["networks"]
+    assert "refuses the network connection" in network["error"]
