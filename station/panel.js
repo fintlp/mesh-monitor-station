@@ -10,7 +10,7 @@
   let current = "overview";
   let range = "hours";
   let page = "live";
-  let mesh = ""; // the one that was looked at last. The map and the pages of a mesh share it
+  let mesh = ""; // the choice at the top, for all pages. Empty is OVERVIEW, all meshes together
   let menuOpen = false; // for a notice board without a menu: somebody has tapped MENU
   let store = { networks: [], settings: false };
   let addon = null;
@@ -151,15 +151,36 @@
     return el("span", "end", box, el("span", "", timeOfDay()));
   }
 
+  const several = () => networks().length > 1;
+  const inView = (id) => !several() || !mesh || id === mesh;
+
+  /** The choice at the top. While one mesh is shown, the others say here what is new or wrong there. */
+  function meshTabs() {
+    if (!several() || !["overview", "messages", "map", "warnings"].includes(current) || onlyBoard()) return null;
+    const tab = (id, label, ...marks) => {
+      const button = el("button", id === mesh ? "on" : "", label, ...marks);
+      button.addEventListener("click", () => { mesh = id; draw(); });
+      return button;
+    };
+    return el("div", "meshes", tab("", "OVERVIEW"), networks().map((n) => {
+      const news = inView(n.id) ? 0 : unreadIn(n.id);
+      const wrong = !inView(n.id) && (trouble(n) || openWarnings(n).length > 0);
+      return tab(n.id, n.label.toUpperCase(), news ? el("em", "", String(news)) : null, wrong ? el("i", "") : null);
+    }));
+  }
+
   function drawBar() {
     const bar = $("bar");
     bar.hidden = current === "settings" || !store.clock;
-    if (bar.hidden) return;
+    bar.className = "";
+    if (bar.hidden) return void bar.replaceChildren();
     const [state, word] = overall();
     if (onlyBoard()) return bar.replaceChildren(state === "ok" ? el("span") : el("span", `light ${state}`.trim(), word), barEnd());
     const waiting = updatesWaiting();
-    const note = waiting ? key(waiting.toUpperCase(), () => { current = "settings"; lastTouch = Date.now(); draw(); }, "waiting") : null;
-    bar.replaceChildren(...[el("span", `light ${state}`.trim(), word), note, barEnd()].filter(Boolean));
+    const tabs = meshTabs();
+    bar.className = tabs ? "tabbed" : "";
+    const note = waiting ? key(tabs ? "UPDATE" : waiting.toUpperCase(), () => { current = "settings"; lastTouch = Date.now(); draw(); }, "waiting") : null;
+    bar.replaceChildren(...[tabs, el("span", `light ${state}`.trim(), word), note, barEnd()].filter(Boolean));
   }
 
   function head(title, state) {
@@ -281,6 +302,7 @@
 
   function overview() {
     const list = networks();
+    if (list.some((n) => n.id === mesh)) return detail(chosenMesh());
     if (list.length === 0) {
       return [head("Mesh status", null), el("p", "hint", store.settings ? "No data yet. The setup assistant helps you to connect your nodes." : "Waiting for data from the gateway."),
         store.settings ? el("div", "choices gap", key("SET UP", () => { leaveSettings(); settings.start = true; current = "settings"; draw(); }, "word main")) : null];
@@ -307,10 +329,10 @@
 
   const chosenMesh = () => networks().find((n) => n.id === mesh) || networks()[0];
 
-  /** The pages of one mesh, from the first one. They are below the overview and not in the bar. */
+  /** The pages of one mesh, from the first one. They take the place of the overview. */
   function openMesh(id) {
     mesh = id;
-    current = "mesh";
+    current = "overview";
     page = "live";
     draw();
   }
@@ -408,6 +430,7 @@
     return (store.messages || []).filter((m) => !one || (m.channel === one.id && m.mesh === one.mesh));
   }
 
+  const unreadIn = (id) => board().filter((m) => m.mesh === id && unread.has(m.id)).length;
   const unreadHere = () => board().filter((m) => unread.has(m.id)).length;
 
   /** What arrived since the last look. After a start, or when a channel was just switched on, its old messages do not count as new. */
@@ -433,15 +456,19 @@
   /** The notice board without a menu, as chosen in the settings. MENU brings the bar until nobody has touched the display for a while. */
   const onlyBoard = () => !menuOpen && current === "messages" && firstPage() === "messages" && store.show.quiet === true;
 
-  const readAll = () => key("READ", () => { board().forEach((m) => unread.delete(m.id)); draw(); }, "word main read");
+  const readAll = () => key("READ", () => { board().filter((m) => inView(m.mesh)).forEach((m) => unread.delete(m.id)); draw(); }, "word main read");
 
   function messagesPage() {
     const one = boardChannel();
-    const all = board();
-    const fresh = unreadHere();
+    const all = board().filter((m) => inView(m.mesh));
+    const fresh = all.filter((m) => unread.has(m.id)).length;
     const [latest, ...earlier] = all;
     const from = (m) => (one || channelsOn().length < 2 ? said(m.name) : [said(m.name), ", ", said(m.channelName)]);
     const title = head(one ? said(one.name) : channelsOn().length === 1 ? said(channelsOn()[0].name) : "Messages", fresh ? el("span", "state new", `${fresh} NEW`) : null);
+    if (!latest && !(one ? [one] : channelsOn()).some((c) => inView(c.mesh))) {
+      const { label } = chosenMesh();
+      return [title, el("p", "hint", one ? ["This page shows only the channel ", el("b", "", said(one.name)), "."] : `No channel of ${label} is switched on.`, " You choose the channels in the settings under ", el("b", "", "What to show"), ".")];
+    }
     if (!latest) return [title, el("p", "hint", "No messages in the last 24 hours."), boardTrouble()];
     const length = [...latest.text].length;
     const large = el("div", `latest${unread.has(latest.id) ? " new" : ""}`,
@@ -459,21 +486,18 @@
   }
 
   /** The page that the display goes back to by itself. */
-  const firstPage = () => (store.show && store.show.first === "messages" && hasBoard() ? "messages" : "overview");
+  const firstPage = () => {
+    const first = store.show && store.show.first;
+    return (first === "messages" && hasBoard()) || (first === "map" && mapped().length > 0) ? first : "overview";
+  };
 
   function detail(network) {
     const since = network.link && network.link.connected && !isStale(network) ? Date.parse(network.link.since) : NaN;
     const state = linkState(network);
     if (state && Number.isFinite(since)) state.append(el("span", "since", `, ${duration((Date.now() - since) / 1000)}`));
     const pages = nodePages(network);
-    const several = networks().length > 1;
-    const back = key("BACK", () => { current = "overview"; draw(); }, "small");
-    const names = !several ? el("h2", "", network.label) : el("div", "range", networks().map((n) => {
-      const button = el("button", n === network ? "on" : "", n.label.toUpperCase());
-      button.addEventListener("click", () => { mesh = n.id; draw(); });
-      return button;
-    }));
-    const parts = [el("div", "head names", names, el("div", "buttons", state, back))];
+    const back = several() ? null : key("BACK", () => { mesh = ""; draw(); }, "small"); // else OVERVIEW is at the top
+    const parts = [el("div", "head names", el("h2", "", network.label), el("div", "buttons", state, back))];
     const open = pages.some(([id]) => id === page) ? page : pages[0][0];
     const switches = pages.length < 2 ? null : el("div", "range pages", pages.map(([id, label]) => {
       const button = el("button", id === open ? "on" : "", label);
@@ -570,7 +594,8 @@
   }
 
   function warningsScreen() {
-    const list = networks().filter((n) => n.warnings);
+    const list = networks().filter((n) => n.warnings && inView(n.id));
+    if (list.length === 0) return [head("Warnings", null), el("p", "hint", `${chosenMesh().label} sends no warnings.`)];
     const count = list.reduce((sum, n) => sum + openWarnings(n).length, 0);
     const allOff = list.every((n) => !n.warnings.enabled);
     const state = list.some(isStale) ? el("span", "state off", "OLD DATA")
@@ -828,13 +853,14 @@
     const first = (id, label) => key(label, () => { if (!s.waiting) setShow({ first: id }); }, `word${plan.first === id ? " main" : ""}`);
     const large = on.find((c) => c.id === plan.channel);
     return [head("What to show", back("menu")), s.message ? message : null, el("div", "list gap",
-      el("div", "levels first", el("span", "", "First page"), first("numbers", "NUMBERS"), first("messages", "MESSAGES")),
+      el("div", "levels first", el("span", "", "First page"), first("numbers", "NUMBERS"), first("messages", "MESSAGES"), plan.map || plan.first === "map" ? first("map", "MAP") : null),
       plan.first === "messages" ? switchKey(s, "Hide the menu", plan.quiet === true, () => setShow({ quiet: plan.quiet !== true })) : null,
       wideKey(s, "Numbers on the overview", meshesIn(s).map((mesh) => plan.numbers[mesh].length).join(" and ") + ` of ${NUMBERS.length}`, go("overview")),
       wideKey(s, "Map", !plan.map ? "off" : store.mapSent ? "on" : "on, nothing sent", go("map")),
       wideKey(s, "Channels", on.length === 0 ? "no messages" : `${on.length} on`, go("ticker")),
       on.length > 1 || plan.channel ? wideKey(s, "Channel on the page MESSAGES", large ? said(large.name) : plan.channel ? "is off" : "all", go("board")) : null,
       el("p", "text", plan.first === "messages" && (plan.channel ? !large : on.length === 0) ? "The page MESSAGES appears as soon as its channel is on. Until then the display shows the numbers."
+        : plan.first === "map" && !(plan.map && store.mapSent) ? "The page MAP appears as soon as it is on and OpenClaw sends the stations. Until then the display shows the numbers."
         : "After two minutes without a touch, the display goes back to the first page. MESSAGES shows the newest message large, for example as a notice board for the family."
           + (plan.first === "messages" ? " Without the menu, only READ and MENU are left. That is no lock: MENU opens the other pages." : "")))];
   }
@@ -1403,6 +1429,7 @@
       "The display keeps messages for a day and stores nothing on the card. Direct messages are never shown, and the station never answers."]],
     ["The map", [
       "It shows how far away stations are and in which direction. North is up, and the house is your radio. Turn it on in Settings, What to show, Map. It works through OpenClaw, and your agent must allow it: Show the map on my mesh station.",
+      "With two meshes, OVERVIEW at the top shows both: the first one as turquoise circles, the second one as violet diamonds. Each tap on ALL shows all stations of the next mesh, then NEAR goes back.",
       "With a street map, the button MAP shows roads, waters and towns, and RINGS hides them. Ask your agent: Show streets on the map of my mesh station. It is loaded once and then lies on this station. © OpenStreetMap contributors, openstreetmap.org/copyright.",
       "SAT shows a satellite picture, also only after you ask your agent for it. One pixel is about 25 m, so you see woods, fields and towns, but no houses. © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0.",
       "A number is a group of stations close together. Tap it to zoom in. If they are all at one place, you get a list.",
@@ -1617,17 +1644,27 @@
   }
 
   /* The page MAP is in map.js. It exists only while the gateway sends positions. */
-  const map = window.stationMap({ el, key, said, duration, redraw: () => draw(), onMesh: (id) => { mesh = id; } });
+  const map = window.stationMap({ el, key, said, duration, redraw: () => draw() });
   const mapped = () => networks().filter((n) => n.map);
 
+  function mapPage() {
+    if (!mapped().some((n) => inView(n.id))) return [head("Map", null), el("p", "hint", `There is no map of ${chosenMesh().label}. It comes only from OpenClaw, when stations around you share their position.`)];
+    return map.render(mapped(), several() ? mesh : "", { streets: store.streets, satellite: store.satellite });
+  }
+
+  function house() {
+    const icon = svg("svg", { viewBox: "0 0 24 24", width: 30, height: 30 });
+    icon.append(svg("path", { d: "M12 3 L22 12 H19 V21 H14 V15 H10 V21 H5 V12 H2 Z", fill: "currentColor" }));
+    return icon;
+  }
+
   function screens() {
-    const list = [{ id: "overview", label: "OVERVIEW", render: overview }];
+    const list = [{ id: "overview", label: "Home", icon: house, render: overview }]; // always at the lower left
     if (hasBoard()) {
       const count = unreadHere();
       list.push({ id: "messages", label: count ? `MESSAGES ${count}` : "MESSAGES", render: messagesPage });
     }
-    if (mapped().length > 0) list.push({ id: "map", label: "MAP", render: () => { map.choose(mesh); return map.render(mapped(), { streets: store.streets, satellite: store.satellite }); } });
-    if (networks().length > 0) list.push({ id: "mesh", under: "overview", render: () => detail(chosenMesh()) }); // no button of its own
+    if (mapped().length > 0) list.push({ id: "map", label: "MAP", render: mapPage });
     if (hasWarnings()) {
       const count = networks().reduce((sum, n) => sum + openWarnings(n).length, 0);
       list.push({ id: "warnings", label: count ? `WARNINGS ${count}` : "WARNINGS", alert: count > 0, render: warningsScreen });
@@ -1656,11 +1693,12 @@
       $("tabs").replaceChildren(unreadHere() ? readAll() : el("span"), key("MENU", () => { menuOpen = true; draw(); }, "word"));
       return;
     }
-    $("tabs").replaceChildren(...list.filter((s) => !s.under).map((s) => {
-      const button = el("button", [s.id === current || s.id === screen.under ? "on" : "", s.alert ? "alert" : "", s.icon ? "icon" : ""].join(" ").trim(), s.icon ? s.icon() : s.label);
+    $("tabs").replaceChildren(...list.map((s) => {
+      const button = el("button", [s.id === current ? "on" : "", s.alert ? "alert" : "", s.icon ? "icon" : ""].join(" ").trim(), s.icon ? s.icon() : s.label);
       button.setAttribute("aria-label", s.label);
       button.addEventListener("click", () => {
         if (current === "settings" && s.id !== "settings") leaveSettings();
+        if (s.id === "overview") mesh = ""; // home is the way out of everything
         current = s.id;
         draw();
       });

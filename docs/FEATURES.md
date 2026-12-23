@@ -30,6 +30,8 @@ This page lists what the station can do. The way to each page on the display is 
 | Messages through OpenClaw | off, two locks | [Messages of a channel](OPENCLAW.md#messages-of-a-channel) | `test_messages` |
 | Page MESSAGES, a notice board for the family | off until a channel is on | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
 | The notice board without a menu, with "Hide the menu" | off | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
+| Choice of the mesh at the top of every page, home symbol (next) | on, with two meshes | [Design rules](DESIGN.md#finding-your-way) | - |
+| Both meshes on one map, ALL goes through them (next) | on, with two maps | [The map](OPENCLAW.md#the-map) | `test_map` |
 | Page MAP: stations with distance and direction. Only through OpenClaw | off, two locks | [The map](OPENCLAW.md#the-map) | `test_map` |
 | Street map behind the stations | off | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets` |
 | Satellite picture behind the stations | off | [Satellite picture](OPENCLAW.md#a-satellite-picture) | `test_satellite` |
@@ -84,7 +86,7 @@ One node per network, and one way per network.
 | Cable and WiFi at the same time, each with its own address (next) | - | [Settings](../README.md) | `test_address` |
 | Address from the router (DHCP), or entered by hand | DHCP | [Settings](../README.md) | `test_address` |
 | Choose the source of each mesh, pair with OpenClaw or undo it | - | [OpenClaw](OPENCLAW.md) | `test_admin`, `test_bind` |
-| What to show: first page, numbers of each mesh, channels, map, menu | all numbers, no channel, no map, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
+| What to show: first page (MAP as one is next), numbers of each mesh, channels, map, menu | all numbers, no channel, no map, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
 | Brightness for day and night | - | [Design rules](DESIGN.md) | `test_admin` |
 | Time zone and time server | from the system | [README](../README.md) | `test_admin` |
 | Turn the picture, switch off the start animation | - | [Install](../README.md#install) | `test_admin` |

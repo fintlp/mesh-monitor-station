@@ -170,7 +170,9 @@ def test_the_settings_of_the_display(admin, server, monkeypatch):
         admin.show_set(channel=FAMILY)
     admin.ticker_set("meshtastic", FAMILY, True)
     admin.show_set(channel=FAMILY)
-    admin.show_set(first="messages")
+    for page in ("map", "messages"):
+        admin.show_set(first=page)
+        assert server.show()["first"] == page
     admin.show_set(mesh="meshtastic", part="battery", on=True)
     admin.show_set(mesh="meshcore", part="day", on=False)
     admin.show_set(quiet=True)

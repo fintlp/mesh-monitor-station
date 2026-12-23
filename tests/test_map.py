@@ -51,6 +51,28 @@ def test_the_centre(gateway, state):
     assert gateway.around("meshcore", None, NOW) is None
 
 
+def test_both_meshes_on_one_map(gateway, state, station):
+    state("meshtastic-nodes.json", {"nodes": [node("own", *HOME, self=True), node("Hilltop", HOME[0] + 0.1, HOME[1])]})
+    state("meshcore-node-status.json", {"pubkey": "cd" * 32, "position": {"lat": HOME[0] + 0.02, "lon": HOME[1]}})
+    state("meshcore-advert-contacts.json", {"contacts": [{"accountId": "default", "advName": "Old Mill", "publicKeyHex": "ab" * 32, "lat": HOME[0], "lon": HOME[1], "lastAdvert": NOW, "outPathLen": 0}]})
+    sent = gateway.collect_map({})
+    assert [sent["maps"][mesh]["first"] for mesh in ("meshtastic", "meshcore")] == [[0, 0], [0, -2.21]]
+    station.receive(sent)
+    assert station.maps()["meshcore"]["first"] == [0, -2.21]
+    for bad in ("x", [1], [1, "2"], [1, 1e9], [float("nan"), 0]):
+        sent["maps"]["meshcore"]["first"] = bad
+        station.receive(sent)
+        assert "first" not in station.maps()["meshcore"]
+
+
+def test_radios_far_apart_get_no_common_map(gateway, state):
+    state("meshtastic-nodes.json", {"nodes": [node("own", *HOME, self=True), node("Hilltop", *HOME)]})
+    state("meshcore-node-status.json", {"pubkey": "cd" * 32, "position": {"lat": HOME[0] + 5, "lon": HOME[1]}})
+    state("meshcore-advert-contacts.json", {"contacts": [{"accountId": "default", "advName": "Old Mill", "publicKeyHex": "ab" * 32, "lat": HOME[0] + 5, "lon": HOME[1], "lastAdvert": NOW, "outPathLen": 0}]})
+    maps = gateway.collect_map({})["maps"]
+    assert "first" in maps["meshtastic"] and "first" not in maps["meshcore"]
+
+
 def test_nothing_is_sent_before_the_owner_switches_it_on(gateway, state, monkeypatch, capsys):
     sent = []
     monkeypatch.setattr(gateway, "send", lambda text: sent.append(json.loads(text)))

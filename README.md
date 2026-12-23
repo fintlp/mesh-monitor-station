@@ -20,7 +20,7 @@ The overview, as the display shows it:
 | --- | --- | --- |
 | ![The page MAP with distance rings](docs/images/map.png) | ![The page MAP with roads, rivers and towns from OpenStreetMap](docs/images/map-streets.png) | ![The page MAP with a satellite picture](docs/images/map-satellite.png) |
 
-- **Few pages:** OVERVIEW, MESSAGES, MAP and WARNINGS, each for both networks. A tap on a network in the overview opens its own pages.
+- **Easy to find your way:** at the top you choose the network, or both, and at the bottom what you see: a home symbol for the overview, MESSAGES, MAP, WARNINGS and the settings.
 - **Overview:** stations heard, noise floor, channel load and airtime of both networks.
 - **Live page:** a tap on a mesh shows its numbers and, if you want, the messages of the channels you choose.
 - **Messages page:** the newest message of a channel, large enough to read from across the room.

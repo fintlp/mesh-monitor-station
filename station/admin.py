@@ -647,7 +647,7 @@ def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=No
     the channel of the page MESSAGES (empty for all), the map, or the page MESSAGES without the menu."""
     now = show()
     if first is not None:
-        if first not in ("numbers", "messages"):
+        if first not in ("numbers", "messages", "map"):
             raise Problem("Bad request")
         now["first"] = first
     if part is not None:

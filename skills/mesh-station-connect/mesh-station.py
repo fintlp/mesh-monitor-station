@@ -556,7 +556,15 @@ def around(plugin, account, now):
 
 def collect_map(accounts):
     found = {plugin: around(plugin, accounts.get(plugin), time.time()) for plugin, _ in PLUGINS}
-    return {"version": 1, "maps": {plugin: one for plugin, one in found.items() if one}}
+    maps = {plugin: one for plugin, one in found.items() if one}
+    # For both meshes on one map: how far the centre of the first one is from each centre.
+    centres = {plugin: middle_of(plugin, accounts.get(plugin))[0] for plugin in maps}
+    first = next(filter(None, centres.values()), None)
+    for plugin, one in maps.items():
+        shift = [round(km, 2) for km in km_from(centres[plugin], first)] if centres[plugin] else None
+        if shift and math.hypot(*shift) <= MAP_SHIFT_KM:
+            one["first"] = shift
+    return {"version": 1, "maps": maps}
 
 
 def map_is_on():
