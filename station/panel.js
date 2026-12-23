@@ -572,7 +572,8 @@
     const size = network.id === "meshcore" ? Math.ceil((5 + bytes(direct ? text : `${name}: ${text}`)) / 16) * 16 + 5 : bytes(text) + (direct ? 39 : 27);
     const symbol = 2 ** sf / khz / 1000;
     const symbols = 8 + Math.max(0, Math.ceil((8 * size - 4 * sf + 44) / (4 * (sf - (symbol > 0.016 ? 2 : 0)))) * coding);
-    return (16 + 4.25 + symbols) * symbol;
+    const preamble = network.id === "meshcore" && sf <= 8 ? 32 : 16; // the longer one of the MeshCore versions
+    return (preamble + 4.25 + symbols) * symbol;
   }
 
   async function sendReply(r) {
