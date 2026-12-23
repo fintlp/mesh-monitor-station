@@ -79,6 +79,7 @@ One node per network, and one way per network.
 | WiFi, back to the old network if the new one fails | - | [Install](../README.md#install) | `test_admin` |
 | Connects to a saved network again when the WiFi is gone (next) | on | [Security design](SECURITY-DESIGN.md) | `test_network`, `test_admin` |
 | Joins a saved network without its password, and hides a password you type (next) | on | [Design rules](DESIGN.md#privacy-and-safety) | `test_admin` |
+| Address from the router (DHCP), or entered by hand (next) | DHCP | [Settings](../README.md) | `test_address` |
 | Choose the source of each mesh, pair with OpenClaw or undo it | - | [OpenClaw](OPENCLAW.md) | `test_admin`, `test_bind` |
 | What to show: first page, numbers, channels, map, menu | all numbers, no channel, no map, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
 | Brightness for day and night | - | [Design rules](DESIGN.md) | `test_admin` |

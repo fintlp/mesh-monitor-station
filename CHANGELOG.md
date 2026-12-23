@@ -12,6 +12,7 @@
 - A WiFi sign with three arcs next to the time, or CABLE. When the connection is gone, the light at the top says NO WIFI, and the overview says what to do.
 - WiFi: a network that the station knows needs only a tap, without the password. The password you type is hidden, with the switch **Show password**.
 - The page after an update closes by itself after a minute when all went well. A failure stays until you tap OK.
+- The settings page WiFi is now **Network**, and has the new line **Address**: the address of the station comes from the router (DHCP), or you enter it with network mask, router and name server. When the router does not answer with the new settings, the old ones come back. Another WiFi starts with DHCP again.
 
 ## 2026.12.5
 

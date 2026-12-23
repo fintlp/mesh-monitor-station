@@ -304,6 +304,90 @@ def wifi_set(ssid, password):
     return {"message": f"Connected to {ssid}"}
 
 
+# ---- the address of this station ----------------------------------------------
+
+IPV4 = ("ipv4.method", "ipv4.addresses", "ipv4.gateway", "ipv4.dns")
+
+
+def in_use():
+    """The device and the profile that connect this computer. WiFi first, as on the display."""
+    lines = [split_terse(line) for line in run("nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CON-UUID", "device").splitlines()]
+    found = [(kind != "wifi", device, uid) for device, kind, _, uid in (p for p in lines if len(p) == 4) if kind in ("wifi", "ethernet") and uid]
+    return min(found)[1:] if found else (None, None)
+
+
+def values(text):
+    return [part.strip() for part in text.replace("|", ",").split(",") if part.strip()]
+
+
+def address():
+    """How this computer got its address, and what it uses now. None without a network."""
+    try:
+        device, uid = in_use()
+        if not uid:
+            return None
+        now = (run("nmcli", "-e", "no", "-g", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS", "device", "show", device).split("\n") + ["", "", ""])[:3]
+        manual = run("nmcli", "-g", "ipv4.method", "connection", "show", "uuid", uid).strip() == "manual"
+        own = values(now[0])
+        net = ipaddress.IPv4Interface(own[0]) if own else None
+    except (Problem, ValueError, OSError, subprocess.TimeoutExpired):
+        return None
+    return {"manual": manual, "ip": str(net.ip) if net else "", "mask": str(net.netmask) if net else "", "router": now[1].strip(), "dns": (values(now[2]) or [""])[0]}
+
+
+def router_answers(device, router):
+    """Some routers do not answer a ping, but every one must tell its hardware address."""
+    run("ip", "neigh", "flush", "to", router, "dev", device, check=False)
+    for _ in range(3):
+        run("ping", "-c", "1", "-W", "2", "-I", device, router, check=False, timeout=10)
+        if "lladdr" in run("ip", "-4", "neigh", "show", "to", router, "dev", device, check=False):
+            return True
+    return False
+
+
+def one_ip(text, what):
+    try:
+        return ipaddress.IPv4Address(text if isinstance(text, str) else "")
+    except ValueError:
+        raise Problem(f"{what} is not valid") from None
+
+
+def address_set(manual, ip="", mask="", router="", dns=""):
+    """Changes the profile in use. When the router does not answer afterwards, the old settings come back."""
+    if not isinstance(manual, bool):
+        raise Problem("Bad request")
+    new = ["ipv4.method", "auto", "ipv4.addresses", "", "ipv4.gateway", "", "ipv4.dns", ""]
+    if manual:
+        ip, router, dns = one_ip(ip, "The address"), one_ip(router, "The address of the router"), one_ip(dns, "The name server")
+        try:
+            net = ipaddress.IPv4Network(f"{ip}/{one_ip(mask, 'The network mask')}", strict=False)
+        except ValueError:
+            raise Problem("The network mask is not valid") from None
+        if not 8 <= net.prefixlen <= 30:
+            raise Problem("The network mask is not valid")
+        if ip in (net.network_address, net.broadcast_address) or ip.is_loopback or ip.is_multicast:
+            raise Problem("The address is not valid")
+        if router not in net or router in (ip, net.network_address, net.broadcast_address):
+            raise Problem("The router must be in the same network as the address")
+        # With this waiting time, the system refuses an address that another device already uses.
+        new = ["ipv4.addresses", f"{ip}/{net.prefixlen}", "ipv4.gateway", str(router), "ipv4.dns", str(dns), "ipv4.method", "manual", "ipv4.dad-timeout", "2000"]
+    device, uid = in_use()
+    if not uid:
+        raise Problem("Connect to a network first")
+    before = [(name, ",".join(values(run("nmcli", "-e", "no", "-g", name, "connection", "show", "uuid", uid)))) for name in IPV4]
+    old = [part for name, value in before[1:] + before[:1] for part in (name, value)]
+    try:
+        run("nmcli", "connection", "modify", "uuid", uid, *new)
+        run("nmcli", "-w", "45", "connection", "up", "uuid", uid, timeout=60)
+        if manual and not router_answers(device, str(router)):
+            raise Problem("no answer")
+    except (Problem, OSError, subprocess.TimeoutExpired):
+        run("nmcli", "connection", "modify", "uuid", uid, *old, check=False)
+        run("nmcli", "-w", "45", "connection", "up", "uuid", uid, timeout=60, check=False)
+        raise Problem("That did not work, so the old settings are back. The address may be in use, or the router did not answer.") from None
+    return {"message": f"The address is {ip} now" if manual else "The router gives the address now"}
+
+
 # ---- binding to a gateway ---------------------------------------------------
 #
 # The display shows a code that is valid once and for five minutes. Whoever
@@ -1063,6 +1147,7 @@ def info():
         "address": run("hostname", "-I", check=False).split()[:1],
         "freeGb": round(disk.free / 1e9, 1),
         "wifi": wifi_name(),
+        "network": address(),
         "job": job_state(),
         "binding": bind_state(),
         "sources": sources(),
@@ -1218,6 +1303,9 @@ def request(raw):
     if action == "wifi-join":
         with exclusive():
             return wifi_join(ask.get("ssid"))
+    if action == "address-set":
+        with exclusive():
+            return address_set(ask.get("manual"), ask.get("ip"), ask.get("mask"), ask.get("router"), ask.get("dns"))
     if action == "flash-start":
         return flash_start(ask.get("task"), ask.get("node"), ask.get("item"))
     if action == "station-check":

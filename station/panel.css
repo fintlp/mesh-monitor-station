@@ -164,6 +164,10 @@ svg text { font: 14px var(--mono); fill: var(--muted); }
 .secret .entry { flex: 1; min-width: 0; }
 .secret .key { flex: none; display: flex; align-items: center; gap: 14px; width: auto; height: 44px; min-height: 0; margin: 10px 0 0; padding: 0 12px; font-size: 16px; }
 .entry.idle { border-color: var(--line); }
+.ips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; margin: 8px 0; }
+.pinrow.ip { margin-top: 8px; }
+.pinrow.ip .pad { grid-auto-rows: 62px; }
+.pinrow.ip .ips .entry { font-size: 18px; min-height: 36px; margin: 2px 0 0; }
 .pinrow .entry { margin: 2px 0 14px; }
 .keyboard { margin-top: auto; padding-bottom: 8px; }
 .keys { display: flex; gap: 6px; margin-top: 6px; }
