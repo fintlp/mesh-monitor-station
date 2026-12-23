@@ -189,3 +189,15 @@ def test_the_skill_fits_the_program_and_the_display(gateway):
     for command in set(re.findall(r"mesh-station\.py ([a-z]+)", text)):
         assert f'add_parser("{command}"' in program
     assert "@fintlp/mesh-station-connect" in (ROOT / "station/panel.js").read_text()
+
+
+def test_the_header_of_the_skill_is_valid_yaml():
+    """A value without quotes must not hold ": " or " #". OpenClaw forgives that, but strict YAML parsers and scanners refuse the whole header."""
+    header = (ROOT / "skills/mesh-station-connect/SKILL.md").read_text().split("---\n")[1]
+    fields = dict(line.split(": ", 1) for line in header.splitlines())
+    assert {"name", "description", "metadata"} <= set(fields)
+    for name, value in fields.items():
+        if value[0] in '"{':
+            json.loads(value)
+        else:
+            assert re.fullmatch(r"[A-Za-z][^\n]*", value) and ": " not in value and " #" not in value and not value.endswith(":"), name
