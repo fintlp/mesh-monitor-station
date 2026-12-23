@@ -1,18 +1,17 @@
 # Changelog
 
-## Unreleased
+## 2026.12.4
 
 - A tap on a mesh in the overview opens its new page LIVE: the numbers on the left, the messages on the right like in a chat. Without messages it shows the stations that were heard last. (#20)
 - LOW POWER and TOO HOT: the light at the top and the overview warn when the power supply is too weak or the computer slows down because of heat. (#23)
 - A node that refuses the network connection gets its own words, with the hint to use USB. (#24)
-
-## 2026.12.4
-
 - New pages for nodes that the station reads directly over the network or USB: RADIO, TRAFFIC, STATIONS and NODE. They show what the small display of a node shows, with trends for packets, channel load and battery. Nothing goes on air for this.
 - Messages on the display: the newest message of the channels you choose is at the bottom of the overview, and a tap shows the last 20. Off at first, with a switch per channel under Mesh setup. Direct messages are never shown, and nothing is stored on the card. Only for nodes that the station reads directly. This also needs `install.sh` once more. (#17)
 - The name is written Mesh Monitor Station everywhere on the display.
 - A calm start: a dark screen and one line of text instead of the messages of the system, the right way up also on a turned display. This needs `install.sh` once more, see the README.
 - With only one mesh, the overview uses the whole display: it adds the noise of the last 24 hours and the latest stations.
+- Languages and emojis: the display shows messages and names in all common scripts, with new fonts. Persian, Indian languages, family emojis and the flags of regions are no longer broken up, and text from right to left does not mix up the line. This needs `install.sh` once more.
+- Hostile text: signs that turn the direction of a line, invisible names and piles of accents are removed. Text from the gateway goes through the same check, and numbers that are not valid can no longer stop the display. Packets that the Meshtastic library prints no longer reach the system log.
 
 ## 2026.12.3
 

@@ -8,6 +8,9 @@ User=mesh-station
 ExecStart=/opt/mesh-station/venv/bin/python -I /opt/mesh-station/current/direct.py
 Restart=always
 RestartSec=30
+# Broken packets from strangers each leave some lines. They must not fill the card.
+LogRateLimitIntervalSec=10min
+LogRateLimitBurst=300
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 ProtectSystem=strict

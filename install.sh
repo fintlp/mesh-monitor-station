@@ -29,7 +29,7 @@ fi
 (cd "$HERE/station" && sha256sum --quiet --check <(sed 's/ /  /' MANIFEST))
 
 apt-get update
-apt-get install -y python3-venv sudo curl cage chromium fonts-noto-color-emoji openssh-server network-manager unattended-upgrades nftables iproute2 systemd-timesyncd
+apt-get install -y python3-venv sudo curl cage chromium fonts-noto-color-emoji fonts-noto-core fonts-noto-cjk openssh-server network-manager unattended-upgrades nftables iproute2 systemd-timesyncd
 
 id mesh-station > /dev/null 2>&1 || useradd --system --home-dir /var/lib/mesh-station --shell /bin/sh mesh-station
 id mesh-kiosk > /dev/null 2>&1 || useradd --create-home --shell /usr/sbin/nologin mesh-kiosk
