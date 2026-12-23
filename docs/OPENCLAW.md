@@ -45,7 +45,7 @@ To stop: ask your agent to disconnect the station, or run `python3 mesh-station.
 
 ## What is sent
 
-Per network: stations heard in 1 h and 24 h, noise floor, channel load, the bot's airtime, battery, link state, hourly and daily history, and your radio warnings. Node ids, coordinates and keys are never sent. The only names are the labels on your own warning list. Messages are sent only from channels that you allow, and names and distances of stations only after you switch on the map, see below.
+Per network: stations heard in 1 h and 24 h, noise floor, channel load, the bot's airtime, battery, link state, hourly and daily history, and your radio warnings. Node ids, coordinates and keys are never sent. The only names are the labels on your own warning list. Messages are sent only from channels that you allow, and names of stations only after you switch on the list or the map, see below.
 
 It reads the gateway method `<plugin>.dashboard.snapshot` (read-only). Nothing goes on air and no model is called.
 
@@ -87,6 +87,27 @@ It needs station 2026.12.7 or newer and the skill in version 1.3.0 or newer.
 - **Another channel in the same place** starts off again if its name is different.
 - **No messages?** The page says when the plugin does not store them. Your agent can explain the setting and change it after your yes. The station itself cannot change it.
 - `station-off` ends it. Channels that you allowed one by one stay allowed.
+
+## The list of stations
+
+Every station that your radio knows, the latest one first: name, kind (client, router, repeater, room, tracker, sensor), signal, battery, how many hops away, and when it was heard. On the display, tap a mesh and then **STATIONS**. The buttons above the list show only those of the last hour, only those heard directly, or only routers and repeaters.
+
+A node that the station reads itself shows this list without any switch. Through OpenClaw it is off at first, with the same two locks as the messages. It needs station 2026.12.8 or newer and the skill in version 1.4.0 or newer. Write to your agent: "Show the list of stations on my mesh station." Or in a terminal:
+
+```sh
+python3 mesh-station.py stations on
+python3 mesh-station.py stations
+python3 mesh-station.py stations off
+```
+
+Then on the display: **What to show**, **List of stations**.
+
+![The list of stations](images/stations.png)
+
+- **Where it comes from:** the list that the plugin keeps on your gateway, the same one as for the map. Nothing goes on air for it, and no plugin update is needed.
+- **What is sent:** the lines above, for at most 300 stations per mesh. No ids, no keys, no positions and no distances. Unlike the map, it also names the stations that do not share a position.
+- **Signal** only for a station that your radio hears directly. With a hop in between, the value would be that of the last radio on the way. MeshCore tells neither signal nor battery, so these columns are missing there.
+- **After `stations off`**, the display forgets the list at once, or after 15 minutes if it could not be reached.
 
 ## The map
 

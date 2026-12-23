@@ -57,11 +57,13 @@ def number(value):
 
 
 class Heard:
-    """When each station was last heard. Ids stay in memory. Counts are kept, names only of the latest stations."""
+    """When each station was last heard. Ids stay in memory. Counts are kept, names only of the latest stations.
+    everybody is the list of all stations that the node knows, as rows of listed(). It never goes to the card."""
 
     def __init__(self):
         self.last = {}
         self.about = {}
+        self.everybody = []
 
     def add(self, station, when, name=None, snr=None, hops=None):
         if station and name:
@@ -80,6 +82,32 @@ class Heard:
         order = sorted(self.last, key=self.last.get, reverse=True)
         self.about = {k: v for k, v in self.about.items() if k in self.last}
         return [{**self.about[k], "ageS": max(0, round(time.time() - self.last[k]))} for k in order if k in self.about][:most]
+
+
+# What a station is for, in the few words that the display knows. mesh-station.py has the same list.
+KINDS = {"client": "client", "client_mute": "client", "client_hidden": "client", "client_base": "client", "tak": "client",
+         "router": "router", "router_client": "router", "router_late": "router", "repeater": "repeater",
+         "tracker": "tracker", "tak_tracker": "tracker", "lost_and_found": "tracker", "sensor": "sensor"}
+MESHCORE_KINDS = {1: "client", 2: "repeater", 3: "room", 4: "sensor"}
+LISTED = 300
+
+
+def listed(name, when, hops, kind, snr=None, battery=None):
+    """One station: name, time, hops, kind, signal, battery. The signal belongs to the last radio on the way, so it counts only without a hop."""
+    when = number(when)
+    return [plain(name), when if when and 0 < when <= time.time() + 5 * 60 else None, hops if hops == "MQTT" else number(hops), kind, number(snr) if hops == 0 else None, number(battery)]
+
+
+def everybody_meshtastic(nodes, own):
+    return [listed(node.get("user", {}).get("longName") or node.get("user", {}).get("shortName"), node.get("lastHeard"), "MQTT" if node.get("viaMqtt") else node.get("hopsAway"),
+                   KINDS.get(node["user"].get("role", "CLIENT").lower()) if node.get("user") else None, node.get("snr"), node.get("deviceMetrics", {}).get("batteryLevel"))
+            for node in nodes if node.get("num") != own]
+
+
+def everybody_meshcore(contacts, last):
+    """The time of an advert comes from the clock of its sender. What this program heard itself counts more."""
+    return [listed(c.get("adv_name"), last.get(key) or c.get("last_advert"), hops if (number(hops := c.get("out_path_len")) or 0) >= 0 else None, MESHCORE_KINDS.get(c.get("type")))
+            for key, c in contacts.items()]
 
 
 class Load:
@@ -294,6 +322,7 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
             for station, node in list(link.nodes.items()):
                 if node.get("num") != own.get("num") and not node.get("viaMqtt"):
                     heard.add(station, node.get("lastHeard"), node.get("user", {}).get("longName"), node.get("snr"), node.get("hopsAway"))
+            heard.everybody = everybody_meshtastic(list(link.nodes.values()), own.get("num"))
             metrics, stats = own.get("deviceMetrics", {}), own.get("localStats", {})
             level = number(metrics.get("batteryLevel"))
             channel, sent = (number(stats.get(k, metrics.get(k))) for k in ("channelUtilization", "airUtilTx"))
@@ -389,7 +418,7 @@ async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
         answer = await ask()
         return answer.payload if answer.type == kind else {}
 
-    sent, busy, traffic, since = Load(), Load(), Load(), 0
+    sent, busy, traffic, since, book = Load(), Load(), Load(), 0, {}
     waiting = asyncio.Event()
     waiting.set()  # there can be messages from before
     try:
@@ -404,10 +433,14 @@ async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
             power = await node.commands.get_bat()
             contacts = await node.commands.get_contacts(lastmod=since)
             if contacts.type == EventType.CONTACTS:
+                book.update(contacts.payload)
                 for key, contact in contacts.payload.items():
                     hops = contact.get("out_path_len")
                     heard.add(key, contact.get("last_advert"), contact.get("adv_name"), None, hops if number(hops) is not None and hops >= 0 else None)
                     since = max(since, contact.get("lastmod") or 0)
+                # The node forgets old contacts and tells nobody. So only the latest ones stay here, too.
+                book = dict(sorted(book.items(), key=lambda item: (heard.last.get(item[0], 0), item[1].get("lastmod") or 0), reverse=True)[:2 * LISTED])
+                heard.everybody = everybody_meshcore(book, heard.last)
             core = await stats(node.commands.get_stats_core, EventType.STATS_CORE)
             counts = await stats(node.commands.get_stats_packets, EventType.STATS_PACKETS)
             now = time.time()
@@ -478,6 +511,10 @@ class Station:
                 history.add(now, values["noiseDbm"], h1, h24, values["channelPercent"], values.get("packets1h"), battery.get("volts", battery.get("percent")))
                 self.save(mesh, {"link": {"connected": True, "since": iso(started)}, "heard1h": h1, "heard24h": h24, "latest": heard.latest(),
                                  "history": history.view(now), **values})
+                if self.memory:
+                    rows = sorted(heard.everybody, key=lambda row: -(row[1] or 0))
+                    rows = [[name, None if when is None else max(0, round(now - when)), *more] for name, when, *more in rows]
+                    write(self.memory / f"stations-{mesh}.json", json.dumps({"total": len(rows), "list": rows[:LISTED]}))
 
             try:
                 read(host, port, heard, publish, lambda: self.used_by_gateway(mesh), ticker)

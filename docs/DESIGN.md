@@ -37,7 +37,7 @@ home                    both meshes side by side, or one with more numbers
     LIVE                numbers, and the messages of this mesh or the latest stations
     RADIO               noise and stations heard, 24 hours or 30 days
     TRAFFIC             packets, for a node that the station reads itself
-    STATIONS            the stations heard last
+    STATIONS            all stations: ALL, 1 H, DIRECT or REPEATERS, latest first
     NODE                the node itself, if it is read by the station
   the line below        the page MESSAGES, or a warning in words
 MESSAGES                the newest one large, of all meshes, one mesh or one channel, READ
@@ -101,7 +101,7 @@ Colour never stands alone. A word is always next to it, because not everybody se
 
 ## Privacy and safety
 
-- Everybody in the room can read the display. Passwords and keys are never shown without the PIN. A password you type is hidden until you switch on "Show password". Distance and direction of stations are shown only after somebody has switched on the map with the PIN, and coordinates never. A street map or a satellite picture shows where the station is, so it comes only after the owner has asked for it at the gateway. Messages are shown only from channels that somebody has switched on with the PIN, and direct messages never.
+- Everybody in the room can read the display. Passwords and keys are never shown without the PIN. A password you type is hidden until you switch on "Show password". Distance and direction of stations are shown only after somebody has switched on the map with the PIN, and coordinates never. The list of stations from OpenClaw needs its own switch with the PIN. A street map or a satellite picture shows where the station is, so it comes only after the owner has asked for it at the gateway. Messages are shown only from channels that somebody has switched on with the PIN, and direct messages never.
 - Text from the mesh comes from strangers. It is shown as plain text and cut to a safe length. Every language and emoji stays readable, but control signs, signs that turn the direction and piles of accents are removed (`station/plain.py`). In the panel, put such text through `said()`, so that Arabic or Hebrew does not mix up the words around it.
 - After two minutes without a touch, the display goes back to the first page and the settings are locked.
 

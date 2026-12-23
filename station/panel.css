@@ -112,6 +112,15 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .upright .words.middle { font-size: 30px; }
 .station span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; }
 .station small { flex: none; font: 400 15px var(--mono); }
+/* The list of all stations: one line each, upright two. The columns are as wide in every line. */
+.who { display: flex; align-items: center; gap: 0 12px; font: 400 16px var(--mono); }
+.who > span { flex: 0 0 82px; white-space: nowrap; }
+.who > .kind { flex-basis: 92px; }
+.who > .name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; font: 18px Inter, "DejaVu Sans", system-ui, sans-serif; }
+.who .name svg { flex: none; color: var(--accent); }
+.who .name span { overflow: hidden; text-overflow: ellipsis; }
+.who.titles, .who.titles > .name { flex: none; margin: 12px 0 6px; font: 600 14px var(--mono); color: var(--muted); text-transform: uppercase; }
+.who.titles > .name { flex: 1; margin: 0; }
 .row .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .beside { margin-top: 0; }
 .hint { margin-top: 26px; font-size: 19px; line-height: 1.5; color: var(--muted); }
@@ -248,6 +257,12 @@ svg text { font: 14px var(--mono); fill: var(--muted); }
 .upright .menu.two { grid-auto-rows: 78px; }
 .upright .about { grid-template-columns: minmax(0, 1fr); }
 .upright .live { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 14px 0; }
+.upright .who { flex-wrap: wrap; gap: 4px 6px; }
+.upright .who > span { flex: 1 1 0; }
+.upright .who > .kind { flex-grow: 1.15; }
+.upright .who > .name { flex: 0 0 100%; }
+.upright .who.titles > .name { display: none; }
+.upright .who:not(.titles) > :not(.name) { color: var(--muted); font-size: 15px; }
 .upright .note { white-space: normal; }
 /* For add-on screens */
 .question.near { margin: 6px 0 20px; }
