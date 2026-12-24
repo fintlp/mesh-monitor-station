@@ -126,6 +126,21 @@ def get_release():
     return place
 
 
+def progress(lines):
+    """How far apt is, from its own words, because a slow line can take many minutes. Empty when it is not at work."""
+    begin = max((i for i, line in enumerate(lines) if line.startswith("== ")), default=0)
+    total, counts = 0, {"Get:": 0, "Unpacking ": 0, "Setting up ": 0}
+    for line in lines[begin:]:
+        found = re.match(r"(\d+) upgraded, (\d+) newly installed", line)
+        if found:
+            total, counts = int(found[1]) + int(found[2]), dict.fromkeys(counts, 0)
+        for word in counts:
+            counts[word] += line.startswith(word)
+    names = {"Setting up ": "Setting up", "Unpacking ": "Unpacking", "Get:": "Downloading"}
+    now = next((word for word in names if counts[word]), None)
+    return f"{names[now]} {min(counts[now], total)} of {total}" if total and now else ""
+
+
 def install(place, started):
     """The lines of install.sh with == are the steps. After the last one the first screen belongs to the station."""
     log = FOLDER / "log"
@@ -136,7 +151,7 @@ def install(place, started):
             step = next((line[3:] for line in reversed(lines) if line.startswith("== ")), "Starting")
             if step != "Starting the display":
                 minutes = int((time.monotonic() - started) / 60)
-                show("Mesh Monitor Station", "", step, "", f"This takes 10 to 30 minutes, {minutes} so far.", "LEAVE THE POWER ON")
+                show("Mesh Monitor Station", "", step, progress(lines), "", f"This takes 10 to 30 minutes, {minutes} so far.", "LEAVE THE POWER ON")
             time.sleep(1)
     text = log.read_text(errors="replace")
     print(text, flush=True)
