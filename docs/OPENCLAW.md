@@ -105,7 +105,7 @@ Then on the display: **What to show**, **List of stations**.
 ![The list of stations](images/stations.png)
 
 - **Where it comes from:** the list that the plugin keeps on your gateway, the same one as for the map. Nothing goes on air for it, and no plugin update is needed.
-- **What is sent:** the lines above, for at most 300 stations per mesh. No ids, no keys, no positions and no distances. Unlike the map, it also names the stations that do not share a position.
+- **What is sent:** the lines above, for at most 500 stations per mesh. No ids, no keys, no positions and no distances. Unlike the map, it also names the stations that do not share a position.
 - **Signal** only for a station that your radio hears directly. With a hop in between, the value would be that of the last radio on the way. MeshCore tells neither signal nor battery, so these columns are missing there.
 - **After `stations off`**, the display forgets the list at once, or after 15 minutes if it could not be reached.
 

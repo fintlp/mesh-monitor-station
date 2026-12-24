@@ -2,7 +2,7 @@
 
 ## 2026.12.8
 
-- The page STATIONS lists every station that your radio knows, not only the last 20: name, kind with a symbol, signal, battery, how many hops away, and when it was heard. Buttons show only the last hour, only stations heard directly, or only routers and repeaters.
+- The page STATIONS lists every station that your radio knows, not only the last 20: name, kind with a symbol, signal, battery, how many hops away, and when it was heard. It holds the 500 stations heard last, as many as the map. Buttons show only the last hour, only stations heard directly, or only routers and repeaters.
 - The list also works through OpenClaw. It is off at first, with a switch on the gateway and one at the display: `mesh-station.py stations on`, or ask your agent, then **What to show**, **List of stations**. It sends names, also of stations without a position, but no ids, keys or positions. This needs version 1.4.0 of the skill `mesh-station-connect`, and no new version of the plugins.
 - The signal of a station is shown only when your radio hears it directly. With a hop in between, it was the signal of the last radio on the way.
 - The map no longer shows the id of a Meshtastic station that has not told its name. Such a station has no name there now.
