@@ -38,7 +38,7 @@ How the parts work together is in [ARCHITECTURE.md](ARCHITECTURE.md).
 - **Before the PIN:** the station's version, the help, the licences and the progress of a job on a node can be seen without the PIN. They hold nothing private.
 - **Brighter for a new message:** works without the PIN and takes no input. It does nothing unless the owner has switched it on, and only at night. The step back to dark is arranged before the display gets brighter. Everybody on a channel that is switched on can cause it, so it happens at most once in two minutes.
 - **WiFi that is gone:** the station connects again without the PIN, because nobody may be there to enter it. This action only tries networks that are already saved, takes no input and does nothing while the WiFi works. Anybody at the display could ask for it, and gains nothing.
-- **Jobs:** updates, WiFi changes and restarts never run at the same time.
+- **Jobs:** updates, WiFi changes, restarts and shutting down never run at the same time.
 
 ## Your own login
 
