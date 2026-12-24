@@ -65,7 +65,7 @@ One node per network, and one way per network.
 | Directly over the network. It changes nothing on the node | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
 | Directly over a USB cable | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct`, `test_admin` |
 | Never disturbs a node that OpenClaw uses | on | [System architecture](ARCHITECTURE.md#the-ways) | `test_direct`, `test_admin` |
-| Marks old numbers, and tries a lost node again more and more slowly | on | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_direct` |
+| Marks old numbers, and tries a lost node again more and more slowly. A USB node connects when you plug it in | on | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_direct` |
 
 ## Connection to OpenClaw
 
