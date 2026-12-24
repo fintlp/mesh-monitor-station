@@ -23,6 +23,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -244,6 +245,29 @@ def replies():
         return {"pin": stored["pin"] is not False, "quick": stored["quick"], "send": send}
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def tools():
+    """Whether somebody at the display may send a request on the air."""
+    try:
+        stored = json.loads((ETC / "tools.json").read_text())
+        return {"on": stored["on"] is True, "pin": stored["pin"] is not False}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"on": False, "pin": False}
+
+
+def workshop(mesh, station):
+    """For the page TOOLS: the stations to choose from, how the chosen one came in, and the last request with its answers. The names come from strangers."""
+    try:
+        kept, now = json.loads((TICKER / f"tools-{mesh}.json").read_text()), time.time()
+        age = lambda when: None if when is None else max(0, round(now - when))  # noqa: E731
+        asked = kept["asked"]
+        if asked:
+            asked = {**{k: asked[k] for k in ("id", "tool", "station", "name", "state", "ends", "there", "back", "found")}, "ageS": age(asked["at"]), "leftS": max(0, round(asked["until"] - now))}
+        return tidy({"stations": [{"id": key, "name": name, "kind": kind if kind in KINDS else None, "hops": hops, "ageS": age(when)} for key, name, kind, hops, when in kept["stations"]],
+                     "samples": [[age(when), snr, rssi] for when, snr, rssi in kept["samples"].get(station, []) if when > now - 3600], "asked": asked})
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {"stations": [], "samples": [], "asked": None}
 
 
 def show():
@@ -540,10 +564,15 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 found = [{**{k: v for k, v in n.items() if k != "stations"}, **({"stations": lists[n.get("id")]} if lists[n.get("id")] else {})} for n in found]
                 state = {"networks": tidy(found), "settings": settings, "version": version(), "turned": (ETC / "display-turned").exists(),
                          "splash": not (ETC / "splash-off").exists(), "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
-                         "reply": tidy(replies()), "private": tidy(private()), "wakes": wakes(),
+                         "reply": tidy(replies()), "private": tidy(private()), "tools": tools(), "wakes": wakes(),
                          "mapSent": bool(around), "stationsSent": bool(sent), **{kind: ground_sent(data_file.with_name(f"{kind}.json")) if shown["map"] else None for kind in GROUNDS},
                          "health": HEALTH.view(), "network": NETWORK.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
+            if path == "/tools.json":
+                chosen = urllib.parse.parse_qs(self.path.partition("?")[2])
+                mesh, station = (chosen.get(name, [""])[0] for name in ("mesh", "station"))
+                found = workshop(mesh, station) if mesh in configured()["direct"] else {"stations": [], "samples": [], "asked": None}
+                return self.answer(200, "application/json", json.dumps(found).encode())
             if path in [f"/{kind}.json" for kind in GROUNDS] and show()["map"]:
                 try:
                     return self.answer(200, "application/json", data_file.with_name(path[1:]).read_bytes())

@@ -43,6 +43,7 @@ This page lists what the station can do. The way to each page on the display is 
 | Satellite picture behind the stations | off | [Satellite picture](OPENCLAW.md#a-satellite-picture) | `test_satellite` |
 | List of all stations (next): name, kind, signal, battery, way, last heard | on for a node that the station reads. Through OpenClaw off, two locks | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations`, `test_server` |
 | Node pages: radio, traffic, node. Not through OpenClaw | on | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
+| Page TOOLS (next): trace route, who is around me, signal finder. Not through OpenClaw. 1 request in 35 seconds and 10 in an hour, the PIN each time if you want | the signal finder listens. Sending is off | [Tools](../README.md#tools) | `test_tools` |
 | History of 24 hours and 30 days | on. Through OpenClaw only with the station history of the plugin | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_direct`, `test_gateway` |
 | Radio warnings. Only through OpenClaw, needs a later version of the plugins | off in the plugins | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_gateway` |
 | LOW POWER and TOO HOT for the Raspberry Pi | on | [What you need](../README.md#what-you-need) | `test_health` |
@@ -144,7 +145,7 @@ On the Raspberry Pi, as `sudo mesh-station-admin` and the command.
 
 ## Not possible, on purpose
 
-- Send anything on the air by itself, repeat a message, or send through OpenClaw. Only a person at the display can send, on a channel that is switched on for it, or as an answer to a direct message.
+- Send anything on the air by itself, repeat a message, or send through OpenClaw. Only a person at the display can send: on a channel that is switched on for it, as an answer to a direct message, or a request of the page TOOLS.
 - Change a setting of a node over the network.
 - Show direct messages from OpenClaw, start a direct message to somebody who has not written, or show node ids, keys or coordinates.
 - Give OpenClaw a way back: the station has no login on that computer.
