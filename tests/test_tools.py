@@ -205,6 +205,7 @@ def test_the_server_gives_the_display_one_station(direct, server, tmp_path, monk
     assert (row["name"], row["kind"], row["ageS"]) == ("Hill", None, 50)
     assert found["samples"] == [[0, 6.5, -90]] and (found["asked"]["state"], found["asked"]["leftS"]) == ("waiting", 60)
     assert server.workshop("meshtastic", "other")["samples"] == [] and server.tools()["on"] is True
+    assert server.workshop("x/../../tools-meshtastic", "") == server.workshop("other", "") == empty
     (tmp_path / "tools-meshtastic.json").write_text("[]")
     assert server.workshop("meshtastic", "") == empty
 

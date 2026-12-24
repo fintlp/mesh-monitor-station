@@ -259,7 +259,8 @@ def tools():
 def workshop(mesh, station):
     """For the page TOOLS: the stations to choose from, how the chosen one came in, and the last request with its answers. The names come from strangers."""
     try:
-        kept, now = json.loads((TICKER / f"tools-{mesh}.json").read_text()), time.time()
+        file = {name: TICKER / f"tools-{name}.json" for name in MESHES}[mesh]  # the name comes from the page, so it never becomes part of a path
+        kept, now = json.loads(file.read_text()), time.time()
         age = lambda when: None if when is None else max(0, round(now - when))  # noqa: E731
         asked = kept["asked"]
         if asked:
