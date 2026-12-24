@@ -22,6 +22,7 @@ import json
 import logging
 import math
 import os
+import resource
 import secrets
 import statistics
 import subprocess
@@ -34,6 +35,7 @@ from pathlib import Path
 
 USB = Path("/dev/serial/by-id")
 MAP_FILE = "map-direct.json"  # server.py reads it
+CUT_BYTES = 300 * 1024 * 1024  # memory for loading a street map. It needs about 90 MB
 STREETS_FILE = "streets-own.json"  # the street map that this station has loaded itself
 LABELS = {"meshtastic": "Meshtastic", "meshcore": "MeshCore"}
 HOUR = 3600
@@ -1121,6 +1123,8 @@ def cut_streets(folder, source=None):
     """The other process: loads the region, checks it like one from the gateway, and puts it on the card."""
     with contextlib.suppress(OSError):
         os.nice(15)  # the display comes first
+    # The limit of the service does not count on a Raspberry Pi, because its system starts without that part of the kernel.
+    resource.setrlimit(resource.RLIMIT_DATA, (CUT_BYTES, CUT_BYTES))
     told = json.load(sys.stdin)
     try:
         cutter = part("street-map")
@@ -1128,6 +1132,8 @@ def cut_streets(folder, source=None):
         part("server").receive_ground("streets", {"id": told["id"], "levels": levels}, folder / STREETS_FILE)
     except ValueError as error:
         return f"The street map does not work: {error}"
+    except MemoryError:
+        return "The street map of this region is too large for this computer."
     except OSError:
         return "No answer from the server of the map. Is the station connected to the internet?"
     return None
