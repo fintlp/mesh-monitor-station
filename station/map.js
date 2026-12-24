@@ -8,7 +8,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   const BESIDE = 32; // the own radio stays visible, so what is right at it moves this far to the side
   const REACH = 28; // how far beside a mark a finger may land
   const CLOSEST = 200; // pixels per km. Positions come in steps of 100 m, so more would only look exact
-  const MOST = 300; // stations of one mesh that the skill sends, MAP_STATIONS there
+  const LIMITS = [300, 500]; // stations of one mesh that the skill sends, before version 1.4.0 and since
   const WINDS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
   const canvas = el("canvas", "");
   const root = el("div", "map");
@@ -548,8 +548,8 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
 
   /** Why the gateway knows more stations than it has sent: no position, or more than it sends for one mesh. */
   function leftOut(from) {
-    const full = (from === both ? networks : [from]).some((n) => n.map.stations.length >= MOST);
-    return `${from.map.total - from.map.stations.length} ${full ? `left out, ${MOST} at most for a mesh` : "without a usable position"}`;
+    const full = Math.max(...(from === both ? networks : [from]).map((n) => n.map.stations.length).filter((n) => LIMITS.includes(n)));
+    return `${from.map.total - from.map.stations.length} ${full > 0 ? `left out, ${full} at most for a mesh` : "without a usable position"}`;
   }
 
   /** What is missing to join the two maps: the centre of one mesh, or a skill that sends how far they are apart. */
