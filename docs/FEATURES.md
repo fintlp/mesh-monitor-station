@@ -34,6 +34,7 @@ This page lists what the station can do. The way to each page on the display is 
 | NEW MESSAGE on a channel (next): write without a message to answer, where replies are switched on | on, together with the replies | [New message](../README.md#new-message) | `test_replies` |
 | NEW MESSAGE to a person (next): only with a known key, favourites first, a warning when a name is used twice, the PIN each time, at most 3 without an answer | off | [New message](../README.md#new-message) | `test_first` |
 | Page MESSAGES, a notice board for the family | off until a channel is on | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
+| Choice on the page MESSAGES (next): all, the direct messages or one channel, with the number of new messages in the others | on, with more than one of them | [Notice board](../README.md#a-notice-board-at-home) | `test_panel` |
 | The notice board without a menu, with "Hide the menu" | off | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
 | Choice of the mesh at the top of every page, home symbol | on, with two meshes | [Design rules](DESIGN.md#finding-your-way) | - |
 | Both meshes on one map, ALL goes through them | on, with two maps | [The map](OPENCLAW.md#the-map) | `test_map` |
