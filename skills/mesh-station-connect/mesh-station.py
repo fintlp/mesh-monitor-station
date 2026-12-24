@@ -186,6 +186,7 @@ def reduce_account(plugin, label, account):
         "botPercent": percent(airtime.get("botUsedMs"), window),
         "botLimitPercent": percent(airtime.get("botBudgetMs"), window) if airtime.get("budgetEnabled") else None,
         "battery": battery(plugin, own),
+        "spreadingFactor": number(own.get("spreadingFactor")),  # for the word next to a signal; only newer plugins tell it
         "history": history(account),
         "warnings": warnings(account),
     }
