@@ -32,3 +32,11 @@ def test_the_word_for_a_signal_counts_the_settings_of_the_radio():
         ["strong", "good", "weak", "weak"],
         ["strong", "strong", "good", "weak"],
         ["", "", "", ""]]  # never a guess
+
+
+def test_each_emoji_is_one_character_and_arrives_as_it_is(server):
+    """DELETE takes away one character, and a sign out of two would leave half of it. The keys look like the others: 4 rows of 10."""
+    rows = run(["const WORDS"], "WORDS.emojis.map((row) => [...row])")
+    signs = [sign for row in rows for sign in row]
+    assert [len(row) for row in rows] == [10] * 4 and len(set(signs)) == 40
+    assert all(len(sign) == 1 and server.plain(sign) == sign for sign in signs)
