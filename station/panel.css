@@ -26,6 +26,9 @@ button { font-feature-settings: inherit; }
 #bar .signs { all: unset; display: flex; align-items: center; gap: 10px; }
 #bar button.signs { cursor: pointer; padding: 10px 12px; margin: -10px -12px; }
 #bar .signs svg { width: 24px; height: 18px; fill: none; stroke: color-mix(in srgb, var(--muted) 45%, transparent); stroke-width: 2.4; stroke-linecap: round; }
+#bar .mail { all: unset; display: flex; align-items: center; gap: 7px; cursor: pointer; padding: 10px 12px; margin: -10px -2px -10px -12px; }
+#bar .mail svg { width: 26px; height: 20px; fill: var(--main); stroke: var(--main-ink); stroke-width: 1.8; stroke-linejoin: round; }
+#bar .mail b { font-size: 17px; font-weight: 600; }
 #bar .signs .cable { stroke-width: 2; stroke-linejoin: round; }
 #bar .signs .lit { stroke: var(--ink); }
 #bar .signs .wifi path:first-child { fill: color-mix(in srgb, var(--muted) 45%, transparent); stroke: none; }

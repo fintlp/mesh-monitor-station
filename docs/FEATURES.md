@@ -51,6 +51,7 @@ This page lists what the station can do. The way to each page on the display is 
 | History of 24 hours and 30 days | on. Through OpenClaw only with the station history of the plugin | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_direct`, `test_gateway` |
 | Radio warnings. Only through OpenClaw, needs a later version of the plugins | off in the plugins | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_gateway` |
 | Low power and Too hot for the Raspberry Pi | on | [What you need](../README.md#what-you-need) | `test_health` |
+| Envelope with the number of new messages (next), at the top of every page with a status light | on, with messages | [Design rules](DESIGN.md#finding-your-way) | - |
 | Status light and clock on every screen | on | [Design rules](DESIGN.md#the-idea) | - |
 | Signs for cable and WiFi, a tap opens the page Network | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
 | WiFi sign next to the clock, and No WiFi as the cause | on | [Design rules](DESIGN.md#the-idea) | `test_network` |

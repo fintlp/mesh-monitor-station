@@ -24,10 +24,13 @@ Three questions, and each has one place on the display:
 - **A page in the bar answers one question.** Is everything fine? Home. What was said? Messages. Who is around me? Map. What went wrong? Warnings. At most these four and the cog. Flash, or the page of an add-on, may join them while there is something to do. Then look at the bar upright, too.
 - **The bar at the bottom never names a network.** Meshtastic and MeshCore are two sources of the same answers, not two places. They are at the top, and the choice there stays when the page changes.
 - **Both meshes together at first,** on every page.
+- **New messages have an envelope** at the top right, with their number. It counts all meshes, says never who wrote or what, and is there only while something is new. A tap opens Messages, which says it itself.
 - **The choice never hides that something is new or wrong.** The light at the top and the counts in the bar speak for all meshes. The mesh that is not shown has a number for its new messages and an orange dot for its warnings. On Messages, a channel that is not shown has such a number, too.
 - **Each mesh has its colour and shape on the map:** a circle in the colour of the text and a brown diamond. A mark with both holds stations of both.
 - **Nothing to choose, nothing to see.** With one mesh there is no line at the top, and Back leads from its pages to the overview. A page without content is not in the bar.
 - **After two minutes without a touch** the display is as it was at first: the first page, both meshes, the settings locked. Only the signal finder stays for 15 minutes, because somebody is at the antenna meanwhile.
+
+![The envelope at the top right: three new messages](images/new-mail.png)
 
 What the display can show, and the way to it:
 

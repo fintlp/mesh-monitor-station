@@ -161,6 +161,18 @@
     return signs;
   }
 
+  /** An envelope with the number of new messages of all meshes. It says how many, never who or what. A tap opens them. */
+  function mail() {
+    const count = unreadHere();
+    if (!count || onlyBoard() || current === "messages") return null; // the page Messages says it itself
+    const picture = svg("svg", { viewBox: "0 0 24 18", "aria-hidden": "true" });
+    picture.append(svg("path", { d: "M2 2 H22 V16 H2 Z" }), svg("path", { d: "M2.5 2.5 L12 10.5 L21.5 2.5" }));
+    const button = key("", () => { mesh = thread = ""; reply = tool = null; current = "messages"; lastTouch = Date.now(); draw(); }, "mail");
+    button.setAttribute("aria-label", `${count} new message${count === 1 ? "" : "s"}`);
+    button.replaceChildren(picture, el("b", "", String(count)));
+    return button;
+  }
+
   /** The signs and the clock. A tap on the signs opens the page Network, after the PIN. */
   function barEnd() {
     const signs = networkSigns();
@@ -170,7 +182,7 @@
       box.setAttribute("aria-label", "Network settings");
     } else if (signs.length) box = el("span", "signs");
     if (box) box.replaceChildren(...signs);
-    return el("span", "end", box, el("span", "", timeOfDay()));
+    return el("span", "end", mail(), box, el("span", "", timeOfDay()));
   }
 
   const several = () => networks().length > 1;
