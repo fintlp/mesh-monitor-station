@@ -1145,12 +1145,13 @@
     settings.view = view;
     const answer = await ask(action, extra);
     if (answer.ok && (action === "ticker-set" || action === "private-set")) store = await loadNetworks(); // the page MESSAGES comes or goes with a channel
-    if (answer.ok && action !== "restart") await reloadInfo();
+    if (answer.ok && action === "shut-down") settings.view = "off";
+    else if (answer.ok && action !== "restart") await reloadInfo();
     draw();
   }
 
-  const confirmFirst = (question, action, extra = {}, after = "menu") => () => {
-    Object.assign(settings, { view: "confirm", question, action, extra, after, message: "" });
+  const confirmFirst = (question, action, extra = {}, after = "menu", detail = "") => () => {
+    Object.assign(settings, { view: "confirm", question, detail, action, extra, after, message: "" });
     draw();
   };
 
@@ -1869,11 +1870,14 @@
 
   const turnKey = (s) => wideKey(s, "Turn the picture", "if it is upside down", turnDisplay);
 
+  const UNPLUG = "Wait until the green light on the Raspberry Pi stays off, or one minute if you cannot see it. Then you can unplug the power.";
+
   function displayScreen(s, back, message) {
     return [head("Display and restart", back("menu")), message, el("div", "list", turnKey(s),
       s.info.brightness ? wideKey(s, "Brightness", s.info.brightness.on ? "day and night" : `${s.info.brightness.day} %`, () => { Object.assign(s, { view: "brightness", message: "" }); draw(); }) : null,
       switchKey(s, "Start animation", store.splash, () => setSplash(!store.splash)),
       wideKey(s, "Restart", "takes about a minute", confirmFirst("Restart this computer now?", "restart")),
+      wideKey(s, "Shut down", "before you unplug it", confirmFirst("Shut down this computer now?", "shut-down", {}, "menu", `${UNPLUG} To start the station again, unplug the power and plug it in.`)),
       el("p", "text", "Touch follows the picture. The lines of text during a start stay as they are."))];
   }
 
@@ -2191,8 +2195,9 @@
           joinWifi(s.ssid, s.password);
         })];
     }
+    if (s.view === "off") return [head("Shutting down", null), el("p", "question", UNPLUG)];
     if (s.view === "confirm") {
-      return [head("Settings", null), el("p", "question", s.question), el("div", "choices", key("CANCEL", () => { s.view = s.after; draw(); }, "word"), key("YES", () => runJob(s.action, s.extra, s.after), "word main"))];
+      return [head("Settings", null), el("p", "question", s.question), s.detail ? el("p", "text", s.detail) : null, el("div", `choices${s.detail ? " gap" : ""}`, key("CANCEL", () => { s.view = s.after; draw(); }, "word"), key("YES", () => runJob(s.action, s.extra, s.after), "word main"))];
     }
     const info = s.info || {};
     const job = info.job;

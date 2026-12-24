@@ -33,7 +33,7 @@ The overview, as the display shows it:
 - **History:** the last 24 hours and 30 days, per network.
 - **Warnings:** open and past radio warnings, when the numbers come through OpenClaw. LOW POWER and TOO HOT for the Raspberry Pi itself.
 - **All languages and emojis**, also from right to left. Text from strangers is cleaned first.
-- **Settings behind a PIN:** WiFi, automatic (DHCP) or manual address, node addresses, pairing with OpenClaw, system updates, station updates, a security check, time zone and time server, brightness, restart.
+- **Settings behind a PIN:** WiFi, automatic (DHCP) or manual address, node addresses, pairing with OpenClaw, system updates, station updates, a security check, time zone and time server, brightness, restart, shut down.
 - **Start animation**, which you can switch off.
 - **Status light and clock** on every screen: green all fine, orange some trouble, red no data, grey not set up.
 - **Setup assistant, help and licences** on the display itself.
@@ -208,6 +208,12 @@ Optional, for spare and test nodes: with `sudo bash install.sh --flash` the stat
 - **System update** installs all waiting updates of the operating system. Debian's security updates install themselves every day.
 - **Every week**, in the night to Sunday, the station looks for both kinds of updates. Each kind has a switch **Install automatically**. When it is on, the station installs what it finds, with a restart if the system needs one. When it is off, a note at the top of the display tells you. At first it is on for system updates and off for station updates.
 - On a node, nothing is ever installed by itself.
+
+## Before you unplug it
+
+![The question before the station shuts down](docs/images/shut-down.png)
+
+Shut the station down first, or the memory card can be damaged: cog wheel, PIN, **Display, restart**, **Shut down**. Wait until the green light on the Raspberry Pi stays off, or one minute if you cannot see it. The red light may stay on. Then unplug the power. To start the station again, plug it in.
 
 ## Security
 

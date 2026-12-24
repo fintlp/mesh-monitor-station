@@ -1,12 +1,5 @@
 # Changelog
 
-## Next
-
-- The page MAP also works without OpenClaw, for a node that the station reads over the network or USB: names, distance and direction of the stations that share a position. Off at first: **What to show**, **Map**. The coordinates stay in the program that reads the node.
-- The street map works for such a node, too: **What to show**, **Map**, **Street map**. The station loads about 10 MB once, only after you tap **LOAD IT**, and then needs no internet. The server of the map sees your internet address and the region. **This changes what the station loads from the internet:** until now only updates and firmware. The satellite picture still needs OpenClaw.
-- If your node does not know its position, show it on the street map: **Centre of the map**, then **THIS IS MY PLACE**.
-- The table "Three ways to get the numbers" in the README now has the map, and says why a way cannot do something.
-
 ## 2026.12.8
 
 - Set up a new station without SSH and without a command line: write Raspberry Pi OS Lite to a card, copy the file `vendor-data` onto it, switch on. The display shows the installation, and it goes on after a power cut.
@@ -38,6 +31,11 @@
 - The first channel of Meshtastic often has no name of its own. The display says "Primary channel" now instead of "Channel 0", or the name that the apps show, for example LongFast, when the plugin tells it. The channel stays switched on.
 - The scroll bar is thin and dark, so that it suits the page.
 - A node on USB connects within seconds after you plug it in. Before, it could take up to 10 minutes. A node that is plugged in but does not answer, and a node on the network, are still tried more and more slowly.
+- **Shut down** next to **Restart** on the page **Display, restart**, with the PIN. Use it before you unplug the power, because that can damage the memory card. The display asks first, and says when you can unplug it and how to start the station again.
+- The page MAP also works without OpenClaw, for a node that the station reads over the network or USB: names, distance and direction of the stations that share a position. Off at first: **What to show**, **Map**. The coordinates stay in the program that reads the node.
+- The street map works for such a node, too: **What to show**, **Map**, **Street map**. The station loads about 10 MB once, only after you tap **LOAD IT**, and then needs no internet. The server of the map sees your internet address and the region. **This changes what the station loads from the internet:** until now only updates and firmware. The satellite picture still needs OpenClaw.
+- If your node does not know its position, show it on the street map: **Centre of the map**, then **THIS IS MY PLACE**.
+- The table "Three ways to get the numbers" in the README now has the map, and says why a way cannot do something.
 
 ## 2026.12.7
 
