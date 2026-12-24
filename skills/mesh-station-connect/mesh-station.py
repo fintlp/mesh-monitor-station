@@ -169,6 +169,18 @@ def history(account):
     return out or None
 
 
+PACKETS = ("text", "position", "telemetry", "name", "request", "confirmation", "path", "other", "hidden")
+
+
+def kinds(account):
+    """Packets of the last 24 hours by kind, only counts. Only newer plugins tell it."""
+    found = account.get("packetKinds")
+    counts = found.get("counts") if isinstance(found, dict) else None
+    if not isinstance(counts, dict):
+        return None
+    return {"sinceS": number(found.get("sinceS")), "counts": {kind: counts[kind] for kind in PACKETS if number(counts.get(kind))}}
+
+
 def reduce_account(plugin, label, account):
     own = account.get("own") or {}
     stations = account.get("stations") or {}
@@ -187,6 +199,7 @@ def reduce_account(plugin, label, account):
         "botLimitPercent": percent(airtime.get("botBudgetMs"), window) if airtime.get("budgetEnabled") else None,
         "battery": battery(plugin, own),
         "spreadingFactor": number(own.get("spreadingFactor")),  # for the word next to a signal; only newer plugins tell it
+        "kinds": kinds(account),
         "history": history(account),
         "warnings": warnings(account),
     }

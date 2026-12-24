@@ -28,7 +28,7 @@ The overview, as the display shows it:
 - **Direct messages:** if you want, also the messages to your node, with the text hidden until somebody enters the PIN, and answers to them. For the same nodes, and off at first.
 - **Map:** if you want, the stations around your radio with distance and direction. No coordinates are sent. A street map from OpenStreetMap or a satellite picture can lie behind them: your gateway loads it once, and the display needs no internet for it.
 - **List of stations:** every station that your radio knows, with its kind, signal, battery and hops, and when it was heard. A word next to the signal says if it is strong, good or weak. Filters for the last hour, direct contacts and repeaters.
-- **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic, and the node itself. For nodes that the station reads directly.
+- **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic by kind of packet, and the node itself. For nodes that the station reads directly.
 - **History:** the last 24 hours and 30 days, per network.
 - **Warnings:** open and past radio warnings, when the numbers come through OpenClaw. LOW POWER and TOO HOT for the Raspberry Pi itself.
 - **All languages and emojis**, also from right to left. Text from strangers is cleaned first.
