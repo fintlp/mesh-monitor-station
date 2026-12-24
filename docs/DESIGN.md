@@ -24,7 +24,7 @@ Three questions, and each has one place on the display:
 - **A page in the bar answers one question.** Is everything fine? Home. What was said? MESSAGES. Who is around me? MAP. What went wrong? WARNINGS. At most these four and the cog. FLASH, or the page of an add-on, may join them while there is something to do. Then look at the bar upright, too.
 - **The bar at the bottom never names a network.** Meshtastic and MeshCore are two sources of the same answers, not two places. They are at the top, and the choice there stays when the page changes.
 - **Both meshes together at first,** on every page.
-- **The choice never hides that something is new or wrong.** The light at the top and the counts in the bar speak for all meshes. The mesh that is not shown has a number for its new messages and an orange dot for its warnings.
+- **The choice never hides that something is new or wrong.** The light at the top and the counts in the bar speak for all meshes. The mesh that is not shown has a number for its new messages and an orange dot for its warnings. On MESSAGES, a channel that is not shown has such a number, too.
 - **Each mesh has its colour and shape on the map:** a turquoise circle and a violet diamond. A mark with both holds stations of both.
 - **Nothing to choose, nothing to see.** With one mesh there is no line at the top, and BACK leads from its pages to the overview. A page without content is not in the bar.
 - **After two minutes without a touch** the display is as it was at first: the first page, both meshes, the settings locked. Only the signal finder stays for 15 minutes, because somebody is at the antenna meanwhile.
@@ -41,7 +41,7 @@ home                    both meshes side by side, or one with more numbers
     NODE                the node itself, if it is read by the station
     TOOLS               trace route, who is around me, signal finder, for the same nodes
   the line below        the page MESSAGES, or a warning in words
-MESSAGES                the newest one large, of all meshes, one mesh or one channel, READ
+MESSAGES                the newest one large, of all meshes or one mesh: ALL, DIRECT or one channel, READ
   REPLY TO              quick answers, or WRITE YOUR OWN with the keyboard, then the PIN if it is asked
   a direct message      the PIN, then the text and REPLY TO
 MAP                     both meshes or one: 1 H, 24 H, 7 D, zoom, ALL or NEAR, RINGS, MAP or SAT
