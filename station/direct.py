@@ -5,8 +5,8 @@ Runs as mesh-station-direct.service and does nothing until a mesh is set to
 network or USB in the settings. It changes no setting on the node. Messages of the
 channels that you switched on under What to show are kept in memory, never on the
 card. Direct messages are left out until they have been switched on, too. It asks the
-node to send only one thing: a reply that somebody typed at the display, on a channel
-that is switched on for it, or to a direct message.
+node to send only two things, and only after a tap at the display: a reply, on a channel
+that is switched on for it or to a direct message, and one request of the page TOOLS.
 
 A node serves one connection at a time. So a node that OpenClaw or an app uses
 must not be read from here; the settings refuse it, and this script stops when
@@ -195,6 +195,7 @@ class Ticker:
         self.lock = threading.RLock()  # the library of Meshtastic reports in a thread of its own
         self.private = Private(mesh, folder, choice.with_name("private.json"))
         self.outbox = Outbox(self, folder, choice.with_name("reply.json"))
+        self.tools = Tools(mesh, folder, choice.with_name("tools.json"))
 
     def offer(self, channels):
         """(number, name, public) of each channel. The id holds all three: a channel that changes is no longer the one you switched on."""
@@ -310,6 +311,110 @@ class Refused(Exception):
     """Why a reply was not sent, in words for the display."""
 
 
+class Tools:
+    """The page TOOLS: the way to a station, who is around, and how strong a station comes in. Everything is in memory only.
+    What the node hears anyway needs no permission. A request on the air needs the switch of the owner, and it has its own limits."""
+
+    WAIT_S = 35  # a Meshtastic node refuses a second one within 30 seconds
+    PER_HOUR = 10
+    SAMPLES = 60  # per station
+    TOOLS = ("trace", "around")
+
+    def __init__(self, mesh, folder, rules):
+        self.mesh, self.rules, self.file = mesh, rules, folder and folder / f"tools-{mesh}.json"
+        self.stations, self.ids, self.samples = [], {}, {}
+        self.times, self.asked, self.changed, self.lock = collections.deque(maxlen=self.PER_HOUR), None, True, threading.RLock()
+
+    def allowed(self):
+        try:
+            return self.file is not None and json.loads(self.rules.read_text())["on"] is True
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+
+    def know(self, stations):
+        """(key, name, kind, hops, last heard) of each station. The display gets a number that means nothing outside of this program."""
+        with self.lock:
+            self.stations = sorted(stations, key=lambda s: -(number(s[4]) or 0))[:LISTED]
+            self.ids = {key: self.ids.get(key) or secrets.token_hex(6) for key, *_ in self.stations}
+            self.changed = True
+
+    def name(self, key):
+        return next((plain(s[1]) for s in self.stations if s[0] == key), "")
+
+    def hear(self, key, snr, rssi=None):
+        """A packet that came straight from this station, not over another one."""
+        if number(snr) is None:
+            return
+        with self.lock:
+            now = time.time()
+            self.samples.setdefault(key, collections.deque(maxlen=self.SAMPLES)).append((now, round(snr, 2), number(rssi)))
+            self.samples = {k: v for k, v in self.samples.items() if v[-1][0] > now - HOUR}
+            self.changed = True
+
+    def check(self, letter):
+        tool, now = letter["tool"], time.time()
+        if tool not in self.TOOLS or not self.allowed():
+            raise Refused("Requests on the air are not switched on.")
+        key = next((k for k, shown in self.ids.items() if shown == letter.get("station")), None)
+        if tool == "trace" and key is None:
+            raise Refused("Not sent. The station no longer knows this one.")
+        wait = max(self.times[-1] + self.WAIT_S - now if self.times else 0, self.times[0] + HOUR - now if len(self.times) == self.PER_HOUR else 0)
+        if wait > 0:
+            raise Refused(f"Not sent. The next request can go in {math.ceil(wait)} seconds." if wait <= 60
+                          else f"Not sent. {self.PER_HOUR} requests in an hour are the limit. Try again in {math.ceil(wait / 60)} minutes.")
+        return Request(letter["id"], tool, key, letter.get("near") is True)
+
+    def sent(self, request, packet, wait_s, ends=False):
+        """ends: a MeshCore client does not answer, so its way is known only up to the last repeater."""
+        now = time.time()
+        with self.lock:
+            self.times.append(now)
+            self.asked = {"id": request.letter, "tool": request.tool, "station": self.ids.get(request.key), "name": self.name(request.key), "state": "waiting", "at": now, "until": now + wait_s,
+                          "ends": ends, "packet": packet, "key": request.key, "there": [], "back": [], "found": {}}
+            self.changed = True
+
+    def waits(self, packet):
+        """The open request with this number."""
+        return self.asked if self.asked and self.asked["state"] == "waiting" and self.asked["packet"] == packet else None
+
+    def traced(self, packet, there, back):
+        """(name, signal) of each radio on the way, the last one is the station, or this node on the way back."""
+        with self.lock:
+            asked = self.waits(packet)
+            if asked and asked["tool"] == "trace":
+                asked.update(state="done", there=there, back=back)
+                self.changed = True
+
+    def found(self, packet, key, name, kind, here, there):
+        """One that has heard us directly. here: how it comes in at this node, there: how this node comes in at the other one."""
+        with self.lock:
+            asked = self.waits(packet)
+            if asked and asked["tool"] == "around" and len(asked["found"]) < 50:
+                asked["found"][key] = [plain(name), kind, number(here), number(there)]
+                self.changed = True
+
+    def failed(self, packet, state="failed"):
+        with self.lock:
+            asked = self.waits(packet)
+            if asked:
+                asked["state"] = state
+                self.changed = True
+
+    def tick(self):
+        """Every second: end what nobody has answered, and tell the display."""
+        with self.lock:
+            if self.asked and self.asked["state"] == "waiting" and time.time() > self.asked["until"]:
+                self.failed(self.asked["packet"], "done" if self.asked["found"] else "silent")
+            if self.changed and self.file:
+                self.changed = False
+                asked = self.asked and {**{k: v for k, v in self.asked.items() if k not in ("packet", "key")}, "found": list(self.asked["found"].values())}
+                write(self.file, json.dumps({"stations": [[self.ids[key], plain(name), kind, number(hops), number(when)] for key, name, kind, hops, when in self.stations],
+                                             "samples": {self.ids[key]: list(rows) for key, rows in self.samples.items() if key in self.ids}, "asked": asked}))
+
+
+# near: only the direct way, for the signal finder.
+Request = collections.namedtuple("Request", "letter tool key near")
+
 # channel: its number, or None for a direct message. to: the direct message that is answered. answers: the number of the message.
 Reply = collections.namedtuple("Reply", "letter text channel answers to")
 
@@ -371,12 +476,15 @@ class Outbox:
         if wait > 0:
             raise Refused(f"Not sent. The next message can go in {math.ceil(wait)} seconds." if wait <= 60
                           else f"Not sent. {self.PER_HOUR} messages in an hour are the limit. Try again in {math.ceil(wait / 60)} minutes.")
-        if self.busy is not None and self.busy >= self.BUSY_PERCENT:
-            raise Refused("Not sent. The radio channel is very busy now. Try again in some minutes.")
+        self.quiet()
         return reply
 
+    def quiet(self):
+        if self.busy is not None and self.busy >= self.BUSY_PERCENT:
+            raise Refused("Not sent. The radio channel is very busy now. Try again in some minutes.")
+
     def take(self):
-        """The reply that waits, or None.
+        """The reply or the request that waits, or None.
         The file is gone before anything is sent, so a reply never goes out twice."""
         try:
             letter = json.loads(self.letter.read_text())
@@ -386,6 +494,10 @@ class Outbox:
         except (OSError, ValueError, KeyError, TypeError, AttributeError):  # also: no folder
             return None
         try:
+            if "tool" in letter:
+                request = self.ticker.tools.check(letter)
+                self.quiet()
+                return request
             reply = self.check(letter)
         except (Refused, KeyError, TypeError) as error:
             self.tell(letter.get("id"), False, str(error) if isinstance(error, Refused) else "Bad request")
@@ -518,7 +630,7 @@ MESHCORE_BYTES = 160  # on a channel the name of the node and ": " are part of i
 def read_meshtastic(host, port, heard, publish, stopped, ticker):
     from pubsub import pub
 
-    from meshtastic.protobuf import portnums_pb2
+    from meshtastic.protobuf import mesh_pb2, portnums_pb2
     from meshtastic.tcp_interface import TCPInterface
 
     class OneConnection(TCPInterface):
@@ -556,6 +668,28 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
         if packet.get("from") != link.myInfo.my_node_num and not packet.get("viaMqtt"):
             port = packet.get("decoded", {}).get("portnum")
             heard.kinds.add(PACKETS_MESHTASTIC.get(port, "other") if port else "hidden")
+            if packet.get("hopStart") and packet["hopStart"] == packet.get("hopLimit", 0):  # nobody has repeated it
+                ticker.tools.hear(packet.get("from"), packet.get("rxSnr", 0), packet.get("rxRssi"))
+            if port == "TRACEROUTE_APP" and packet["decoded"].get("requestId"):
+                on_route(packet, packet["decoded"].get("traceroute", {}))
+
+    def on_route(packet, route):
+        """Each radio on the way has written down its number and how it heard the one before. The signals are in quarters of a dB, -128 stands for unknown."""
+        def way(numbers, signals, end):
+            stops = [((link.nodesByNum.get(n) or {}).get("user", {}).get("longName") if n != 0xFFFFFFFF else None) for n in numbers] + [end]
+            known = signals if len(signals) == len(stops) else [-128] * len(stops)
+            return [[plain(name), None if snr == -128 else snr / 4] for name, snr in zip(stops, known, strict=True)]
+
+        request, sender = packet["decoded"]["requestId"], packet.get("from")
+        about = link.nodesByNum.get(sender) or {}
+        there, back = route.get("snrTowards", []), route.get("snrBack", [])
+        ticker.tools.found(request, sender, about.get("user", {}).get("longName"), KINDS.get(about.get("user", {}).get("role", "CLIENT").lower()) if about.get("user") else None,
+                           packet.get("rxSnr", 0), there[0] / 4 if there and there[0] != -128 else None)
+        asked = ticker.tools.waits(request)
+        if asked and asked["tool"] == "trace" and sender == asked["key"]:
+            name = about.get("user", {}).get("longName")
+            own = (link.getMyNodeInfo() or {}).get("user", {}).get("longName")
+            ticker.tools.traced(request, way(route.get("route", []), there, name), way(route.get("routeBack", []), back, own) if back else [])
 
     def on_routing(packet, interface):
         """The node tells whether another one has repeated a message, or that it has given up after three tries."""
@@ -564,12 +698,29 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
             reason = decoded.get("routing", {}).get("errorReason", "NONE")
             ticker.outbox.heard_back(decoded["requestId"], {"NONE": "heard", "MAX_RETRANSMIT": "unheard"}.get(reason, "failed"))
             confirmed = reason == "NONE" and packet.get("from") != link.myInfo.my_node_num  # by the receiver, not only repeated on the way
+            if reason != "NONE":
+                ticker.tools.failed(decoded["requestId"], "silent" if reason in ("MAX_RETRANSMIT", "NO_RESPONSE", "TIMEOUT") else "failed")
             ticker.private.heard_back(decoded["requestId"], "delivered" if confirmed else {"NONE": "heard", "MAX_RETRANSMIT": "unheard"}.get(reason, "failed"))
+
+    def ask(request):
+        """One request without content, as the apps send it. To everybody it goes no further than the first radios: the node refuses it otherwise."""
+        lora = link.localNode.localConfig.lora
+        with ticker.tools.lock:  # so that the answer does not come before the request is noted
+            if request.tool == "around":
+                to, way = 0xFFFFFFFF, {"hopLimit": 0}
+            else:
+                to, way = request.key, {"hopLimit": lora.hop_limit or 3, "channelIndex": (link.nodesByNum.get(request.key) or {}).get("channel", 0)}
+            packet = link.sendData(mesh_pb2.RouteDiscovery(), to, portNum=portnums_pb2.PortNum.TRACEROUTE_APP, wantResponse=True, **way).id
+            ticker.tools.sent(request, packet, 30 if request.tool == "around" else 60)
+        ticker.outbox.tell(request.letter, True)
 
     def send_reply():
         ticker.private.tick()
+        ticker.tools.tick()
         reply = ticker.outbox.take()
-        if reply:
+        if isinstance(reply, Request):
+            ask(reply)
+        elif reply:
             with ticker.lock, ticker.private.lock:  # so that the answer of the node does not come before the message is noted
                 try:
                     if reply.to:  # with pkiEncrypted and the key, the node refuses it when it can not encrypt it for just this receiver
@@ -596,6 +747,8 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
                 if node.get("num") != own.get("num") and not node.get("viaMqtt"):
                     heard.add(station, node.get("lastHeard"), node.get("user", {}).get("longName"), node.get("snr"), node.get("hopsAway"))
             heard.everybody = everybody_meshtastic(list(link.nodes.values()), own.get("num"))
+            ticker.tools.know([(node["num"], row[0], row[3], row[2], row[1]) for node in list(link.nodes.values())
+                               if node.get("num") not in (None, own.get("num")) and not node.get("viaMqtt") for row in everybody_meshtastic([node], None)])
             metrics, stats = own.get("deviceMetrics", {}), own.get("localStats", {})
             level = number(metrics.get("batteryLevel"))
             channel, sent = (number(stats.get(k, metrics.get(k))) for k in ("channelUtilization", "airUtilTx"))
@@ -660,12 +813,112 @@ async def messages_meshcore(node, ticker):
             ticker.private.add(sender, (node.get_contact_by_key_prefix(sender) or {}).get("adv_name"), answer.payload["text"], answer.payload["sender_timestamp"])
 
 
-async def reply_meshcore(node, ticker):
+def named(book, start):
+    """The names of the repeaters whose key starts like this. A way holds only one to three bytes of each key, so it can be more than one."""
+    names = sorted({plain(c.get("adv_name")) or "Unknown" for key, c in book.items() if key.startswith(start) and c.get("type") in (2, 3)})
+    return "" if not names else " or ".join(names) if len(names) < 3 else f"One of {len(names)} repeaters"
+
+
+async def way_meshcore(node, key, contact):
+    """The repeaters between this node and the station, as (how many bytes of each key, list). None: nobody knows it."""
+    from meshcore import EventType
+
+    if (number(contact.get("out_path_len")) or 0) >= 0 and "out_path" in contact:
+        path, size = contact["out_path"], contact.get("out_path_hash_mode", 0) + 1
+    else:  # the way that its last advert came, in the other direction. The node still has it, so nothing is sent for it
+        advert = await node.commands.get_advert_path(key)
+        if advert.type != EventType.ADVERT_PATH or advert.payload["path_len"] < 0:
+            return None
+        path, size = advert.payload["path"], advert.payload["path_hash_mode"] + 1
+        stops = [path[i:i + 2 * size] for i in range(0, len(path), 2 * size)]
+        return size, stops[::-1]
+    return size, [path[i:i + 2 * size] for i in range(0, len(path), 2 * size)]
+
+
+async def ask_meshcore(node, tools, book, request):
+    """A trace goes along a way that is written in it, there and back. Only repeaters and rooms carry it on. Each one adds how it heard the one before."""
+    from meshcore import EventType
+
+    tag = secrets.randbits(31) + 1
+    if request.tool == "around":
+        answer = await node.commands.send_node_discover_req(1 << 2 | 1 << 3 | 1 << 4, tag=tag)  # repeaters, rooms and sensors
+        if answer.type == EventType.ERROR and answer.payload.get("reason") != "no_event_received":
+            raise Refused("Not sent. The firmware of the node does not know this request.")
+        return tools.sent(request, tag, 20)
+    contact = book.get(request.key) or {}
+    repeats = contact.get("type") in (2, 3)
+    if request.near:
+        size, stops = 1, []
+        if not repeats:
+            raise Refused("Not sent. In MeshCore only repeaters and rooms answer.")
+    else:
+        found = await way_meshcore(node, request.key, contact)
+        if found is None:
+            raise Refused("Not sent. The node does not know a way to this station yet.")
+        size, stops = found
+    size = min(size, 2)  # a trace knows 1, 2 or 4 bytes
+    there = [stop[:2 * size] for stop in stops] + ([request.key[:2 * size]] if repeats else [])
+    if not there:
+        raise Refused("Not sent. Your node hears this station directly, and in MeshCore only repeaters and rooms answer.")
+    path = there + there[-2::-1]
+    if len(path) > 60:
+        raise Refused("Not sent. The way is too long.")
+    answer = await node.commands.send_trace(tag=tag, flags=size - 1, path=bytes.fromhex("".join(path)))
+    if answer.type == EventType.ERROR and answer.payload.get("reason") != "no_event_received":
+        raise Refused("Not sent. The node refuses this request.")
+    tools.sent(request, tag, min(60, max(10, (answer.payload.get("suggested_timeout") or 0) / 1000 * 1.5)), ends=not repeats)
+
+
+def traced_meshcore(tools, book, own, trace):
+    """The signals come in the order of the way: there, back, and at last this node."""
+    asked, stops = tools.waits(trace.get("tag")), trace.get("path") or []
+    if not asked or len(stops) < 2 or len(stops) % 2:
+        return
+    middle = len(stops) // 2
+    names = [named(book, stop["hash"]) for stop in stops[:-1]]
+    if not asked["ends"]:
+        names[middle - 1] = asked["name"]
+    way = [[name, stop["snr"]] for name, stop in zip([*names, plain(own)], stops, strict=True)]
+    tools.traced(trace["tag"], way[:middle], way[middle:])
+    if middle == 1 and not asked["ends"]:
+        tools.hear(asked["key"], stops[-1]["snr"])
+
+
+def found_meshcore(tools, book, answer):
+    key = next((k for k in book if k.startswith(answer["pubkey"])), answer["pubkey"])
+    tools.found(int.from_bytes(bytes.fromhex(answer["tag"]), "little"), key, (book.get(key) or {}).get("adv_name"), MESHCORE_KINDS.get(answer["node_type"]), answer["SNR"], answer["SNR_in"])
+    if key in book:
+        tools.hear(key, answer["SNR"], answer.get("RSSI"))
+
+
+def heard_meshcore(tools, book, packet):
+    """Who has sent this packet on its last piece of way? A flood names each repeater that carried it, and an advert its sender.
+    With one byte of the key two repeaters can look the same. Then nobody gets the signal."""
+    if packet.get("route_type") not in (0, 1) or "snr" not in packet:
+        return
+    size = 2 * packet.get("path_hash_size", 1)
+    if packet.get("path"):
+        last = packet["path"][-size:]
+        senders = [key for key, c in book.items() if key.startswith(last) and c.get("type") in (2, 3)]
+        if len(senders) == 1:
+            tools.hear(senders[0], packet["snr"], packet.get("rssi"))
+    elif packet.get("adv_key"):
+        tools.hear(packet["adv_key"], packet["snr"], packet.get("rssi"))
+
+
+async def reply_meshcore(node, ticker, book):
     from meshcore import EventType
 
     ticker.private.tick()
+    ticker.tools.tick()
     reply = ticker.outbox.take()
-    if reply:
+    if isinstance(reply, Request):
+        try:
+            await ask_meshcore(node, ticker.tools, book, reply)
+            ticker.outbox.tell(reply.letter, True)
+        except Refused as error:
+            ticker.outbox.tell(reply.letter, False, str(error))
+    elif reply:
         packet = None
         if reply.to:
             answer = await node.commands.send_msg(reply.to["sender"], reply.text)
@@ -720,6 +973,9 @@ async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
     try:
         node.subscribe(EventType.ADVERTISEMENT, lambda event: heard.add(event.payload.get("public_key"), time.time()))
         node.subscribe(EventType.RX_LOG_DATA, lambda event: "payload_type" in event.payload and heard.kinds.add(PACKETS_MESHCORE.get(event.payload["payload_type"], "other")))
+        node.subscribe(EventType.RX_LOG_DATA, lambda event: heard_meshcore(ticker.tools, book, event.payload))
+        node.subscribe(EventType.TRACE_DATA, lambda event: traced_meshcore(ticker.tools, book, (node.self_info or {}).get("name"), event.payload))
+        node.subscribe(EventType.DISCOVER_RESPONSE, lambda event: found_meshcore(ticker.tools, book, event.payload))
         node.subscribe(EventType.MESSAGES_WAITING, lambda _: waiting.set())
         node.subscribe(EventType.ACK, lambda event: ticker.private.heard_back(event.payload.get("code"), "delivered"))
         device = await stats(node.commands.send_device_query, EventType.DEVICE_INFO)
@@ -741,6 +997,7 @@ async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
                 # The node forgets old contacts and tells nobody. So only the latest ones stay here, too.
                 book = dict(sorted(book.items(), key=lambda item: (heard.last.get(item[0], 0), item[1].get("lastmod") or 0), reverse=True)[:2 * LISTED])
                 heard.everybody = everybody_meshcore(book, heard.last)
+                ticker.tools.know([(key, row[0], row[3], row[2], row[1]) for key, row in zip(book, heard.everybody, strict=True)])
             core = await stats(node.commands.get_stats_core, EventType.STATS_CORE)
             counts = await stats(node.commands.get_stats_packets, EventType.STATS_PACKETS)
             now = time.time()
@@ -765,7 +1022,7 @@ async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
                 if waiting.is_set() and (ticker.wanted() or ticker.private.wanted()):
                     waiting.clear()
                     await messages_meshcore(node, ticker)
-                await reply_meshcore(node, ticker)
+                await reply_meshcore(node, ticker, book)
                 await asyncio.sleep(1)
     finally:
         await node.disconnect()

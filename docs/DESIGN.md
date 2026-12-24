@@ -27,7 +27,7 @@ Three questions, and each has one place on the display:
 - **The choice never hides that something is new or wrong.** The light at the top and the counts in the bar speak for all meshes. The mesh that is not shown has a number for its new messages and an orange dot for its warnings.
 - **Each mesh has its colour and shape on the map:** a turquoise circle and a violet diamond. A mark with both holds stations of both.
 - **Nothing to choose, nothing to see.** With one mesh there is no line at the top, and BACK leads from its pages to the overview. A page without content is not in the bar.
-- **After two minutes without a touch** the display is as it was at first: the first page, both meshes, the settings locked.
+- **After two minutes without a touch** the display is as it was at first: the first page, both meshes, the settings locked. Only the signal finder stays for 15 minutes, because somebody is at the antenna meanwhile.
 
 What the display can show, and the way to it:
 
@@ -39,6 +39,7 @@ home                    both meshes side by side, or one with more numbers
     TRAFFIC             packets and their KINDS. Through OpenClaw only the kinds
     STATIONS            all stations: ALL, 1 H, DIRECT, REPEATERS or WEATHER, latest first
     NODE                the node itself, if it is read by the station
+    TOOLS               trace route, who is around me, signal finder, for the same nodes
   the line below        the page MESSAGES, or a warning in words
 MESSAGES                the newest one large, of all meshes, one mesh or one channel, READ
   REPLY TO              quick answers, or WRITE YOUR OWN with the keyboard, then the PIN if it is asked
@@ -89,8 +90,8 @@ Colour never stands alone. A word is always next to it, because not everybody se
 
 ## Sending
 
-- What goes on air is started by a person, with a button that says so: REPLY TO, SEND, or a quick answer.
-- Before it is sent, the page says who can read it and which name others see.
+- What goes on air is started by a person, with a button that says so: REPLY TO, SEND, a quick answer, or a word like ON THE AIR.
+- Before a message is sent, the page says who can read it and which name others see. Before a request, it says what goes out and who answers.
 - After it, the page says only what is known: sent by the node, heard by another node, or not sure. "Delivered" only when the receiver has confirmed it, and never "read".
 - A refusal keeps the text, so that nobody has to type it twice.
 

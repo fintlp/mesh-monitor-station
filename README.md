@@ -29,6 +29,7 @@ The overview, as the display shows it:
 - **Map:** if you want, the stations around your radio with distance and direction. No coordinates are sent. A street map from OpenStreetMap or a satellite picture can lie behind them: your gateway loads it once, and the display needs no internet for it.
 - **List of stations:** every station that your radio knows, with its kind, signal, battery and hops, and when it was heard. A word next to the signal says if it is strong, good or weak. Filters for the last hour, direct contacts and repeaters, and the weather from stations with a sensor.
 - **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic by kind of packet, and the node itself. For nodes that the station reads directly.
+- **Tools:** trace the route to a station, see who hears you directly, and find the best place for an antenna. For the same nodes. What sends is off at first.
 - **History:** the last 24 hours and 30 days, per network.
 - **Warnings:** open and past radio warnings, when the numbers come through OpenClaw. LOW POWER and TOO HOT for the Raspberry Pi itself.
 - **All languages and emojis**, also from right to left. Text from strangers is cleaned first.
@@ -54,6 +55,7 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | Messages on the display | yes, off at first, [allow a channel](docs/OPENCLAW.md#messages-of-a-channel) | yes, off at first | yes, off at first |
 | [Reply on a channel](#reply-from-the-display) | no | yes, off at first | yes, off at first |
 | [Direct messages](#direct-messages) | no | yes, off at first | yes, off at first |
+| [Tools](#tools) | no | yes, sending off at first | yes, sending off at first |
 | History | yes, if the station history of the plugin is on | yes, starts with the first full hour | yes, starts with the first full hour |
 
 **A node serves one connection at a time.** Over the network the station never changes a node. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports ([how to give it a node of its own](docs/OPENCLAW.md#a-node-of-its-own-for-one-mesh)), and it tries again only slowly when it loses a node.
@@ -99,6 +101,25 @@ Messages that somebody sends to your node alone. The station can show them for a
 - **DELIVERED** means that the other node has confirmed it, not that somebody has read it. With MeshCore the station waits a minute for this and does not send again.
 - The messages are in memory only, at most 20 for each node and for one day. Switching it off deletes them, and so does a restart. When you set up another node, the switch goes off.
 
+### Tools
+
+![Trace route: each radio on the way there and back, with its signal](docs/images/trace.png)
+
+The page TOOLS of a mesh, for a node that the station reads directly:
+
+| Tool | What it does | Meshtastic | MeshCore |
+| --- | --- | --- | --- |
+| Trace route | shows each radio on the way to a station and back, with the signal of each hop | the station answers itself | only repeaters and room servers answer. For all others you see the way up to the last repeater |
+| Who is around me | asks once who hears your node directly, and shows the signal both ways | nodes with your main channel answer | repeaters and sensors answer, the nodes of people do not |
+| Signal finder | shows the signal of one station large, with the last half hour, while you move an antenna | listens. A button asks for a signal now | the same. The button only for repeaters and room servers |
+
+Trace route, Who is around me and the button of the signal finder send on the air. They are off at first: **What to show**, **Tools**, **Send requests on the air**. There you can also ask for the PIN each time.
+
+- **At most one request in 35 seconds and 10 in an hour** for each node, and none while the radio channel is 40 % busy or more. The other nodes answer on the air, too, so do not trace for fun on a busy mesh.
+- **"Unknown"** is a radio that does not tell its name or that your node does not know. With MeshCore two repeaters can look the same in a route. Then you see both names.
+- **No answer** does not prove that a station is off. One packet lost on the way is enough.
+- The signal finder stays open for 15 minutes without a touch.
+
 ### A notice board at home
 
 1. Make a channel with its own key on your nodes, for example "Family", also on the node that the station or OpenClaw uses.
@@ -115,7 +136,7 @@ If the display gets darker at night, a new message can make it bright for half a
 
 ![The parts of the station and the ways between them](docs/images/architecture.svg)
 
-The station shows: numbers come in, and nothing goes on air, except a reply that somebody types at the display after you have switched that on. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the parts, the ways and the borders of trust.
+The station shows: numbers come in, and nothing goes on air, except what somebody starts at the display after you have switched it on: a reply, or a request of the page TOOLS. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the parts, the ways and the borders of trust.
 
 ## What you need
 

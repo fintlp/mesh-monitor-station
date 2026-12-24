@@ -765,9 +765,11 @@ def private_read(ask):
 
 
 def reply_forget(mesh):
-    """Another node: neither its channels nor its direct messages are switched on by themselves."""
+    """Another node: neither its channels nor its direct messages nor requests on the air are switched on by themselves."""
     if private()["on"]:
         private_set(on=False)
+    if tools()["on"]:
+        tools_set(on=False)
     now = replies()
     if now["channels"][mesh]:
         save(ETC / "reply.json", json.dumps({**now, "channels": {**now["channels"], mesh: []}}), 0o644)
@@ -788,11 +790,51 @@ def reply(ask):
         raise Problem("Bad request")
     if sources()[mesh]["mode"] not in ("direct", "usb") or to is None and ask.get("channel") not in rules["channels"][mesh]:
         raise Problem("Replies are not switched on for this channel.")
+    hand_over(mesh, {"text": text, **({"private": to} if to is not None else {"channel": ask["channel"], "answers": ask.get("answers", "")})}, "message")
+    return {"message": ""}
+
+
+def tools():
+    """Requests on the air from the page TOOLS. direct.py reads the same file and checks it once more."""
+    try:
+        stored = json.loads((ETC / "tools.json").read_text())
+        return {"on": stored["on"] is True, "pin": stored["pin"] is not False}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"on": False, "pin": False}
+
+
+def tools_set(on=None, pin=None):
+    now = tools()
+    for name, value in (("on", on), ("pin", pin)):
+        if value is not None:
+            if not isinstance(value, bool):
+                raise Problem("Bad request")
+            now[name] = value
+    save(ETC / "tools.json", json.dumps(now), 0o644)
+    return {"message": "", "tools": now}
+
+
+def tool(ask):
+    """One request on the air: the way to a station, or who is around. The answers come later, in the file of direct.py."""
+    rules, mesh, station = tools(), ask.get("mesh"), ask.get("station")
+    if not rules["on"]:
+        raise Problem("Requests on the air are switched off.")
+    if rules["pin"]:
+        check_pin(ask.get("pin"))
+    if not isinstance(mesh, str) or mesh not in MESHES or ask.get("tool") not in ("trace", "around") or not isinstance(station, (str, type(None))):
+        raise Problem("Bad request")
+    if sources()[mesh]["mode"] not in ("direct", "usb"):
+        raise Problem("Only for a node that this station reads itself.")
+    return {"message": "", "id": hand_over(mesh, {"tool": ask["tool"], "station": station, "near": ask.get("near") is True}, "request")}
+
+
+def hand_over(mesh, content, what):
+    """Gives direct.py one thing to send and waits until it is sent or refused. Returns the number of the letter."""
     if not TICKER.is_dir():
         raise Problem("The station is not connected to this node. Nothing was sent.")
     letter, box, answer = secrets.token_hex(8), TICKER / f"send-{mesh}.json", TICKER / f"answer-{mesh}.json"
     with exclusive():
-        save(box, json.dumps({"id": letter, "at": time.time(), "text": text, **({"private": to} if to is not None else {"channel": ask["channel"], "answers": ask.get("answers", "")})}), 0o644)
+        save(box, json.dumps({"id": letter, "at": time.time(), **content}), 0o644)
         for _ in range(REPLY_S * 5):
             time.sleep(0.2)
             with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
@@ -800,11 +842,11 @@ def reply(ask):
                 if told["id"] == letter:
                     if told["sent"] is not True:
                         raise Problem(str(told["message"])[:160])
-                    return {"message": ""}
+                    return letter
         try:
             box.unlink()  # whoever takes the file away decides: from here on it can not be sent any more
         except FileNotFoundError:
-            raise Problem("The node has not answered. The message may have been sent.") from None
+            raise Problem(f"The node has not answered. The {what} may have been sent.") from None
         raise Problem("The node does not answer. Nothing was sent.")
 
 
@@ -1332,6 +1374,7 @@ def info():
         "show": show(),
         "reply": replies(),
         "private": private(),
+        "tools": tools(),
         "flash": flash_info(),
         "autoUpdates": auto_updates(),
         "timeServer": time_server(),
@@ -1485,6 +1528,8 @@ def request(raw):
         return wake()
     if action == "reply":  # it checks the PIN itself, when the settings ask for it before each message
         return reply(ask)
+    if action == "tool":  # the same, before each request on the air
+        return tool(ask)
     if action == "private-read":  # the same, while the texts are hidden
         return private_read(ask)
     check_pin(ask.get("pin"))
@@ -1544,6 +1589,8 @@ def request(raw):
         return reply_set(ask.get("on"), ask.get("pinEach"), ask.get("mesh"), ask.get("channel"), ask.get("allowed"), ask.get("quick"))
     if action == "private-set":
         return private_set(ask.get("on"), ask.get("hide"), ask.get("reply"))
+    if action == "tools-set":
+        return tools_set(ask.get("on"), ask.get("pinEach"))
     if action == "setup-done":
         return setup_done()
     raise Problem("Unknown action")
