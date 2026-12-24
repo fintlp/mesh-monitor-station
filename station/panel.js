@@ -1044,6 +1044,8 @@
     lower: ["1234567890", "qwertzuiopü", "asdfghjklöä", "yxcvbnmß,.?"],
     upper: ["1234567890", "QWERTZUIOPÜ", "ASDFGHJKLÖÄ", "YXCVBNMß,.!"],
     signs: ["!\"#$%&'()*+", ",-./:;<=>?@", "[\\]^_`{|}~€°"],
+    // Each one is a single character, so that DELETE takes away all of it.
+    emojis: ["😀😂😊😉😍😎🤔😢😡😴", "👍👎👋🙏👏💪👌🤝💚🎉", "🌞⛅🌂💡⛄🌙🌈🔥💧🌲", "🏠🚗🚲🗻📡🔋📍⏰✅❌"],
   };
   let settings = {};
 
@@ -1790,8 +1792,10 @@
   function keyboard(s, field, limit, label, done, layers = LAYERS) {
     const type = (c) => () => { if (s[field].length < limit) s[field] += c; if (s.layer === "upper") s.layer = "lower"; draw(); };
     const layer = (name) => () => { s.layer = s.layer === name ? "lower" : name; draw(); };
-    return el("div", "keyboard", layers[s.layer].map((line) => el("div", "keys", [...line].map((c) => key(c, type(c))))),
-      el("div", "keys", key("SHIFT", layer("upper"), `word${s.layer === "upper" ? " on" : ""}`), key("#+=", layer("signs"), `word${s.layer === "signs" ? " on" : ""}`),
+    const emojis = layers.emojis ? key("😀", layer("emojis"), `word picture${s.layer === "emojis" ? " on" : ""}`) : null;
+    if (emojis) emojis.setAttribute("aria-label", "Emojis");
+    return el("div", "keyboard", layers[s.layer].map((line) => el("div", s.layer === "emojis" ? "keys pictures" : "keys", [...line].map((c) => key(c, type(c))))),
+      el("div", "keys", key("SHIFT", layer("upper"), `word${s.layer === "upper" ? " on" : ""}`), key("#+=", layer("signs"), `word${s.layer === "signs" ? " on" : ""}`), emojis,
         key("SPACE", type(" "), "word"), key("DELETE", () => { s[field] = [...s[field]].slice(0, -1).join(""); draw(); }, "word"), key(label, done, "word main")));
   }
 
