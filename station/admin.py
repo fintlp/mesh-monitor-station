@@ -723,7 +723,49 @@ def reply_set(on=None, pin=None, mesh=None, channel=None, allowed=None, quick=No
     return {"message": "", "reply": now}
 
 
+def private():
+    """Direct messages: shown at all, with the text hidden until the PIN is entered, and with answers. For the nodes that this station reads itself."""
+    try:
+        stored = json.loads((ETC / "private.json").read_text())
+        return {"on": stored["on"] is True, "hide": stored["hide"] is not False, "reply": stored["reply"] is True}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"on": False, "hide": True, "reply": False}
+
+
+def private_set(on=None, hide=None, reply=None):
+    now = private()
+    for name, value in (("on", on), ("hide", hide), ("reply", reply)):
+        if value is not None:
+            if not isinstance(value, bool):
+                raise Problem("Bad request")
+            now[name] = value
+    save(ETC / "private.json", json.dumps(now), 0o644)
+    if now["reply"]:
+        reply_set()  # server.py finds the quick answers there
+    return {"message": "", "private": now}
+
+
+def private_read(ask):
+    """The text of one direct message. It is not in the numbers for the page while it is hidden."""
+    rules = private()
+    if not rules["on"]:
+        raise Problem("Direct messages are switched off.")
+    if rules["hide"]:
+        check_pin(ask.get("pin"))
+    mesh = ask.get("mesh")
+    if not isinstance(mesh, str) or mesh not in MESHES:
+        raise Problem("Bad request")
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        for message in json.loads((TICKER / f"private-{mesh}.json").read_text())["messages"]:
+            if message["id"] == ask.get("id") and message["at"] > time.time() - 24 * 3600:
+                return {"message": "", "text": str(message["text"])}
+    raise Problem("The station no longer has this message.")
+
+
 def reply_forget(mesh):
+    """Another node: neither its channels nor its direct messages are switched on by themselves."""
+    if private()["on"]:
+        private_set(on=False)
     now = replies()
     if now["channels"][mesh]:
         save(ETC / "reply.json", json.dumps({**now, "channels": {**now["channels"], mesh: []}}), 0o644)
@@ -732,20 +774,23 @@ def reply_forget(mesh):
 def reply(ask):
     """Hands one text to direct.py and waits until it is sent. This works without the PIN, unless the settings ask for it:
     the switch behind the PIN is the permission."""
-    rules, mesh, text = replies(), ask.get("mesh"), ask.get("text")
-    if not rules["on"]:
+    rules, mesh, text, to = replies(), ask.get("mesh"), ask.get("text"), ask.get("private")
+    direct = private()
+    if not (direct["on"] and direct["reply"] if to is not None else rules["on"]):
         raise Problem("Replies are switched off.")
-    if rules["pin"]:
+    if rules["pin"] or to is not None and direct["hide"]:
         check_pin(ask.get("pin"))
     if not isinstance(mesh, str) or mesh not in MESHES or not isinstance(text, str) or not text.strip() or len(text) > 240 or not isinstance(ask.get("answers", ""), str):
         raise Problem("Bad request")
-    if sources()[mesh]["mode"] not in ("direct", "usb") or ask.get("channel") not in rules["channels"][mesh]:
+    if to is not None and not isinstance(to, str):
+        raise Problem("Bad request")
+    if sources()[mesh]["mode"] not in ("direct", "usb") or to is None and ask.get("channel") not in rules["channels"][mesh]:
         raise Problem("Replies are not switched on for this channel.")
     if not TICKER.is_dir():
         raise Problem("The station is not connected to this node. Nothing was sent.")
     letter, box, answer = secrets.token_hex(8), TICKER / f"send-{mesh}.json", TICKER / f"answer-{mesh}.json"
     with exclusive():
-        save(box, json.dumps({"id": letter, "at": time.time(), "channel": ask["channel"], "text": text, "answers": ask.get("answers", "")}), 0o644)
+        save(box, json.dumps({"id": letter, "at": time.time(), "text": text, **({"private": to} if to is not None else {"channel": ask["channel"], "answers": ask.get("answers", "")})}), 0o644)
         for _ in range(REPLY_S * 5):
             time.sleep(0.2)
             with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
@@ -1284,6 +1329,7 @@ def info():
         "throughOpenClaw": through_openclaw(),
         "show": show(),
         "reply": replies(),
+        "private": private(),
         "flash": flash_info(),
         "autoUpdates": auto_updates(),
         "timeServer": time_server(),
@@ -1423,6 +1469,8 @@ def request(raw):
             return wifi_again()
     if action == "reply":  # it checks the PIN itself, when the settings ask for it before each message
         return reply(ask)
+    if action == "private-read":  # the same, while the texts are hidden
+        return private_read(ask)
     check_pin(ask.get("pin"))
     if action == "info":
         return info()
@@ -1478,6 +1526,8 @@ def request(raw):
         return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"), ask.get("map"), ask.get("quiet"), ask.get("mesh"), ask.get("stations"))
     if action == "reply-set":
         return reply_set(ask.get("on"), ask.get("pinEach"), ask.get("mesh"), ask.get("channel"), ask.get("allowed"), ask.get("quick"))
+    if action == "private-set":
+        return private_set(ask.get("on"), ask.get("hide"), ask.get("reply"))
     if action == "setup-done":
         return setup_done()
     raise Problem("Unknown action")

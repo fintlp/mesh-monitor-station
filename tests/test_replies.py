@@ -20,7 +20,7 @@ def station(direct, folder, mesh="meshtastic", shown=(PUBLIC, FAMILY)):
     (folder / "ticker.json").write_text(json.dumps({mesh: shown}))
     ticker = direct.Ticker(mesh, folder, folder / "ticker.json")
     ticker.offer(CHANNELS)
-    ticker.outbox.offer("Example node", 200)
+    ticker.outbox.offer("Example node", 200, 200)
     rules(folder, mesh=mesh)
     return ticker
 
@@ -39,9 +39,10 @@ def test_a_reply_is_taken_once_and_kept_as_our_own(direct, tmp_path):
     ticker.add(1, "!1", "Hill", "Are you there?", None, packet=77)
     (asked,) = ticker.messages
     post(tmp_path, text=" On\x07 my\nway ", answers=f"{asked['at']} Hill")
-    assert ticker.outbox.take() == ("a1", 1, "On my way", 77)
+    reply = ticker.outbox.take()
+    assert reply == ("a1", "On my way", 1, 77, None)
     assert ticker.outbox.take() is None and not (tmp_path / "send-meshtastic.json").exists()
-    ticker.outbox.sent("a1", 1, "On my way", "sent", 78)
+    ticker.outbox.sent(reply, "sent", 78)
     assert told(tmp_path) == {"id": "a1", "sent": True, "message": ""}
     ticker.outbox.heard_back(77, "failed")  # the message of somebody else has no state
     ticker.outbox.heard_back(78, "heard")
@@ -112,7 +113,7 @@ def test_limits_protect_the_channel(direct, tmp_path, monkeypatch):
 
 def test_without_the_folder_in_memory_nothing_is_sent(direct, tmp_path):
     ticker = direct.Ticker("meshtastic", None, tmp_path / "ticker.json")
-    ticker.outbox.offer("Example node", 200)
+    ticker.outbox.offer("Example node", 200, 200)
     assert ticker.outbox.take() is None
 
 
@@ -206,7 +207,7 @@ def test_the_server_tells_only_what_the_display_needs(direct, server, tmp_path, 
     monkeypatch.setattr(server, "TICKER", tmp_path)
     assert server.replies() is None
     ticker = station(direct, tmp_path)
-    ticker.outbox.sent("a1", 1, "On my way", "heard", 5)
+    ticker.outbox.sent(direct.Reply("a1", "On my way", 1, None, None), "heard", 5)
     assert server.replies()["send"] == {"meshtastic": {"name": "Example node", "limit": 200, "channels": [FAMILY]}}
     assert server.heard()[1][0]["state"] == "heard"
     ticker.messages[0]["state"] = "<b>"

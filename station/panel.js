@@ -436,11 +436,14 @@
   const boardChannel = () => channelsOn().find((c) => store.show && c.id === store.show.channel);
 
   /** No page when its channel is off. Texts of another channel must not take the place of the family. */
-  const hasBoard = () => channelsOn().length > 0 && Boolean(boardChannel() || !(store.show && store.show.channel));
+  const hasBoard = () => Boolean(store.private) || (channelsOn().length > 0 && Boolean(boardChannel() || !(store.show && store.show.channel)));
 
+  /** Direct messages have a switch of their own. So they are here also when the page shows only one channel. */
   function board() {
     const one = boardChannel();
-    return (store.messages || []).filter((m) => !one || (m.channel === one.id && m.mesh === one.mesh));
+    const only = store.show && store.show.channel;
+    const texts = (store.messages || []).filter((m) => (one ? m.channel === one.id && m.mesh === one.mesh : !only));
+    return [...texts, ...(store.private ? store.private.messages : [])].sort((a, b) => b.at - a.at);
   }
 
   const unreadIn = (id) => board().filter((m) => m.mesh === id && unread.has(m.id)).length;
@@ -448,17 +451,17 @@
 
   /** What arrived since the last look. After a start, or when a channel was just switched on, its old messages do not count as new. */
   function lookForNew() {
-    const messages = store.messages || [];
+    const messages = [...(store.messages || []), ...(store.private ? store.private.messages : [])];
     const ids = new Set(messages.map((m) => m.id));
-    for (const m of messages) if (!m.state && !before.ids.has(m.id) && before.channels.has(m.channel)) unread.add(m.id);
+    for (const m of messages) if (!m.state && !before.ids.has(m.id) && before.channels.has(m.direct ? "direct" : m.channel)) unread.add(m.id);
     for (const id of unread) if (!ids.has(id)) unread.delete(id);
-    before = { ids, channels: new Set(channelsOn().map((c) => c.id)) };
+    before = { ids, channels: new Set([...channelsOn().map((c) => c.id), ...(store.private ? ["direct"] : [])]) };
   }
 
   /** An empty board must not look like no news when the way to it is broken. */
   function boardTrouble() {
     const one = boardChannel();
-    const meshes = [...new Set((one ? [one] : channelsOn()).map((c) => c.mesh))];
+    const meshes = [...new Set([...(one ? [one] : channelsOn()).map((c) => c.mesh), ...(store.private ? networks().filter((n) => n.direct).map((n) => n.id) : [])])];
     const broken = meshes.map((id) => networks().find((n) => n.id === id)).filter((n) => !n || trouble(n));
     if (broken.length === 0) return null;
     const [first] = broken;
@@ -477,23 +480,25 @@
     const all = board().filter((m) => inView(m.mesh));
     const fresh = all.filter((m) => unread.has(m.id)).length;
     const [latest, ...earlier] = all;
-    const from = (m) => (m.state ? ["You, ", said(m.channelName)] : one || channelsOn().length < 2 ? said(m.name) : [said(m.name), ", ", said(m.channelName)]);
-    const title = head(one ? said(one.name) : channelsOn().length === 1 ? said(channelsOn()[0].name) : "Messages", fresh ? el("span", "state new", `${fresh} NEW`) : null);
-    if (!latest && !(one ? [one] : channelsOn()).some((c) => inView(c.mesh))) {
+    const from = (m) => (m.direct ? [m.state ? "You to " : null, said(m.name), " ", el("span", "tag", "DIRECT")] : m.state ? ["You, ", said(m.channelName)] : one || channelsOn().length < 2 ? said(m.name) : [said(m.name), ", ", said(m.channelName)]);
+    const title = head(store.private ? "Messages" : one ? said(one.name) : channelsOn().length === 1 ? said(channelsOn()[0].name) : "Messages", fresh ? el("span", "state new", `${fresh} NEW`) : null);
+    if (!latest && !store.private && !(one ? [one] : channelsOn()).some((c) => inView(c.mesh))) {
       const { label } = chosenMesh();
       return [title, el("p", "hint", one ? ["This page shows only the channel ", el("b", "", said(one.name)), "."] : `No channel of ${label} is switched on.`, " You choose the channels in the settings under ", el("b", "", "What to show"), ".")];
     }
     if (!latest) return [title, el("p", "hint", "No messages in the last 24 hours."), boardTrouble()];
-    const length = [...latest.text].length;
+    const text = (m) => (m.hidden ? el("span", "hid", m.state ? "" : "Private message. Tap and enter the PIN to read it.") : said(m.text));
+    const length = latest.hidden ? 100 : [...latest.text].length;
     const large = el("div", `latest${unread.has(latest.id) ? " new" : ""}`,
       el("div", "from", el("b", "", from(latest)), el("span", "", when(latest))),
-      el("div", `words ${length <= 60 ? "short" : length <= 130 ? "middle" : "long"}`, said(latest.text)),
+      el("div", `words ${length <= 60 ? "short" : length <= 130 ? "middle" : "long"}`, text(latest)),
       latest.state ? el("div", `sent${latest.state in BAD ? " warn" : ""}`, sentState(latest)) : null);
+    if (latest.direct) large.addEventListener("click", () => startReply(latest));
     const target = all.find(mayReply);
     const answer = target ? key(["REPLY TO ", said(target.name)], () => startReply(target), "word main read cut") : null;
     const line = (m) => {
-      const item = el("div", `item said${unread.has(m.id) ? " new" : ""}${mayReply(m) ? " open-reply" : ""}`, el("small", "", when(m)), el("b", "", from(m)), said(m.text), m.state ? el("small", m.state in BAD ? "warn" : "", ` ${sentState(m)}`) : null);
-      if (mayReply(m)) item.addEventListener("click", () => startReply(m));
+      const item = el("div", `item said${unread.has(m.id) ? " new" : ""}`, el("small", "", when(m)), el("b", "", from(m)), text(m), m.state ? el("small", m.state in BAD ? "warn" : "", ` ${sentState(m)}`) : null);
+      if (m.direct || mayReply(m)) item.addEventListener("click", () => startReply(m));
       return item;
     };
     const read = fresh && !onlyBoard() ? readAll() : null;
@@ -506,7 +511,14 @@
   const BAD = { unheard: true, failed: true, unsure: true };
 
   /** What is known about a reply. A channel has no receiver who could confirm it. */
-  const sentState = (m) => ({
+  const sentState = (m) => (m.direct ? {
+    sent: "SENT BY THE NODE. Waiting for the other one.",
+    heard: "SENT AND HEARD on the way. The other node has not confirmed it yet.",
+    delivered: "DELIVERED. The other node has confirmed it.",
+    unheard: "NOT CONFIRMED. The other node has not answered.",
+    failed: "NOT DELIVERED. A node refused it, for example because it does not know the other one or its key.",
+    unsure: "NOT SURE. The node did not answer, so it may have been sent.",
+  } : {
     sent: m.mesh === "meshcore" ? "SENT BY THE NODE. MeshCore does not confirm channel messages." : "SENT BY THE NODE. No other node has repeated it yet.",
     heard: "SENT AND HEARD. Another node has repeated it.",
     unheard: "NOT CONFIRMED. The node tried three times, and no other node has repeated it.",
@@ -514,16 +526,33 @@
     unsure: "NOT SURE. The node did not answer, so it may have been sent.",
   })[m.state];
 
-  const sendsOn = (id) => (store.reply && store.reply.send[id]) || null;
+  const sendsOn = (m) => { const from = m.direct ? store.private : store.reply; return (from && from.send[m.mesh]) || null; };
 
   function mayReply(m) {
-    const send = sendsOn(m.mesh);
+    const send = sendsOn(m);
     const network = networks().find((n) => n.id === m.mesh);
-    return Boolean(!m.state && send && send.channels.includes(m.channel) && network && network.direct && !trouble(network));
+    return Boolean(!m.state && send && (m.direct ? !m.weak : send.channels.includes(m.channel)) && network && network.direct && !trouble(network));
   }
 
   function startReply(to) {
-    reply = { to, step: "quick", text: "", layer: "lower", pin: "", message: "", waiting: false };
+    reply = { to, step: !to.direct ? "quick" : to.hidden ? "unlock" : "read", text: "", layer: "lower", pin: "", message: "", waiting: false };
+    if (reply.step === "read") unread.delete(to.id);
+    draw();
+  }
+
+  /** The PIN opens this one message, and an answer to it. It is forgotten when the page is left. */
+  async function openPrivate(r) {
+    if (r.waiting || !r.pin) return;
+    Object.assign(r, { waiting: true, message: "" });
+    draw();
+    const answer = await post({ action: "private-read", mesh: r.to.mesh, id: r.to.id, pin: r.pin });
+    lastTouch = Date.now();
+    Object.assign(r, { waiting: false, message: answer.message || "" });
+    if (answer.ok) {
+      Object.assign(r, { step: "read", known: r.pin, to: { ...r.to, text: answer.text } });
+      unread.delete(r.to.id);
+    }
+    r.pin = "";
     draw();
   }
 
@@ -534,12 +563,13 @@
     "Long turbo": [11, 500, 8], "Long fast": [11, 250, 5], "Long moderate": [11, 125, 8], "Long slow": [12, 125, 8] };
 
   /** Seconds on air for one transmission, by the formula of the maker of the radio chips. Nothing when the node does not tell its settings. */
-  function airtime(network, name, text) {
+  function airtime(network, name, text, direct) {
     const node = network.node || {};
     const [sf, khz, coding] = PRESETS[node.preset] || [node.spreadingFactor, node.bandwidthKhz, node.codingRate];
     if (![sf, khz, coding].every(isNumber)) return null;
     // MeshCore: name and text in blocks of 16 bytes and 5 more. Meshtastic: a header of 16 bytes and about 11 around the text.
-    const size = network.id === "meshcore" ? Math.ceil((5 + bytes(`${name}: ${text}`)) / 16) * 16 + 5 : bytes(text) + 27;
+    // A direct message has no name in it, but on Meshtastic 12 bytes for the encryption.
+    const size = network.id === "meshcore" ? Math.ceil((5 + bytes(direct ? text : `${name}: ${text}`)) / 16) * 16 + 5 : bytes(text) + (direct ? 39 : 27);
     const symbol = 2 ** sf / khz / 1000;
     const symbols = 8 + Math.max(0, Math.ceil((8 * size - 4 * sf + 44) / (4 * (sf - (symbol > 0.016 ? 2 : 0)))) * coding);
     const preamble = network.id === "meshcore" && sf <= 8 ? 32 : 16; // the longer one of the MeshCore versions
@@ -548,10 +578,12 @@
 
   async function sendReply(r) {
     if (r.waiting) return;
-    if (store.reply && store.reply.pin && r.step !== "pin") { Object.assign(r, { before: r.step, step: "pin", pin: "", message: "" }); return void draw(); }
+    const rules = r.to.direct ? store.private : store.reply;
+    if (rules && rules.pin && !r.known && r.step !== "pin") { Object.assign(r, { before: r.step, step: "pin", pin: "", message: "" }); return void draw(); }
     Object.assign(r, { waiting: true, message: "" });
     draw();
-    const answer = await post({ action: "reply", mesh: r.to.mesh, channel: r.to.channel, text: r.text, answers: r.to.id, ...(r.step === "pin" ? { pin: r.pin } : {}) });
+    const target = r.to.direct ? { private: r.to.id } : { channel: r.to.channel, answers: r.to.id };
+    const answer = await post({ action: "reply", mesh: r.to.mesh, text: r.text, ...target, ...(r.known || r.pin ? { pin: r.known || r.pin } : {}) });
     lastTouch = Date.now();
     Object.assign(r, { waiting: false, pin: "", message: answer.message || "" });
     if (answer.ok) {
@@ -562,26 +594,39 @@
     draw();
   }
 
+  function pinPad(r, about, message, label, done) {
+    const press = (digit) => () => { if (!r.waiting && r.pin.length < 12) { r.pin += digit; r.message = ""; draw(); } };
+    return el("div", "pinrow", el("div", "", about, el("div", "k", "PIN"), el("div", "dots", "•".repeat(r.pin.length) || " "), message), el("div", "pad",
+      [..."123456789"].map((d) => key(d, press(d))), key("DELETE", () => { r.pin = r.pin.slice(0, -1); draw(); }, "word"), key("0", press("0")), key(label, done, "word main")));
+  }
+
   function replyPage(r) {
-    const send = sendsOn(r.to.mesh);
+    const send = sendsOn(r.to);
     const network = networks().find((n) => n.id === r.to.mesh);
-    const title = head(["Reply on ", said(r.to.channelName)], key("CANCEL", () => { reply = null; draw(); }, "small"));
-    const message = el("p", "message", r.waiting ? "Sending…" : r.message);
+    const reading = r.step === "unlock" || r.step === "read";
+    const name = () => said(r.to.direct ? r.to.name : r.to.channelName);
+    const title = head([reading ? (r.to.state ? "To " : "From ") : r.to.direct ? "Reply to " : "Reply on ", name()], key(reading ? "BACK" : "CANCEL", () => { reply = null; draw(); }, "small"));
+    const message = el("p", "message", r.waiting ? (reading ? "One moment…" : "Sending…") : r.message);
+    if (r.step === "read") {
+      const length = [...r.to.text].length;
+      return [title, el("div", "list", el("div", "latest", el("div", "from", el("b", "", "Direct message"), el("span", "", when(r.to))),
+        el("div", `words ${length <= 60 ? "short" : length <= 130 ? "middle" : "long"}`, said(r.to.text)),
+        r.to.state ? el("div", `sent${r.to.state in BAD ? " warn" : ""}`, sentState(r.to)) : null,
+        r.to.weak ? el("div", "sent warn", "NOT PRIVATE. It came with the key of the channel, so others can read it, too. The station does not answer such a message.") : null)),
+      mayReply(r.to) ? key(["REPLY TO ", name()], () => { Object.assign(r, { step: "quick", message: "" }); draw(); }, "word main read cut") : null];
+    }
+    if (r.step === "unlock") return [title, pinPad(r, el("div", "text", "Direct message. The PIN shows the text."), message, "OPEN", () => openPrivate(r))];
     if (!send || !network) return [title, el("p", "hint", "Replies are switched off, or the node is not connected.")];
     const quote = (who, text) => el("div", "quote", el("b", "", who), " ", said(text));
-    if (r.step === "pin") {
-      const press = (digit) => () => { if (!r.waiting && r.pin.length < 12) { r.pin += digit; r.message = ""; draw(); } };
-      return [title, el("div", "pinrow", el("div", "", quote("You", r.text), el("div", "k", "PIN"), el("div", "dots", "•".repeat(r.pin.length) || " "), message), el("div", "pad",
-        [..."123456789"].map((d) => key(d, press(d))), key("DELETE", () => { r.pin = r.pin.slice(0, -1); draw(); }, "word"), key("0", press("0")), key("SEND", () => { if (r.pin) sendReply(r); }, "word main")))];
-    }
+    if (r.step === "pin") return [title, pinPad(r, quote("You", r.text), message, "SEND", () => { if (r.pin) sendReply(r); })];
     if (r.step === "quick") {
       return [title, quote(said(r.to.name), r.to.text),
-        el("div", "quick", store.reply.quick.filter(Boolean).map((text) => key(said(text), () => { if (!r.waiting) { r.text = text; sendReply(r); } }))),
+        el("div", "quick", (r.to.direct ? store.private : store.reply).quick.filter(Boolean).map((text) => key(said(text), () => { if (!r.waiting) { r.text = text; sendReply(r); } }))),
         key("WRITE YOUR OWN", () => { if (!r.waiting) { Object.assign(r, { step: "write", text: "", message: "" }); draw(); } }, "word read"),
-        r.waiting || r.message ? message : el("p", "tiny", "Everybody on ", said(r.to.channelName), " can read it. The sender is “", said(send.name), "”, the name of this node.")];
+        r.waiting || r.message ? message : el("p", "tiny", r.to.direct ? ["Only ", name(), " can read it."] : ["Everybody on ", name(), " can read it."], " The sender is “", said(send.name), "”, the name of this node.")];
     }
     const size = bytes(r.text);
-    const seconds = airtime(network, send.name, r.text);
+    const seconds = airtime(network, send.name, r.text, r.to.direct);
     return [title, el("div", "entry tail", el("span", "", r.text || " ")),
       r.waiting || r.message ? message : el("div", "meter", el("span", size > send.limit ? "warn" : "", `${size} of ${send.limit} bytes`), seconds ? el("span", "", `${seconds.toFixed(1)} s on air`) : null, el("span", "", "as “", said(send.name), "”")),
       keyboard(r, "text", 240, "SEND", () => {
@@ -858,7 +903,7 @@
   async function runJob(action, extra, view) {
     settings.view = view;
     const answer = await ask(action, extra);
-    if (answer.ok && action === "ticker-set") store = await loadNetworks(); // the page MESSAGES comes or goes with a channel
+    if (answer.ok && (action === "ticker-set" || action === "private-set")) store = await loadNetworks(); // the page MESSAGES comes or goes with a channel
     if (answer.ok && action !== "restart") await reloadInfo();
     draw();
   }
@@ -1007,6 +1052,7 @@
       wideKey(s, "Channels", on.length === 0 ? "no messages" : `${on.length} on`, go("ticker")),
       on.length > 1 || plan.channel ? wideKey(s, "Channel on the page MESSAGES", large ? said(large.name) : plan.channel ? "is off" : "all", go("board")) : null,
       readHere(s).length ? wideKey(s, "Replies", !s.info.reply.on ? "off" : `on ${writeOn(s).length} channel${writeOn(s).length === 1 ? "" : "s"}`, go("reply")) : null,
+      readHere(s).length ? wideKey(s, "Direct messages", !s.info.private.on ? "off" : s.info.private.hide ? "on, text hidden" : "on", go("private")) : null,
       el("p", "text", plan.first === "messages" && (plan.channel ? !large : on.length === 0) ? "The page MESSAGES appears as soon as its channel is on. Until then the display shows the numbers."
         : plan.first === "map" && !(plan.map && store.mapSent) ? "The page MAP appears as soon as it is on and OpenClaw sends the stations. Until then the display shows the numbers."
         : "After two minutes without a touch, the display goes back to the first page. MESSAGES shows the newest message large, for example as a notice board for the family."
@@ -1067,14 +1113,39 @@
         channels.map((c) => switchKey(s, [said(c.name), c.public ? `, public, ${MESHES[c.mesh]}` : `, own key, ${MESHES[c.mesh]}`], allowed(c), () => setReply({ mesh: c.mesh, channel: c.id, allowed: !allowed(c) }))),
         channels.length ? null : el("p", "text", "No channel is switched on under What to show, Channels."),
         switchKey(s, "Ask for the PIN each time", plan.pin, () => setReply({ pinEach: !plan.pin })),
-        wideKey(s, "Quick answers", said(plan.quick.filter(Boolean).join(", ")), () => { Object.assign(s, { view: "quick", message: "" }); draw(); })] : null,
+        wideKey(s, "Quick answers", said(plan.quick.filter(Boolean).join(", ")), () => { Object.assign(s, { view: "quick", from: "reply", message: "" }); draw(); })] : null,
       el("p", "text", "Everybody at the display can then send on these channels, under the name of your node, unless you ask for the PIN. At most 1 message in 30 seconds and 20 in an hour for each node. On a public channel, strangers read it, too."))];
+  }
+
+  async function setPrivate(change) {
+    const answer = await ask("private-set", change);
+    if (answer.left) return;
+    if (answer.ok) await reloadInfo();
+    if (answer.ok) store = await loadNetworks();
+    Object.assign(settings, { view: "private" });
+    draw();
+  }
+
+  /** Direct messages are for one person, but everybody in the room can read the display. So the text needs the PIN, unless this is switched off. */
+  function privateScreen(s, back, message) {
+    const plan = s.info.private;
+    const takesAll = !plan.on && readHere(s).includes("meshcore") && !(s.info.ticker.meshcore || []).some((c) => c.on);
+    const show = () => {
+      if (takesAll) confirmFirst("A MeshCore node hands out each message only once. The station then takes them all, and an app that you connect later no longer gets them. Switch it on?", "private-set", { on: true }, "private")();
+      else setPrivate({ on: !plan.on });
+    };
+    return [head("Direct messages", back("show")), s.message ? message : null, el("div", "list gap",
+      switchKey(s, "Show direct messages", plan.on, show),
+      plan.on ? [switchKey(s, "Hide the text until the PIN", plan.hide, () => setPrivate({ hide: !plan.hide })),
+        switchKey(s, "Reply to direct messages", plan.reply, () => setPrivate({ reply: !plan.reply })),
+        plan.reply ? wideKey(s, "Quick answers", said(s.info.reply.quick.filter(Boolean).join(", ")), () => { Object.assign(s, { view: "quick", from: "private", message: "" }); draw(); }) : null] : null,
+      el("p", "text", `Messages to the node that this station reads itself, on the page MESSAGES. ${plan.on && !plan.hide ? "Everybody in the room can read them now. " : "The name of the sender is always shown. "}They are kept for a day in memory, never on the card.`))];
   }
 
   function quickScreen(s, back, message) {
     const { quick } = s.info.reply;
     if (s.view === "quick") {
-      return [head("Quick answers", back("reply")), s.message ? message : null, el("div", "list gap",
+      return [head("Quick answers", back(s.from)), s.message ? message : null, el("div", "list gap",
         quick.map((text, i) => wideKey(s, text ? said(text) : "Empty", "tap to change", () => { Object.assign(s, { view: "quick-edit", at: i, quick: text, layer: "lower", message: "" }); draw(); })),
         el("p", "text", "An empty one does not appear."))];
     }
@@ -1111,7 +1182,7 @@
       el("div", "k", `${MESHES[mesh]}, ${s.info.throughOpenClaw[mesh] ? "through OpenClaw" : "read by this station"}`),
       (channels || []).map((c) => switchKey(s, [said(c.name), c.public ? "" : " (own key)"], c.on, () => set(mesh, c))),
       about(mesh, Boolean(channels && channels.length)),
-    ]), el("p", "text", "Everybody in the room can read the display. Direct messages are never shown. Nothing is stored on the card."))];
+    ]), el("p", "text", "Everybody in the room can read the display. Direct messages have a page of their own under What to show. Nothing is stored on the card."))];
   }
 
   function sourceScreen(s, back, message) {
@@ -1627,7 +1698,7 @@
       "Through OpenClaw, you permit this there first. Ask your agent: Let me choose the channels at my mesh station. A new message takes about a minute.",
       "As a notice board for the family: make a private channel on your nodes, switch it on here, and choose MESSAGES as the first page. What you send on that channel appears large, and stays marked as new until somebody taps READ.",
       "Hide the menu, below the first page, leaves only the messages, READ and MENU. MENU brings the other pages back until nobody has touched the display for two minutes.",
-      "The display keeps messages for a day and stores nothing on the card. Direct messages are never shown. You can reply on a channel when the station reads the node itself: What to show, Replies. It is off at first."]],
+      "The display keeps messages for a day and stores nothing on the card. When the station reads the node itself, it can also show direct messages, and you can reply: What to show, Direct messages and Replies. Both are off at first."]],
     ["The map", [
       "It shows how far away stations are and in which direction. North is up, and the house is your radio. Turn it on in Settings, What to show, Map. It works through OpenClaw, and your agent must allow it: Show the map on my mesh station.",
       "With two meshes, OVERVIEW at the top shows both: the first one as turquoise circles, the second one as violet diamonds. Each tap on ALL shows all stations of the next mesh, then NEAR goes back.",
@@ -1705,7 +1776,7 @@
     } else if (s.tab === "about") {
       body = el("div", "list about", el("div", "",
         el("p", "text", "Mesh Monitor Station ", el("b", "", store.version || "development version")),
-        el("p", "text", "Shows how your LoRa mesh is doing. It sends nothing on the radio, except a reply that you type here after you have switched on Replies. No numbers leave your network."),
+        el("p", "text", "Shows how your LoRa mesh is doing. It sends nothing on the radio, except a reply that you type here after you have switched that on. No numbers leave your network."),
         el("p", "text", "A new version installs only if the maintainer signed it: when you tap Station update, or in the night to Sunday if you switch on \"Install automatically\" there."),
         el("p", "text", "Independent, not made or endorsed by Meshtastic or MeshCore. The names belong to their owners.")),
       el("div", "codes", el("div", "", qrCode(REPO_QR), el("div", "k", "Guide and help")),
@@ -1741,6 +1812,7 @@
     if (s.view === "map") return mapScreen(s, back, message);
     if (s.view === "stations") return stationsScreen(s, back, message);
     if (s.view === "reply") return replyScreen(s, back, message);
+    if (s.view === "private") return privateScreen(s, back, message);
     if (s.view === "quick" || s.view === "quick-edit") return quickScreen(s, back, message);
     if (s.view === "board") return boardScreen(s, back, message);
     if (s.view === "ticker") return tickerScreen(s, back, message);
