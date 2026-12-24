@@ -6,6 +6,7 @@
 - The list also works through OpenClaw. It is off at first, with a switch on the gateway and one at the display: `mesh-station.py stations on`, or ask your agent, then **What to show**, **List of stations**. It sends names, also of stations without a position, but no ids, keys or positions. This needs version 1.4.0 of the skill `mesh-station-connect`, and no new version of the plugins.
 - The signal of a station is shown only when your radio hears it directly. With a hop in between, it was the signal of the last radio on the way.
 - The map no longer shows the id of a Meshtastic station that has not told its name. Such a station has no name there now.
+- A node of its own for one mesh, while the other one still comes through OpenClaw: `mesh-station.py mesh meshtastic off` on the gateway, or ask your agent. OpenClaw then sends nothing of that mesh, and you choose the node at the display under **Mesh setup**. Before, the station refused this as long as OpenClaw sent both. It must be another node than the one OpenClaw uses. This needs version 1.4.0 of the skill `mesh-station-connect`.
 
 ## 2026.12.7
 

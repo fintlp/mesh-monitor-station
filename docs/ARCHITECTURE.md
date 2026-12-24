@@ -17,7 +17,7 @@ The station only shows. It receives a few numbers or listens to a node, and noth
 | 7 | a job to `flash.py`, only with `--flash` | started by systemd as another user, for one task | backup, firmware or restore, for nodes on the list of root |
 | 8 | the internet to the station | HTTPS and signed packages | downloads only: station releases, firmware, system packages. No mesh data leaves your network |
 
-Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serves one connection at a time, so `direct.py` stops when the gateway reports the same mesh.
+Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serves one connection at a time, so `direct.py` stops when the gateway reports the same mesh. For a second node of its own, the owner leaves that mesh out on the gateway (`mesh-station.py mesh`).
 
 ## The parts
 
