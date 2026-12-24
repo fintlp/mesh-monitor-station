@@ -109,6 +109,25 @@ Then on the display: **What to show**, **List of stations**.
 - **Signal** only for a station that your radio hears directly. With a hop in between, the value would be that of the last radio on the way. MeshCore tells neither signal nor battery, so these columns are missing there.
 - **After `stations off`**, the display forgets the list at once, or after 15 minutes if it could not be reached.
 
+## A node of its own for one mesh
+
+OpenClaw sends both meshes, and the station refuses to read a mesh itself while OpenClaw sends it. If you give the station a node of its own, for example on USB, leave that mesh out first. The other one still comes through OpenClaw. Write to your agent: "Leave Meshtastic out, my mesh station gets a node of its own." Or in a terminal:
+
+```sh
+python3 mesh-station.py mesh meshtastic off
+python3 mesh-station.py mesh
+python3 mesh-station.py mesh meshtastic on
+```
+
+Then on the display: **Mesh setup**, the mesh, **USB cable** or **Network**.
+
+- **Another node than the one OpenClaw uses.** A node serves one connection. The station cannot know the address of the node behind OpenClaw, so it cannot warn you. If you choose that one, OpenClaw loses it.
+- **What stops:** numbers, warnings, messages, the list of stations and the map of this mesh. OpenClaw itself keeps its node and works as before.
+- **What the own node does not have:** warnings and the map. They exist only through OpenClaw. The history starts again.
+- **Back again:** `mesh meshtastic on`. Channels, list and map that you allowed before are then sent again. Set the display back to **Through OpenClaw**.
+- With only one plugin, there is nothing left to send. Then use `disconnect`, and **UNBIND** on the display.
+- It needs the skill in version 1.4.0 or newer. If you use the background service instead of the automation, run `service install` once more after the update of the skill.
+
 ## The map
 
 Off at first, with the same two locks: you switch it on at the gateway, and somebody with the PIN at the display. Write to your agent: "Show the map on my mesh station." Or in a terminal:
