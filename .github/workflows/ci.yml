@@ -38,4 +38,4 @@ jobs:
       - run: /usr/bin/python3 --version
       - run: /usr/bin/python3 -m venv .venv
       - run: '.venv/bin/pip install --require-hashes --only-binary :all: -r requirements-skill.txt'
-      - run: .venv/bin/pytest -q tests/test_bind.py tests/test_gateway.py tests/test_map.py tests/test_messages.py tests/test_satellite.py tests/test_streets.py
+      - run: .venv/bin/pytest -q tests/test_bind.py tests/test_gateway.py tests/test_map.py tests/test_messages.py tests/test_satellite.py tests/test_stations.py tests/test_streets.py

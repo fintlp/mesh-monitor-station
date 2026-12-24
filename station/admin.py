@@ -542,7 +542,8 @@ def unbind():
         (TICKER / f"gateway-{mesh}.json").unlink(missing_ok=True)
         if source["mode"] == "gateway":
             ticker_forget(mesh)
-    (TICKER / "map-gateway.json").unlink(missing_ok=True)
+    for name in ("map-gateway.json", "stations-gateway.json"):
+        (TICKER / name).unlink(missing_ok=True)
     for name in ("streets.json", "satellite.json"):
         DATA.with_name(name).unlink(missing_ok=True)
     DATA.unlink(missing_ok=True)  # so that a mesh can be read directly from now on
@@ -659,14 +660,14 @@ def show():
     try:
         now = json.loads((ETC / "show.json").read_text())
     except (OSError, ValueError):
-        now = {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "quiet": False}
+        now = {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "quiet": False}
     # Before 2026.12.6 there was one list for both meshes. It stays, for "message" and for a station that goes back to an earlier version.
     return {**now, "numbers": now.get("numbers") or {mesh: [part for part in now["overview"] if part != "message"] for mesh in MESHES}}
 
 
-def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=None, mesh=None):
+def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=None, mesh=None, stations=None):
     """One change: the page that comes back by itself, one number of a mesh on the overview, the latest message there,
-    the channel of the page MESSAGES (empty for all), the map, or the page MESSAGES without the menu."""
+    the channel of the page MESSAGES (empty for all), the map, the list of stations, or the page MESSAGES without the menu."""
     now = show()
     if first is not None:
         if first not in ("numbers", "messages", "map"):
@@ -685,6 +686,10 @@ def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=No
         if not isinstance(around, bool):
             raise Problem("Bad request")
         now["map"] = around
+    if stations is not None:
+        if not isinstance(stations, bool):
+            raise Problem("Bad request")
+        now["stations"] = stations
     if quiet is not None:
         if not isinstance(quiet, bool):
             raise Problem("Bad request")
@@ -1501,7 +1506,7 @@ def request(raw):
     if action == "ticker-set":
         return ticker_set(ask.get("mesh"), ask.get("channel"), ask.get("on"))
     if action == "show-set":
-        return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"), ask.get("map"), ask.get("quiet"), ask.get("mesh"))
+        return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"), ask.get("map"), ask.get("quiet"), ask.get("mesh"), ask.get("stations"))
     if action == "setup-done":
         return setup_done()
     raise Problem("Unknown action")

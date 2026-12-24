@@ -106,6 +106,24 @@ def test_direct_readings_fill_the_gaps(site):
     assert 99 <= found[0]["ageS"] <= 105
 
 
+def test_the_list_from_openclaw_needs_the_switch_and_that_of_an_own_node_does_not(site, server, monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "ETC", tmp_path)
+    monkeypatch.setattr(server, "TICKER", tmp_path)
+    (site.folder / "data.json").write_text(json.dumps({"version": 1, "networks": [{"id": "meshcore", "stations": {"total": 1, "list": ["not from here"]}}]}))
+    (site.folder / "direct.json").write_text(json.dumps({"networks": [{"id": "meshtastic", "direct": True, "readAt": time.time()}]}))
+    (tmp_path / "stations-gateway.json").write_text(json.dumps({"version": 1, "stations": {"meshcore": {"total": 1, "list": [["Summit", 60, 0, "repeater", None, None]]}}}))
+    (tmp_path / "stations-meshtastic.json").write_text(json.dumps({"total": 1, "list": [["Hilltop", 60, 0, "router", 6.5, 80]]}))
+
+    def names():
+        state = json.loads(site.call("GET", "/data.json")[1])
+        assert state["stationsSent"] is True
+        return {n["id"]: [s["name"] for s in n["stations"]["list"]] for n in state["networks"] if "stations" in n}
+
+    assert names() == {"meshtastic": ["Hilltop"]}
+    (tmp_path / "show.json").write_text(json.dumps({"first": "numbers", "overview": [], "channel": "", "stations": True}))
+    assert names() == {"meshtastic": ["Hilltop"], "meshcore": ["Summit"]}
+
+
 def test_a_mesh_that_is_off_is_not_shown(site, server, monkeypatch, tmp_path):
     monkeypatch.setattr(server, "ETC", tmp_path)
     (tmp_path / "sources.json").write_text(json.dumps({"meshcore": {"mode": "off"}}))

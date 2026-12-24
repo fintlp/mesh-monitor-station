@@ -10,6 +10,7 @@
   let current = "overview";
   let range = "hours";
   let page = "live";
+  let only = "all"; // which stations the page STATIONS lists
   let mesh = ""; // the choice at the top, for all pages. Empty is OVERVIEW, all meshes together
   let menuOpen = false; // for a notice board without a menu: somebody has tapped MENU
   let store = { networks: [], settings: false };
@@ -340,19 +341,28 @@
   /** With one mesh there is room for more: the noise, and the latest stations or how many there were. */
   function beside(network) {
     const hours = hourly(network);
-    const latest = (network.latest || []).slice(0, 4);
+    const latest = lastHeard(network).slice(0, 4);
     if (!hours && latest.length === 0) return null;
     return el("section", "charts beside",
       hours ? [el("div", "k", "Noise floor, dBm, 24 h"), chart(hours, 1, "line", { span: "hours", height: 128 })] : null,
-      latest.length > 0 ? [el("div", "k", "Last heard"), latest.map((s) => stationRow(network, s))]
+      latest.length > 0 ? [el("div", "k", "Last heard"), latest.map(stationRow)]
         : [el("div", "k", "Stations heard per hour"), chart(hours, 2, "bars", { span: "hours", height: 128 })]);
   }
 
   const ago = (seconds) => (seconds < 90 ? "now" : `${duration(seconds)} ago`);
 
-  function stationRow(network, station) {
-    const facts = [isNumber(station.snr) ? `${station.snr} dB` : "", isNumber(station.hops) ? (station.hops === 0 ? "direct" : `${station.hops} hop${station.hops === 1 ? "" : "s"}`) : "",
-      ago(station.ageS + (network.ageS || 0))].filter(Boolean);
+  /** All stations that the node knows, or at least the latest ones. The ages are those of this moment. */
+  const everybody = (network) => (network.stations ? network.stations.list : (network.latest || []).map((s) => ({ ...s, ageS: s.ageS + (network.ageS || 0) })));
+
+  const lastHeard = (network) => everybody(network).filter((s) => isNumber(s.ageS)).slice(0, 20);
+
+  const way = (s) => (s.hops === "MQTT" ? "internet" : s.hops === 0 ? "direct" : isNumber(s.hops) ? `${s.hops} hop${s.hops === 1 ? "" : "s"}` : "");
+
+  /** The signal belongs to the last radio on the way, so it says something about a station only without a hop. */
+  const signal = (s) => (isNumber(s.snr) && s.hops === 0 ? `${s.snr} dB` : "");
+
+  function stationRow(station) {
+    const facts = [signal(station), way(station), ago(station.ageS)].filter(Boolean);
     return el("div", "row station", el("span", "", said(station.name)), el("small", "", facts.join(", ")));
   }
 
@@ -410,7 +420,7 @@
     return el("div", "live",
       el("section", "", row("Heard 1 h", value(network.heard1h)), row("Heard 24 h", value(network.heard24h)), row("Noise", value(network.noiseDbm, "dBm", warned(network, "noise"))),
         row("Channel busy", value(network.channelPercent, "%")), botAirtime(network), row("Battery", batteryValue(network))),
-      all.length === 0 ? el("section", "", el("div", "k", "Last heard"), el("div", "list", network.latest.map((s) => stationRow(network, s))))
+      all.length === 0 ? el("section", "", el("div", "k", "Last heard"), el("div", "list", lastHeard(network).map(stationRow)))
         : el("section", "", names.length > 1 ? el("div", "range channels", choose("", "ALL"), names.map((name) => choose(name, said(name)))) : el("div", "k", said(names[0])),
           el("div", "list chat", shown.map(bubble))));
   }
@@ -506,7 +516,7 @@
     }));
     if (switches) parts.push(switches);
     if (open === "live") return [...parts, livePage(network)];
-    if (open === "stations") return [...parts, stationsPage(network)];
+    if (open === "stations") return [...parts, ...stationsPage(network)];
     if (open === "node") return [...parts, nodePage(network)];
     const traffic = open === "traffic";
     parts.push(traffic ? trafficTiles(network)
@@ -543,8 +553,8 @@
   /* What the small display of a node shows, page by page. A node that is read through OpenClaw tells only the first page. */
 
   function nodePages(network) {
-    const live = (network.latest || []).length > 0 || messagesOf(network).length > 0;
-    return [live && ["live", "LIVE"], ["radio", "RADIO"], network.packets && ["traffic", "TRAFFIC"], network.latest && network.latest.length > 0 && ["stations", "STATIONS"], network.node && ["node", "NODE"]].filter(Boolean);
+    const live = lastHeard(network).length > 0 || messagesOf(network).length > 0;
+    return [live && ["live", "LIVE"], ["radio", "RADIO"], network.packets && ["traffic", "TRAFFIC"], everybody(network).length > 0 && ["stations", "STATIONS"], network.node && ["node", "NODE"]].filter(Boolean);
   }
 
   const whole = (count) => (isNumber(count) ? count.toLocaleString("en-GB") : null);
@@ -559,8 +569,36 @@
       isNumber(flood) ? tile("By flood", share(flood)) : tile("Heard twice", share(doubled)));
   }
 
+  const KINDS = { client: "Client", router: "Router", repeater: "Repeater", room: "Room", tracker: "Tracker", sensor: "Sensor" };
+
+  /** A small picture of what a station is for. The word is in the same line. */
+  function symbol(kind) {
+    const mast = "M12 10 V21 M8 21 H16 M8.5 13 A5 5 0 0 1 8.5 6 M15.5 13 A5 5 0 0 0 15.5 6 M5.5 15.5 A9 9 0 0 1 5.5 3.5 M18.5 15.5 A9 9 0 0 0 18.5 3.5";
+    const lines = { client: "M7 8 H17 V21 H7 Z M10 8 V3 M10 12 H14", router: mast, repeater: mast, room: "M4 5 H20 V16 H12 L8 20 V16 H4 Z M8 10.5 H16",
+      tracker: "M12 21 C7 15 6 12 6 9.5 A6 6 0 0 1 18 9.5 C18 12 17 15 12 21 Z M12 9 V10", sensor: "M10 14 V5 A2 2 0 0 1 14 5 V14 A4 4 0 1 1 10 14 Z M12 9 V17" };
+    const icon = svg("svg", { viewBox: "0 0 24 24", width: 24, height: 24, "aria-hidden": "true" });
+    icon.append(svg("path", { d: lines[kind] || "M8 12 A4 4 0 1 1 16 12 A4 4 0 1 1 8 12", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+    return icon;
+  }
+
   function stationsPage(network) {
-    return el("div", "list gap", network.latest.map((s) => stationRow(network, s)));
+    const all = everybody(network);
+    const kinds = { all: ["ALL", () => true], hour: ["1 H", (s) => isNumber(s.ageS) && s.ageS <= 3600], direct: ["DIRECT", (s) => s.hops === 0], repeat: ["REPEATERS", (s) => s.kind === "router" || s.kind === "repeater"] };
+    const count = (id) => (id === "all" && network.stations ? network.stations.total : all.filter(kinds[id][1]).length);
+    const chosen = count(only) > 0 ? only : "all";
+    const buttons = Object.keys(kinds).filter((id) => id === "all" || count(id) > 0).map((id) => {
+      const button = el("button", id === chosen ? "on" : "", `${kinds[id][0]} ${count(id)}`);
+      button.addEventListener("click", () => { only = id; document.querySelector(".list").scrollTop = 0; draw(); });
+      return button;
+    });
+    // A column that no station fills is left out: MeshCore tells neither signal nor battery.
+    const columns = [["Kind", (s) => KINDS[s.kind], "kind"], ["Signal", signal], ["Battery", (s) => (s.battery > 100 ? "USB" : isNumber(s.battery) ? `${s.battery} %` : "")], ["Way", way],
+      ["Heard", (s) => (isNumber(s.ageS) ? (s.ageS < 90 ? "now" : duration(s.ageS)) : "")]].filter(([, content]) => all.some(content));
+    const line = (s) => el("div", "row who", el("span", "name", symbol(s.kind), el("span", "", s.name ? said(s.name) : "Unknown")), columns.map(([, content, name]) => el("span", name || "", content(s) || "–")));
+    const left = chosen === "all" ? count("all") - all.length : 0;
+    return [buttons.length > 1 ? el("div", "range", buttons) : null,
+      el("div", "who titles", el("span", "name", "Station"), columns.map(([title, , name]) => el("span", name || "", title))),
+      el("div", "list", all.filter(kinds[chosen][1]).map(line), left > 0 ? el("p", "text", `And ${left} more that were heard longer ago.`) : null)];
   }
 
   function nodePage(network) {
@@ -857,7 +895,7 @@
     const answer = await ask("show-set", change);
     if (answer.left) return;
     if (answer.ok) store.show = settings.info.show = answer.show;
-    if (answer.ok && "map" in change) store = await loadNetworks(); // the page MAP comes or goes
+    if (answer.ok && ("map" in change || "stations" in change)) store = await loadNetworks(); // a page comes or goes
     draw();
   }
 
@@ -872,6 +910,7 @@
       plan.first === "messages" ? switchKey(s, "Hide the menu", plan.quiet === true, () => setShow({ quiet: plan.quiet !== true })) : null,
       wideKey(s, "Numbers on the overview", meshesIn(s).map((mesh) => plan.numbers[mesh].length).join(" and ") + ` of ${NUMBERS.length}`, go("overview")),
       wideKey(s, "Map", !plan.map ? "off" : store.mapSent ? "on" : "on, nothing sent", go("map")),
+      throughOpenClaw() ? wideKey(s, "List of stations", !plan.stations ? "off" : store.stationsSent ? "on" : "on, nothing sent", go("stations")) : null,
       wideKey(s, "Channels", on.length === 0 ? "no messages" : `${on.length} on`, go("ticker")),
       on.length > 1 || plan.channel ? wideKey(s, "Channel on the page MESSAGES", large ? said(large.name) : plan.channel ? "is off" : "all", go("board")) : null,
       el("p", "text", plan.first === "messages" && (plan.channel ? !large : on.length === 0) ? "The page MESSAGES appears as soon as its channel is on. Until then the display shows the numbers."
@@ -896,6 +935,16 @@
       store.mapSent ? null : el("p", "text", "OpenClaw does not send the stations around you yet. Ask your agent: ", el("b", "", "“Show the map on my mesh station.”")),
       el("p", "text", "Everybody in the room can then see the names of the stations that share a position, how far away they are and in which direction. Your own coordinates are not sent to this station, and the stations are not stored on the card."),
       el("p", "text", store.streets || store.satellite ? "A street map or a satellite picture is stored on the card. With it, everybody at the display also sees where you are. Your agent can delete it." : ["For roads and towns behind the stations, ask your agent: ", el("b", "", "“Show streets on the map of my mesh station.”")]))];
+  }
+
+  /** The same two switches for the list. A node that the station reads itself has shown its stations from the beginning. */
+  function stationsScreen(s, back, message) {
+    const own = meshesIn(s).filter((mesh) => s.info.sources[mesh].mode !== "gateway").map((mesh) => MESHES[mesh]);
+    return [head("List of stations", back("show")), s.message ? message : null, el("div", "list gap",
+      switchKey(s, "Show the stations from OpenClaw", s.info.show.stations === true, () => setShow({ stations: s.info.show.stations !== true })),
+      store.stationsSent ? null : el("p", "text", "OpenClaw does not send its stations yet. Ask your agent: ", el("b", "", "“Show the list of stations on my mesh station.”")),
+      el("p", "text", "Everybody in the room can then see the names of all stations that your radio knows, when each was heard, and what kind of station it is. To open the list, tap a mesh on the overview, then STATIONS. Ids, keys and coordinates are not sent, and the list is not stored on the card."),
+      own.length ? el("p", "text", `${own.join(" and ")}: this station reads the node itself, so its list is always there.`) : null)];
   }
 
   function boardScreen(s, back, message) {
@@ -1555,6 +1604,7 @@
     if (s.view === "show") return showScreen(s, back, message);
     if (s.view === "overview") return overviewScreen(s, back, message);
     if (s.view === "map") return mapScreen(s, back, message);
+    if (s.view === "stations") return stationsScreen(s, back, message);
     if (s.view === "board") return boardScreen(s, back, message);
     if (s.view === "ticker") return tickerScreen(s, back, message);
     if (s.view === "source") return sourceScreen(s, back, message);
@@ -1765,6 +1815,7 @@
       current = firstPage();
       menuOpen = false;
       mesh = "";
+      only = "all";
     }
     closeBind();
     drawBar();

@@ -34,7 +34,9 @@ TICKER = Path(os.environ.get("MESH_STATION_TICKER", "/run/mesh-station-direct"))
 MESHES = ("meshtastic", "meshcore")
 OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message")  # what a card on the overview can show
 MAP_FILE = "map-gateway.json"  # receive writes it into the same folder, so it is never on the card
-MAP_LASTS_S = 15 * 60
+STATIONS_FILE = "stations-gateway.json"  # the same for the list of all stations
+MAP_LASTS_S = 15 * 60  # both are forgotten after this time
+KINDS = ("client", "router", "repeater", "room", "tracker", "sensor")
 MAP_KM = 1000
 GROUNDS = ("streets", "satellite")  # their files are beside the numbers, on the card: they are sent only once
 GROUND_BYTES = 2 * 1024 * 1024
@@ -204,9 +206,9 @@ def show():
     """What the display shows, from the settings. admin.py has checked it."""
     try:
         stored = json.loads((ETC / "show.json").read_text())
-        now = {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], "map": stored.get("map") is True, "quiet": stored.get("quiet") is True}
+        now = {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], **{part: stored.get(part) is True for part in ("map", "stations", "quiet")}}
     except (OSError, ValueError, KeyError, TypeError):
-        stored, now = {}, {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "quiet": False}
+        stored, now = {}, {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "quiet": False}
     # Before 2026.12.6 there was one list for both meshes.
     return {**now, "numbers": stored.get("numbers") or {mesh: [part for part in now["overview"] if part != "message"] for mesh in MESHES}}
 
@@ -243,6 +245,33 @@ def maps():
                 ground = one.get(kind)
                 if isinstance(ground, list) and len(ground) == 3 and is_number(ground[1], -100, 100) and is_number(ground[2], -100, 100):
                     found[mesh][kind] = [plain(ground[0], 40), *ground[1:]]
+        return found
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return {}
+
+
+def in_the_list(row, more):
+    """One station from the gateway or from direct.py: name, seconds since it was heard, hops, kind, signal, battery."""
+    if not isinstance(row, list) or len(row) != 6:
+        return None
+    name, age, hops, kind, snr, battery = row
+    return {"name": plain(name, 40), "ageS": round(age + more) if is_number(age, 0, 1e10) else None, "hops": hops if hops == "MQTT" or is_number(hops, 0, 64) else None,
+            "kind": kind if kind in KINDS else None, "snr": snr if is_number(snr, -50, 50) else None, "battery": battery if is_number(battery, 0, 101) else None}
+
+
+def everybody(mesh=None):
+    """The list of all stations of each mesh from the gateway, or of the mesh that direct.py reads. In memory only, and forgotten like the map."""
+    try:
+        file = TICKER / (f"stations-{mesh}.json" if mesh else STATIONS_FILE)
+        age = max(0, time.time() - file.stat().st_mtime)
+        told = json.loads(file.read_text())
+        lists = {mesh: told} if mesh else told["stations"]
+        if age > MAP_LASTS_S:
+            return {}
+        found = {}
+        for one, sent in lists.items():
+            rows = [s for s in (in_the_list(row, age) for row in sent["list"][:500]) if s]
+            found[one] = {"total": max(len(rows), sent["total"] if is_number(sent["total"], 0, 1e6) else 0), "list": rows}
         return found
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return {}
@@ -367,6 +396,10 @@ def receive(data_file):
         if not TICKER.is_dir():
             sys.exit("no place for the map, run install.sh once more")
         return write(TICKER / MAP_FILE, raw)
+    if isinstance(doc, dict) and doc.get("version") == 1 and isinstance(doc.get("stations"), dict):
+        if not TICKER.is_dir():
+            sys.exit("no place for the stations, run install.sh once more")
+        return write(TICKER / STATIONS_FILE, raw)
     if not isinstance(doc, dict) or doc.get("version") != 1 or not isinstance(doc.get("networks"), list):
         sys.exit("not panel data")
     data_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -435,9 +468,13 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 channels, texts = heard(nodes["off"])
                 around, shown = maps(), show()
                 found = [{**{k: v for k, v in n.items() if k != "map"}, **({"map": around[n["id"]]} if shown["map"] and n.get("id") in around and not n.get("direct") else {})} for n in found]
+                # A node that the station reads itself shows its stations anyway. Through OpenClaw somebody has to switch them on here, too.
+                sent = everybody()
+                lists = {n.get("id"): (everybody(n["id"]) if n.get("direct") else sent if shown["stations"] else {}).get(n.get("id")) for n in found}
+                found = [{**{k: v for k, v in n.items() if k != "stations"}, **({"stations": lists[n.get("id")]} if lists[n.get("id")] else {})} for n in found]
                 state = {"networks": tidy(found), "settings": settings, "pinSet": (ETC / "pin.json").exists(), "version": version(), "turned": (ETC / "display-turned").exists(),
                          "splash": not (ETC / "splash-off").exists(), "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
-                         "mapSent": bool(around), **{kind: ground_sent(data_file.with_name(f"{kind}.json")) if shown["map"] else None for kind in GROUNDS},
+                         "mapSent": bool(around), "stationsSent": bool(sent), **{kind: ground_sent(data_file.with_name(f"{kind}.json")) if shown["map"] else None for kind in GROUNDS},
                          "health": HEALTH.view(), "network": NETWORK.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
             if path in [f"/{kind}.json" for kind in GROUNDS] and show()["map"]:
