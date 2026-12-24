@@ -68,6 +68,7 @@ class Heard:
         self.about = {}
         self.everybody = []
         self.kinds = Kinds()
+        self.weather = {}
 
     def add(self, station, when, name=None, snr=None, hops=None):
         if station and name:
@@ -76,6 +77,14 @@ class Heard:
         # Clocks on a mesh are often wrong, so a time ahead of ours does not count.
         if station and number(when) and now - 24 * HOUR < when <= now + 60:
             self.last[station] = max(when, self.last.get(station, 0))
+
+    def feel(self, station, name, when, readings):
+        """What a sensor out there measured. Like the names, it is what a stranger says, so the server checks the numbers."""
+        values = [number(readings.get(key)) for key in WEATHER]
+        now = time.time()
+        if station and any(value is not None for value in values):
+            self.weather[station] = [plain(name), when if number(when) and now - 24 * HOUR < when <= now else now, *(None if v is None else round(v, 1) for v in values)]
+        self.weather = {k: v for k, v in self.weather.items() if v[1] > now - 24 * HOUR}
 
     def count(self, seconds):
         limit = time.time() - seconds
@@ -86,6 +95,9 @@ class Heard:
         order = sorted(self.last, key=self.last.get, reverse=True)
         self.about = {k: v for k, v in self.about.items() if k in self.last}
         return [{**self.about[k], "ageS": max(0, round(time.time() - self.last[k]))} for k in order if k in self.about][:most]
+
+
+WEATHER = ("temperature", "relativeHumidity", "barometricPressure")  # °C, % and hPa, as Meshtastic calls them
 
 
 class Kinds:
@@ -536,7 +548,12 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
 
     def on_packet(packet, interface):
         """The node hands on what is for everybody or for itself. What came over the internet did not fill the channel."""
-        if interface is link and packet.get("from") != link.myInfo.my_node_num and not packet.get("viaMqtt"):
+        if interface is not link:
+            return
+        weather = packet.get("decoded", {}).get("telemetry", {}).get("environmentMetrics")
+        if weather:  # also from a sensor at the own node
+            heard.feel(packet.get("fromId"), (link.nodes.get(packet.get("fromId")) or {}).get("user", {}).get("longName"), packet.get("rxTime"), weather)
+        if packet.get("from") != link.myInfo.my_node_num and not packet.get("viaMqtt"):
             port = packet.get("decoded", {}).get("portnum")
             heard.kinds.add(PACKETS_MESHTASTIC.get(port, "other") if port else "hidden")
 
@@ -799,7 +816,8 @@ class Station:
                 if self.memory:
                     rows = sorted(heard.everybody, key=lambda row: -(row[1] or 0))
                     rows = [[name, None if when is None else max(0, round(now - when)), *more] for name, when, *more in rows]
-                    write(self.memory / f"stations-{mesh}.json", json.dumps({"total": len(rows), "list": rows[:LISTED]}))
+                    weather = [[name, max(0, round(now - when)), *more] for name, when, *more in sorted(heard.weather.values(), key=lambda row: -row[1])]
+                    write(self.memory / f"stations-{mesh}.json", json.dumps({"total": len(rows), "list": rows[:LISTED], "weather": weather[:LISTED]}))
 
             try:
                 read(host, port, heard, publish, lambda: self.used_by_gateway(mesh), ticker)

@@ -602,8 +602,20 @@ def collect_map(accounts):
     return {"version": 1, "maps": maps}
 
 
+def collect_weather(account, now):
+    """Sensors of the last day: name, seconds since they told, °C, % humidity, hPa. Only newer versions of the Meshtastic plugin keep it."""
+    found = []
+    for n in rows(state_file(named("meshtastic-nodes", account)), "nodes"):
+        told = n["environment"] if isinstance(n.get("environment"), dict) else {}
+        age = age_of(number(told.get("at")), now)
+        values = [number(told.get(key)) for key in ("temperature", "relativeHumidity", "barometricPressure")]
+        if age is not None and age < 24 * 3600 and any(value is not None for value in values):
+            found.append(["" if n.get("name") == n.get("id") else str(n.get("name") or "")[:40], age, *(None if v is None else round(v, 1) for v in values)])
+    return sorted(found, key=lambda row: row[1])[:LISTED_STATIONS]
+
+
 def collect_stations(accounts, now=None):
-    """All stations that the radios know, those heard last first: name, seconds since it was heard, hops, kind, signal, battery."""
+    """All stations that the radios know, those heard last first: name, seconds since it was heard, hops, kind, signal, battery. And the weather."""
     out, now = {}, time.time() if now is None else now
     for plugin, _ in PLUGINS:
         stations = (meshtastic_stations if plugin == "meshtastic" else meshcore_stations)(accounts.get(plugin))[1]
@@ -611,6 +623,9 @@ def collect_stations(accounts, now=None):
         found.sort(key=lambda s: math.inf if s[1] is None else s[1])
         if found:
             out[plugin] = {"total": len(found), "list": found[:LISTED_STATIONS]}
+            weather = collect_weather(accounts.get(plugin), now) if plugin == "meshtastic" else []
+            if weather:
+                out[plugin]["weather"] = weather
     return {"version": 1, "stations": out}
 
 

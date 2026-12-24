@@ -37,7 +37,7 @@ home                    both meshes side by side, or one with more numbers
     LIVE                numbers, and the messages of this mesh or the latest stations
     RADIO               noise and stations heard, 24 hours or 30 days
     TRAFFIC             packets and their KINDS. Through OpenClaw only the kinds
-    STATIONS            all stations: ALL, 1 H, DIRECT or REPEATERS, latest first
+    STATIONS            all stations: ALL, 1 H, DIRECT, REPEATERS or WEATHER, latest first
     NODE                the node itself, if it is read by the station
   the line below        the page MESSAGES, or a warning in words
 MESSAGES                the newest one large, of all meshes, one mesh or one channel, READ
