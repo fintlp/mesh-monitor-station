@@ -55,6 +55,11 @@ def test_older_plugins_without_the_new_fields(gateway):
     off = gateway.reduce_account("meshcore", "MeshCore", {"history": {"days": 0, "rows": []}})
     assert off["history"] is None
     assert off["warnings"] is None
+    assert off["spreadingFactor"] is None
+    assert off["kinds"] is None
+    sent = gateway.reduce_account("meshcore", "MeshCore", {"packetKinds": {"sinceS": 7200, "counts": {"text": 4, "name": "odd", "SECRET": 5}}})
+    assert sent["kinds"] == {"sinceS": 7200, "counts": {"text": 4}}
+    assert gateway.reduce_account("meshcore", "MeshCore", {"own": {"spreadingFactor": 8}})["spreadingFactor"] == 8
 
 
 def test_silent_gateway_is_reported(gateway, tmp_path):

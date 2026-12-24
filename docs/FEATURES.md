@@ -37,15 +37,23 @@ This page lists what the station can do. The way to each page on the display is 
 | Live page of a mesh: numbers and messages, or the latest stations | on | [README](../README.md) | `test_server` |
 | Messages of the channels you choose, from a node that the station reads directly | off, a switch per channel | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_ticker` |
 | Messages through OpenClaw | off, two locks | [Messages of a channel](OPENCLAW.md#messages-of-a-channel) | `test_messages` |
+| Reply on a channel from the display, for a node that the station reads directly. A switch for it and one per channel, the PIN each time if you want, 1 message in 30 seconds and 20 in an hour | off | [Reply from the display](../README.md#reply-from-the-display) | `test_replies` |
+| Direct messages to a node that the station reads directly. The text is hidden until the PIN | off | [Direct messages](../README.md#direct-messages) | `test_private` |
+| Reply to a direct message, only when it stays encrypted for the receiver | off | [Direct messages](../README.md#direct-messages) | `test_private` |
 | Page MESSAGES, a notice board for the family | off until a channel is on | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
 | The notice board without a menu, with "Hide the menu" | off | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
 | Choice of the mesh at the top of every page, home symbol | on, with two meshes | [Design rules](DESIGN.md#finding-your-way) | - |
 | Both meshes on one map, ALL goes through them | on, with two maps | [The map](OPENCLAW.md#the-map) | `test_map` |
+| Signal in words (next): strong, good or weak next to the dB value, for stations heard directly | on, when the node tells its radio settings | [README](../README.md) | `test_panel` |
+| Page TRAFFIC, KINDS (next): what fills the channel, packets of 24 hours by kind | on. Through OpenClaw it needs a later version of the plugins | [README](../README.md) | `test_direct`, `test_gateway` |
+| Weather from the mesh (next): temperature, humidity and air pressure from sensors, 24 hours. Only Meshtastic | on when a sensor sends it. Through OpenClaw with the list of stations, and a later version of the plugin | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations`, `test_direct` |
+| The map says when a mesh is missing because nothing was heard (next) | on, with the map | [The map](OPENCLAW.md#the-map) | - |
 | Page MAP: stations with distance and direction. Only through OpenClaw | off, two locks | [The map](OPENCLAW.md#the-map) | `test_map` |
 | Street map behind the stations | off | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets` |
 | Satellite picture behind the stations | off | [Satellite picture](OPENCLAW.md#a-satellite-picture) | `test_satellite` |
 | List of all stations (next): name, kind, signal, battery, way, last heard | on for a node that the station reads. Through OpenClaw off, two locks | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations`, `test_server` |
 | Node pages: radio, traffic, node. Not through OpenClaw | on | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
+| Page TOOLS (next): trace route, who is around me, signal finder. Not through OpenClaw. 1 request in 35 seconds and 10 in an hour, the PIN each time if you want | the signal finder listens. Sending is off | [Tools](../README.md#tools) | `test_tools` |
 | History of 24 hours and 30 days | on. Through OpenClaw only with the station history of the plugin | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_direct`, `test_gateway` |
 | Radio warnings. Only through OpenClaw, needs a later version of the plugins | off in the plugins | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_gateway` |
 | LOW POWER and TOO HOT for the Raspberry Pi | on | [What you need](../README.md#what-you-need) | `test_health` |
@@ -63,7 +71,7 @@ One node per network, and one way per network.
 | Feature | Default | More | Tests |
 | --- | --- | --- | --- |
 | Through OpenClaw, with the plugin for Meshtastic or MeshCore | off | [OpenClaw](OPENCLAW.md) | `test_gateway` |
-| Directly over the network. The station only listens | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
+| Directly over the network. It changes nothing on the node | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
 | Directly over a USB cable | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct`, `test_admin` |
 | Never disturbs a node that OpenClaw uses | on | [System architecture](ARCHITECTURE.md#the-ways) | `test_direct`, `test_admin` |
 | Marks old numbers, and tries a lost node again more and more slowly | on | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_direct` |
@@ -83,6 +91,7 @@ One node per network, and one way per network.
 | Allow the list of stations (next) | `stations` | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations` |
 | Allow the map | `map` | [The map](OPENCLAW.md#the-map) | `test_map` |
 | Load the street map or the satellite picture once for the station | `map streets`, `map satellite` | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets`, `test_satellite` |
+| Leave one mesh out, because the station reads a node of its own | `mesh` | [A node of its own for one mesh](OPENCLAW.md#a-node-of-its-own-for-one-mesh) | `test_one_mesh` |
 | Send without an automation in OpenClaw | `bind`, `push`, `service` | [How the numbers get out](OPENCLAW.md#how-the-numbers-get-out) | `test_gateway` |
 
 ## Settings on the display
@@ -99,6 +108,7 @@ One node per network, and one way per network.
 | Choose the source of each mesh, pair with OpenClaw or undo it | - | [OpenClaw](OPENCLAW.md) | `test_admin`, `test_bind` |
 | What to show: first page (numbers, messages or map), numbers of each mesh, channels, map, list of stations, menu | all numbers, no channel, no map, no list through OpenClaw, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
 | Brightness for day and night | - | [Design rules](DESIGN.md) | `test_admin` |
+| Brighter for a new message at night (next), half a minute | off | [Notice board](../README.md#a-notice-board-at-home) | `test_admin`, `test_server` |
 | Time zone and time server | from the system | [README](../README.md) | `test_admin` |
 | Turn the picture, switch off the start animation | - | [Install](../README.md#install) | `test_admin` |
 | Restart | - | [README](../README.md) | - |
@@ -147,8 +157,9 @@ On the Raspberry Pi, as `sudo mesh-station-admin` and the command.
 
 ## Not possible, on purpose
 
-- Send anything on the air, answer a message, or change a setting of a node over the network.
-- Show direct messages, node ids, keys or coordinates.
+- Send anything on the air by itself, repeat a message, or send through OpenClaw. Only a person at the display can send: on a channel that is switched on for it, as an answer to a direct message, or a request of the page TOOLS.
+- Change a setting of a node over the network.
+- Show direct messages from OpenClaw, start a direct message to somebody who has not written, or show node ids, keys or coordinates.
 - Give OpenClaw a way back: the station has no login on that computer.
 - Load anything from the internet except updates and firmware.
 - Read more than one node per network.

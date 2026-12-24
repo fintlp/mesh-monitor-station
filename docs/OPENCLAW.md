@@ -41,6 +41,8 @@ python3 mesh-station.py connect K7QM-2XPA-9RTD 192.0.2.20
 
 **Without the automation:** `python3 mesh-station.py bind ADDRESS CODE` and `python3 mesh-station.py service install` start a background service of its own (LaunchAgent on macOS, user service on Linux). On macOS, Python then needs the permission above. On Linux, `loginctl enable-linger` keeps the service running while you are logged out.
 
+To pair another station, get a new code there. It starts with everything off, also what you allowed for the station before. Then **UNBIND** on the old one.
+
 To stop: ask your agent to disconnect the station, or run `python3 mesh-station.py disconnect`. Then **UNBIND** on the display.
 
 ## What is sent
@@ -83,7 +85,7 @@ It needs station 2026.12.7 or newer and the skill in version 1.3.0 or newer.
 
 - **What you permit:** everybody with the PIN can put any channel on the display, also private ones, and channels that you add later.
 - **What is sent:** the names of all channels, and the messages of those that are switched on, at most 8. The station answers with the numbers of these channels. That is the only thing it can tell the gateway, and the gateway accepts only numbers of channels that it has offered.
-- **Names:** Meshtastic tells the names of its channels. MeshCore does not, so there you see "Channel 2", and only channels with stored messages. `channels allow meshcore 2 --name Family` gives one a name.
+- **Names:** Meshtastic tells the names of its channels. Its first channel often has none, and the apps show the name of the radio preset, for example LongFast. The station shows that name when the plugin tells it, and "Primary channel" until then. MeshCore does not, so there you see "Channel 2", and only channels with stored messages. `channels allow meshcore 2 --name Family` gives one a name.
 - **Another channel in the same place** starts off again if its name is different.
 - **No messages?** The page says when the plugin does not store them. Your agent can explain the setting and change it after your yes. The station itself cannot change it.
 - `station-off` ends it. Channels that you allowed one by one stay allowed.
@@ -104,10 +106,32 @@ Then on the display: **What to show**, **List of stations**.
 
 ![The list of stations](images/stations.png)
 
+![Weather from stations with a sensor](images/weather.png)
+
 - **Where it comes from:** the list that the plugin keeps on your gateway, the same one as for the map. Nothing goes on air for it, and no plugin update is needed.
-- **What is sent:** the lines above, for at most 300 stations per mesh. No ids, no keys, no positions and no distances. Unlike the map, it also names the stations that do not share a position.
+- **What is sent:** the lines above, for at most 500 stations per mesh. No ids, no keys, no positions and no distances. Unlike the map, it also names the stations that do not share a position.
 - **Signal** only for a station that your radio hears directly. With a hop in between, the value would be that of the last radio on the way. MeshCore tells neither signal nor battery, so these columns are missing there.
+- **Weather:** with a later version of the Meshtastic plugin, the temperature, humidity and air pressure that sensors sent in the last 24 hours come along, with their names. The page then has the button **WEATHER**.
 - **After `stations off`**, the display forgets the list at once, or after 15 minutes if it could not be reached.
+
+## A node of its own for one mesh
+
+OpenClaw sends both meshes, and the station refuses to read a mesh itself while OpenClaw sends it. If you give the station a node of its own, for example on USB, leave that mesh out first. The other one still comes through OpenClaw. Write to your agent: "Leave Meshtastic out, my mesh station gets a node of its own." Or in a terminal:
+
+```sh
+python3 mesh-station.py mesh meshtastic off
+python3 mesh-station.py mesh
+python3 mesh-station.py mesh meshtastic on
+```
+
+Then on the display: **Mesh setup**, the mesh, **USB cable** or **Network**.
+
+- **Another node than the one OpenClaw uses.** A node serves one connection. The station cannot know the address of the node behind OpenClaw, so it cannot warn you. If you choose that one, OpenClaw loses it.
+- **What stops:** numbers, warnings, messages, the list of stations and the map of this mesh. OpenClaw itself keeps its node and works as before.
+- **What the own node does not have:** warnings and the map. They exist only through OpenClaw. The history starts again.
+- **Back again:** `mesh meshtastic on`. Channels, list and map that you allowed before are then sent again. Set the display back to **Through OpenClaw**.
+- With only one plugin, there is nothing left to send. Then use `disconnect`, and **UNBIND** on the display.
+- It needs the skill in version 1.4.0 or newer. If you use the background service instead of the automation, run `service install` once more after the update of the skill.
 
 ## The map
 
@@ -122,7 +146,8 @@ python3 mesh-station.py map off
 Then on the display: **What to show**, **Map**.
 
 - **Where it comes from:** the list of stations that the plugin keeps on your gateway. Nothing goes on air for it, and no plugin update is needed.
-- **What is sent:** of each station that shares a position, its name, how many km east and north of your radio it is, when it was heard, its hops, and how rough the position is. At most 300 per mesh, within 1000 km. No coordinates, also not yours. With two meshes, also how far your two radios are apart, so that both fit on one map. Who knows where two of these stations are can still work out where your radio is.
+- **What is sent:** of each station that shares a position, its name, how many km east and north of your radio it is, when it was heard, its hops, and how rough the position is. At most 500 per mesh, within 1000 km. No coordinates, also not yours. With two meshes, also how far your two radios are apart, so that both fit on one map. Who knows where two of these stations are can still work out where your radio is.
+- **A mesh is missing on the map:** the map shows the last hour, 24 hours or 7 days. When a mesh was silent for longer, the line below the map says when its last station was heard, for example "MeshCore: last station 9 d ago". Then look at the antenna and the place of that radio, not at the station.
 - **The centre:** the position of your own radio, or one that you saved with `station-map.py --set-center` of the plugin. Without both, distances count from the middle of all stations, and the display says so.
 - **After an update of the skill**, run `map on` once more, or ask your agent to. The program that runs every minute is a copy, and this renews it. The street map stays.
 - **After `map off`**, the display forgets the map at once, or after 15 minutes if it could not be reached.

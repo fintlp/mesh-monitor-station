@@ -7,7 +7,7 @@ Something is missing on the display, or you do not know where its switch is? Thi
 First look which way each mesh takes. It is on the display: cog wheel, PIN, **Mesh setup**. The two meshes can take different ways.
 
 - **Through OpenClaw:** a plugin on your gateway uses the node. Then there are [three switches](#through-openclaw).
-- **Network or USB cable:** the station reads the node itself. Then there is [only the display](#directly-from-the-node), and nothing in OpenClaw matters for this mesh.
+- **Network or USB cable:** the station reads the node itself. Then there is [only the display](#directly-from-the-node), and nothing in OpenClaw matters for this mesh. If OpenClaw has a node for the same mesh, [leave the mesh out there](OPENCLAW.md#a-node-of-its-own-for-one-mesh) first.
 
 ## Through OpenClaw
 
@@ -70,6 +70,9 @@ OpenClaw is not involved, and none of its settings change anything here.
 | Curves for 24 hours and 30 days | nothing to do, they start with the first full hour |
 | Node pages: radio, traffic, stations, node | nothing to do |
 | Messages of a channel | **What to show**, **Channels**, switch it on. For MeshCore, read [what this means for your app](../README.md#three-ways-to-get-the-numbers) first |
+| [Reply on a channel](../README.md#reply-from-the-display) | first the channel as above, then **What to show**, **Replies**: switch it on, and the channel to write on. This is not possible through OpenClaw |
+| [Direct messages](../README.md#direct-messages) | **What to show**, **Direct messages**, switch it on. This is not possible through OpenClaw either |
+| [Trace route, Who is around me](../README.md#tools) | **What to show**, **Tools**, **Send requests on the air**. The signal finder needs no switch. This is not possible through OpenClaw |
 | Map, streets, satellite picture, radio warnings, airtime of the bot | not possible, these come only through OpenClaw |
 
 ## Which switch is missing?

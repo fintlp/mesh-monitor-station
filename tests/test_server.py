@@ -64,6 +64,14 @@ def test_the_panel_learns_whether_to_play_the_start_animation(site, server, monk
     assert json.loads(site.call("GET", "/data.json")[1])["splash"] is False
 
 
+def test_the_panel_learns_whether_a_message_makes_it_brighter(site, server, monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "ETC", tmp_path)
+    for plan, wakes in ((None, False), ("odd", False), ({"on": True}, False), ({"on": False, "wake": True}, False), ({"on": True, "wake": True}, True)):
+        if plan:
+            (tmp_path / "brightness.json").write_text(json.dumps(plan))
+        assert json.loads(site.call("GET", "/data.json")[1])["wakes"] is wakes
+
+
 def test_the_panel_learns_what_is_set_up_and_the_time_zone(site, server, monkeypatch, tmp_path):
     monkeypatch.setattr(server, "ETC", tmp_path)
     monkeypatch.setattr(server, "SYNCED", tmp_path / "synchronized")

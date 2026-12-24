@@ -198,7 +198,7 @@ def pair(gateway, log, server, station, admin, monkeypatch, capsys):
     """A gateway and a station that talk to each other. Every document that leaves the gateway is kept."""
     monkeypatch.setattr(server, "ETC", admin.ETC)
     monkeypatch.setattr(server, "TICKER", admin.TICKER)
-    sent, names, policy = [], {0: "", 1: "Family"}, {"channels.meshtastic.groupPolicy": "open"}
+    sent, names, labels, policy = [], {0: "", 1: "Family"}, {}, {"channels.meshtastic.groupPolicy": "open"}
 
     def send(text):
         sent.append(text)
@@ -211,11 +211,11 @@ def pair(gateway, log, server, station, admin, monkeypatch, capsys):
         return SimpleNamespace(returncode=0 if value else 1, stdout=f"{value}\n" if value else "", stderr="" if value else f"Config path is valid but unset: {command[3]}.")
 
     monkeypatch.setattr(gateway, "send", send)
-    monkeypatch.setattr(gateway, "node_channels", lambda _, plugin, account: dict(names) if plugin == "meshtastic" else {})
+    monkeypatch.setattr(gateway, "node_channels", lambda _, plugin, account: (dict(names), dict(labels)) if plugin == "meshtastic" else ({}, {}))
     monkeypatch.setattr(gateway.subprocess, "run", config)
     gateway.write_private(gateway.HOME / "config.json", "{}")
     gateway.write_private(gateway.HOME / "mesh-station.py", "old")
-    return SimpleNamespace(sent=sent, names=names, policy=policy, station=station, push=lambda: gateway.send_messages("openclaw", {}))
+    return SimpleNamespace(sent=sent, names=names, labels=labels, policy=policy, station=station, push=lambda: gateway.send_messages("openclaw", {}))
 
 
 def test_the_station_chooses_after_one_permission(gateway, log, server, admin, pair):
@@ -301,3 +301,33 @@ def test_at_most_eight_channels_through_openclaw(admin):
         admin.ticker_set("meshtastic", i, True)
     with pytest.raises(admin.Problem, match="At most 8"):
         admin.ticker_set("meshtastic", ids[8], True)
+
+
+def test_the_first_channel_without_a_name(gateway, log, server, admin, pair):
+    """Better words for the display must not switch the channel off, because its number is still its name."""
+    log.write_text(line(0, "!1", "hello"))
+    gateway.channels("openclaw", {}, "station-on", None, None, None)
+    admin.ticker_set("meshtastic", "0:Channel 0:openclaw", True)
+    for words in ("Primary channel", "LongFast"):
+        pair.labels[0] = words
+        assert pair.push() is None
+        assert [(c["name"], c["on"]) for c in admin.ticker_info()["meshtastic"]] == [(words, True), ("Family", False)]
+        assert [(m["channelName"], m["text"]) for m in server.heard()[1]] == [(words, "hello")]
+    pair.names.clear()  # the node is away
+    pair.labels.clear()
+    pair.push()
+    assert server.heard()[1][0]["channelName"] == "LongFast"
+    pair.names.update({0: "Neighbours"})  # a real name is another channel
+    pair.push()
+    assert server.heard() == ([], [])
+
+
+def test_what_the_plugin_tells_about_the_first_channel(gateway, monkeypatch):
+    def told(*channels):
+        monkeypatch.setattr(gateway, "openclaw_json", lambda *_: {"channelAccounts": {"meshtastic": [{"accountId": "default", "meshChannels": list(channels)}]}})
+        return gateway.node_channels("openclaw", "meshtastic", None)
+
+    second = {"index": 1, "role": "secondary", "name": ""}
+    assert told({"index": 0, "role": "primary", "name": ""}, second) == ({0: "", 1: ""}, {0: "Primary channel"})
+    assert told({"index": 0, "role": "primary", "name": "", "presetName": "LongFast"}) == ({0: ""}, {0: "LongFast"})
+    assert told({"index": 0, "role": "primary", "name": "Home", "presetName": "LongFast"}) == ({0: "Home"}, {})

@@ -141,7 +141,7 @@ Off at first. The page STATIONS of a mesh lists every station that the radio kno
 
 **1. Say what will happen, and wait for a clear yes:**
 
-> From now on OpenClaw sends the station the names of all stations that your radio knows, also of those that share no position, with their kind, signal, battery, hops and when they were heard. It sends no ids, keys or positions. Everybody in the room can read the list once it is switched on at the display. Shall I switch it on?
+> From now on OpenClaw sends the station the names of all stations that your radio knows, also of those that share no position, with their kind, signal, battery, hops and when they were heard, and the weather that sensors among them measure. It sends no ids, keys or positions. Everybody in the room can read the list once it is switched on at the display. Shall I switch it on?
 
 **2. Switch it on:**
 
@@ -201,6 +201,24 @@ python3 {baseDir}/mesh-station.py map satellite on
 
 This takes up to a minute. The button on the page MAP then also has SAT. `map satellite off` deletes the picture.
 
+## A node of its own for one mesh
+
+Only when the owner says that the station gets, or has, a node of its own, for example on USB. OpenClaw then leaves that mesh out, and the other one is still sent.
+
+**1. Say what will happen, and wait for a clear yes:**
+
+> From now on OpenClaw sends nothing of this mesh to the station: no numbers, warnings, messages or map. The station reads its own node instead. Warnings and the map come only through OpenClaw, so they are not shown for this mesh. A street map or satellite picture of its region is deleted. It must be another node than the one OpenClaw uses, otherwise OpenClaw loses its connection. Shall I leave this mesh out?
+
+**2. Leave it out**, `meshtastic` or `meshcore`:
+
+```bash
+python3 {baseDir}/mesh-station.py mesh meshtastic off
+```
+
+**3. Tell the owner the last step at the display:** cog wheel, Mesh setup, the mesh, USB cable or Network.
+
+`mesh` alone shows the state. `mesh meshtastic on` sends the mesh again, after a yes, also the channels, the list and the map that were allowed before. Then the owner sets the display back to Through OpenClaw.
+
 ## Check and disconnect
 
 ```bash
@@ -213,7 +231,7 @@ python3 {baseDir}/mesh-station.py disconnect
 
 Disconnect only after a clear yes. Then the owner taps Mesh setup, OpenClaw, UNBIND on the display.
 
-After an update of this skill, the automation still runs the copy from before. If the list of stations or the map is on (`stations` and `map` show it), run `stations on` or `map on` once more, whichever is on: it renews the copy, keeps the street map and needs no new code. Otherwise, or if `status` says that nothing sends the numbers, connect again with a new code. That replaces the old pairing and the old automation.
+After an update of this skill, the automation still runs the copy from before. If the list of stations or the map is on (`stations` and `map` show it), run `stations on` or `map on` once more, whichever is on: it renews the copy, keeps the street map and needs no new code. Otherwise, or if `status` says that nothing sends the numbers, connect again with a new code. That replaces the old pairing and the old automation. The same station keeps what was allowed. Another station starts with messages, list and map off: say so, and offer "Guide through the setup" again.
 
 ## Problems
 
@@ -242,7 +260,7 @@ The folder can differ: `openclaw skills info mesh-station-connect` shows it.
 
 ## What it leaves on the computer
 
-`~/.config/mesh-station` with a key that can only hand numbers, allowed messages, the list of stations and the map to this one station, the address, the lists of allowed and chosen channels, whether the list of stations and the map are on, the middle of the street map and the satellite picture, and a copy of the program. `disconnect` removes all of it.
+`~/.config/mesh-station` with a key that can only hand numbers, allowed messages, the list of stations and the map to this one station, the address, the lists of allowed and chosen channels, whether the list of stations and the map are on, which mesh is left out, the middle of the street map and the satellite picture, and a copy of the program. `disconnect` removes all of it.
 
 ## More
 

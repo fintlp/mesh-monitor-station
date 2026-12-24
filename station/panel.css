@@ -55,15 +55,25 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .note { flex: none; margin-top: auto; border-top: 1px solid var(--line); padding: 9px 0 10px; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tiles { display: grid; grid-template-columns: repeat(4, 1fr); border-left: 1px solid var(--line); margin-top: 12px; }
 .tile { border: 1px solid var(--line); border-left: 0; padding: 9px 12px; background: var(--panel); }
+.share { gap: 14px; padding: 5px 0; }
+.share > span { flex: 0 0 150px; }
+.share > .bar { flex: 1; height: 14px; }
+.share > .bar > i { display: block; height: 100%; min-width: 2px; background: var(--accent); }
+.share > .v { flex: 0 0 76px; text-align: right; }
+.share > small { flex: 0 0 54px; text-align: right; }
 .tile .v { font-size: 27px; margin-top: 3px; }
 .charts { margin-top: 10px; }
 .range { display: flex; gap: 8px; margin: 10px 0 0; }
 .range button { height: 40px; padding: 0 16px; border: 1px solid var(--line); background: none; color: var(--muted); font: 600 15px var(--mono); }
+.filters { flex-wrap: wrap; }
+.filters button { white-space: nowrap; }
 .range button.on { border-color: var(--accent); color: var(--accent); }
 .pages { margin-bottom: -2px; flex-wrap: wrap; }
+.pages button { padding: 0 11px; }
 .pages .space { flex: 1; }
 .upright .pages .space { flex-basis: 100%; }
-.upright .pages button { flex: 1; padding: 0 8px; }
+.upright .pages { gap: 6px; }
+.upright .pages button { flex: 1; padding: 0 5px; }
 .names { align-items: center; margin-top: -5px; padding-bottom: 6px; }
 .names .buttons { align-items: center; gap: 18px; }
 .names .key.small { margin: 0; }
@@ -90,6 +100,26 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .words.short { font-size: 50px; }
 .words.middle { font-size: 36px; }
 .words.long { font-size: 27px; }
+.latest .sent { font: 600 15px/1.4 var(--mono); color: var(--muted); margin-top: 8px; }
+.latest .sent.warn, .said small.warn { color: var(--warn); }
+.both { display: flex; gap: 10px; flex: none; }
+.both .key { flex: 1; }
+.tag { font: 600 14px var(--mono); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; color: var(--ink); }
+#main .latest .tag { font: 600 14px var(--mono); border: 1px solid var(--line); color: var(--ink); vertical-align: 3px; }
+.hid { color: var(--muted); }
+.said .hid { font-weight: 400; }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quote { border-left: 4px solid var(--line); padding: 4px 0 4px 14px; margin: 12px 0 4px; font-size: 18px; line-height: 1.35; color: var(--muted); max-height: 84px; overflow: hidden; }
+.quote b { color: var(--accent); font-weight: 600; }
+.quick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0 2px; }
+.quick .key { height: 58px; font: 600 18px Inter, "DejaVu Sans", system-ui, sans-serif; overflow: hidden; text-overflow: ellipsis; }
+.tiny { font: 15px/1.45 var(--mono); color: var(--muted); }
+.meter { display: flex; justify-content: space-between; gap: 12px; margin-top: 5px; font: 15px/20px var(--mono); color: var(--muted); white-space: nowrap; }
+.meter span { flex: none; }
+.meter span:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A long text shows its end, where the next letter goes. */
+.entry.tail { display: flex; justify-content: flex-end; }
+.entry.tail span { margin-right: auto; }
 .said b { font-weight: 600; margin: 0 10px; }
 .said small { font: 400 15px var(--mono); }
 .said.new b { color: var(--accent); }
@@ -116,16 +146,28 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .who { display: flex; align-items: center; gap: 0 12px; font: 400 16px var(--mono); }
 .who > span { flex: 0 0 82px; white-space: nowrap; }
 .who > .kind { flex-basis: 92px; }
+.who > .signal { flex-basis: 140px; }
 .who > .name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; font: 18px Inter, "DejaVu Sans", system-ui, sans-serif; }
 .who .name svg { flex: none; color: var(--accent); }
 .who .name span { overflow: hidden; text-overflow: ellipsis; }
+.who.weather > :not(.name) { flex-basis: 100px; }
 .who.titles, .who.titles > .name { flex: none; margin: 12px 0 6px; font: 600 14px var(--mono); color: var(--muted); text-transform: uppercase; }
 .who.titles > .name { flex: 1; margin: 0; }
+/* The page TOOLS */
+.head h2.cut + .key { flex: none; }
+.wide .cut { min-width: 0; }
+.wide .cut + small { flex: none; padding-left: 14px; }
+.who.around > :not(.name) { flex-basis: 150px; }
+.finder { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 0 28px; }
+.finder .big { justify-content: flex-start; gap: 12px; min-height: 0; }
+.finder .charts { margin-top: 8px; }
+.upright .finder { grid-template-columns: minmax(0, 1fr); }
+.upright .who.around > :not(.name) { flex-basis: 110px; }
 .row .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .beside { margin-top: 0; }
 .hint { margin-top: 26px; font-size: 19px; line-height: 1.5; color: var(--muted); }
 .hint b { color: var(--ink); font-weight: 600; }
-.list { overflow-y: auto; min-height: 0; flex: 1; touch-action: pan-y; }
+.list { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; min-height: 0; flex: 1; touch-action: pan-y; }
 .list .k { margin: 14px 0 4px; }
 .item { border-top: 1px solid var(--line); padding: 9px 0; font-size: 18px; line-height: 1.35; }
 .item .when { display: block; font: 14px var(--mono); color: var(--muted); margin-top: 3px; }
@@ -252,6 +294,7 @@ svg text { font: 14px var(--mono); fill: var(--muted); }
 .upright .card .big { min-height: 84px; padding: 6px 0; }
 .upright .card:has(> :nth-child(7)) .row { padding: 2px 0; }
 .upright .card:has(> :nth-child(7)) .big { min-height: 66px; padding: 3px 0; }
+.upright .share > span { flex-basis: 128px; }
 .upright .tiles { grid-template-columns: 1fr 1fr; }
 .upright .menu { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 60px; gap: 8px; }
 .upright .menu.two { grid-auto-rows: 78px; }
@@ -260,6 +303,7 @@ svg text { font: 14px var(--mono); fill: var(--muted); }
 .upright .who { flex-wrap: wrap; gap: 4px 6px; }
 .upright .who > span { flex: 1 1 0; }
 .upright .who > .kind { flex-grow: 1.15; }
+.upright .who > .signal { flex-grow: 1.9; }
 .upright .who > .name { flex: 0 0 100%; }
 .upright .who.titles > .name { display: none; }
 .upright .who:not(.titles) > :not(.name) { color: var(--muted); font-size: 15px; }

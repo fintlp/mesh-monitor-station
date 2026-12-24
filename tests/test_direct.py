@@ -153,6 +153,17 @@ def read_once(direct, reader, talk, over, ticker, enough=lambda: True):
     return heard, found[0]
 
 
+def test_packets_by_kind_forget_after_a_day(direct):
+    kinds, start = direct.Kinds(), 1_800_000_000
+    assert kinds.view(start) is None
+    kinds.add("text", start)
+    kinds.add("telemetry", start + 5 * HOUR)
+    kinds.add("telemetry", start + 6 * HOUR)
+    assert kinds.view(start + 6 * HOUR) == {"sinceS": 6 * HOUR, "counts": {"text": 1, "telemetry": 2}}
+    assert kinds.view(start + 26 * HOUR) == {"sinceS": 24 * HOUR, "counts": {"telemetry": 2}}
+    assert kinds.view(start + 60 * HOUR) is None
+
+
 @pytest.mark.parametrize("shown", [True, False])
 @pytest.mark.parametrize("over", ["network", "usb"])
 def test_meshcore_library_against_a_pretend_node(direct, over, shown, tmp_path):
@@ -187,6 +198,8 @@ def test_meshcore_library_against_a_pretend_node(direct, over, shown, tmp_path):
             elif body[0] == 0x0A:
                 send(queue.pop(0) if queue else b"\x0a")
             elif body[0] == 0x04:
+                for header in (0x11, 0x15, 0x15, 0x3D):  # an advert, a text heard twice and something new, each sent to everybody
+                    send(bytes([0x88, 20, 200, header, 0]) + b"A" * 12)
                 now = int(time.time())
                 send(struct.pack("<BI", 2, 1))
                 send(b"\x03" + b"C" * 32 + bytes([2, 0, 0]) + bytes(64) + b"Hill".ljust(32, b"\0") + struct.pack("<IiiI", now - 60, 0, 0, now))
@@ -194,6 +207,7 @@ def test_meshcore_library_against_a_pretend_node(direct, over, shown, tmp_path):
 
     ticker = ticker_for(direct, tmp_path, "meshcore", *["0:Public:public"] * shown)
     heard, values = read_once(direct, direct.read_meshcore, talk, over, ticker, lambda: ticker.messages or not shown)
+    assert heard.kinds.view(time.time())["counts"] == {"name": 1, "text": 2, "other": 1}
     assert values == {
         "noiseDbm": -112, "channelPercent": None, "ownPercent": None, "battery": {"volts": 4.12}, "packets1h": None,
         "packets": {"received": 500, "sent": 40, "damaged": 7, "flood": 450, "direct": 50},
@@ -246,6 +260,11 @@ def test_meshtastic_library_against_a_pretend_node(direct, over, tmp_path):
                     send(channel=channel_pb2.Channel(index=index, role=role, settings=channel_pb2.ChannelSettings(name=name, psk=psk)))
                 send(config_complete_id=message.want_config_id)
                 time.sleep(0.5)  # the reader starts to listen after the settings
+                telemetry = mesh_pb2.Data(portnum="TELEMETRY_APP", payload=telemetry_pb2.Telemetry(time=now, device_metrics=own).SerializeToString())
+                weather = telemetry_pb2.EnvironmentMetrics(temperature=-3.26, relative_humidity=81.4)
+                weather = mesh_pb2.Data(portnum="TELEMETRY_APP", payload=telemetry_pb2.Telemetry(time=now, environment_metrics=weather).SerializeToString())
+                for sender, more in ((2, {"decoded": weather}), (2, {"decoded": telemetry}), (1, {"decoded": telemetry}), (2, {"decoded": telemetry, "via_mqtt": True}), (2, {"encrypted": b"SECRET"})):
+                    send(packet=mesh_pb2.MeshPacket(**{"from": sender}, to=0xFFFFFFFF, id=8, rx_time=now, **more))
                 for to, channel, text, emoji in ((1, 0, "a secret for you", 0), (0xFFFFFFFF, 1, "family only", 0), (0xFFFFFFFF, 0, "\U0001f44d", 1), (0xFFFFFFFF, 0, "Good\nmorning", 0)):
                     data = mesh_pb2.Data(portnum="TEXT_MESSAGE_APP", payload=text.encode(), emoji=emoji)
                     send(packet=mesh_pb2.MeshPacket(**{"from": 2}, to=to, channel=channel, id=9, rx_time=now, decoded=data))
@@ -255,9 +274,12 @@ def test_meshtastic_library_against_a_pretend_node(direct, over, tmp_path):
     told = json.loads((tmp_path / "ticker-meshtastic.json").read_text())
     assert told["channels"] == [{"id": "0:LongFast:public", "name": "LongFast", "public": True}, {"id": "1:Family:private", "name": "Family", "public": False}]
     assert [(m["name"], m["text"]) for m in told["messages"]] == [("Bad name", "Good morning")]
+    assert heard.kinds.view(time.time())["counts"] == {"telemetry": 2, "hidden": 1, "text": 4}  # not its own one, nor the one from the internet
     assert values == {
         "noiseDbm": None, "channelPercent": 11.2, "ownPercent": 0.5, "battery": {"usb": True}, "packets": None, "packets1h": None,
         "node": {"name": "My node", "model": "HELTEC V4", "role": "Router", "firmware": "2.7.26", "uptimeS": 7200, "region": "EU 868", "preset": "Long fast", "hopLimit": 3}}
+    ((name, _, *more),) = heard.weather.values()
+    assert (name, more) == ("Bad name", [-3.3, 81.4, None])
     assert heard.count(HOUR) == 1
     (station,) = heard.latest()
     assert (station["name"], station["snr"], station["hops"]) == ("Bad name", 6.5, 2)

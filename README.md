@@ -24,9 +24,12 @@ The overview, as the display shows it:
 - **Overview:** stations heard, noise floor, channel load and airtime of both networks.
 - **Live page:** a tap on a mesh shows its numbers and, if you want, the messages of the channels you choose.
 - **Messages page:** the newest message of a channel, large enough to read from across the room.
+- **Replies:** if you want, answer on a channel from the display, with a quick answer or your own text. Only for nodes that the station reads directly, and off at first.
+- **Direct messages:** if you want, also the messages to your node, with the text hidden until somebody enters the PIN, and answers to them. For the same nodes, and off at first.
 - **Map:** if you want, the stations around your radio with distance and direction. No coordinates are sent. A street map from OpenStreetMap or a satellite picture can lie behind them: your gateway loads it once, and the display needs no internet for it.
-- **List of stations:** every station that your radio knows, with its kind, signal, battery and hops, and when it was heard. Filters for the last hour, direct contacts and repeaters.
-- **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic, and the node itself. For nodes that the station reads directly.
+- **List of stations:** every station that your radio knows, with its kind, signal, battery and hops, and when it was heard. A word next to the signal says if it is strong, good or weak. Filters for the last hour, direct contacts and repeaters, and the weather from stations with a sensor.
+- **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic by kind of packet, and the node itself. For nodes that the station reads directly.
+- **Tools:** trace the route to a station, see who hears you directly, and find the best place for an antenna. For the same nodes. What sends is off at first.
 - **History:** the last 24 hours and 30 days, per network.
 - **Warnings:** open and past radio warnings, when the numbers come through OpenClaw. LOW POWER and TOO HOT for the Raspberry Pi itself.
 - **All languages and emojis**, also from right to left. Text from strangers is cleaned first.
@@ -50,15 +53,72 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | Warnings | yes, if [radio warnings](docs/OPENCLAW.md#history-and-warnings) are on | no | no |
 | Node pages | no | yes | yes |
 | Messages on the display | yes, off at first, [allow a channel](docs/OPENCLAW.md#messages-of-a-channel) | yes, off at first | yes, off at first |
+| [Reply on a channel](#reply-from-the-display) | no | yes, off at first | yes, off at first |
+| [Direct messages](#direct-messages) | no | yes, off at first | yes, off at first |
+| [Tools](#tools) | no | yes, sending off at first | yes, sending off at first |
 | History | yes, if the station history of the plugin is on | yes, starts with the first full hour | yes, starts with the first full hour |
 
-**A node serves one connection at a time.** The station only monitors over the network, it never changes a node there. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports, and it tries again only slowly when it loses a node.
+**A node serves one connection at a time.** Over the network the station never changes a node. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports ([how to give it a node of its own](docs/OPENCLAW.md#a-node-of-its-own-for-one-mesh)), and it tries again only slowly when it loses a node.
 
 One node per network is supported.
 
 Meshtastic devices with the colour screen, for example a T-Deck, refuse the network connection. USB works, but the screen and the station share the messages, so some are missing on the screen.
 
-**Messages on the display** shows the newest message of the channels you choose at the bottom of the overview, and all of them on the page LIVE of the mesh, next to the numbers. The page MESSAGES shows the newest one large. There is a switch per channel under **What to show**, **Channels**, and all are off at first, because everybody in the room can read the display. Direct messages are never shown. When the station reads the node itself: a MeshCore node hands out each message only once: if you switch a channel on, the station takes all messages from the node, and an app that you connect later does not get them.
+**Messages on the display** shows the newest message of the channels you choose at the bottom of the overview, and all of them on the page LIVE of the mesh, next to the numbers. The page MESSAGES shows the newest one large. There is a switch per channel under **What to show**, **Channels**, and all are off at first, because everybody in the room can read the display. Direct messages have [their own switches](#direct-messages). When the station reads the node itself: a MeshCore node hands out each message only once: if you switch a channel on, the station takes all messages from the node, and an app that you connect later does not get them.
+
+### Reply from the display
+
+![Reply on a channel: four quick answers and WRITE YOUR OWN](docs/images/reply.png)
+
+For a node that the station reads directly, you can answer on a channel. It is off at first, and three things are needed:
+
+1. **What to show**, **Channels**: the channel is switched on, so that you can read it.
+2. **What to show**, **Replies**: switch on **Reply on channels**, then the channel under **Channels to write on**.
+3. If not everybody at the display may send, also switch on **Ask for the PIN each time**.
+
+Then the page MESSAGES has the button REPLY TO. A tap on an earlier message answers that one. Choose one of four quick answers, which you can change in the settings, or write your own. The line under your text shows how long it may be, how long one transmission takes, and the name that others see: the name of your node.
+
+- **Everybody with the key of the channel can read it.** On a public channel these are strangers, too.
+- **At most one message in 30 seconds and 20 in an hour** for each node, and none while the radio channel is 40 % busy or more.
+- **Meshtastic** tells whether another node has repeated your message. If none did, your node sends it again, up to three times in all. "Sent and heard" does not mean that somebody has read it.
+- **MeshCore** does not confirm messages on a channel. The station can only say that the node has taken it.
+- When the connection breaks in this moment, the display says NOT SURE. The station never sends a message a second time by itself.
+
+### Direct messages
+
+![A direct message after the PIN, with REPLY TO](docs/images/direct-message.png)
+
+Messages that somebody sends to your node alone. The station can show them for a node that it reads directly. Through OpenClaw they never leave the gateway. **What to show**, **Direct messages** has three switches:
+
+| Switch | At first | What it does |
+| --- | --- | --- |
+| Show direct messages | off | They appear on the page MESSAGES with the mark DIRECT, also when you chose one channel for this page |
+| Hide the text until the PIN | on | Everybody sees who wrote and when. A tap and the PIN show the text of this one message |
+| Reply to direct messages | off | You can answer, with the same limits as on a channel. The PIN is not asked a second time while the message is open |
+
+- **Meshtastic:** a direct message is private only when it is encrypted with the keys of the two nodes. Older nodes and nodes in the mode for licensed radio amateurs send it so that others can read it. The station then says NOT PRIVATE and does not answer it. When your node cannot encrypt an answer for just this receiver, it refuses to send it.
+- **MeshCore:** your node takes direct messages only from its contacts. It hands out each message once: with this switch the station takes them all, and an app that you connect later does not get them.
+- **DELIVERED** means that the other node has confirmed it, not that somebody has read it. With MeshCore the station waits a minute for this and does not send again.
+- The messages are in memory only, at most 20 for each node and for one day. Switching it off deletes them, and so does a restart. When you set up another node, the switch goes off.
+
+### Tools
+
+![Trace route: each radio on the way there and back, with its signal](docs/images/trace.png)
+
+The page TOOLS of a mesh, for a node that the station reads directly:
+
+| Tool | What it does | Meshtastic | MeshCore |
+| --- | --- | --- | --- |
+| Trace route | shows each radio on the way to a station and back, with the signal of each hop | the station answers itself | only repeaters and room servers answer. For all others you see the way up to the last repeater |
+| Who is around me | asks once who hears your node directly, and shows the signal both ways | nodes with your main channel answer | repeaters and sensors answer, the nodes of people do not |
+| Signal finder | shows the signal of one station large, with the last half hour, while you move an antenna | listens. A button asks for a signal now | the same. The button only for repeaters and room servers |
+
+Trace route, Who is around me and the button of the signal finder send on the air. They are off at first: **What to show**, **Tools**, **Send requests on the air**. There you can also ask for the PIN each time.
+
+- **At most one request in 35 seconds and 10 in an hour** for each node, and none while the radio channel is 40 % busy or more. The other nodes answer on the air, too, so do not trace for fun on a busy mesh.
+- **"Unknown"** is a radio that does not tell its name or that your node does not know. With MeshCore two repeaters can look the same in a route. Then you see both names.
+- **No answer** does not prove that a station is off. One packet lost on the way is enough.
+- The signal finder stays open for 15 minutes without a touch.
 
 ### A notice board at home
 
@@ -68,13 +128,15 @@ Meshtastic devices with the colour screen, for example a T-Deck, refuse the netw
 
    ![The notice board without a menu: a large message, READ and MENU](docs/images/messages-only.png)
 
-What somebody sends on that channel then appears large, and stays marked as new until somebody taps READ. Only people with the key can write there. The station cannot answer, and it does not tell the sender that the message was read.
+What somebody sends on that channel then appears large, and stays marked as new until somebody taps READ. Only people with the key can write there. The station does not tell the sender that the message was read. If it reads the node directly, you can [reply from the display](#reply-from-the-display).
+
+If the display gets darker at night, a new message can make it bright for half a minute: **Display**, **Brightness**, **Brighter for a new message**. This is off at first.
 
 ## How it works
 
 ![The parts of the station and the ways between them](docs/images/architecture.svg)
 
-The station only shows: numbers come in, and nothing goes on air. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the parts, the ways and the borders of trust.
+The station shows: numbers come in, and nothing goes on air, except what somebody starts at the display after you have switched it on: a reply, or a request of the page TOOLS. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the parts, the ways and the borders of trust.
 
 ## What you need
 

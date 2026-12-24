@@ -23,6 +23,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -36,6 +37,7 @@ OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message") 
 MAP_FILE = "map-gateway.json"  # receive writes it into the same folder, so it is never on the card
 STATIONS_FILE = "stations-gateway.json"  # the same for the list of all stations
 MAP_LASTS_S = 15 * 60  # both are forgotten after this time
+SENT = ("sent", "heard", "delivered", "unheard", "failed", "unsure")  # what is known about a reply from this station
 KINDS = ("client", "router", "repeater", "room", "tracker", "sensor")
 MAP_KM = 1000
 GROUNDS = ("streets", "satellite")  # their files are beside the numbers, on the card: they are sent only once
@@ -196,10 +198,77 @@ def heard(off=()):
                 with contextlib.suppress(OSError):
                     kept = json.loads((TICKER / file).read_text())
                     channels += [{"id": c["id"], "mesh": mesh, "name": c["name"]} for c in kept["channels"] if c["id"] in ids]
-                    found += [{"id": f"{m['at']} {m['name']}", **m, "mesh": mesh} for m in kept["messages"] if m["channel"] in ids and m["at"] > time.time() - 24 * 3600]
+                    own = file.startswith("ticker")  # only this station sends, never OpenClaw for it
+                    found += [{"id": f"{m['at']} {m['name']}", **m, "mesh": mesh, "state": m.get("state") if own else None} for m in kept["messages"]
+                              if m["channel"] in ids and m["at"] > time.time() - 24 * 3600]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return [], []
-    return channels, [{k: m[k] for k in ("id", "mesh", "channel", "channelName", "name", "text", "at")} for m in sorted(found, key=lambda m: m["at"], reverse=True)]
+    return channels, [{**{k: m[k] for k in ("id", "mesh", "channel", "channelName", "name", "text", "at")}, **({"state": m["state"]} if m["state"] in SENT else {})}
+                      for m in sorted(found, key=lambda m: m["at"], reverse=True)]
+
+
+def private():
+    """Direct messages to the nodes that this station reads itself. None while they are off. Hidden texts are not in it: the page asks admin.py, with the PIN."""
+    try:
+        rules = json.loads((ETC / "private.json").read_text())
+        if rules["on"] is not True:
+            return None
+        hide, found, send = rules["hide"] is not False, [], {}
+        for mesh in MESHES:
+            with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+                kept = json.loads((TICKER / f"private-{mesh}.json").read_text())
+                for m in kept["messages"]:
+                    if m["at"] > time.time() - 24 * 3600:
+                        found.append({"id": m["id"], "mesh": mesh, "name": m["name"], "at": m["at"], "weak": m["weak"] is True, "direct": True,
+                                      **({"hidden": True} if hide else {"text": m["text"]}), **({"state": m["state"]} if m["state"] in SENT else {})})
+                send[mesh] = {"name": plain(kept["send"]["name"]), "limit": kept["send"]["limit"]}
+        pin, quick = hide, []
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            stored = json.loads((ETC / "reply.json").read_text())
+            pin, quick = hide or stored["pin"] is not False, stored["quick"]
+        return {"messages": found, "send": send if rules["reply"] is True else {}, "pin": pin, "quick": quick}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def replies():
+    """On which channels somebody at the display may answer, and per mesh the sender and the bytes that a text may have. None while it is off."""
+    try:
+        stored = json.loads((ETC / "reply.json").read_text())
+        if stored["on"] is not True:
+            return None
+        send = {}
+        for mesh in MESHES:
+            with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+                about = json.loads((TICKER / f"ticker-{mesh}.json").read_text())["send"]
+                send[mesh] = {"name": plain(about["name"]), "limit": about["limit"], "channels": stored["channels"][mesh]}
+        return {"pin": stored["pin"] is not False, "quick": stored["quick"], "send": send}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def tools():
+    """Whether somebody at the display may send a request on the air."""
+    try:
+        stored = json.loads((ETC / "tools.json").read_text())
+        return {"on": stored["on"] is True, "pin": stored["pin"] is not False}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"on": False, "pin": False}
+
+
+def workshop(mesh, station):
+    """For the page TOOLS: the stations to choose from, how the chosen one came in, and the last request with its answers. The names come from strangers."""
+    try:
+        file = {name: TICKER / f"tools-{name}.json" for name in MESHES}[mesh]  # the name comes from the page, so it never becomes part of a path
+        kept, now = json.loads(file.read_text()), time.time()
+        age = lambda when: None if when is None else max(0, round(now - when))  # noqa: E731
+        asked = kept["asked"]
+        if asked:
+            asked = {**{k: asked[k] for k in ("id", "tool", "station", "name", "state", "ends", "there", "back", "found")}, "ageS": age(asked["at"]), "leftS": max(0, round(asked["until"] - now))}
+        return tidy({"stations": [{"id": key, "name": name, "kind": kind if kind in KINDS else None, "hops": hops, "ageS": age(when)} for key, name, kind, hops, when in kept["stations"]],
+                     "samples": [[age(when), snr, rssi] for when, snr, rssi in kept["samples"].get(station, []) if when > now - 3600], "asked": asked})
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {"stations": [], "samples": [], "asked": None}
 
 
 def show():
@@ -211,6 +280,15 @@ def show():
         stored, now = {}, {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "quiet": False}
     # Before 2026.12.6 there was one list for both meshes.
     return {**now, "numbers": stored.get("numbers") or {mesh: [part for part in now["overview"] if part != "message"] for mesh in MESHES}}
+
+
+def wakes():
+    """The display gets brighter for a new message at night. admin.py looks at the time."""
+    try:
+        plan = json.loads((ETC / "brightness.json").read_text())
+        return plan["on"] is True and plan.get("wake") is True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def is_number(value, low, high):
@@ -259,6 +337,16 @@ def in_the_list(row, more):
             "kind": kind if kind in KINDS else None, "snr": snr if is_number(snr, -50, 50) else None, "battery": battery if is_number(battery, 0, 101) else None}
 
 
+def in_the_weather(row, more):
+    """One sensor: name, seconds since it told, °C, % humidity, hPa. A number that no weather on earth has is left out."""
+    if not isinstance(row, list) or len(row) != 5 or not is_number(row[1], 0, 1e6):
+        return None
+    name, age, warmth, humidity, pressure = row
+    found = {"warmth": warmth if is_number(warmth, -90, 90) else None, "humidity": humidity if is_number(humidity, 0, 100) else None,
+             "pressure": pressure if is_number(pressure, 300, 1100) else None}
+    return {"name": plain(name, 40), "ageS": round(age + more), **found} if any(value is not None for value in found.values()) else None
+
+
 def everybody(mesh=None):
     """The list of all stations of each mesh from the gateway, or of the mesh that direct.py reads. In memory only, and forgotten like the map."""
     try:
@@ -272,6 +360,9 @@ def everybody(mesh=None):
         for one, sent in lists.items():
             rows = [s for s in (in_the_list(row, age) for row in sent["list"][:500]) if s]
             found[one] = {"total": max(len(rows), sent["total"] if is_number(sent["total"], 0, 1e6) else 0), "list": rows}
+            weather = [w for w in (in_the_weather(row, age) for row in (sent.get("weather") or [])[:500]) if w]
+            if weather:
+                found[one]["weather"] = weather
         return found
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return {}
@@ -308,7 +399,7 @@ def receive_messages(told, choose=False):
             name = plain(c.get("name")) if isinstance(c, dict) else ""
             if name and isinstance(c.get("index"), int) and len(channels) < 40:
                 # Another name is another channel, and that one is off until somebody switches it on.
-                channels[c["index"]] = {"id": f"{c['index']}:{name}:openclaw", "name": name}
+                channels[c["index"]] = {"id": f"{c['index']}:{name}:openclaw", "name": plain(c.get("label")) or name}
         for m in (sent.get("messages") or [])[:200]:
             channel = channels.get(m.get("channel")) if isinstance(m, dict) and isinstance(m.get("channel"), int) else None
             text, at = plain(m.get("text"), 240) if channel else "", m.get("at") if channel else None
@@ -474,9 +565,15 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 found = [{**{k: v for k, v in n.items() if k != "stations"}, **({"stations": lists[n.get("id")]} if lists[n.get("id")] else {})} for n in found]
                 state = {"networks": tidy(found), "settings": settings, "pinSet": (ETC / "pin.json").exists(), "version": version(), "turned": (ETC / "display-turned").exists(),
                          "splash": not (ETC / "splash-off").exists(), "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
+                         "reply": tidy(replies()), "private": tidy(private()), "tools": tools(), "wakes": wakes(),
                          "mapSent": bool(around), "stationsSent": bool(sent), **{kind: ground_sent(data_file.with_name(f"{kind}.json")) if shown["map"] else None for kind in GROUNDS},
                          "health": HEALTH.view(), "network": NETWORK.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
+            if path == "/tools.json":
+                chosen = urllib.parse.parse_qs(self.path.partition("?")[2])
+                mesh, station = (chosen.get(name, [""])[0] for name in ("mesh", "station"))
+                found = workshop(mesh, station) if mesh in configured()["direct"] else {"stations": [], "samples": [], "asked": None}
+                return self.answer(200, "application/json", json.dumps(found).encode())
             if path in [f"/{kind}.json" for kind in GROUNDS] and show()["map"]:
                 try:
                     return self.answer(200, "application/json", data_file.with_name(path[1:]).read_bytes())
