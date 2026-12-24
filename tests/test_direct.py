@@ -329,7 +329,7 @@ def test_meshtastic_library_against_a_pretend_node(direct, over, tmp_path):
                 lora = config_pb2.Config.LoRaConfig(use_preset=True, region="EU_868", hop_limit=3)
                 send(config=config_pb2.Config(lora=lora))
                 send(node_info=mesh_pb2.NodeInfo(num=2, user=mesh_pb2.User(id="!00000002", long_name="Bad\n\x1bname"), last_heard=now - 30, snr=6.5, hops_away=2,
-                                                position=mesh_pb2.Position(latitude_i=515779000, longitude_i=-15000, precision_bits=13)))
+                                                position=mesh_pb2.Position(latitude_i=515007290, longitude_i=-1246250, precision_bits=13)))
                 send(node_info=mesh_pb2.NodeInfo(num=3, user=mesh_pb2.User(id="!00000003"), last_heard=now - 30, via_mqtt=True))
                 for index, role, name, psk in ((0, "PRIMARY", "", b"\1"), (1, "SECONDARY", "Family", b"S" * 32), (2, "DISABLED", "", b"")):
                     send(channel=channel_pb2.Channel(index=index, role=role, settings=channel_pb2.ChannelSettings(name=name, psk=psk)))
@@ -360,7 +360,7 @@ def test_meshtastic_library_against_a_pretend_node(direct, over, tmp_path):
     assert (station["name"], station["snr"], station["hops"]) == ("Bad name", 6.5, 2)
     assert [(name, more) for name, _, *more in heard.everybody] == [("Bad name", [2, "client", None, None]), ("", ["MQTT", "client", None, None])]
     assert heard.home == pytest.approx((51.4779, -0.0015))
-    assert [(name, spot and pytest.approx(spot), hops, rough and round(rough, 1)) for name, spot, _, hops, rough in heard.spots] == [("Bad name", (51.5779, -0.0015), 2, 2.9), ("", None, "MQTT", None)]
+    assert [(name, spot and pytest.approx(spot), hops, rough and round(rough, 1)) for name, spot, _, hops, rough in heard.spots] == [("Bad name", (51.500729, -0.124625), 2, 2.9), ("", None, "MQTT", None)]
     assert "packet" not in received
 
 
