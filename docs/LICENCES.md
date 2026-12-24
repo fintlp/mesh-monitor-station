@@ -95,7 +95,7 @@ Not in this repository. With `--flash`, the station downloads it from the offici
 
 The Meshtastic library is under GPL-3.0, and `direct.py` and `flash.py` load it. MIT code may be combined with it, so this repository stays under MIT and does not contain the library.
 
-- **You install the station for yourself:** there is nothing to do.
+- **You install the station for yourself, also with the file for a new card:** there is nothing to do. That file only downloads, it contains no library.
 - **You pass on a finished station, a memory card or an image:** then you pass on the combination with the library. The GPL-3.0 applies to it as a whole, so offer the source code of all of it, including the library. For `esptool` (GPL-2.0 or later) and the system packages, their own terms apply as well.
 
 `esptool` runs as a separate program. This page is not legal advice.

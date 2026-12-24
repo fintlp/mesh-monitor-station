@@ -39,6 +39,23 @@ def test_odd_pins_are_wrong(admin, pin):
         admin.check_pin(pin)
 
 
+def test_the_first_pin_is_chosen_once_on_the_display(admin):
+    for pin in ("654321", "1234567"):  # there is one already
+        with pytest.raises(admin.Problem, match="a PIN already"):
+            ask(admin, "pin-first", pin=pin)
+    (admin.ETC / "pin.json").unlink()
+    with pytest.raises(admin.Problem, match="No PIN yet"):
+        ask(admin, "info")
+    for pin in ("12345", "1" * 13, "12345a", None, 123456, "123456\n"):
+        with pytest.raises(admin.Problem, match="6 to 12 digits"):
+            ask(admin, "pin-first", pin=pin)
+    assert ask(admin, "pin-first", pin="654321") == {"message": ""}
+    assert (admin.ETC / "pin.json").stat().st_mode & 0o777 == 0o600
+    admin.check_pin("654321")
+    with pytest.raises(admin.Problem, match="Wrong PIN"):
+        admin.check_pin("123456")
+
+
 def test_unknown_action_and_bad_json(admin):
     with pytest.raises(admin.Problem, match="Unknown action"):
         ask(admin, "shell")
@@ -191,6 +208,116 @@ def test_update_needs_the_right_signature(admin, monkeypatch):
         with pytest.raises(admin.Problem, match=message):
             admin.panel_update()
     assert admin.installed() == "v2026.12.2"
+
+
+INSTALLER = """echo "== Setting up"
+here="$(cd "$(dirname "$0")" && pwd)"
+[ "$1" = --update ] && [ -f "$here/station/server.py" ] && [ -f "$here/station/MANIFEST" ] && [ -f "$here/system/a.service" ] || exit 1
+echo "$(cat "$here/VERSION")" >> OPT/ran
+[ ! -e OPT/broken ] || { echo "E: no space"; exit 1; }
+ln -sfn "OPT/releases/v$(cat "$here/VERSION")" OPT/current
+cp "$here/station/setup-files.txt" ETC/setup-files.txt
+"""
+
+
+def with_setup(admin, unit=b"[Unit]\n"):
+    """A release with system files: the list is one of the signed files."""
+    setup = {"install.sh": INSTALLER.replace("OPT", str(admin.OPT)).replace("ETC", str(admin.ETC)).encode(), "system/a.service": unit}
+    listed = "".join(f"{hashlib.sha256(d).hexdigest()} {n}\n" for n, d in setup.items()).encode()
+    return {**GOOD, "setup-files.txt": listed}, {**setup, "a.service": unit}
+
+
+def offer(admin, monkeypatch, tag, unit=b"[Unit]\n", change=None):
+    station, setup = with_setup(admin, unit)
+    seen = release(admin, monkeypatch, tag, station)
+    from_station = admin.download
+    base = f"https://raw.githubusercontent.com/fintlp/mesh-monitor-station/{tag}"
+
+    def download(url, *more):
+        name = url.removeprefix(base + "/")
+        if name in setup:
+            seen.append(url)
+            return change if change is not None and name == "system/a.service" else setup[name]
+        return from_station(url, *more)
+
+    monkeypatch.setattr(admin, "download", download)
+    return seen
+
+
+def ran(admin):
+    return (admin.OPT / "ran").read_text().split() if (admin.OPT / "ran").exists() else []
+
+
+def test_an_update_brings_new_system_files_without_ssh(admin, monkeypatch):
+    install(admin, "v2026.12.2")
+    monkeypatch.setattr(admin, "panel_answers", lambda: True)
+    offer(admin, monkeypatch, "v2026.12.3")
+    assert admin.panel_update() == "Station updated to v2026.12.3"
+    assert ran(admin) == ["2026.12.3"] and admin.installed() == "v2026.12.3"
+    assert "setup-files.txt" in (admin.OPT / "current/MANIFEST").read_text()  # the security check compares with it
+    offer(admin, monkeypatch, "v2026.12.4")  # the same system files: the installer has nothing to do
+    admin.panel_update()
+    assert ran(admin) == ["2026.12.3"] and admin.installed() == "v2026.12.4"
+    offer(admin, monkeypatch, "v2026.12.5", unit=b"[Service]\n")
+    admin.panel_update()
+    assert ran(admin) == ["2026.12.3", "2026.12.5"]
+
+
+def test_going_back_also_puts_the_old_system_files_back(admin, monkeypatch):
+    install(admin, "v2026.12.2")
+    monkeypatch.setattr(admin, "panel_answers", lambda: True)
+    for tag, unit in (("v2026.12.3", b"[Unit]\n"), ("v2026.12.4", b"[Service]\n")):
+        offer(admin, monkeypatch, tag, unit)
+        admin.panel_update()
+    admin.rollback()
+    assert ran(admin) == ["2026.12.3", "2026.12.4", "2026.12.3"]
+    assert admin.installed() == "v2026.12.3"
+    assert not admin.setup_waits("v2026.12.3") and admin.setup_waits("v2026.12.4")
+
+
+def test_in_the_night_new_system_files_wait_for_a_tap(admin, monkeypatch):
+    install(admin, "v2026.12.2")
+    offer(admin, monkeypatch, "v2026.12.3")
+    assert "Start it on the display" in admin.nightly_update()
+    assert admin.installed() == "v2026.12.2" and ran(admin) == []
+    assert json.loads((admin.ETC / "updates-found.json").read_text())["station"] == "v2026.12.3"
+
+
+def test_an_installer_that_stops_goes_back(admin, monkeypatch):
+    install(admin, "v2026.12.2")
+    offer(admin, monkeypatch, "v2026.12.3")
+    (admin.OPT / "broken").touch()
+    with pytest.raises(admin.Problem, match="E: no space. v2026.12.2 is running again"):
+        admin.panel_update()
+    assert admin.installed() == "v2026.12.2"
+
+
+def test_changed_system_files_are_refused(admin, monkeypatch):
+    install(admin, "v2026.12.2")
+    offer(admin, monkeypatch, "v2026.12.3", change=b"evil")
+    with pytest.raises(admin.Problem, match="Checksum differs: system/a.service"):
+        admin.panel_update()
+    assert ran(admin) == [] and admin.installed() == "v2026.12.2"
+    assert not any((admin.OPT / "setup").iterdir())
+    assert [p.name for p in (admin.OPT / "releases").iterdir()] == ["v2026.12.2"]
+
+
+@pytest.mark.parametrize("name", ["../x", "/etc/passwd", "system/../x", "system/a/b", "other/x", "system/"])
+def test_the_list_of_system_files_stays_in_its_folder(admin, name):
+    assert not admin.SETUP_NAME.fullmatch(name)
+
+
+def test_an_older_station_catches_up_with_a_second_tap(admin, monkeypatch):
+    """Versions before this one install only the program. Then the same version is offered once more, for its system files."""
+    install(admin, "v2026.12.3")
+    monkeypatch.setattr(admin, "panel_answers", lambda: True)
+    offer(admin, monkeypatch, "v2026.12.3")
+    (admin.OPT / "releases/v2026.12.3/setup-files.txt").write_bytes(with_setup(admin)[0]["setup-files.txt"])
+    assert ask(admin, "station-check")["newer"]
+    assert admin.panel_update() == "Station updated to v2026.12.3"
+    assert ran(admin) == ["2026.12.3"]
+    assert not ask(admin, "station-check")["newer"]
+    assert "up to date" in admin.panel_update()
 
 
 @pytest.mark.parametrize("tag", ["v2026.12.2", "v2026.12.1"])
