@@ -173,14 +173,14 @@ def test_the_weekly_update_restarts_only_when_needed(admin, monkeypatch, needed)
 @pytest.mark.parametrize("station", [True, False])
 def test_the_weekly_job_installs_only_what_you_allowed(admin, monkeypatch, system, station):
     called = []
-    for name in ("system_update", "system_check", "panel_update", "station_check"):
+    for name in ("system_update", "system_check", "nightly_update", "station_check"):
         monkeypatch.setattr(admin, name, lambda name=name: called.append(name))
     audit = load("station/audit.py", "station_audit")
     monkeypatch.setattr(audit, "restart_needed", lambda: True)
     monkeypatch.setattr(admin, "audit", lambda: audit)
     admin.save(admin.ETC / "auto-updates.json", json.dumps({"system": system, "station": station}))
     assert admin.run_job("auto-update") == 0
-    assert called == ["system_update" if system else "system_check", "panel_update" if station else "station_check"]
+    assert called == ["system_update" if system else "system_check", "nightly_update" if station else "station_check"]
     assert (("systemctl", "--no-block", "reboot") in admin.commands) is system  # a restart only with your permission
 
 

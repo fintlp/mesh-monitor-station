@@ -13,6 +13,16 @@ def test_manifest_is_up_to_date(admin):
     assert all(admin.FILE_NAME.fullmatch(line.split()[1]) for line in text.splitlines())
 
 
+def test_the_list_of_system_files_is_up_to_date_and_complete(admin):
+    text = (ROOT / "station" / "setup-files.txt").read_text()
+    assert text == load("scripts/make-manifest.py", "make_manifest").setup_files(), "run: python3 scripts/make-manifest.py"
+    names = {line.split()[1] for line in text.splitlines()}
+    assert all(admin.SETUP_NAME.fullmatch(name) for name in names)
+    installer = (ROOT / "install.sh").read_text()
+    used = set(re.findall(r'"\$HERE/((?:system/|requirements-)[a-z.-]+)"', installer))
+    assert len(used) > 8 and used <= names
+
+
 def test_version(admin):
     assert admin.TAG.fullmatch("v" + (ROOT / "VERSION").read_text().strip())
 

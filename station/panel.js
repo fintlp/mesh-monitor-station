@@ -1092,6 +1092,21 @@
     draw();
   }
 
+  /** A new station has no PIN. Whoever sets it up types one twice, then the settings open. */
+  async function choosePin() {
+    const s = settings;
+    if (!s.firstPin) Object.assign(s, s.pin.length < 6 ? { message: "At least 6 digits" } : { firstPin: s.pin, pin: "", message: "" });
+    else if (s.firstPin !== s.pin) Object.assign(s, { firstPin: "", pin: "", message: "Not the same. Once more, please." });
+    else {
+      const answer = await ask("pin-first");
+      if (answer.left) return;
+      store.pinSet = true;  // also when somebody was faster: then the usual page asks for it
+      if (answer.ok) return unlock();
+      s.pin = s.firstPin = "";
+    }
+    draw();
+  }
+
   async function reloadInfo() {
     const answer = await ask("info");
     if (answer.ok) settings.info = answer;
@@ -2048,12 +2063,14 @@
     const back = (view) => key("BACK", () => { Object.assign(settings, { view, message: "", password: "" }); draw(); }, "small");
     const message = el("p", "message", s.waiting ? "Working…" : s.message || "");
     if (s.view === "pin") {
+      const fresh = store.pinSet === false;
       const press = (digit) => () => { if (!s.waiting && s.pin.length < 12) { s.pin += digit; s.message = ""; draw(); } };
       const pad = el("div", "pad",
         [..."123456789"].map((d) => key(d, press(d))),
         key("DELETE", () => { s.pin = s.pin.slice(0, -1); draw(); }, "word"), key("0", press("0")),
-        key("OK", () => { if (!s.waiting && s.pin) unlock(); }, "word main"));
-      return [head("Settings", key("HELP AND ABOUT", () => { openInfo("help"); }, "small")), el("div", "pinrow", el("div", "", el("div", "k", "PIN"), el("div", "dots", "•".repeat(s.pin.length) || " "), message), pad)];
+        key("OK", () => { if (!s.waiting && s.pin) (fresh ? choosePin : unlock)(); }, "word main"));
+      return [head("Settings", key("HELP AND ABOUT", () => { openInfo("help"); }, "small")), el("div", "pinrow", el("div", "", el("div", "k", fresh ? (s.firstPin ? "THE SAME PIN AGAIN" : "CHOOSE A PIN") : "PIN"),
+        el("div", "dots", "•".repeat(s.pin.length) || " "), fresh ? el("p", "hint", "6 to 12 digits. It protects the settings, so keep it in mind.") : null, message), pad)];
     }
     if (s.view === "info") return infoScreen(s, message);
     if (s.view === "text") return [head(s.title, back("info")), el("div", "list", el("pre", "licence", s.text))];
