@@ -10,6 +10,7 @@ This page lists what the station can do. The way to each page on the display is 
 
 ## The feature tree
 
+- [Setting up a new station](#setting-up-a-new-station): one file on the memory card, or by hand
 - [What the display shows](#what-the-display-shows): overview, live page, messages, map, list of stations, node pages, history, warnings, status light, power and heat
 - [Where the numbers come from](#where-the-numbers-come-from): through OpenClaw, network, USB
 - [Connection to OpenClaw](#connection-to-openclaw): pairing by photo, check, allowed channels, list of stations, map, street map and satellite picture
@@ -19,6 +20,14 @@ This page lists what the station can do. The way to each page on the display is 
 - [Nodes on USB: backup and firmware](#nodes-on-usb-backup-and-firmware)
 - [Commands](#commands)
 - [Not possible, on purpose](#not-possible-on-purpose)
+
+## Setting up a new station
+
+| Feature | Default | More | Tests |
+| --- | --- | --- | --- |
+| First setup with the file `vendor-data` on the memory card, without SSH: it checks the signature, shows the steps on the display, and goes on after a power cut **(next)** | - | [Install](../README.md#install) | `test_first_start` |
+| Choose the first PIN on the display **(next)** | on, only while there is no PIN | [Install](../README.md#install) | `test_admin` |
+| By hand with `install.sh`, on a system that is already running | - | [On a running system](../README.md#on-a-system-that-is-already-running) | `test_files` |
 
 ## What the display shows
 
@@ -32,6 +41,7 @@ This page lists what the station can do. The way to each page on the display is 
 | Direct messages to a node that the station reads directly. The text is hidden until the PIN | off | [Direct messages](../README.md#direct-messages) | `test_private` |
 | Reply to a direct message, only when it stays encrypted for the receiver | off | [Direct messages](../README.md#direct-messages) | `test_private` |
 | Page MESSAGES, a notice board for the family | off until a channel is on | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
+| Choice on the page MESSAGES (next): all, the direct messages or one channel, with the number of new messages in the others | on, with more than one of them | [Notice board](../README.md#a-notice-board-at-home) | `test_panel` |
 | The notice board without a menu, with "Hide the menu" | off | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
 | Choice of the mesh at the top of every page, home symbol | on, with two meshes | [Design rules](DESIGN.md#finding-your-way) | - |
 | Both meshes on one map, ALL goes through them | on, with two maps | [The map](OPENCLAW.md#the-map) | `test_map` |
@@ -109,6 +119,7 @@ One node per network, and one way per network.
 | Feature | Default | More | Tests |
 | --- | --- | --- | --- |
 | Station update, only with the signature of the maintainer | on your tap | [Updates](../README.md#updates) | `test_admin` |
+| Brings new system files and libraries, too. At night such a version waits for your tap **(next)** | on | [Updates](../README.md#updates) | `test_admin`, `test_audit` |
 | Goes back by itself if the new version does not start, or by hand | on | [Updates](../README.md#updates) | `test_admin` |
 | System update | on your tap, security updates every day | [Updates](../README.md#updates) | `test_admin`, `test_audit` |
 | Looks for updates every week, and installs them if you allow it | installs system updates only | [Updates](../README.md#updates) | `test_audit` |

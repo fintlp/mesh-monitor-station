@@ -1,0 +1,215 @@
+#!/bin/sh
+# Mesh Monitor Station: the file for a new memory card. Nothing to change here.
+#
+# 1. Write Raspberry Pi OS Lite (64-bit) to a card with Raspberry Pi Imager 2. Set your WiFi there.
+# 2. Copy this file to the drive "bootfs" of the card. Its name must stay "vendor-data", without an ending.
+# 3. Put the card into the Raspberry Pi and switch it on. The display shows what happens.
+#
+# The first start (cloud-init) runs this script once as root. It leaves a small program behind that downloads the latest
+# release of the station, checks its signature, runs its installer and then removes itself. After a power cut or without
+# internet it tries again.
+set -eu
+umask 022
+
+mkdir -p /usr/local/lib/mesh-station-first-start
+cat > /usr/local/lib/mesh-station-first-start/run.py <<'END_OF_PROGRAM'
+"""Mesh Monitor Station: the installation on a new card. Made by the file vendor-data, gone when it is done."""
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+import textwrap
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+REPO = "fintlp/mesh-monitor-station"
+API = f"https://api.github.com/repos/{REPO}/releases/latest"
+RAW = f"https://raw.githubusercontent.com/{REPO}"
+ASSETS = f"https://github.com/{REPO}/releases/download"
+# The key of the maintainer. Only a release that is signed with it is installed. The same key is in station/release-signers.
+KEY = "release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJZ3rkFK+jusNk9JhXSMBa4aloYhFKGquKycwNGCaU6s"
+FIRST = (2026, 12, 8)  # older releases have no list of the system files
+TAG = re.compile(r"v(20\d\d)\.(\d{1,2})\.(\d{1,4})")
+NAME = re.compile(r"(system/)?[a-z0-9][a-z0-9.-]{0,60}")
+SETUP_LIST = "setup-files.txt"
+UNIT = "mesh-station-first-start.service"
+FOLDER = Path("/var/lib/mesh-station-first-start")
+SCREEN = Path("/dev/tty1")
+AGAIN_S = 60
+
+
+class Problem(Exception):
+    """Shown on the display: what happened, and what to do."""
+
+
+class Offline(Problem):
+    """Most likely the network is not there yet."""
+
+
+def show(*lines):
+    """Clears the first screen and writes the lines in the middle. It is written again and again, because the start of the system writes there, too."""
+    try:
+        size = subprocess.run(["stty", "size", "-F", str(SCREEN)], capture_output=True, text=True).stdout.split()
+        rows, columns = (int(n) for n in size)
+        if min(rows, columns) < 1:
+            raise ValueError
+    except (OSError, ValueError):
+        rows, columns = 30, 100
+    # A monitor that does not tell its size for a moment gets 1024 x 768 and shows only that corner of a bigger picture.
+    rows, columns = min(rows, 48), min(columns, 128)
+    lines = [part for line in lines for part in textwrap.wrap(line, max(20, columns - 8)) or [""]]
+    text = "\033[2J\033[?25l"
+    for i, line in enumerate(lines):
+        text += f"\033[{max(1, (rows - len(lines)) // 2 + i + 1)};{max(1, (columns - len(line)) // 2 + 1)}H{line}"
+    try:
+        SCREEN.write_text(text)
+    except OSError:
+        pass  # no display, the system log has it all
+
+
+def download(url, limit=1024 * 1024):
+    request = urllib.request.Request(url, headers={"User-Agent": "mesh-monitor-station"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as answer:
+            data = answer.read(limit + 1)
+    except urllib.error.HTTPError as error:
+        raise Problem(f"GitHub answers with error {error.code}.") from None
+    except OSError as error:
+        print(f"{url}: {error}", flush=True)
+        raise Offline("No connection to the internet yet.") from None
+    if len(data) > limit:
+        raise Problem("A download is too big.")
+    return data
+
+
+def fetch(base, listed, folder):
+    for line in listed.decode().splitlines():
+        want, _, name = line.partition(" ")
+        if not NAME.fullmatch(name):
+            raise Problem("The file list of the release is not valid.")
+        data = download(f"{base}/{name}")
+        if hashlib.sha256(data).hexdigest() != want:
+            raise Problem(f"The checksum of {name} differs.")
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(data)
+
+
+def get_release():
+    """The latest release in a new folder, every file checked: the signature covers MANIFEST, and that covers the list of the system files."""
+    tag = json.loads(download(API)).get("tag_name")
+    found = TAG.fullmatch(tag) if isinstance(tag, str) else None
+    if not found or tuple(int(n) for n in found.groups()) < FIRST:
+        raise Problem("The latest release does not work with this file.")
+    manifest = download(f"{RAW}/{tag}/station/MANIFEST")
+    signature = download(f"{ASSETS}/{tag}/MANIFEST.sig", 10_000)
+    shutil.rmtree(FOLDER, ignore_errors=True)
+    FOLDER.mkdir(parents=True, mode=0o700)
+    (FOLDER / "signers").write_text(KEY + "\n")
+    (FOLDER / "sig").write_bytes(signature)
+    done = subprocess.run(["ssh-keygen", "-Y", "verify", "-f", str(FOLDER / "signers"), "-I", "release", "-n", "mesh-monitor-station", "-s", str(FOLDER / "sig")],
+                          input=f"{tag}\n".encode() + manifest, capture_output=True)
+    if done.returncode != 0:
+        raise Problem(f"The signature of {tag} is not valid. Nothing was installed.")
+    place = FOLDER / "release"
+    fetch(f"{RAW}/{tag}/station", manifest, place / "station")
+    (place / "station/MANIFEST").write_bytes(manifest)
+    try:
+        listed = (place / "station" / SETUP_LIST).read_bytes()
+    except OSError:
+        raise Problem("The latest release does not work with this file.") from None
+    fetch(f"{RAW}/{tag}", listed, place)
+    (place / "VERSION").write_text(tag[1:] + "\n")
+    return place
+
+
+def progress(lines):
+    """How far apt is, from its own words, because a slow line can take many minutes. Empty when it is not at work."""
+    begin = max((i for i, line in enumerate(lines) if line.startswith("== ")), default=0)
+    total, counts = 0, {"Get:": 0, "Unpacking ": 0, "Setting up ": 0}
+    for line in lines[begin:]:
+        found = re.match(r"(\d+) upgraded, (\d+) newly installed", line)
+        if found:
+            total, counts = int(found[1]) + int(found[2]), dict.fromkeys(counts, 0)
+        for word in counts:
+            counts[word] += line.startswith(word)
+    names = {"Setting up ": "Setting up", "Unpacking ": "Unpacking", "Get:": "Downloading"}
+    now = next((word for word in names if counts[word]), None)
+    return f"{names[now]} {min(counts[now], total)} of {total}" if total and now else ""
+
+
+def install(place, started):
+    """The lines of install.sh with == are the steps. After the last one the first screen belongs to the station."""
+    log = FOLDER / "log"
+    with open(log, "w") as out:
+        process = subprocess.Popen(["bash", str(place / "install.sh")], stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+        while process.poll() is None:
+            lines = log.read_text(errors="replace").splitlines()
+            step = next((line[3:] for line in reversed(lines) if line.startswith("== ")), "Starting")
+            if step != "Starting the display":
+                minutes = int((time.monotonic() - started) / 60)
+                show("Mesh Monitor Station", "", step, progress(lines), "", f"This takes 10 to 30 minutes, {minutes} so far.", "LEAVE THE POWER ON")
+            time.sleep(1)
+    text = log.read_text(errors="replace")
+    print(text, flush=True)
+    if process.returncode != 0:
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        errors = [line for line in lines if line.startswith("E: ")]
+        raise Problem(f"The installation stopped: {(errors or lines or ['no reason given'])[-1][:200]}")
+
+
+def wait(message, seconds):
+    for left in range(seconds, 0, -1):
+        show("Mesh Monitor Station", "", *message, "", f"Next try in {left} seconds.")
+        time.sleep(1)
+
+
+def main():
+    started = time.monotonic()
+    # No login line and no messages of the kernel between ours.
+    subprocess.run(["systemctl", "stop", "getty@tty1.service"], capture_output=True)
+    subprocess.run(["dmesg", "-n", "1"], capture_output=True)
+    while True:
+        show("Mesh Monitor Station", "", "Downloading the station", "", "LEAVE THE POWER ON")
+        try:
+            install(get_release(), started)
+            break
+        except Offline as error:
+            hint = [] if time.monotonic() - started < 120 else [
+                "Is the WiFi name or the password wrong? Write the card again with Raspberry Pi Imager and copy the file once more.", "A network cable works, too."]
+            wait([str(error), *hint], 15)
+        except Problem as error:
+            print(error, flush=True)
+            wait([str(error)], AGAIN_S)
+    subprocess.run(["systemctl", "disable", UNIT], capture_output=True)
+    Path("/etc/systemd/system", UNIT).unlink(missing_ok=True)
+    shutil.rmtree(FOLDER, ignore_errors=True)
+    shutil.rmtree("/usr/local/lib/mesh-station-first-start", ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+END_OF_PROGRAM
+
+cat > /etc/systemd/system/mesh-station-first-start.service <<'END_OF_UNIT'
+[Unit]
+Description=Mesh Monitor Station: installation on a new card
+# After the settings from Raspberry Pi Imager, so that the installer sees whether you want SSH.
+After=cloud-final.service
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/lib/mesh-station-first-start/run.py
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=cloud-init.target
+END_OF_UNIT
+
+systemctl daemon-reload
+systemctl enable mesh-station-first-start.service
+# It waits until this script and the rest of the first start are done.
+systemctl start --no-block mesh-station-first-start.service

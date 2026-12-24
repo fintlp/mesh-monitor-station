@@ -403,6 +403,7 @@
       line.addEventListener("click", () => {
         if (!hasBoard() || !board().some((m) => m.id === latest.id)) return openMesh(latest.mesh);
         current = "messages";
+        thread = "";
         draw();
       });
       return line;
@@ -493,21 +494,56 @@
   /** The notice board without a menu, as chosen in the settings. MENU brings the bar until nobody has touched the display for a while. */
   const onlyBoard = () => !menuOpen && current === "messages" && firstPage() === "messages" && store.show.quiet === true;
 
-  const readAll = () => key("READ", () => { board().filter((m) => inView(m.mesh)).forEach((m) => unread.delete(m.id)); draw(); }, "word main read");
+  let thread = ""; // what the page MESSAGES shows: "direct", one channel, or empty for all
+
+  /** ALL, each channel, DIRECT: [name, label, whether a message belongs to it]. Nothing to choose, nothing to see. */
+  function threads() {
+    const one = boardChannel();
+    const channels = (one ? [one] : channelsOn()).filter((c) => inView(c.mesh));
+    const list = channels.map((c) => [`${c.mesh} ${c.id}`, said(c.name), (m) => !m.direct && m.mesh === c.mesh && m.channel === c.id]);
+    if (store.private) list.unshift(["direct", "DIRECT", (m) => Boolean(m.direct)]);
+    return list.length > 1 && !onlyBoard() ? [["", "ALL", () => true], ...list] : [];
+  }
+
+  /** The messages of the chosen mesh and the choice above them. Without that choice all of them. */
+  function boardHere() {
+    const chosen = threads().find(([name]) => name === thread);
+    return board().filter((m) => inView(m.mesh) && (!chosen || chosen[2](m)));
+  }
+
+  /** The others have the number of their new messages, so that nothing stays unseen. */
+  function threadChoice() {
+    const list = threads();
+    if (list.length === 0) return null;
+    const chosen = list.some(([name]) => name === thread) ? thread : "";
+    return el("div", "range threads", list.map(([name, label, belongs]) => {
+      const news = name === chosen || !chosen || !name ? 0 : board().filter((m) => inView(m.mesh) && unread.has(m.id) && belongs(m)).length;
+      const button = el("button", name === chosen ? "on" : "", el("span", "cut", label), news ? el("em", "", String(news)) : null);
+      button.addEventListener("click", () => { thread = name; const box = document.querySelector(".list"); if (box) box.scrollTop = 0; draw(); });
+      return button;
+    }));
+  }
+
+  const readAll = () => key("READ", () => { boardHere().forEach((m) => unread.delete(m.id)); draw(); }, "word main read");
 
   function messagesPage() {
     if (reply) return replyPage(reply);
     const one = boardChannel();
-    const all = board().filter((m) => inView(m.mesh));
+    const all = boardHere();
+    const choice = threadChoice();
     const fresh = all.filter((m) => unread.has(m.id)).length;
     const [latest, ...earlier] = all;
     const from = (m) => (m.direct ? [m.state ? "You to " : null, said(m.name), " ", el("span", "tag", "DIRECT")] : m.state ? ["You, ", said(m.channelName)] : one || channelsOn().length < 2 ? said(m.name) : [said(m.name), ", ", said(m.channelName)]);
-    const title = head(store.private ? "Messages" : one ? said(one.name) : channelsOn().length === 1 ? said(channelsOn()[0].name) : "Messages", fresh ? el("span", "state new", `${fresh} NEW`) : null);
+    const count = fresh ? el("span", "state new", `${fresh} NEW`) : null;
+    const title = choice ? el("div", "head pick", el("h2", "", "Messages"), choice, count)
+      : head(store.private ? "Messages" : one ? said(one.name) : channelsOn().length === 1 ? said(channelsOn()[0].name) : "Messages", count);
+    // Only direct messages: say why there are no others.
+    const missing = store.private && channelsOn().length === 0 && !onlyBoard() ? el("p", "tiny", "No channel is switched on. You choose the channels in the settings: What to show, Channels.") : null;
     if (!latest && !store.private && !(one ? [one] : channelsOn()).some((c) => inView(c.mesh))) {
       const { label } = chosenMesh();
       return [title, el("p", "hint", one ? ["This page shows only the channel ", el("b", "", said(one.name)), "."] : `No channel of ${label} is switched on.`, " You choose the channels in the settings under ", el("b", "", "What to show"), ".")];
     }
-    if (!latest) return [title, el("p", "hint", "No messages in the last 24 hours."), boardTrouble()];
+    if (!latest) return [title, el("p", "hint", "No messages in the last 24 hours."), missing, boardTrouble()];
     const text = (m) => (m.hidden ? el("span", "hid", m.state ? "" : "Private message. Tap and enter the PIN to read it.") : said(m.text));
     const length = latest.hidden ? 100 : [...latest.text].length;
     const large = el("div", `latest${unread.has(latest.id) ? " new" : ""}`,
@@ -524,7 +560,7 @@
     };
     const read = fresh && !onlyBoard() ? readAll() : null;
     return [title, large, earlier.length ? el("div", "list", earlier.slice(0, 20).map(line)) : null,
-      boardTrouble(), read && answer ? el("div", "both", read, answer) : read || answer];
+      missing, boardTrouble(), read && answer ? el("div", "both", read, answer) : read || answer];
   }
 
   /* A reply on a channel, only for a node that the station reads itself. admin.py and direct.py check everything once more. */
@@ -1008,6 +1044,8 @@
     lower: ["1234567890", "qwertzuiopü", "asdfghjklöä", "yxcvbnmß,.?"],
     upper: ["1234567890", "QWERTZUIOPÜ", "ASDFGHJKLÖÄ", "YXCVBNMß,.!"],
     signs: ["!\"#$%&'()*+", ",-./:;<=>?@", "[\\]^_`{|}~€°"],
+    // Each one is a single character, so that DELETE takes away all of it.
+    emojis: ["😀😂😊😉😍😎🤔😢😡😴", "👍👎👋🙏👏💪👌🤝💚🎉", "🌞⛅🌂💡⛄🌙🌈🔥💧🌲", "🏠🚗🚲🗻📡🔋📍⏰✅❌"],
   };
   let settings = {};
 
@@ -1051,6 +1089,21 @@
       if (!guided && settings.goal === "network") return void openWifi();
     }
     else settings.pin = "";
+    draw();
+  }
+
+  /** A new station has no PIN. Whoever sets it up types one twice, then the settings open. */
+  async function choosePin() {
+    const s = settings;
+    if (!s.firstPin) Object.assign(s, s.pin.length < 6 ? { message: "At least 6 digits" } : { firstPin: s.pin, pin: "", message: "" });
+    else if (s.firstPin !== s.pin) Object.assign(s, { firstPin: "", pin: "", message: "Not the same. Once more, please." });
+    else {
+      const answer = await ask("pin-first");
+      if (answer.left) return;
+      store.pinSet = true;  // also when somebody was faster: then the usual page asks for it
+      if (answer.ok) return unlock();
+      s.pin = s.firstPin = "";
+    }
     draw();
   }
 
@@ -1754,8 +1807,10 @@
   function keyboard(s, field, limit, label, done, layers = LAYERS) {
     const type = (c) => () => { if (s[field].length < limit) s[field] += c; if (s.layer === "upper") s.layer = "lower"; draw(); };
     const layer = (name) => () => { s.layer = s.layer === name ? "lower" : name; draw(); };
-    return el("div", "keyboard", layers[s.layer].map((line) => el("div", "keys", [...line].map((c) => key(c, type(c))))),
-      el("div", "keys", key("SHIFT", layer("upper"), `word${s.layer === "upper" ? " on" : ""}`), key("#+=", layer("signs"), `word${s.layer === "signs" ? " on" : ""}`),
+    const emojis = layers.emojis ? key("😀", layer("emojis"), `word picture${s.layer === "emojis" ? " on" : ""}`) : null;
+    if (emojis) emojis.setAttribute("aria-label", "Emojis");
+    return el("div", "keyboard", layers[s.layer].map((line) => el("div", s.layer === "emojis" ? "keys pictures" : "keys", [...line].map((c) => key(c, type(c))))),
+      el("div", "keys", key("SHIFT", layer("upper"), `word${s.layer === "upper" ? " on" : ""}`), key("#+=", layer("signs"), `word${s.layer === "signs" ? " on" : ""}`), emojis,
         key("SPACE", type(" "), "word"), key("DELETE", () => { s[field] = [...s[field]].slice(0, -1).join(""); draw(); }, "word"), key(label, done, "word main")));
   }
 
@@ -1908,6 +1963,7 @@
       "Settings, What to show, Channels. One switch per channel, public or private. All are off at first.",
       "Through OpenClaw, you permit this there first. Ask your agent: Let me choose the channels at my mesh station. A new message takes about a minute.",
       "As a notice board for the family: make a private channel on your nodes, switch it on here, and choose MESSAGES as the first page. What you send on that channel appears large, and stays marked as new until somebody taps READ.",
+      "With several channels or direct messages, the buttons at the top of MESSAGES choose what you see: ALL, DIRECT or one channel. A number shows new messages in the others.",
       "Hide the menu, below the first page, leaves only the messages, READ and MENU. MENU brings the other pages back until nobody has touched the display for two minutes.",
       "The display keeps messages for a day and stores nothing on the card. When the station reads the node itself, it can also show direct messages, and you can reply: What to show, Direct messages and Replies. Both are off at first."]],
     ["The map", [
@@ -2007,12 +2063,14 @@
     const back = (view) => key("BACK", () => { Object.assign(settings, { view, message: "", password: "" }); draw(); }, "small");
     const message = el("p", "message", s.waiting ? "Working…" : s.message || "");
     if (s.view === "pin") {
+      const fresh = store.pinSet === false;
       const press = (digit) => () => { if (!s.waiting && s.pin.length < 12) { s.pin += digit; s.message = ""; draw(); } };
       const pad = el("div", "pad",
         [..."123456789"].map((d) => key(d, press(d))),
         key("DELETE", () => { s.pin = s.pin.slice(0, -1); draw(); }, "word"), key("0", press("0")),
-        key("OK", () => { if (!s.waiting && s.pin) unlock(); }, "word main"));
-      return [head("Settings", key("HELP AND ABOUT", () => { openInfo("help"); }, "small")), el("div", "pinrow", el("div", "", el("div", "k", "PIN"), el("div", "dots", "•".repeat(s.pin.length) || " "), message), pad)];
+        key("OK", () => { if (!s.waiting && s.pin) (fresh ? choosePin : unlock)(); }, "word main"));
+      return [head("Settings", key("HELP AND ABOUT", () => { openInfo("help"); }, "small")), el("div", "pinrow", el("div", "", el("div", "k", fresh ? (s.firstPin ? "THE SAME PIN AGAIN" : "CHOOSE A PIN") : "PIN"),
+        el("div", "dots", "•".repeat(s.pin.length) || " "), fresh ? el("p", "hint", "6 to 12 digits. It protects the settings, so keep it in mind.") : null, message), pad)];
     }
     if (s.view === "info") return infoScreen(s, message);
     if (s.view === "text") return [head(s.title, back("info")), el("div", "list", el("pre", "licence", s.text))];
@@ -2170,13 +2228,16 @@
     const screen = list.find((s) => s.id === current);
     const scroll = document.querySelector(".list");
     // A chat stays at its newest message, unless you have scrolled up.
+    const aside = (document.querySelector(".threads") || {}).scrollLeft || 0;
     const atEnd = !scroll || !scroll.classList.contains("chat") || scroll.scrollTop + scroll.clientHeight > scroll.scrollHeight - 30;
-    const page = [current, current === "settings" ? settings.view : "", reply ? reply.step : "", tool ? [tool.kind, tool.step, tool.id] : ""].join();
+    const page = [current, current === "settings" ? settings.view : "", reply ? reply.step : "", thread, tool ? [tool.kind, tool.step, tool.id] : ""].join();
     const at = scroll && page === lastPage ? scroll.scrollTop : 0; // another page starts at its top
     lastPage = page;
     drawBar();
     $("main").replaceChildren(...screen.render().filter(Boolean));
     const again = document.querySelector(".list");
+    const choice = document.querySelector(".threads");
+    if (choice) choice.scrollLeft = aside; // many channels are wider than the display
     if (again) again.scrollTop = again.classList.contains("chat") && atEnd ? again.scrollHeight : at;
     $("tabs").className = onlyBoard() ? "quiet" : "";
     if (onlyBoard()) {
@@ -2189,7 +2250,7 @@
       button.addEventListener("click", () => {
         if (current === "settings" && s.id !== "settings") leaveSettings();
         reply = tool = null;
-        if (s.id === "overview") mesh = ""; // home is the way out of everything
+        if (s.id === "overview") mesh = thread = ""; // home is the way out of everything
         current = s.id;
         draw();
       });
@@ -2240,7 +2301,7 @@
       current = firstPage();
       reply = tool = null;
       menuOpen = false;
-      mesh = "";
+      mesh = thread = "";
       only = "all";
     }
     closeBind();

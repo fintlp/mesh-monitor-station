@@ -11,10 +11,12 @@ For the maintainer. A station installs only signed releases.
 1. Once: create the key with `ssh-keygen -t ed25519 -f ~/.ssh/mesh-station-release`, with a passphrase. Put `release ` and the content of the `.pub` file as one line into `station/release-signers`, in a pull request. Keep a copy of the key in a safe place: without it, running stations accept no further update.
 2. Set `VERSION`, update `CHANGELOG.md`, merge.
 3. Create a **draft** release for the new tag, for example `v2026.12.1`, on `main`.
-4. In a clean copy of `main`, run `bash scripts/sign-release.sh`. It signs the file list and adds the signature to the draft.
+4. In a clean copy of `main`, run `bash scripts/sign-release.sh`. It signs the file list and adds the signature and the file for a new card (`card/vendor-data`) to the draft.
 5. Publish the draft. After that, nothing in the release can be changed.
 
-To replace the key, add the new line to `station/release-signers` and sign that release with the old key.
+To replace the key, add the new line to `station/release-signers` and sign that release with the old key. `card/vendor-data` carries the key, too: change it in the first release that is signed with the new one.
+
+After a change in `station/`, `system/`, `install.sh` or the `requirements-*.txt` files, run `python3 scripts/make-manifest.py`. An update runs the installer only if `station/setup-files.txt` has changed.
 
 ## Privacy guard
 

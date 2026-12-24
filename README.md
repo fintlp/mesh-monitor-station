@@ -70,13 +70,15 @@ Meshtastic devices with the colour screen, for example a T-Deck, refuse the netw
 
 ![Reply on a channel: four quick answers and WRITE YOUR OWN](docs/images/reply.png)
 
+![The keyboard with its 40 emojis](docs/images/emojis.png)
+
 For a node that the station reads directly, you can answer on a channel. It is off at first, and three things are needed:
 
 1. **What to show**, **Channels**: the channel is switched on, so that you can read it.
 2. **What to show**, **Replies**: switch on **Reply on channels**, then the channel under **Channels to write on**.
 3. If not everybody at the display may send, also switch on **Ask for the PIN each time**.
 
-Then the page MESSAGES has the button REPLY TO. A tap on an earlier message answers that one. Choose one of four quick answers, which you can change in the settings, or write your own. The line under your text shows how long it may be, how long one transmission takes, and the name that others see: the name of your node.
+Then the page MESSAGES has the button REPLY TO. A tap on an earlier message answers that one. Choose one of four quick answers, which you can change in the settings, or write your own, also with emojis behind the key 😀. The line under your text shows how long it may be, how long one transmission takes, and the name that others see: the name of your node.
 
 - **Everybody with the key of the channel can read it.** On a public channel these are strangers, too.
 - **At most one message in 30 seconds and 20 in an hour** for each node, and none while the radio channel is 40 % busy or more.
@@ -130,6 +132,10 @@ Trace route, Who is around me and the button of the signal finder send on the ai
 
 What somebody sends on that channel then appears large, and stays marked as new until somebody taps READ. Only people with the key can write there. The station does not tell the sender that the message was read. If it reads the node directly, you can [reply from the display](#reply-from-the-display).
 
+With the menu, the page has a choice at the top as soon as there is more than one kind of message: ALL, DIRECT for the direct messages, and each channel. A number shows new messages in the others.
+
+![The choice at the top of MESSAGES: ALL, DIRECT and two channels, one with a new message](docs/images/messages-choice.png)
+
 If the display gets darker at night, a new message can make it bright for half a minute: **Display**, **Brightness**, **Brighter for a new message**. This is off at first.
 
 ## How it works
@@ -140,10 +146,10 @@ The station shows: numbers come in, and nothing goes on air, except what somebod
 
 ## What you need
 
-- Raspberry Pi 3B or newer with a display. The layout is made for the official 7 inch touch display (800 x 480) and scales to others, also upright.
+- Raspberry Pi 3B or newer with a display. The layout is made for the official 7 inch touch display (800 x 480) and scales to others, also upright. A normal monitor with a USB mouse works, too.
 - Raspberry Pi OS Lite, 64-bit, based on Debian 13 (Trixie) or newer.
-- A power supply that is strong enough. A Raspberry Pi 3B with display needs 5.1 V and 2.5 A. Nodes on USB need more, or a USB hub with its own supply. The display warns with LOW POWER.
-- SSH access for yourself. Use a key, not a password, see [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md#your-own-login).
+- A power supply that is strong enough. A Raspberry Pi 3B with display needs 5.1 V and 2.5 A. Nodes on USB need more, or a USB hub with its own supply. The display warns with LOW POWER. If the station restarts again and again after you connected a node on USB, unplug the node. One possible cause is a supply that is too weak for both.
+- Optional: SSH access for yourself. Use a key, not a password, see [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md#your-own-login).
 
 ## Cases
 
@@ -163,19 +169,31 @@ These are rendered pictures with example values, not photos. The white case is m
 
 ## Install
 
-On the Raspberry Pi, in a copy of this repository:
+You need no SSH and no command line, only a memory card of 16 GB or more and the internet.
+
+1. Open [Raspberry Pi Imager](https://www.raspberrypi.com/software/), version 2 or newer. Choose your Raspberry Pi and **Raspberry Pi OS Lite (64-bit)**. Set a user name, a password and your WiFi, then write the card.
+2. Download the file [`vendor-data`](https://github.com/fintlp/mesh-monitor-station/releases/latest/download/vendor-data) and copy it to the drive **bootfs** of the card. If the drive is gone, take the card out and put it in again. The name must stay `vendor-data`, without an ending such as `.txt`.
+3. Put the card into the Raspberry Pi and switch it on. The display shows what happens. It downloads the station, checks its signature, and installs it together with the browser, fonts and libraries. That takes 10 to 30 minutes. Leave the power on. If it is cut off anyway, the installation goes on after the next start.
+
+If the display says that there is no internet, the WiFi name or the password is wrong. Write the card again, or plug in a network cable.
+
+Then tap **SET UP** on the display and choose a PIN for the settings (6 to 12 digits). Do that soon, because until then anybody in front of the display could choose it. If the picture is upside down, the first page of the assistant turns it, and touch follows.
+
+![A new station asks for a PIN of your choice](docs/images/pin.png)
+
+The assistant checks the network, asks how to read each node, pairs with OpenClaw by a message to your agent, for example on WhatsApp, and shows whether the numbers arrive. You can start it again under the cog wheel. For OpenClaw, follow [docs/OPENCLAW.md](docs/OPENCLAW.md).
+
+![The setup assistant](docs/images/setup.png)
+
+### On a system that is already running
+
+With SSH, in a copy of this repository:
 
 ```sh
 sudo bash install.sh
 ```
 
-It downloads the browser, fonts for all common scripts and the Python libraries, so the first run takes a while. It asks you for the PIN of the settings screen (6 to 12 digits) and starts the display. Run it again after a release that says so; your settings stay.
-
-If the picture is upside down, run `sudo mesh-station-admin turn-display`. Touch follows the picture.
-
-Then tap **SET UP** on the display. The assistant asks for the PIN, checks the network, asks how to read each node, pairs with OpenClaw by a message to your agent, for example on WhatsApp, and shows whether the numbers arrive. You can start it again under the cog wheel. For OpenClaw, follow [docs/OPENCLAW.md](docs/OPENCLAW.md).
-
-![The setup assistant](docs/images/setup.png)
+The PIN is chosen on the display here, too. You can run it again at any time, your settings stay.
 
 ## Nodes on USB: backup and firmware
 
@@ -183,7 +201,7 @@ Optional, for spare and test nodes: with `sudo bash install.sh --flash` the stat
 
 ## Updates
 
-- **Station update** shows the installed and the latest version and what is new. It gets the published release of this repository, checks its signature and files, and goes back by itself if the new version does not start. **Earlier version** undoes it.
+- **Station update** shows the installed and the latest version and what is new. It gets the published release of this repository, checks its signature and files, and goes back by itself if the new version does not start. If a version also needs new system files, the update runs its installer, which takes a few minutes longer. **Earlier version** undoes it.
 - **System update** installs all waiting updates of the operating system. Debian's security updates install themselves every day.
 - **Every week**, in the night to Sunday, the station looks for both kinds of updates. Each kind has a switch **Install automatically**. When it is on, the station installs what it finds, with a restart if the system needs one. When it is off, a note at the top of the display tells you. At first it is on for system updates and off for station updates.
 - On a node, nothing is ever installed by itself.
