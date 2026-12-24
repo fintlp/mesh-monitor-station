@@ -104,3 +104,36 @@ def test_disconnect_forgets_the_choice(gateway, pair, monkeypatch):
     monkeypatch.setattr(gateway, "find_jobs", lambda _: [])
     gateway.disconnect("openclaw")
     assert not gateway.left_out("meshtastic")
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_a_street_map_of_the_mesh_goes_with_it(gateway, pair, monkeypatch, capsys, named):
+    (gateway.STATE / "meshcore-node-status.json").write_text(json.dumps({"pubkey": "cd" * 32, "position": {"lat": 51.5, "lon": 0.2}}))
+    places = []
+    monkeypatch.setattr(gateway, "load_ground", lambda kind, centre, _: places.append(centre) or {"levels": []})
+    monkeypatch.setattr(gateway, "send", pair.sent.append)
+    file = gateway.HOME / "streets.json"
+    assert gateway.switch_ground("streets", True, {}) == 0
+    if not named:  # as an older version wrote it
+        stored = json.loads(file.read_text())
+        assert stored.pop("mesh") == "meshcore"
+        file.write_text(json.dumps(stored))
+    gateway.switch_mesh("openclaw", {}, "meshtastic", "off")
+    assert file.exists()  # it is around the other one
+    gateway.switch_mesh("openclaw", {}, "meshtastic", "on")
+    gateway.switch_mesh("openclaw", {}, "meshcore", "off")
+    assert not file.exists() and json.dumps({"version": 1, "streets": {}}) in pair.sent
+    assert "is deleted on the station" in capsys.readouterr().out
+    assert gateway.switch_ground("streets", True, {}) == 0
+    assert places == [(51.5, 0.2), (51.4, 0.1)]
+
+
+def test_a_station_that_is_off_keeps_the_street_map_until_later(gateway, pair, monkeypatch, capsys):
+    gateway.write_private(gateway.HOME / "streets.json", json.dumps({"id": "a", "lat": 51.4, "lon": 0.1, "mesh": "meshcore"}))
+
+    def away(_):
+        raise OSError("no answer")
+
+    monkeypatch.setattr(gateway, "send", away)
+    gateway.switch_mesh("openclaw", {}, "meshcore", "off")
+    assert (gateway.HOME / "streets.json").exists() and "map streets off" in capsys.readouterr().out

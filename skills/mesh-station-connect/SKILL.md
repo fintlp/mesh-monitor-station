@@ -207,7 +207,7 @@ Only when the owner says that the station gets, or has, a node of its own, for e
 
 **1. Say what will happen, and wait for a clear yes:**
 
-> From now on OpenClaw sends nothing of this mesh to the station: no numbers, warnings, messages or map. The station reads its own node instead, which has no warnings and no map. It must be another node than the one OpenClaw uses, otherwise OpenClaw loses its connection. Shall I leave this mesh out?
+> From now on OpenClaw sends nothing of this mesh to the station: no numbers, warnings, messages or map. The station reads its own node instead. Warnings and the map come only through OpenClaw, so they are not shown for this mesh. A street map or satellite picture of its region is deleted. It must be another node than the one OpenClaw uses, otherwise OpenClaw loses its connection. Shall I leave this mesh out?
 
 **2. Leave it out**, `meshtastic` or `meshcore`:
 
@@ -231,7 +231,7 @@ python3 {baseDir}/mesh-station.py disconnect
 
 Disconnect only after a clear yes. Then the owner taps Mesh setup, OpenClaw, UNBIND on the display.
 
-After an update of this skill, the automation still runs the copy from before. If the list of stations or the map is on (`stations` and `map` show it), run `stations on` or `map on` once more, whichever is on: it renews the copy, keeps the street map and needs no new code. Otherwise, or if `status` says that nothing sends the numbers, connect again with a new code. That replaces the old pairing and the old automation.
+After an update of this skill, the automation still runs the copy from before. If the list of stations or the map is on (`stations` and `map` show it), run `stations on` or `map on` once more, whichever is on: it renews the copy, keeps the street map and needs no new code. Otherwise, or if `status` says that nothing sends the numbers, connect again with a new code. That replaces the old pairing and the old automation. The same station keeps what was allowed. Another station starts with messages, list and map off: say so, and offer "Guide through the setup" again.
 
 ## Problems
 
