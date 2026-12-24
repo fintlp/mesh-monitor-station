@@ -132,6 +132,10 @@ Trace route, Who is around me and the button of the signal finder send on the ai
 
 What somebody sends on that channel then appears large, and stays marked as new until somebody taps READ. Only people with the key can write there. The station does not tell the sender that the message was read. If it reads the node directly, you can [reply from the display](#reply-from-the-display).
 
+With the menu, the page has a choice at the top as soon as there is more than one kind of message: ALL, DIRECT for the direct messages, and each channel. A number shows new messages in the others.
+
+![The choice at the top of MESSAGES: ALL, DIRECT and two channels, one with a new message](docs/images/messages-choice.png)
+
 If the display gets darker at night, a new message can make it bright for half a minute: **Display**, **Brightness**, **Brighter for a new message**. This is off at first.
 
 ## How it works

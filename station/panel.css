@@ -65,6 +65,14 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .charts { margin-top: 10px; }
 .range { display: flex; gap: 8px; margin: 10px 0 0; }
 .range button { height: 40px; padding: 0 16px; border: 1px solid var(--line); background: none; color: var(--muted); font: 600 15px var(--mono); }
+.head.pick { align-items: center; padding-bottom: 8px; }
+.pick h2 { display: none; }
+.threads { margin: 0; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.threads button { display: flex; align-items: center; gap: 8px; flex: none; max-width: 210px; }
+.threads em { font: 600 13px var(--mono); background: var(--accent); color: #06211d; border-radius: 9px; padding: 1px 7px; }
+.upright .pick { flex-wrap: wrap; }
+.upright .pick h2 { display: block; }
+.upright .threads { order: 1; flex: 0 0 100%; }
 .filters { flex-wrap: wrap; }
 .filters button { white-space: nowrap; }
 .range button.on { border-color: var(--accent); color: var(--accent); }
