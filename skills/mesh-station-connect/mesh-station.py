@@ -75,9 +75,9 @@ TAIL = 1024 * 1024  # of the file with the messages, enough for thousands
 OLD_STATION = "not panel data"  # what a station answers that does not know messages yet
 JOB_NAME = "Mesh Monitor Station: send numbers"
 WORKS = "sending works"
-LISTED_STATIONS = 300  # per mesh
+LISTED_STATIONS = 500  # per mesh, the station takes no more
 MAP_KM = 1000
-MAP_STATIONS = 300
+MAP_STATIONS = LISTED_STATIONS
 MAP_SHIFT_KM = 50  # further away from the middle of the street map, it does not fit any more
 GROUNDS = {"streets": ("street map", 10), "satellite": ("satellite picture", 100)}  # MB to load, once
 MAP_BLUR_KM = 50  # a position less exact than this says nothing
@@ -680,7 +680,7 @@ def send_map(accounts):
     if not map_is_on():
         return None
     try:
-        send(json.dumps(collect_map(accounts), separators=(",", ":")))
+        send(json.dumps(collect_map(accounts), separators=(",", ":"), ensure_ascii=False))  # else 500 names of emoji are too much for the station
     except (OSError, subprocess.TimeoutExpired) as error:
         return "the station needs a newer version for the map" if OLD_STATION in str(error) else str(error)
     return None
@@ -888,7 +888,7 @@ def send(text):
     cmd = ["ssh", "-F", "none", "-T", "-i", str(HOME / "key"), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
            "-o", "StrictHostKeyChecking=yes", "-o", f'UserKnownHostsFile="{HOME / "known_hosts"}"', "-o", "HostKeyAlias=mesh-station",
            "-o", "HostKeyAlgorithms=ssh-ed25519", "-o", "ConnectTimeout=10", f"{USER}@{host}", "receive"]
-    done = subprocess.run(cmd, input=text, text=True, capture_output=True, timeout=30)
+    done = subprocess.run(cmd, input=text, encoding="utf-8", errors="replace", capture_output=True, timeout=30)  # a name can hold half an emoji
     if done.returncode != 0:
         raise OSError(done.stderr.strip()[:200] or f"ssh ended with code {done.returncode}")
     return done.stdout[:4096]

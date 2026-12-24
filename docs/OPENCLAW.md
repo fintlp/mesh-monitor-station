@@ -105,7 +105,7 @@ Then on the display: **What to show**, **List of stations**.
 ![The list of stations](images/stations.png)
 
 - **Where it comes from:** the list that the plugin keeps on your gateway, the same one as for the map. Nothing goes on air for it, and no plugin update is needed.
-- **What is sent:** the lines above, for at most 300 stations per mesh. No ids, no keys, no positions and no distances. Unlike the map, it also names the stations that do not share a position.
+- **What is sent:** the lines above, for at most 500 stations per mesh. No ids, no keys, no positions and no distances. Unlike the map, it also names the stations that do not share a position.
 - **Signal** only for a station that your radio hears directly. With a hop in between, the value would be that of the last radio on the way. MeshCore tells neither signal nor battery, so these columns are missing there.
 - **After `stations off`**, the display forgets the list at once, or after 15 minutes if it could not be reached.
 
@@ -141,7 +141,8 @@ python3 mesh-station.py map off
 Then on the display: **What to show**, **Map**.
 
 - **Where it comes from:** the list of stations that the plugin keeps on your gateway. Nothing goes on air for it, and no plugin update is needed.
-- **What is sent:** of each station that shares a position, its name, how many km east and north of your radio it is, when it was heard, its hops, and how rough the position is. At most 300 per mesh, within 1000 km. No coordinates, also not yours. With two meshes, also how far your two radios are apart, so that both fit on one map. Who knows where two of these stations are can still work out where your radio is.
+- **What is sent:** of each station that shares a position, its name, how many km east and north of your radio it is, when it was heard, its hops, and how rough the position is. At most 500 per mesh, within 1000 km. No coordinates, also not yours. With two meshes, also how far your two radios are apart, so that both fit on one map. Who knows where two of these stations are can still work out where your radio is.
+- **A mesh is missing on the map:** the map shows the last hour, 24 hours or 7 days. When a mesh was silent for longer, the line below the map says when its last station was heard, for example "MeshCore: last station 9 d ago". Then look at the antenna and the place of that radio, not at the station.
 - **The centre:** the position of your own radio, or one that you saved with `station-map.py --set-center` of the plugin. Without both, distances count from the middle of all stations, and the display says so.
 - **After an update of the skill**, run `map on` once more, or ask your agent to. The program that runs every minute is a copy, and this renews it. The street map stays.
 - **After `map off`**, the display forgets the map at once, or after 15 minutes if it could not be reached.
