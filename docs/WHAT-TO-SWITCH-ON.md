@@ -70,6 +70,7 @@ OpenClaw is not involved, and none of its settings change anything here.
 | Curves for 24 hours and 30 days | nothing to do, they start with the first full hour |
 | Node pages: radio, traffic, stations, node | nothing to do |
 | Messages of a channel | **What to show**, **Channels**, switch it on. For MeshCore, read [what this means for your app](../README.md#three-ways-to-get-the-numbers) first |
+| [Reply on a channel](../README.md#reply-from-the-display) | first the channel as above, then **What to show**, **Replies**: switch it on, and the channel to write on. This is not possible through OpenClaw |
 | Map, streets, satellite picture, radio warnings, airtime of the bot | not possible, these come only through OpenClaw |
 
 ## Which switch is missing?

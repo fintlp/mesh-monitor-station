@@ -24,6 +24,7 @@ The overview, as the display shows it:
 - **Overview:** stations heard, noise floor, channel load and airtime of both networks.
 - **Live page:** a tap on a mesh shows its numbers and, if you want, the messages of the channels you choose.
 - **Messages page:** the newest message of a channel, large enough to read from across the room.
+- **Replies:** if you want, answer on a channel from the display, with a quick answer or your own text. Only for nodes that the station reads directly, and off at first.
 - **Map:** if you want, the stations around your radio with distance and direction. No coordinates are sent. A street map from OpenStreetMap or a satellite picture can lie behind them: your gateway loads it once, and the display needs no internet for it.
 - **List of stations:** every station that your radio knows, with its kind, signal, battery and hops, and when it was heard. Filters for the last hour, direct contacts and repeaters.
 - **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic, and the node itself. For nodes that the station reads directly.
@@ -50,15 +51,34 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | Warnings | yes, if [radio warnings](docs/OPENCLAW.md#history-and-warnings) are on | no | no |
 | Node pages | no | yes | yes |
 | Messages on the display | yes, off at first, [allow a channel](docs/OPENCLAW.md#messages-of-a-channel) | yes, off at first | yes, off at first |
+| [Reply on a channel](#reply-from-the-display) | no | yes, off at first | yes, off at first |
 | History | yes, if the station history of the plugin is on | yes, starts with the first full hour | yes, starts with the first full hour |
 
-**A node serves one connection at a time.** The station only monitors over the network, it never changes a node there. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports ([how to give it a node of its own](docs/OPENCLAW.md#a-node-of-its-own-for-one-mesh)), and it tries again only slowly when it loses a node.
+**A node serves one connection at a time.** Over the network the station never changes a node. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports ([how to give it a node of its own](docs/OPENCLAW.md#a-node-of-its-own-for-one-mesh)), and it tries again only slowly when it loses a node.
 
 One node per network is supported.
 
 Meshtastic devices with the colour screen, for example a T-Deck, refuse the network connection. USB works, but the screen and the station share the messages, so some are missing on the screen.
 
 **Messages on the display** shows the newest message of the channels you choose at the bottom of the overview, and all of them on the page LIVE of the mesh, next to the numbers. The page MESSAGES shows the newest one large. There is a switch per channel under **What to show**, **Channels**, and all are off at first, because everybody in the room can read the display. Direct messages are never shown. When the station reads the node itself: a MeshCore node hands out each message only once: if you switch a channel on, the station takes all messages from the node, and an app that you connect later does not get them.
+
+### Reply from the display
+
+![Reply on a channel: four quick answers and WRITE YOUR OWN](docs/images/reply.png)
+
+For a node that the station reads directly, you can answer on a channel. It is off at first, and three things are needed:
+
+1. **What to show**, **Channels**: the channel is switched on, so that you can read it.
+2. **What to show**, **Replies**: switch on **Reply on channels**, then the channel under **Channels to write on**.
+3. If not everybody at the display may send, also switch on **Ask for the PIN each time**.
+
+Then the page MESSAGES has the button REPLY TO. A tap on an earlier message answers that one. Choose one of four quick answers, which you can change in the settings, or write your own. The line under your text shows how long it may be, how long one transmission takes, and the name that others see: the name of your node.
+
+- **Everybody with the key of the channel can read it.** On a public channel these are strangers, too. Direct messages are not possible.
+- **At most one message in 30 seconds and 20 in an hour** for each node, and none while the radio channel is 40 % busy or more.
+- **Meshtastic** tells whether another node has repeated your message. If none did, your node sends it again, up to three times in all. "Sent and heard" does not mean that somebody has read it.
+- **MeshCore** does not confirm messages on a channel. The station can only say that the node has taken it.
+- When the connection breaks in this moment, the display says NOT SURE. The station never sends a message a second time by itself.
 
 ### A notice board at home
 
@@ -68,13 +88,13 @@ Meshtastic devices with the colour screen, for example a T-Deck, refuse the netw
 
    ![The notice board without a menu: a large message, READ and MENU](docs/images/messages-only.png)
 
-What somebody sends on that channel then appears large, and stays marked as new until somebody taps READ. Only people with the key can write there. The station cannot answer, and it does not tell the sender that the message was read.
+What somebody sends on that channel then appears large, and stays marked as new until somebody taps READ. Only people with the key can write there. The station does not tell the sender that the message was read. If it reads the node directly, you can [reply from the display](#reply-from-the-display).
 
 ## How it works
 
 ![The parts of the station and the ways between them](docs/images/architecture.svg)
 
-The station only shows: numbers come in, and nothing goes on air. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the parts, the ways and the borders of trust.
+The station shows: numbers come in, and nothing goes on air, except a reply that somebody types at the display after you have switched that on. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the parts, the ways and the borders of trust.
 
 ## What you need
 

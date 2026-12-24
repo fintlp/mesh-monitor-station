@@ -12,6 +12,8 @@
   let page = "live";
   let only = "all"; // which stations the page STATIONS lists
   let mesh = ""; // the choice at the top, for all pages. Empty is OVERVIEW, all meshes together
+  let reply = null; // the page on which somebody writes a reply: { to, step, text, layer, pin, message, waiting }
+  let lastPage = "";
   let menuOpen = false; // for a notice board without a menu: somebody has tapped MENU
   let store = { networks: [], settings: false };
   let addon = null;
@@ -160,7 +162,7 @@
     if (!several() || !["overview", "messages", "map", "warnings"].includes(current) || onlyBoard()) return null;
     const tab = (id, label, ...marks) => {
       const button = el("button", id === mesh ? "on" : "", label, ...marks);
-      button.addEventListener("click", () => { mesh = id; draw(); });
+      button.addEventListener("click", () => { mesh = id; reply = null; draw(); });
       return button;
     };
     return el("div", "meshes", tab("", "OVERVIEW"), networks().map((n) => {
@@ -172,7 +174,7 @@
 
   function drawBar() {
     const bar = $("bar");
-    bar.hidden = current === "settings" || !store.clock;
+    bar.hidden = current === "settings" || Boolean(current === "messages" && reply) || !store.clock;
     bar.className = "";
     if (bar.hidden) return void bar.replaceChildren();
     const [state, word] = overall();
@@ -411,10 +413,11 @@
       button.addEventListener("click", () => { channel = name; draw(); });
       return button;
     };
+    const who = (m) => (m.state ? "You" : said(m.name));
     const bubble = (m, i) => {
       const before = shown[i - 1];
-      const same = before && before.name === m.name && before.channelName === m.channelName;
-      const from = names.length > 1 && !chosen ? [said(m.name), ", ", said(m.channelName)] : said(m.name);
+      const same = before && before.name === m.name && !before.state === !m.state && before.channelName === m.channelName;
+      const from = names.length > 1 && !chosen ? [who(m), ", ", said(m.channelName)] : who(m);
       return el("div", same ? "bubble same" : "bubble", same ? null : el("b", "", from), said(m.text), el("small", "", timeOfMessage(m)));
     };
     return el("div", "live",
@@ -447,7 +450,7 @@
   function lookForNew() {
     const messages = store.messages || [];
     const ids = new Set(messages.map((m) => m.id));
-    for (const m of messages) if (!before.ids.has(m.id) && before.channels.has(m.channel)) unread.add(m.id);
+    for (const m of messages) if (!m.state && !before.ids.has(m.id) && before.channels.has(m.channel)) unread.add(m.id);
     for (const id of unread) if (!ids.has(id)) unread.delete(id);
     before = { ids, channels: new Set(channelsOn().map((c) => c.id)) };
   }
@@ -469,11 +472,12 @@
   const readAll = () => key("READ", () => { board().filter((m) => inView(m.mesh)).forEach((m) => unread.delete(m.id)); draw(); }, "word main read");
 
   function messagesPage() {
+    if (reply) return replyPage(reply);
     const one = boardChannel();
     const all = board().filter((m) => inView(m.mesh));
     const fresh = all.filter((m) => unread.has(m.id)).length;
     const [latest, ...earlier] = all;
-    const from = (m) => (one || channelsOn().length < 2 ? said(m.name) : [said(m.name), ", ", said(m.channelName)]);
+    const from = (m) => (m.state ? ["You, ", said(m.channelName)] : one || channelsOn().length < 2 ? said(m.name) : [said(m.name), ", ", said(m.channelName)]);
     const title = head(one ? said(one.name) : channelsOn().length === 1 ? said(channelsOn()[0].name) : "Messages", fresh ? el("span", "state new", `${fresh} NEW`) : null);
     if (!latest && !(one ? [one] : channelsOn()).some((c) => inView(c.mesh))) {
       const { label } = chosenMesh();
@@ -483,9 +487,108 @@
     const length = [...latest.text].length;
     const large = el("div", `latest${unread.has(latest.id) ? " new" : ""}`,
       el("div", "from", el("b", "", from(latest)), el("span", "", when(latest))),
-      el("div", `words ${length <= 60 ? "short" : length <= 130 ? "middle" : "long"}`, said(latest.text)));
-    return [title, large, earlier.length ? el("div", "list", earlier.slice(0, 20).map((m) => el("div", `item said${unread.has(m.id) ? " new" : ""}`, el("small", "", when(m)), el("b", "", from(m)), said(m.text)))) : null,
-      boardTrouble(), fresh && !onlyBoard() ? readAll() : null];
+      el("div", `words ${length <= 60 ? "short" : length <= 130 ? "middle" : "long"}`, said(latest.text)),
+      latest.state ? el("div", `sent${latest.state in BAD ? " warn" : ""}`, sentState(latest)) : null);
+    const target = all.find(mayReply);
+    const answer = target ? key(["REPLY TO ", said(target.name)], () => startReply(target), "word main read cut") : null;
+    const line = (m) => {
+      const item = el("div", `item said${unread.has(m.id) ? " new" : ""}${mayReply(m) ? " open-reply" : ""}`, el("small", "", when(m)), el("b", "", from(m)), said(m.text), m.state ? el("small", m.state in BAD ? "warn" : "", ` ${sentState(m)}`) : null);
+      if (mayReply(m)) item.addEventListener("click", () => startReply(m));
+      return item;
+    };
+    const read = fresh && !onlyBoard() ? readAll() : null;
+    return [title, large, earlier.length ? el("div", "list", earlier.slice(0, 20).map(line)) : null,
+      boardTrouble(), read && answer ? el("div", "both", read, answer) : read || answer];
+  }
+
+  /* A reply on a channel, only for a node that the station reads itself. admin.py and direct.py check everything once more. */
+
+  const BAD = { unheard: true, failed: true, unsure: true };
+
+  /** What is known about a reply. A channel has no receiver who could confirm it. */
+  const sentState = (m) => ({
+    sent: m.mesh === "meshcore" ? "SENT BY THE NODE. MeshCore does not confirm channel messages." : "SENT BY THE NODE. No other node has repeated it yet.",
+    heard: "SENT AND HEARD. Another node has repeated it.",
+    unheard: "NOT CONFIRMED. The node tried three times, and no other node has repeated it.",
+    failed: "NOT SENT. The node refused it.",
+    unsure: "NOT SURE. The node did not answer, so it may have been sent.",
+  })[m.state];
+
+  const sendsOn = (id) => (store.reply && store.reply.send[id]) || null;
+
+  function mayReply(m) {
+    const send = sendsOn(m.mesh);
+    const network = networks().find((n) => n.id === m.mesh);
+    return Boolean(!m.state && send && send.channels.includes(m.channel) && network && network.direct && !trouble(network));
+  }
+
+  function startReply(to) {
+    reply = { to, step: "quick", text: "", layer: "lower", pin: "", message: "", waiting: false };
+    draw();
+  }
+
+  const bytes = (text) => new TextEncoder().encode(text).length;
+
+  // Spreading factor, bandwidth in kHz and coding rate of the presets of Meshtastic.
+  const PRESETS = { "Short turbo": [7, 500, 5], "Short fast": [7, 250, 5], "Short slow": [8, 250, 5], "Medium fast": [9, 250, 5], "Medium slow": [10, 250, 5],
+    "Long turbo": [11, 500, 8], "Long fast": [11, 250, 5], "Long moderate": [11, 125, 8], "Long slow": [12, 125, 8] };
+
+  /** Seconds on air for one transmission, by the formula of the maker of the radio chips. Nothing when the node does not tell its settings. */
+  function airtime(network, name, text) {
+    const node = network.node || {};
+    const [sf, khz, coding] = PRESETS[node.preset] || [node.spreadingFactor, node.bandwidthKhz, node.codingRate];
+    if (![sf, khz, coding].every(isNumber)) return null;
+    // MeshCore: name and text in blocks of 16 bytes and 5 more. Meshtastic: a header of 16 bytes and about 11 around the text.
+    const size = network.id === "meshcore" ? Math.ceil((5 + bytes(`${name}: ${text}`)) / 16) * 16 + 5 : bytes(text) + 27;
+    const symbol = 2 ** sf / khz / 1000;
+    const symbols = 8 + Math.max(0, Math.ceil((8 * size - 4 * sf + 44) / (4 * (sf - (symbol > 0.016 ? 2 : 0)))) * coding);
+    const preamble = network.id === "meshcore" && sf <= 8 ? 32 : 16; // the longer one of the MeshCore versions
+    return (preamble + 4.25 + symbols) * symbol;
+  }
+
+  async function sendReply(r) {
+    if (r.waiting) return;
+    if (store.reply && store.reply.pin && r.step !== "pin") { Object.assign(r, { before: r.step, step: "pin", pin: "", message: "" }); return void draw(); }
+    Object.assign(r, { waiting: true, message: "" });
+    draw();
+    const answer = await post({ action: "reply", mesh: r.to.mesh, channel: r.to.channel, text: r.text, answers: r.to.id, ...(r.step === "pin" ? { pin: r.pin } : {}) });
+    lastTouch = Date.now();
+    Object.assign(r, { waiting: false, pin: "", message: answer.message || "" });
+    if (answer.ok) {
+      unread.delete(r.to.id);
+      store = await loadNetworks();
+      if (reply === r) reply = null;
+    }
+    draw();
+  }
+
+  function replyPage(r) {
+    const send = sendsOn(r.to.mesh);
+    const network = networks().find((n) => n.id === r.to.mesh);
+    const title = head(["Reply on ", said(r.to.channelName)], key("CANCEL", () => { reply = null; draw(); }, "small"));
+    const message = el("p", "message", r.waiting ? "Sending…" : r.message);
+    if (!send || !network) return [title, el("p", "hint", "Replies are switched off, or the node is not connected.")];
+    const quote = (who, text) => el("div", "quote", el("b", "", who), " ", said(text));
+    if (r.step === "pin") {
+      const press = (digit) => () => { if (!r.waiting && r.pin.length < 12) { r.pin += digit; r.message = ""; draw(); } };
+      return [title, el("div", "pinrow", el("div", "", quote("You", r.text), el("div", "k", "PIN"), el("div", "dots", "•".repeat(r.pin.length) || " "), message), el("div", "pad",
+        [..."123456789"].map((d) => key(d, press(d))), key("DELETE", () => { r.pin = r.pin.slice(0, -1); draw(); }, "word"), key("0", press("0")), key("SEND", () => { if (r.pin) sendReply(r); }, "word main")))];
+    }
+    if (r.step === "quick") {
+      return [title, quote(said(r.to.name), r.to.text),
+        el("div", "quick", store.reply.quick.filter(Boolean).map((text) => key(said(text), () => { if (!r.waiting) { r.text = text; sendReply(r); } }))),
+        key("WRITE YOUR OWN", () => { if (!r.waiting) { Object.assign(r, { step: "write", text: "", message: "" }); draw(); } }, "word read"),
+        r.waiting || r.message ? message : el("p", "tiny", "Everybody on ", said(r.to.channelName), " can read it. The sender is “", said(send.name), "”, the name of this node.")];
+    }
+    const size = bytes(r.text);
+    const seconds = airtime(network, send.name, r.text);
+    return [title, el("div", "entry tail", el("span", "", r.text || " ")),
+      r.waiting || r.message ? message : el("div", "meter", el("span", size > send.limit ? "warn" : "", `${size} of ${send.limit} bytes`), seconds ? el("span", "", `${seconds.toFixed(1)} s on air`) : null, el("span", "", "as “", said(send.name), "”")),
+      keyboard(r, "text", 240, "SEND", () => {
+        if (r.waiting || !r.text.trim()) return;
+        if (size > send.limit) { r.message = `The text is too long, by ${size - send.limit} bytes.`; return void draw(); }
+        sendReply(r);
+      }, WORDS)];
   }
 
   /** The time, with the day when it was not today. */
@@ -667,6 +770,12 @@
     upper: ["1234567890", "QWERTYUIOP", "ASDFGHJKL-", "ZXCVBNM._@"],
     signs: ["!\"#$%&'()*+", ",-./:;<=>?@", "[\\]^_`{|}~"],
   };
+  // For a text instead of a password: German letters, and what a sentence needs.
+  const WORDS = {
+    lower: ["1234567890", "qwertzuiopü", "asdfghjklöä", "yxcvbnmß,.?"],
+    upper: ["1234567890", "QWERTZUIOPÜ", "ASDFGHJKLÖÄ", "YXCVBNMß,.!"],
+    signs: ["!\"#$%&'()*+", ",-./:;<=>?@", "[\\]^_`{|}~€°"],
+  };
   let settings = {};
 
   const leaveSettings = () => { settings = { view: "pin", pin: "", message: "" }; };
@@ -680,21 +789,20 @@
     return button;
   }
 
+  async function post(request) {
+    try {
+      const response = await fetch("/admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) });
+      return await response.json();
+    } catch {
+      return { ok: false, message: "No answer from the settings helper" };
+    }
+  }
+
   async function ask(action, extra = {}) {
     const session = settings;
     session.waiting = true;
     draw();
-    let answer;
-    try {
-      const response = await fetch("/admin", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, pin: session.pin, ...extra }),
-      });
-      answer = await response.json();
-    } catch {
-      answer = { ok: false, message: "No answer from the settings helper" };
-    }
+    const answer = await post({ action, pin: session.pin, ...extra });
     session.waiting = false;
     session.message = answer.message || "";
     lastTouch = Date.now();
@@ -898,6 +1006,7 @@
       throughOpenClaw() ? wideKey(s, "List of stations", !plan.stations ? "off" : store.stationsSent ? "on" : "on, nothing sent", go("stations")) : null,
       wideKey(s, "Channels", on.length === 0 ? "no messages" : `${on.length} on`, go("ticker")),
       on.length > 1 || plan.channel ? wideKey(s, "Channel on the page MESSAGES", large ? said(large.name) : plan.channel ? "is off" : "all", go("board")) : null,
+      readHere(s).length ? wideKey(s, "Replies", !s.info.reply.on ? "off" : `on ${writeOn(s).length} channel${writeOn(s).length === 1 ? "" : "s"}`, go("reply")) : null,
       el("p", "text", plan.first === "messages" && (plan.channel ? !large : on.length === 0) ? "The page MESSAGES appears as soon as its channel is on. Until then the display shows the numbers."
         : plan.first === "map" && !(plan.map && store.mapSent) ? "The page MAP appears as soon as it is on and OpenClaw sends the stations. Until then the display shows the numbers."
         : "After two minutes without a touch, the display goes back to the first page. MESSAGES shows the newest message large, for example as a notice board for the family."
@@ -930,6 +1039,49 @@
       store.stationsSent ? null : el("p", "text", "OpenClaw does not send its stations yet. Ask your agent: ", el("b", "", "“Show the list of stations on my mesh station.”")),
       el("p", "text", "Everybody in the room can then see the names of all stations that your radio knows, when each was heard, and what kind of station it is. To open the list, tap a mesh on the overview, then STATIONS. Ids, keys and coordinates are not sent, and the list is not stored on the card."),
       own.length ? el("p", "text", `${own.join(" and ")}: this station reads the node itself, so its list is always there.`) : null)];
+  }
+
+  /** The meshes that this station reads itself. Only there it can send. */
+  const readHere = (s) => Object.keys(MESHES).filter((mesh) => ["direct", "usb"].includes(s.info.sources[mesh].mode));
+
+  const shownHere = (s) => readHere(s).flatMap((mesh) => (s.info.ticker[mesh] || []).filter((c) => c.on).map((c) => ({ ...c, mesh })));
+
+  const writeOn = (s) => shownHere(s).filter((c) => s.info.reply.channels[c.mesh].includes(c.id));
+
+  async function setReply(change) {
+    const answer = await ask("reply-set", change);
+    if (answer.left) return;
+    if (answer.ok) { settings.info.reply = answer.reply; store = await loadNetworks(); }
+    draw();
+    return answer.ok;
+  }
+
+  /** The one place where the station may send. Off at first, and then each channel needs its own switch. */
+  function replyScreen(s, back, message) {
+    const plan = s.info.reply;
+    const channels = shownHere(s);
+    const allowed = (c) => plan.channels[c.mesh].includes(c.id);
+    return [head("Replies", back("show")), s.message ? message : null, el("div", "list gap",
+      switchKey(s, "Reply on channels", plan.on, () => setReply({ on: !plan.on })),
+      plan.on ? [el("div", "k", "Channels to write on"),
+        channels.map((c) => switchKey(s, [said(c.name), c.public ? `, public, ${MESHES[c.mesh]}` : `, own key, ${MESHES[c.mesh]}`], allowed(c), () => setReply({ mesh: c.mesh, channel: c.id, allowed: !allowed(c) }))),
+        channels.length ? null : el("p", "text", "No channel is switched on under What to show, Channels."),
+        switchKey(s, "Ask for the PIN each time", plan.pin, () => setReply({ pinEach: !plan.pin })),
+        wideKey(s, "Quick answers", said(plan.quick.filter(Boolean).join(", ")), () => { Object.assign(s, { view: "quick", message: "" }); draw(); })] : null,
+      el("p", "text", "Everybody at the display can then send on these channels, under the name of your node, unless you ask for the PIN. At most 1 message in 30 seconds and 20 in an hour for each node. On a public channel, strangers read it, too."))];
+  }
+
+  function quickScreen(s, back, message) {
+    const { quick } = s.info.reply;
+    if (s.view === "quick") {
+      return [head("Quick answers", back("reply")), s.message ? message : null, el("div", "list gap",
+        quick.map((text, i) => wideKey(s, text ? said(text) : "Empty", "tap to change", () => { Object.assign(s, { view: "quick-edit", at: i, quick: text, layer: "lower", message: "" }); draw(); })),
+        el("p", "text", "An empty one does not appear."))];
+    }
+    return [head("Quick answer", back("quick")), el("div", "entry tail", el("span", "", s.quick || " ")), message,
+      keyboard(s, "quick", 40, "SAVE", async () => {
+        if (!s.waiting && await setReply({ quick: quick.map((text, i) => (i === s.at ? s.quick : text)) })) { s.view = "quick"; draw(); }
+      }, WORDS)];
   }
 
   function boardScreen(s, back, message) {
@@ -1321,12 +1473,12 @@
   }
 
   /** Keys for one text field of the settings. */
-  function keyboard(s, field, limit, label, done) {
+  function keyboard(s, field, limit, label, done, layers = LAYERS) {
     const type = (c) => () => { if (s[field].length < limit) s[field] += c; if (s.layer === "upper") s.layer = "lower"; draw(); };
     const layer = (name) => () => { s.layer = s.layer === name ? "lower" : name; draw(); };
-    return el("div", "keyboard", LAYERS[s.layer].map((line) => el("div", "keys", [...line].map((c) => key(c, type(c))))),
+    return el("div", "keyboard", layers[s.layer].map((line) => el("div", "keys", [...line].map((c) => key(c, type(c))))),
       el("div", "keys", key("SHIFT", layer("upper"), `word${s.layer === "upper" ? " on" : ""}`), key("#+=", layer("signs"), `word${s.layer === "signs" ? " on" : ""}`),
-        key("SPACE", type(" "), "word"), key("DELETE", () => { s[field] = s[field].slice(0, -1); draw(); }, "word"), key(label, done, "word main")));
+        key("SPACE", type(" "), "word"), key("DELETE", () => { s[field] = [...s[field]].slice(0, -1).join(""); draw(); }, "word"), key(label, done, "word main")));
   }
 
   const turnKey = (s) => wideKey(s, "Turn the picture", "if it is upside down", turnDisplay);
@@ -1475,7 +1627,7 @@
       "Through OpenClaw, you permit this there first. Ask your agent: Let me choose the channels at my mesh station. A new message takes about a minute.",
       "As a notice board for the family: make a private channel on your nodes, switch it on here, and choose MESSAGES as the first page. What you send on that channel appears large, and stays marked as new until somebody taps READ.",
       "Hide the menu, below the first page, leaves only the messages, READ and MENU. MENU brings the other pages back until nobody has touched the display for two minutes.",
-      "The display keeps messages for a day and stores nothing on the card. Direct messages are never shown, and the station never answers."]],
+      "The display keeps messages for a day and stores nothing on the card. Direct messages are never shown. You can reply on a channel when the station reads the node itself: What to show, Replies. It is off at first."]],
     ["The map", [
       "It shows how far away stations are and in which direction. North is up, and the house is your radio. Turn it on in Settings, What to show, Map. It works through OpenClaw, and your agent must allow it: Show the map on my mesh station.",
       "With two meshes, OVERVIEW at the top shows both: the first one as turquoise circles, the second one as violet diamonds. Each tap on ALL shows all stations of the next mesh, then NEAR goes back.",
@@ -1553,7 +1705,7 @@
     } else if (s.tab === "about") {
       body = el("div", "list about", el("div", "",
         el("p", "text", "Mesh Monitor Station ", el("b", "", store.version || "development version")),
-        el("p", "text", "Shows how your LoRa mesh is doing. It sends nothing on the radio, and no numbers leave your network."),
+        el("p", "text", "Shows how your LoRa mesh is doing. It sends nothing on the radio, except a reply that you type here after you have switched on Replies. No numbers leave your network."),
         el("p", "text", "A new version installs only if the maintainer signed it: when you tap Station update, or in the night to Sunday if you switch on \"Install automatically\" there."),
         el("p", "text", "Independent, not made or endorsed by Meshtastic or MeshCore. The names belong to their owners.")),
       el("div", "codes", el("div", "", qrCode(REPO_QR), el("div", "k", "Guide and help")),
@@ -1588,6 +1740,8 @@
     if (s.view === "overview") return overviewScreen(s, back, message);
     if (s.view === "map") return mapScreen(s, back, message);
     if (s.view === "stations") return stationsScreen(s, back, message);
+    if (s.view === "reply") return replyScreen(s, back, message);
+    if (s.view === "quick" || s.view === "quick-edit") return quickScreen(s, back, message);
     if (s.view === "board") return boardScreen(s, back, message);
     if (s.view === "ticker") return tickerScreen(s, back, message);
     if (s.view === "source") return sourceScreen(s, back, message);
@@ -1733,14 +1887,16 @@
     const scroll = document.querySelector(".list");
     // A chat stays at its newest message, unless you have scrolled up.
     const atEnd = !scroll || !scroll.classList.contains("chat") || scroll.scrollTop + scroll.clientHeight > scroll.scrollHeight - 30;
-    const at = scroll ? scroll.scrollTop : 0;
+    const page = [current, current === "settings" ? settings.view : "", reply ? reply.step : ""].join();
+    const at = scroll && page === lastPage ? scroll.scrollTop : 0; // another page starts at its top
+    lastPage = page;
     drawBar();
     $("main").replaceChildren(...screen.render().filter(Boolean));
     const again = document.querySelector(".list");
     if (again) again.scrollTop = again.classList.contains("chat") && atEnd ? again.scrollHeight : at;
     $("tabs").className = onlyBoard() ? "quiet" : "";
     if (onlyBoard()) {
-      $("tabs").replaceChildren(unreadHere() ? readAll() : el("span"), key("MENU", () => { menuOpen = true; draw(); }, "word"));
+      $("tabs").replaceChildren(unreadHere() && !reply ? readAll() : el("span"), key("MENU", () => { menuOpen = true; draw(); }, "word"));
       return;
     }
     $("tabs").replaceChildren(...list.map((s) => {
@@ -1748,6 +1904,7 @@
       button.setAttribute("aria-label", s.label);
       button.addEventListener("click", () => {
         if (current === "settings" && s.id !== "settings") leaveSettings();
+        reply = null;
         if (s.id === "overview") mesh = ""; // home is the way out of everything
         current = s.id;
         draw();
@@ -1796,6 +1953,7 @@
       if (current === "settings") leaveSettings();
       if (current === "map") map.reset();
       current = firstPage();
+      reply = null;
       menuOpen = false;
       mesh = "";
       only = "all";
@@ -1803,6 +1961,7 @@
     closeBind();
     drawBar();
     if (current === "map" && map.busy()) return; // nor a finger on the map
+    if (current === "messages" && reply) return;
     if (current !== "settings" || settings.guide === "check") draw(); // a redraw must not swallow a tap on the keyboard
   }
 
