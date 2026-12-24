@@ -7,7 +7,7 @@ Something is missing on the display, or you do not know where its switch is? Thi
 First look which way each mesh takes. It is on the display: cog wheel, PIN, **Mesh setup**. The two meshes can take different ways.
 
 - **Through OpenClaw:** a plugin on your gateway uses the node. Then there are [three switches](#through-openclaw).
-- **Network or USB cable:** the station reads the node itself. Then there is [only the display](#directly-from-the-node), and nothing in OpenClaw matters for this mesh.
+- **Network or USB cable:** the station reads the node itself. Then there is [only the display](#directly-from-the-node), and nothing in OpenClaw matters for this mesh. If OpenClaw has a node for the same mesh, [leave the mesh out there](OPENCLAW.md#a-node-of-its-own-for-one-mesh) first.
 
 ## Through OpenClaw
 
