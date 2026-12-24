@@ -14,8 +14,8 @@ First look which way each mesh takes. It is on the display: cog wheel, PIN, **Me
 | | Switch | Where | Who can change it |
 | --- | --- | --- | --- |
 | 1 | **STORE** | the plugin [openclaw-meshtastic](https://github.com/fintlp/openclaw-meshtastic) or [openclaw-meshcore](https://github.com/fintlp/openclaw-meshcore), in the settings of OpenClaw | you, by asking your agent |
-| 2 | **SEND** | the skill `mesh-station-connect` on the same computer | you, by asking your agent |
-| 3 | **SHOW** | the display, under **What to show** | anybody with the PIN |
+| 2 | **Send** | the skill `mesh-station-connect` on the same computer | you, by asking your agent |
+| 3 | **Show** | the display, under **What to show** | anybody with the PIN |
 
 All three must be on. Each plugin has its own settings, so do step 1 for Meshtastic and for MeshCore if you want something from both. The station cannot switch anything on in OpenClaw. If you permit it, it can choose which channels it gets.
 
@@ -26,12 +26,12 @@ To begin with, connect the station once: [Connect the station to OpenClaw](OPENC
 | Stations heard, noise, channel load, airtime, battery | always | as soon as the station is connected | on, except the battery on the overview. Choose under **Numbers on the overview** |
 | Curves for 30 days | **station history** | by itself | by itself |
 | Curves for 24 hours | **station history**, later plugin version | by itself | by itself |
-| Page WARNINGS | **radio warnings**, later plugin version. Warnings about noise and reception also need 14 days or more of station history | by itself | by itself |
+| Page Warnings | **radio warnings**, later plugin version. Warnings about noise and reception also need 14 days or more of station history | by itself | by itself |
 | Messages of a channel | **group log** for this channel | allow the channel, or **permit once** that you choose at the station | **Channels**, switch it on |
 | List of all stations | always | **stations on** | **List of stations**, switch it on |
-| Page MAP with distance rings | always | **map on** | **Map**, switch it on |
-| Streets behind the map | nothing | map on, then **streets on** | with the map, button MAP |
-| Satellite picture behind the map | nothing | map on, then **satellite on** | with the map, button SAT |
+| Page Map with distance rings | always | **map on** | **Map**, switch it on |
+| Streets behind the map | nothing | map on, then **streets on** | with the map, button Map |
+| Satellite picture behind the map | nothing | map on, then **satellite on** | with the map, button Sat |
 
 "Later plugin version" means later than 2026.12.14. The noise of a Meshtastic node needs one, too.
 
@@ -55,10 +55,10 @@ You can also do all of this [in a terminal](OPENCLAW.md#with-a-terminal). The ag
 
 1. **On your nodes:** the channel is also on the node that the plugin uses. Otherwise nobody can read it there.
 2. **STORE:** the plugin writes the messages of this channel into its group log. From then on they are on your gateway as text. Messages from before are not there.
-3. **SEND:** you allow this channel for the station, or you permit once that you choose the channels there.
-4. **SHOW:** cog wheel, PIN, **What to show**, **Channels**, switch on Family.
+3. **Send:** you allow this channel for the station, or you permit once that you choose the channels there.
+4. **Show:** cog wheel, PIN, **What to show**, **Channels**, switch on Family.
 
-Then send a message on the channel. It appears after about a minute. For a [notice board](../README.md#a-notice-board-at-home), also choose MESSAGES as the first page.
+Then send a message on the channel. It appears after about a minute. For a [notice board](../README.md#a-notice-board-at-home), also choose Messages as the first page.
 
 ## Directly from the node
 
@@ -89,14 +89,14 @@ For a mesh through OpenClaw, the display tells you:
 | "OpenClaw sends no channel yet", or "OpenClaw sends only the channels above" | 2, messages |
 | **List of stations**: "on, nothing sent" | 2, list of stations |
 | **Map**: "on, nothing sent" | 2, map |
-| The page MAP or MESSAGES is not in the menu | 3, or 2. Open **What to show**: the pages **Map** and **Channels** tell you which |
-| No page WARNINGS at all | the plugin is too old for it |
-| OLD DATA | none of the three: no numbers have come for five minutes. Ask your agent: "Check the connection of my mesh station." |
+| The page Map or Messages is not in the menu | 3, or 2. Open **What to show**: the pages **Map** and **Channels** tell you which |
+| No page Warnings at all | the plugin is too old for it |
+| Old data | none of the three: no numbers have come for five minutes. Ask your agent: "Check the connection of my mesh station." |
 
 ## Switching off again
 
-- **SHOW off** hides something on the display. The gateway still sends it.
-- **SEND off** keeps it on your gateway. The station forgets messages, the list of stations and the map.
+- **Show off** hides something on the display. The gateway still sends it.
+- **Send off** keeps it on your gateway. The station forgets messages, the list of stations and the map.
 - **STORE off** ends the recording in the plugin. What it has stored so far is a file on your gateway, see the guides of the plugins.
 
 If you do not want messages of strangers stored at all, leave the group log off. No switch on the display can turn it on.

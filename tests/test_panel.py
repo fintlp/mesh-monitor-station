@@ -53,4 +53,19 @@ def test_the_choice_on_the_page_messages():
       return seen; })()"""
     code = "\n".join([setup, part("function threads("), part("function boardHere("), f"console.log(JSON.stringify({steps}))"])
     seen = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
-    assert seen == [["ALL", "DIRECT", "Family", "Hikers"], [1, 2, 3], [1], [2], [3], [], [1, 2, 3], ["ALL", "DIRECT", "Hikers"], [3], [], [1, 2, 3]]
+    assert seen == [["All", "Direct", "Family", "Hikers"], [1, 2, 3], [1], [2], [3], [], [1, 2, 3], ["All", "Direct", "Hikers"], [3], [], [1, 2, 3]]
+
+
+def test_bright_by_day_and_dark_at_night():
+    setup = "let now = ''; const store = {}; const timeOfDay = () => now;"
+    steps = """(() => { const seen = [];
+      const at = (show, night, times) => { store.show = show; store.night = night; seen.push(times.map((t) => { now = t; return isDark(); })); };
+      at({ look: "auto" }, { from: "22:00", to: "07:00" }, ["06:59", "07:00", "21:59", "22:00", "00:00", "--:--"]);
+      at({ look: "auto" }, { from: "01:00", to: "06:00" }, ["00:59", "01:00", "05:59", "06:00"]);
+      at({ look: "bright" }, { from: "22:00", to: "07:00" }, ["23:00", "--:--"]);
+      at({ look: "dark" }, { from: "22:00", to: "07:00" }, ["12:00"]);
+      at(undefined, undefined, ["12:00", "23:00"]);
+      return seen; })()"""
+    code = "\n".join([setup, part("function isDark("), f"console.log(JSON.stringify({steps}))"])
+    seen = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert seen == [[True, False, False, True, True, True], [False, True, True, False], [False, False], [True], [False, True]]

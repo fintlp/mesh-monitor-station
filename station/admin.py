@@ -646,12 +646,12 @@ def show():
     except (OSError, ValueError):
         now = {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "quiet": False}
     # Before 2026.12.6 there was one list for both meshes. It stays, for "message" and for a station that goes back to an earlier version.
-    return {**now, "numbers": now.get("numbers") or {mesh: [part for part in now["overview"] if part != "message"] for mesh in MESHES}}
+    return {**now, "look": now["look"] if now.get("look") in ("bright", "dark") else "auto", "numbers": now.get("numbers") or {mesh: [part for part in now["overview"] if part != "message"] for mesh in MESHES}}
 
 
-def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=None, mesh=None, stations=None):
+def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=None, mesh=None, stations=None, look=None):
     """One change: the page that comes back by itself, one number of a mesh on the overview, the latest message there,
-    the channel of the page MESSAGES (empty for all), the map, the list of stations, or the page MESSAGES without the menu."""
+    the channel of the page Messages (empty for all), the map, the list of stations, the page Messages without the menu, or a bright or dark display."""
     now = show()
     if first is not None:
         if first not in ("numbers", "messages", "map"):
@@ -678,6 +678,10 @@ def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=No
         if not isinstance(quiet, bool):
             raise Problem("Bad request")
         now["quiet"] = quiet
+    if look is not None:
+        if look not in ("auto", "bright", "dark"):
+            raise Problem("Bad request")
+        now["look"] = look
     save(ETC / "show.json", json.dumps(now), 0o644)
     return {"message": "", "show": now}
 
@@ -1388,6 +1392,7 @@ def info():
         "autoUpdates": auto_updates(),
         "timeServer": time_server(),
         "brightness": brightness(),
+        "night": night(),
         "setUp": (ETC / "setup-done").exists(),
     }
 
@@ -1424,6 +1429,29 @@ def backlight():
         with contextlib.suppress(OSError, ValueError):
             return folder / "brightness", int((folder / "max_brightness").read_text())
     return None, 0
+
+
+def night():
+    """The two times of the night. A display without a brightness setting has them, too, to be dark at night."""
+    times = {"from": "22:00", "to": "07:00"}
+    with contextlib.suppress(OSError, ValueError):
+        plan = json.loads((ETC / "brightness.json").read_text())
+        times.update({name: plan[name] for name in times if name in plan})
+    return times
+
+
+def night_set(ask):
+    times = {name: ask.get(name, value) for name, value in night().items()}
+    if brightness():
+        return brightness_set(times)
+    if not are_times(times):
+        raise Problem("Bad request")
+    save(ETC / "brightness.json", json.dumps(times), 0o644)
+    return {"brightness": None, "night": times, "message": ""}
+
+
+def are_times(plan):
+    return all(isinstance(plan[n], str) and re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", plan[n]) for n in ("from", "to")) and plan["from"] != plan["to"]
 
 
 def brightness():
@@ -1471,8 +1499,7 @@ def brightness_set(ask):
         raise Problem("This display has no brightness setting")
     plan = {name: ask.get(name, value) for name, value in before.items()}
     levels = all(type(plan[n]) is int and 10 <= plan[n] <= 100 for n in ("day", "night"))  # never dark, or nobody finds the way back
-    times = all(isinstance(plan[n], str) and re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", plan[n]) for n in ("from", "to"))
-    if not levels or not times or not all(isinstance(plan[n], bool) for n in ("on", "wake")) or plan["from"] == plan["to"]:
+    if not levels or not are_times(plan) or not all(isinstance(plan[n], bool) for n in ("on", "wake")):
         raise Problem("Bad request")
     save(ETC / "brightness.json", json.dumps(plan), 0o644)
     if [plan[n] for n in ("on", "from", "to")] != [before[n] for n in ("on", "from", "to")]:
@@ -1481,7 +1508,7 @@ def brightness_set(ask):
         run("systemctl", "daemon-reload")
         run("systemctl", "restart", "mesh-station-brightness.timer")
     brightness_apply()
-    return {"brightness": plan, "message": ""}
+    return {"brightness": plan, "night": night(), "message": ""}
 
 
 # ---- time ---------------------------------------------------------------------
@@ -1565,6 +1592,8 @@ def request(raw):
         return {"checks": audit().audit()}
     if action == "auto-update-set":
         return auto_update_set(ask.get("what"), ask.get("on"))
+    if action == "night-set":
+        return night_set(ask)
     if action == "brightness-set":
         return brightness_set(ask)
     if action == "zone-list":
@@ -1593,7 +1622,7 @@ def request(raw):
     if action == "ticker-set":
         return ticker_set(ask.get("mesh"), ask.get("channel"), ask.get("on"))
     if action == "show-set":
-        return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"), ask.get("map"), ask.get("quiet"), ask.get("mesh"), ask.get("stations"))
+        return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"), ask.get("map"), ask.get("quiet"), ask.get("mesh"), ask.get("stations"), ask.get("look"))
     if action == "reply-set":
         return reply_set(ask.get("on"), ask.get("pinEach"), ask.get("mesh"), ask.get("channel"), ask.get("allowed"), ask.get("quick"))
     if action == "private-set":

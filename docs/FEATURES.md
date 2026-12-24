@@ -31,29 +31,29 @@ This page lists what the station can do. The way to each page on the display is 
 | Reply on a channel from the display, for a node that the station reads directly. A switch for it and one per channel, the PIN each time if you want, 1 message in 30 seconds and 20 in an hour | off | [Reply from the display](../README.md#reply-from-the-display) | `test_replies` |
 | Direct messages to a node that the station reads directly. The text is hidden until the PIN | off | [Direct messages](../README.md#direct-messages) | `test_private` |
 | Reply to a direct message, only when it stays encrypted for the receiver | off | [Direct messages](../README.md#direct-messages) | `test_private` |
-| NEW MESSAGE on a channel (next): write without a message to answer, where replies are switched on | on, together with the replies | [New message](../README.md#new-message) | `test_replies` |
-| NEW MESSAGE to a person (next): only with a known key, favourites first, a warning when a name is used twice, the PIN each time, at most 3 without an answer | off | [New message](../README.md#new-message) | `test_first` |
-| Page MESSAGES, a notice board for the family | off until a channel is on | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
-| Choice on the page MESSAGES (next): all, the direct messages or one channel, with the number of new messages in the others | on, with more than one of them | [Notice board](../README.md#a-notice-board-at-home) | `test_panel` |
+| New message on a channel (next): write without a message to answer, where replies are switched on | on, together with the replies | [New message](../README.md#new-message) | `test_replies` |
+| New message to a person (next): only with a known key, favourites first, a warning when a name is used twice, the PIN each time, at most 3 without an answer | off | [New message](../README.md#new-message) | `test_first` |
+| Page Messages, a notice board for the family | off until a channel is on | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
+| Choice on the page Messages (next): all, the direct messages or one channel, with the number of new messages in the others | on, with more than one of them | [Notice board](../README.md#a-notice-board-at-home) | `test_panel` |
 | The notice board without a menu, with "Hide the menu" | off | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
 | Choice of the mesh at the top of every page, home symbol | on, with two meshes | [Design rules](DESIGN.md#finding-your-way) | - |
-| Both meshes on one map, ALL goes through them | on, with two maps | [The map](OPENCLAW.md#the-map) | `test_map` |
+| Both meshes on one map, All goes through them | on, with two maps | [The map](OPENCLAW.md#the-map) | `test_map` |
 | Signal in words (next): strong, good or weak next to the dB value, for stations heard directly | on, when the node tells its radio settings | [README](../README.md) | `test_panel` |
-| Page TRAFFIC, KINDS (next): what fills the channel, packets of 24 hours by kind | on. Through OpenClaw it needs a later version of the plugins | [README](../README.md) | `test_direct`, `test_gateway` |
+| Page Traffic, Kinds (next): what fills the channel, packets of 24 hours by kind | on. Through OpenClaw it needs a later version of the plugins | [README](../README.md) | `test_direct`, `test_gateway` |
 | Weather from the mesh (next): temperature, humidity and air pressure from sensors, 24 hours. Only Meshtastic | on when a sensor sends it. Through OpenClaw with the list of stations, and a later version of the plugin | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations`, `test_direct` |
 | The map says when a mesh is missing because nothing was heard (next) | on, with the map | [The map](OPENCLAW.md#the-map) | - |
-| Page MAP: stations with distance and direction. Only through OpenClaw | off, two locks | [The map](OPENCLAW.md#the-map) | `test_map` |
+| Page Map: stations with distance and direction. Only through OpenClaw | off, two locks | [The map](OPENCLAW.md#the-map) | `test_map` |
 | Street map behind the stations | off | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets` |
 | Satellite picture behind the stations | off | [Satellite picture](OPENCLAW.md#a-satellite-picture) | `test_satellite` |
 | List of all stations (next): name, kind, signal, battery, way, last heard | on for a node that the station reads. Through OpenClaw off, two locks | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations`, `test_server` |
 | Node pages: radio, traffic, node. Not through OpenClaw | on | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
-| Page TOOLS (next): trace route, who is around me, signal finder. Not through OpenClaw. 1 request in 35 seconds and 10 in an hour, the PIN each time if you want | the signal finder listens. Sending is off | [Tools](../README.md#tools) | `test_tools` |
+| Page Tools (next): trace route, who is around me, signal finder. Not through OpenClaw. 1 request in 35 seconds and 10 in an hour, the PIN each time if you want | the signal finder listens. Sending is off | [Tools](../README.md#tools) | `test_tools` |
 | History of 24 hours and 30 days | on. Through OpenClaw only with the station history of the plugin | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_direct`, `test_gateway` |
 | Radio warnings. Only through OpenClaw, needs a later version of the plugins | off in the plugins | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_gateway` |
-| LOW POWER and TOO HOT for the Raspberry Pi | on | [What you need](../README.md#what-you-need) | `test_health` |
+| Low power and Too hot for the Raspberry Pi | on | [What you need](../README.md#what-you-need) | `test_health` |
 | Status light and clock on every screen | on | [Design rules](DESIGN.md#the-idea) | - |
 | Signs for cable and WiFi, a tap opens the page Network | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
-| WiFi sign next to the clock, and NO WIFI as the cause | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
+| WiFi sign next to the clock, and No WiFi as the cause | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
 | All languages and emojis, also from right to left | on | [Security design](SECURITY-DESIGN.md) | `test_plain` |
 | Quiet start with an animation | on | [Development](../README.md#development) | `test_start`, `test_admin` |
 | Help and licences on the display | on | [Licences](LICENCES.md) | `test_files` |
@@ -101,6 +101,7 @@ One node per network, and one way per network.
 | Address from the router (DHCP), or entered by hand | DHCP | [Settings](../README.md) | `test_address` |
 | Choose the source of each mesh, pair with OpenClaw or undo it | - | [OpenClaw](OPENCLAW.md) | `test_admin`, `test_bind` |
 | What to show: first page (numbers, messages or map), numbers of each mesh, channels, map, list of stations, menu | all numbers, no channel, no map, no list through OpenClaw, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
+| Appearance (next): bright, dark, or auto, which is bright by day and dark at night. Also a step of the setup assistant | auto | [Design rules](DESIGN.md#colour) | `test_admin`, `test_messages`, `test_panel` |
 | Brightness for day and night | - | [Design rules](DESIGN.md) | `test_admin` |
 | Brighter for a new message at night (next), half a minute | off | [Notice board](../README.md#a-notice-board-at-home) | `test_admin`, `test_server` |
 | Time zone and time server | from the system | [README](../README.md) | `test_admin` |
@@ -150,7 +151,7 @@ On the Raspberry Pi, as `sudo mesh-station-admin` and the command.
 
 ## Not possible, on purpose
 
-- Send anything on the air by itself, repeat a message, or send through OpenClaw. Only a person at the display can send: on a channel that is switched on for it, a direct message, or a request of the page TOOLS.
+- Send anything on the air by itself, repeat a message, or send through OpenClaw. Only a person at the display can send: on a channel that is switched on for it, a direct message, or a request of the page Tools.
 - Change a setting of a node over the network.
 - Show direct messages from OpenClaw, send one that others can read, or show node ids, keys or coordinates.
 - Give OpenClaw a way back: the station has no login on that computer.

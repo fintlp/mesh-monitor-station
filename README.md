@@ -10,31 +10,31 @@ The overview, as the display shows it:
 
 | One mesh with its messages | The packets of a node |
 | --- | --- |
-| ![The page LIVE: numbers on the left, messages on the right](docs/images/live.png) | ![The page TRAFFIC with trends](docs/images/traffic.png) |
+| ![The page Live: numbers on the left, messages on the right](docs/images/live.png) | ![The page Traffic with trends](docs/images/traffic.png) |
 
 | A notice board for the family | You choose what it shows |
 | --- | --- |
-| ![The page MESSAGES with one large message](docs/images/messages.png) | ![The settings page What to show](docs/images/show.png) |
+| ![The page Messages with one large message](docs/images/messages.png) | ![The settings page What to show](docs/images/show.png) |
 
 | The stations around you | With a street map, if you ask for it | Or with a satellite picture |
 | --- | --- | --- |
-| ![The page MAP with distance rings](docs/images/map.png) | ![The page MAP with roads, rivers and towns from OpenStreetMap](docs/images/map-streets.png) | ![The page MAP with a satellite picture](docs/images/map-satellite.png) |
+| ![The page Map with distance rings](docs/images/map.png) | ![The page Map with roads, rivers and towns from OpenStreetMap](docs/images/map-streets.png) | ![The page Map with a satellite picture](docs/images/map-satellite.png) |
 
-- **Easy to find your way:** at the top you choose the network, or both, and at the bottom what you see: a home symbol for the overview, MESSAGES, MAP, WARNINGS and the settings.
+- **Easy to find your way:** at the top you choose the network, or both, and at the bottom what you see: a home symbol for the overview, Messages, Map, Warnings and the settings.
 - **Overview:** stations heard, noise floor, channel load and airtime of both networks.
 - **Live page:** a tap on a mesh shows its numbers and, if you want, the messages of the channels you choose.
 - **Messages page:** the newest message of a channel, large enough to read from across the room.
 - **Replies:** if you want, answer on a channel from the display, with a quick answer or your own text. Only for nodes that the station reads directly, and off at first.
 - **Direct messages:** if you want, also the messages to your node, with the text hidden until somebody enters the PIN, and answers to them. For the same nodes, and off at first.
-- **Write first:** NEW MESSAGE starts a message, on a channel or to a person that your node knows. To a person it is off at first and asks for the PIN.
+- **Write first:** New message starts a message, on a channel or to a person that your node knows. To a person it is off at first and asks for the PIN.
 - **Map:** if you want, the stations around your radio with distance and direction. No coordinates are sent. A street map from OpenStreetMap or a satellite picture can lie behind them: your gateway loads it once, and the display needs no internet for it.
 - **List of stations:** every station that your radio knows, with its kind, signal, battery and hops, and when it was heard. A word next to the signal says if it is strong, good or weak. Filters for the last hour, direct contacts and repeaters, and the weather from stations with a sensor.
 - **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic by kind of packet, and the node itself. For nodes that the station reads directly.
 - **Tools:** trace the route to a station, see who hears you directly, and find the best place for an antenna. For the same nodes. What sends is off at first.
 - **History:** the last 24 hours and 30 days, per network.
-- **Warnings:** open and past radio warnings, when the numbers come through OpenClaw. LOW POWER and TOO HOT for the Raspberry Pi itself.
+- **Warnings:** open and past radio warnings, when the numbers come through OpenClaw. Low power and Too hot for the Raspberry Pi itself.
 - **All languages and emojis**, also from right to left. Text from strangers is cleaned first.
-- **Settings behind a PIN:** WiFi, automatic (DHCP) or manual address, node addresses, pairing with OpenClaw, system updates, station updates, a security check, time zone and time server, brightness, restart.
+- **Settings behind a PIN:** WiFi, automatic (DHCP) or manual address, node addresses, pairing with OpenClaw, system updates, station updates, a security check, time zone and time server, a bright or dark display, brightness, restart.
 - **Start animation**, which you can switch off.
 - **Status light and clock** on every screen: green all fine, orange some trouble, red no data, grey not set up.
 - **Setup assistant, help and licences** on the display itself.
@@ -65,11 +65,11 @@ One node per network is supported.
 
 Meshtastic devices with the colour screen, for example a T-Deck, refuse the network connection. USB works, but the screen and the station share the messages, so some are missing on the screen.
 
-**Messages on the display** shows the newest message of the channels you choose at the bottom of the overview, and all of them on the page LIVE of the mesh, next to the numbers. The page MESSAGES shows the newest one large. There is a switch per channel under **What to show**, **Channels**, and all are off at first, because everybody in the room can read the display. Direct messages have [their own switches](#direct-messages). When the station reads the node itself: a MeshCore node hands out each message only once: if you switch a channel on, the station takes all messages from the node, and an app that you connect later does not get them.
+**Messages on the display** shows the newest message of the channels you choose at the bottom of the overview, and all of them on the page Live of the mesh, next to the numbers. The page Messages shows the newest one large. There is a switch per channel under **What to show**, **Channels**, and all are off at first, because everybody in the room can read the display. Direct messages have [their own switches](#direct-messages). When the station reads the node itself: a MeshCore node hands out each message only once: if you switch a channel on, the station takes all messages from the node, and an app that you connect later does not get them.
 
 ### Reply from the display
 
-![Reply on a channel: four quick answers and WRITE YOUR OWN](docs/images/reply.png)
+![Reply on a channel: four quick answers and Write your own](docs/images/reply.png)
 
 For a node that the station reads directly, you can answer on a channel. It is off at first, and three things are needed:
 
@@ -77,44 +77,44 @@ For a node that the station reads directly, you can answer on a channel. It is o
 2. **What to show**, **Replies**: switch on **Reply on channels**, then the channel under **Channels to write on**.
 3. If not everybody at the display may send, also switch on **Ask for the PIN each time**.
 
-Then the page MESSAGES has the button REPLY TO. A tap on an earlier message answers that one. Choose one of four quick answers, which you can change in the settings, or write your own. The line under your text shows how long it may be, how long one transmission takes, and the name that others see: the name of your node.
+Then the page Messages has the button Reply to. A tap on an earlier message answers that one. Choose one of four quick answers, which you can change in the settings, or write your own. The line under your text shows how long it may be, how long one transmission takes, and the name that others see: the name of your node.
 
 - **Everybody with the key of the channel can read it.** On a public channel these are strangers, too.
 - **At most one message in 30 seconds and 20 in an hour** for each node, and none while the radio channel is 40 % busy or more.
 - **Meshtastic** tells whether another node has repeated your message. If none did, your node sends it again, up to three times in all. "Sent and heard" does not mean that somebody has read it.
 - **MeshCore** does not confirm messages on a channel. The station can only say that the node has taken it.
-- When the connection breaks in this moment, the display says NOT SURE. The station never sends a message a second time by itself.
+- When the connection breaks in this moment, the display says Not sure. The station never sends a message a second time by itself.
 
 ### Direct messages
 
-![A direct message after the PIN, with REPLY TO](docs/images/direct-message.png)
+![A direct message after the PIN, with Reply to](docs/images/direct-message.png)
 
 Messages that somebody sends to your node alone. The station can show them for a node that it reads directly. Through OpenClaw they never leave the gateway. **What to show**, **Direct messages** has these switches:
 
 | Switch | At first | What it does |
 | --- | --- | --- |
-| Show direct messages | off | They appear on the page MESSAGES with the mark DIRECT, also when you chose one channel for this page |
+| Show direct messages | off | They appear on the page Messages with the mark Direct, also when you chose one channel for this page |
 | Hide the text until the PIN | on | Everybody sees who wrote and when. A tap and the PIN show the text of this one message |
 | Reply to direct messages | off | You can answer, with the same limits as on a channel. The PIN is not asked a second time while the message is open |
 | Write to somebody first | off | You can start a direct message, see [New message](#new-message) |
 | PIN before each of these | on | Without it, everybody at the display can write to every person that your node knows |
 
-- **Meshtastic:** a direct message is private only when it is encrypted with the keys of the two nodes. Older nodes and nodes in the mode for licensed radio amateurs send it so that others can read it. The station then says NOT PRIVATE and does not answer it. When your node cannot encrypt an answer for just this receiver, it refuses to send it.
+- **Meshtastic:** a direct message is private only when it is encrypted with the keys of the two nodes. Older nodes and nodes in the mode for licensed radio amateurs send it so that others can read it. The station then says Not private and does not answer it. When your node cannot encrypt an answer for just this receiver, it refuses to send it.
 - **MeshCore:** your node takes direct messages only from its contacts. It hands out each message once: with this switch the station takes them all, and an app that you connect later does not get them.
-- **DELIVERED** means that the other node has confirmed it, not that somebody has read it. With MeshCore the station waits a minute for this and does not send again.
+- **Delivered** means that the other node has confirmed it, not that somebody has read it. With MeshCore the station waits a minute for this and does not send again.
 - The messages are in memory only, at most 20 for each node and for one day. Switching it off deletes them, and so does a restart. When you set up another node, the switch goes off.
 
 ### New message
 
 ![Choose who gets the message: a channel, a favourite with a star, or another person](docs/images/new-message.png)
 
-**NEW MESSAGE** on the page MESSAGES starts a message without one to answer, for a node that the station reads directly. Choose who gets it, write the text, and tap **SEND**.
+**New message** on the page Messages starts a message without one to answer, for a node that the station reads directly. Choose who gets it, write the text, and tap **Send**.
 
 - **A channel** is on the list when you may [reply](#reply-from-the-display) on it. It needs no other switch.
 - **A person** is on the list when **Write to somebody first** is on under **What to show**, **Direct messages**. This needs the switches to show direct messages and to reply to them, because otherwise you would not see the answer. The station asks for the PIN before each message, unless you switch that off.
 - **Favourites** of your node come first and have a star. You mark them in the app of the node. Everybody can give a node any name, so this star is the best sign that you write to the right one. When a name is used twice, the station says so before you write.
-- **NO KEY YET** means that your node does not know the key of this station. The message would not be private, so the station does not send it. Meshtastic nodes send their key along with their name, so it often comes by itself after some time.
-- **MeshCore:** the list shows the contacts of your node. The other node must have yours as a contact, too. Otherwise it cannot read the message, and you see NOT CONFIRMED.
+- **No key yet** means that your node does not know the key of this station. The message would not be private, so the station does not send it. Meshtastic nodes send their key along with their name, so it often comes by itself after some time.
+- **MeshCore:** the list shows the contacts of your node. The other node must have yours as a contact, too. Otherwise it cannot read the message, and you see Not confirmed.
 - Repeaters, routers, rooms and sensors are not on the list, and neither are Meshtastic nodes that were heard over the internet.
 - The [limits of the replies](#reply-from-the-display) count here, too: together at most 1 message in 30 seconds and 20 in an hour. To a person who has not answered you can send 3 messages in a day.
 
@@ -124,7 +124,7 @@ Messages that somebody sends to your node alone. The station can show them for a
 
 ![Trace route: each radio on the way there and back, with its signal](docs/images/trace.png)
 
-The page TOOLS of a mesh, for a node that the station reads directly:
+The page Tools of a mesh, for a node that the station reads directly:
 
 | Tool | What it does | Meshtastic | MeshCore |
 | --- | --- | --- | --- |
@@ -143,15 +143,15 @@ Trace route, Who is around me and the button of the signal finder send on the ai
 
 1. Make a channel with its own key on your nodes, for example "Family", also on the node that the station or OpenClaw uses.
 2. Let the station see it: through OpenClaw, [allow the channel](docs/OPENCLAW.md#messages-of-a-channel) first, or [let the station choose](docs/OPENCLAW.md#choose-the-channels-at-the-station).
-3. On the display: **What to show**, **Channels**, switch it on. Then choose it as the channel of the page MESSAGES, and MESSAGES as the first page. With **Hide the menu**, only the messages, READ and MENU are left. That is not a lock: MENU opens the other pages.
+3. On the display: **What to show**, **Channels**, switch it on. Then choose it as the channel of the page Messages, and Messages as the first page. With **Hide the menu**, only the messages, Read and Menu are left. That is not a lock: Menu opens the other pages.
 
-   ![The notice board without a menu: a large message, READ and MENU](docs/images/messages-only.png)
+   ![The notice board without a menu: a large message, Read and Menu](docs/images/messages-only.png)
 
-What somebody sends on that channel then appears large, and stays marked as new until somebody taps READ. Only people with the key can write there. The station does not tell the sender that the message was read. If it reads the node directly, you can [reply from the display](#reply-from-the-display).
+What somebody sends on that channel then appears large, and stays marked as new until somebody taps Read. Only people with the key can write there. The station does not tell the sender that the message was read. If it reads the node directly, you can [reply from the display](#reply-from-the-display).
 
-With the menu, the page has a choice at the top as soon as there is more than one kind of message: ALL, DIRECT for the direct messages, and each channel. A number shows new messages in the others.
+With the menu, the page has a choice at the top as soon as there is more than one kind of message: All, Direct for the direct messages, and each channel. A number shows new messages in the others.
 
-![The choice at the top of MESSAGES: ALL, DIRECT and two channels, one with a new message](docs/images/messages-choice.png)
+![The choice at the top of Messages: All, Direct and two channels, one with a new message](docs/images/messages-choice.png)
 
 If the display gets darker at night, a new message can make it bright for half a minute: **Display**, **Brightness**, **Brighter for a new message**. This is off at first.
 
@@ -159,13 +159,13 @@ If the display gets darker at night, a new message can make it bright for half a
 
 ![The parts of the station and the ways between them](docs/images/architecture.svg)
 
-The station shows: numbers come in, and nothing goes on air, except what somebody starts at the display after you have switched it on: a reply, or a request of the page TOOLS. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the parts, the ways and the borders of trust.
+The station shows: numbers come in, and nothing goes on air, except what somebody starts at the display after you have switched it on: a reply, or a request of the page Tools. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the parts, the ways and the borders of trust.
 
 ## What you need
 
 - Raspberry Pi 3B or newer with a display. The layout is made for the official 7 inch touch display (800 x 480) and scales to others, also upright.
 - Raspberry Pi OS Lite, 64-bit, based on Debian 13 (Trixie) or newer.
-- A power supply that is strong enough. A Raspberry Pi 3B with display needs 5.1 V and 2.5 A. Nodes on USB need more, or a USB hub with its own supply. The display warns with LOW POWER.
+- A power supply that is strong enough. A Raspberry Pi 3B with display needs 5.1 V and 2.5 A. Nodes on USB need more, or a USB hub with its own supply. The display warns with Low power.
 - SSH access for yourself. Use a key, not a password, see [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md#your-own-login).
 
 ## Cases
@@ -196,7 +196,7 @@ It downloads the browser, fonts for all common scripts and the Python libraries,
 
 If the picture is upside down, run `sudo mesh-station-admin turn-display`. Touch follows the picture.
 
-Then tap **SET UP** on the display. The assistant asks for the PIN, checks the network, asks how to read each node, pairs with OpenClaw by a message to your agent, for example on WhatsApp, and shows whether the numbers arrive. You can start it again under the cog wheel. For OpenClaw, follow [docs/OPENCLAW.md](docs/OPENCLAW.md).
+Then tap **Set up** on the display. The assistant asks for the PIN, checks the network, asks how to read each node, pairs with OpenClaw by a message to your agent, for example on WhatsApp, and shows whether the numbers arrive. You can start it again under the cog wheel. For OpenClaw, follow [docs/OPENCLAW.md](docs/OPENCLAW.md).
 
 ![The setup assistant](docs/images/setup.png)
 

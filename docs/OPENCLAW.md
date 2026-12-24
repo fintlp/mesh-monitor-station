@@ -41,9 +41,9 @@ python3 mesh-station.py connect K7QM-2XPA-9RTD 192.0.2.20
 
 **Without the automation:** `python3 mesh-station.py bind ADDRESS CODE` and `python3 mesh-station.py service install` start a background service of its own (LaunchAgent on macOS, user service on Linux). On macOS, Python then needs the permission above. On Linux, `loginctl enable-linger` keeps the service running while you are logged out.
 
-To pair another station, get a new code there. It starts with everything off, also what you allowed for the station before. Then **UNBIND** on the old one.
+To pair another station, get a new code there. It starts with everything off, also what you allowed for the station before. Then **Unbind** on the old one.
 
-To stop: ask your agent to disconnect the station, or run `python3 mesh-station.py disconnect`. Then **UNBIND** on the display.
+To stop: ask your agent to disconnect the station, or run `python3 mesh-station.py disconnect`. Then **Unbind** on the display.
 
 ## What is sent
 
@@ -92,7 +92,7 @@ It needs station 2026.12.7 or newer and the skill in version 1.3.0 or newer.
 
 ## The list of stations
 
-Every station that your radio knows, the latest one first: name, kind (client, router, repeater, room, tracker, sensor), signal, battery, how many hops away, and when it was heard. On the display, tap a mesh and then **STATIONS**. The buttons above the list show only those of the last hour, only those heard directly, or only routers and repeaters.
+Every station that your radio knows, the latest one first: name, kind (client, router, repeater, room, tracker, sensor), signal, battery, how many hops away, and when it was heard. On the display, tap a mesh and then **Stations**. The buttons above the list show only those of the last hour, only those heard directly, or only routers and repeaters.
 
 A node that the station reads itself shows this list without any switch. Through OpenClaw it is off at first, with the same two locks as the messages. It needs station 2026.12.8 or newer and the skill in version 1.4.0 or newer. Write to your agent: "Show the list of stations on my mesh station." Or in a terminal:
 
@@ -111,7 +111,7 @@ Then on the display: **What to show**, **List of stations**.
 - **Where it comes from:** the list that the plugin keeps on your gateway, the same one as for the map. Nothing goes on air for it, and no plugin update is needed.
 - **What is sent:** the lines above, for at most 500 stations per mesh. No ids, no keys, no positions and no distances. Unlike the map, it also names the stations that do not share a position.
 - **Signal** only for a station that your radio hears directly. With a hop in between, the value would be that of the last radio on the way. MeshCore tells neither signal nor battery, so these columns are missing there.
-- **Weather:** with a later version of the Meshtastic plugin, the temperature, humidity and air pressure that sensors sent in the last 24 hours come along, with their names. The page then has the button **WEATHER**.
+- **Weather:** with a later version of the Meshtastic plugin, the temperature, humidity and air pressure that sensors sent in the last 24 hours come along, with their names. The page then has the button **Weather**.
 - **After `stations off`**, the display forgets the list at once, or after 15 minutes if it could not be reached.
 
 ## A node of its own for one mesh
@@ -130,7 +130,7 @@ Then on the display: **Mesh setup**, the mesh, **USB cable** or **Network**.
 - **What stops:** numbers, warnings, messages, the list of stations and the map of this mesh. OpenClaw itself keeps its node and works as before.
 - **What the own node does not have:** warnings and the map. They exist only through OpenClaw. The history starts again.
 - **Back again:** `mesh meshtastic on`. Channels, list and map that you allowed before are then sent again. Set the display back to **Through OpenClaw**.
-- With only one plugin, there is nothing left to send. Then use `disconnect`, and **UNBIND** on the display.
+- With only one plugin, there is nothing left to send. Then use `disconnect`, and **Unbind** on the display.
 - It needs the skill in version 1.4.0 or newer. If you use the background service instead of the automation, run `service install` once more after the update of the skill.
 
 ## The map
@@ -163,15 +163,15 @@ python3 mesh-station.py map streets on
 python3 mesh-station.py map streets off
 ```
 
-- **What you get:** main roads, waters, borders and the names of towns, up to 500 km around you and in more detail up to 16 km. A button on the page switches between MAP and RINGS.
+- **What you get:** main roads, waters, borders and the names of towns, up to 500 km around you and in more detail up to 16 km. A button on the page switches between Map and Rings.
 - **Where it comes from:** OpenStreetMap, in the form of Protomaps, from the public copy at Source Cooperative. Your gateway loads about 10 MB, once. The station gets less than 1 MB, keeps it on its card and loads nothing from the internet. So it still works when the source is gone. To get newer roads, run the command again.
 - **What it tells others:** the display then shows where you are, to everybody in the room, and the region is on the card of the station. The server of the map sees the internet address of your gateway and which region it loads, exact to a few kilometres.
 - **Your own source:** `--source` takes another PMTiles file with the layers of Protomaps, as an https address or as a file on the gateway.
-- **To delete it:** `map streets off`, `map off`, or UNBIND at the display.
+- **To delete it:** `map streets off`, `map off`, or Unbind at the display.
 
 ### A satellite picture
 
-Also off at first, with or without the street map: "Show the satellite picture on my mesh station", or `python3 mesh-station.py map satellite on`. The button on the page then has SAT, too, and draws the roads and towns of the street map over it.
+Also off at first, with or without the street map: "Show the satellite picture on my mesh station", or `python3 mesh-station.py map satellite on`. The button on the page then has Sat, too, and draws the roads and towns of the street map over it.
 
 - **What you get:** one picture up to 20 km around you with about 25 m per pixel, and one up to 130 km with about 200 m. You see woods, fields, lakes and towns, but no houses.
 - **Where it comes from:** the public files of ESA WorldCover, made from all Sentinel-2 images of the year 2021, so there are no clouds. Mountains can show snow. The gateway loads about 100 MB, once, and works on it for up to a minute. The station gets less than 1 MB and keeps it on its card.

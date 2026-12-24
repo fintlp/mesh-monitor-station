@@ -3,7 +3,7 @@
    It lies on this computer, nothing is loaded from the internet. panel.js shows the page. */
 "use strict";
 window.stationMap = ({ el, key, said, duration, redraw }) => {
-  const SPANS = [[1, "1 H"], [24, "24 H"], [168, "7 D"]];
+  const SPANS = [[1, "1 h"], [24, "24 h"], [168, "7 d"]];
   const TOGETHER = 36; // pixels. Stations closer than this become one group, so that a finger can hit it
   const BESIDE = 32; // the own radio stays visible, so what is right at it moves this far to the side
   const REACH = 28; // how far beside a mark a finger may land
@@ -18,7 +18,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   let mesh = null; // empty shows all meshes on one map
   let hours = 24;
   let view = null; // { x, y, scale }: km east and north in the middle of the picture, pixels per km. null is the start view
-  let whole = 0; // the button ALL: every station of the first mesh is inside, with the next tap those of the second. 0 is off
+  let whole = 0; // the button All: every station of the first mesh is inside, with the next tap those of the second. 0 is off
   let allKey = null;
   let chosen = null; // one station, or a list of stations at one place
   let moved = false;
@@ -28,7 +28,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   let satellite = null; // { id, pictures }, loaded only when somebody wants to see it
   const versions = {}; // of what is loaded
   let sent = {}; // the versions on this computer
-  let wanted = "MAP"; // the button: MAP, SAT or RINGS
+  let wanted = "Map"; // the button: Map, Sat or Rings
   let sheet = null; // the ground as a finished picture, larger than the page, so that a finger can move it
   let settle = 0;
 
@@ -95,7 +95,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   function moveTo(place) {
     view = place;
     whole = 0;
-    if (allKey) allKey.textContent = "ALL";
+    if (allKey) allKey.textContent = "All";
   }
 
   function groups(list, scale) {
@@ -136,7 +136,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   };
 
   /** What the button can show for this mesh, and what it shows now. */
-  const looks = () => ["MAP", "SAT", "RINGS"].filter((name) => name === "RINGS" || (name === "MAP" ? shift(streets, "streets") : sent.satellite && network().map.satellite));
+  const looks = () => ["Map", "Sat", "Rings"].filter((name) => name === "Rings" || (name === "Map" ? shift(streets, "streets") : sent.satellite && network().map.satellite));
   const look = () => (looks().includes(wanted) ? wanted : looks()[0]);
 
   /** Loads a file from this station when there is a new one. */
@@ -195,7 +195,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const pen = paper.getContext("2d");
     pen.setTransform(sharp, 0, 0, sharp, 0, 0);
     pen.lineJoin = "round";
-    const photo = name === "SAT" ? shift(satellite, "satellite") : null;
+    const photo = name === "Sat" ? shift(satellite, "satellite") : null;
     if (photo) {
       for (const { km, picture } of satellite.pictures) {
         pen.drawImage(picture, wide / 2 + (photo[0] - km - x) * scale, high / 2 - (photo[1] + km - y) * scale, 2 * km * scale, 2 * km * scale);
@@ -234,7 +234,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   /** Puts that picture under the stations. While fingers zoom, the finished picture is stretched. */
   function under(pen, W, H, sharp, { x, y, scale }) {
     const name = look();
-    if (name === "RINGS") return null;
+    if (name === "Rings") return null;
     const key = [name, W, H, sharp, shift(streets, "streets"), shift(satellite, "satellite")].join();
     const fits = sheet && sheet.key === key;
     const stretch = fits ? scale / sheet.scale : 0;
@@ -245,7 +245,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const zoomed = scale / sheet.scale;
     const [wide, high] = [W * 1.5 * zoomed, H * 1.5 * zoomed];
     pen.drawImage(sheet.paper, W / 2 + (sheet.x - x) * scale - wide / 2, H / 2 - (sheet.y - y) * scale - high / 2, wide, high);
-    return { names: sheet.names, moved: sheet.moved, photo: name === "SAT" };
+    return { names: sheet.names, moved: sheet.moved, photo: name === "Sat" };
   }
 
   function later() {
@@ -298,7 +298,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const inside = Math.hypot(hx - Math.max(0, Math.min(W, hx)), hy - Math.max(0, Math.min(H, hy)));
     pen.strokeStyle = photo ? colours.muted : colours.line;
     pen.fillStyle = colours.muted;
-    pen.font = '14px "JetBrains Mono"';
+    pen.font = '14px Inter, "DejaVu Sans", sans-serif';
     pen.textAlign = "center";
     pen.textBaseline = "middle";
     const taken = [];
@@ -368,8 +368,8 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
         pen.stroke();
       }
       if (members.length > 1) {
-        pen.fillStyle = fresh ? "#06211d" : others && !diamond ? colours.ink : colour;
-        pen.font = `600 ${members.length > 99 ? 12 : 15}px "JetBrains Mono"`;
+        pen.fillStyle = fresh ? colours.bg : others && !diamond ? colours.ink : colour;
+        pen.font = `600 ${members.length > 99 ? 12 : 15}px Inter, "DejaVu Sans", sans-serif`;
         pen.fillText(String(members.length), gx, gy + 1);
       }
       if (members.some((s) => s.hops === 0) || (one && members.some((s) => same(s, one)))) {
@@ -512,7 +512,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
 
   function card() {
     if (!chosen) return null;
-    const close = key("CLOSE", () => { chosen = null; redraw(); }, "small");
+    const close = key("Close", () => { chosen = null; redraw(); }, "small");
     if (Array.isArray(chosen)) {
       return el("section", "over place", el("div", "head", el("h2", "", `${chosen.length} stations`), close),
         el("div", "list", chosen.map((s) => {
@@ -566,7 +566,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     both = together();
     sent = now;
     load("streets", unpackStreets);
-    if (look() === "SAT") load("satellite", unpackSatellite);
+    if (look() === "Sat") load("satellite", unpackSatellite);
     fingers.clear(); // the canvas is put in again, and a finger on it is lost
     const from = network();
     if (chosen && !Array.isArray(chosen)) chosen = stations().find((s) => same(s, chosen)) || chosen;
@@ -576,8 +576,8 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const centred = whole && from === both ? turns()[whole - 1] : null;
     const facts = (centred && silence(centred) ? [quiet] : [centred ? `${centred.label} in the centre` : null, `${shown} on the map`, whole ? null : quiet || leftOut(from)]).filter(Boolean).join(", ");
     const after = looks()[(looks().indexOf(look()) + 1) % looks().length]; // the button names what the next tap shows
-    const credit = look() === "RINGS" ? [] : [shift(streets, "streets") && "© OpenStreetMap", look() === "SAT" && "ESA WorldCover 2021"].filter(Boolean);
-    allKey = key(whole < turns().length ? "ALL" : "NEAR", change(() => { const next = whole < turns().length ? whole + 1 : 0; reset(); whole = next; }), "word"); // names what the next tap shows
+    const credit = look() === "Rings" ? [] : [shift(streets, "streets") && "© OpenStreetMap", look() === "Sat" && "ESA WorldCover 2021"].filter(Boolean);
+    allKey = key(whole < turns().length ? "All" : "Near", change(() => { const next = whole < turns().length ? whole + 1 : 0; reset(); whole = next; }), "word"); // names what the next tap shows
     root.replaceChildren(canvas,
       ...[chosen ? card() : el("div", "over range right", SPANS.map(([h, label]) => choice(label, h === hours, change(() => { hours = h; }))))],
       el("div", "over zoom", key("+", () => zoom(1.6)), key("−", () => zoom(1 / 1.6)), allKey,
@@ -590,5 +590,11 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     return [root];
   }
 
-  return { render, busy: () => fingers.size > 0, reset };
+  /** Bright or dark has changed. */
+  function recolour() {
+    colours = sheet = null;
+    later();
+  }
+
+  return { render, busy: () => fingers.size > 0, reset, recolour };
 };

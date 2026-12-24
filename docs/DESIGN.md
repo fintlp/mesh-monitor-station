@@ -6,9 +6,9 @@ The rules behind the screens. A new screen follows them, and a pull request that
 
 The station stands on a shelf. You look at it from two metres away and want to know one thing: is everything fine? Only then do you come closer, and only then do you touch it.
 
-1. **One glance.** The light at the top answers "is everything fine?" without reading. It names the cause and not what follows from it: NO WIFI, not two dead links.
+1. **One glance.** The light at the top answers "is everything fine?" without reading. It names the cause and not what follows from it: No WiFi, not two dead links.
 2. **One look.** The overview shows the few numbers that matter, large.
-3. **From across the room.** The page MESSAGES has one large text, and what is new keeps its mark until somebody taps.
+3. **From across the room.** The page Messages has one large text, and what is new keeps its mark until somebody taps.
 4. **One tap.** A card on the overview, or the choice at the top, opens a mesh. Details, history and settings are one tap away, never in the way.
 
 ## Finding your way
@@ -17,16 +17,16 @@ Three questions, and each has one place on the display:
 
 | Question | Place |
 | --- | --- |
-| Which mesh? | The line at the top: OVERVIEW for all together, or one of them. |
-| What do I see? | The bar at the bottom. The page you are on is turquoise. |
+| Which mesh? | The line at the top: Overview for all together, or one of them. |
+| What do I see? | The bar at the bottom. The key of the page you are on is dark, or light on the dark display. |
 | How do I get out? | The home symbol at the lower left. It always leads to the overview of all meshes. |
 
-- **A page in the bar answers one question.** Is everything fine? Home. What was said? MESSAGES. Who is around me? MAP. What went wrong? WARNINGS. At most these four and the cog. FLASH, or the page of an add-on, may join them while there is something to do. Then look at the bar upright, too.
+- **A page in the bar answers one question.** Is everything fine? Home. What was said? Messages. Who is around me? Map. What went wrong? Warnings. At most these four and the cog. Flash, or the page of an add-on, may join them while there is something to do. Then look at the bar upright, too.
 - **The bar at the bottom never names a network.** Meshtastic and MeshCore are two sources of the same answers, not two places. They are at the top, and the choice there stays when the page changes.
 - **Both meshes together at first,** on every page.
-- **The choice never hides that something is new or wrong.** The light at the top and the counts in the bar speak for all meshes. The mesh that is not shown has a number for its new messages and an orange dot for its warnings. On MESSAGES, a channel that is not shown has such a number, too.
-- **Each mesh has its colour and shape on the map:** a turquoise circle and a violet diamond. A mark with both holds stations of both.
-- **Nothing to choose, nothing to see.** With one mesh there is no line at the top, and BACK leads from its pages to the overview. A page without content is not in the bar.
+- **The choice never hides that something is new or wrong.** The light at the top and the counts in the bar speak for all meshes. The mesh that is not shown has a number for its new messages and an orange dot for its warnings. On Messages, a channel that is not shown has such a number, too.
+- **Each mesh has its colour and shape on the map:** a circle in the colour of the text and a brown diamond. A mark with both holds stations of both.
+- **Nothing to choose, nothing to see.** With one mesh there is no line at the top, and Back leads from its pages to the overview. A page without content is not in the bar.
 - **After two minutes without a touch** the display is as it was at first: the first page, both meshes, the settings locked. Only the signal finder stays for 15 minutes, because somebody is at the antenna meanwhile.
 
 What the display can show, and the way to it:
@@ -34,30 +34,30 @@ What the display can show, and the way to it:
 ```
 home                    both meshes side by side, or one with more numbers
   a mesh                its pages, from its card or the line at the top
-    LIVE                numbers, and the messages of this mesh or the latest stations
-    RADIO               noise and stations heard, 24 hours or 30 days
-    TRAFFIC             packets and their KINDS. Through OpenClaw only the kinds
-    STATIONS            all stations: ALL, 1 H, DIRECT, REPEATERS or WEATHER, latest first
-    NODE                the node itself, if it is read by the station
-    TOOLS               trace route, who is around me, signal finder, for the same nodes
-  the line below        the page MESSAGES, or a warning in words
-MESSAGES                the newest one large, of all meshes or one mesh: ALL, DIRECT or one channel, READ
-  REPLY TO              quick answers, or WRITE YOUR OWN with the keyboard, then the PIN if it is asked
-  a direct message      the PIN, then the text and REPLY TO
-  NEW MESSAGE           who gets it: channels, favourites, then all others, FIND, then the keyboard and the PIN
-MAP                     both meshes or one: 1 H, 24 H, 7 D, zoom, ALL or NEAR, RINGS, MAP or SAT
+    Live                numbers, and the messages of this mesh or the latest stations
+    Radio               noise and stations heard, 24 hours or 30 days
+    Traffic             packets and their Kinds. Through OpenClaw only the kinds
+    Stations            all stations: All, 1 h, Direct, Repeaters or Weather, latest first
+    Node                the node itself, if it is read by the station
+    Tools               trace route, who is around me, signal finder, for the same nodes
+  the line below        the page Messages, or a warning in words
+Messages                the newest one large, of all meshes or one mesh: All, Direct or one channel, Read
+  Reply to              quick answers, or Write your own with the keyboard, then the PIN if it is asked
+  a direct message      the PIN, then the text and Reply to
+  New message           who gets it: channels, favourites, then all others, Find, then the keyboard and the PIN
+Map                     both meshes or one: 1 h, 24 h, 7 d, zoom, All or Near, Rings, Map or Sat
   a station             distance, direction, when and how it was heard
-WARNINGS                open and past ones, of both meshes or one
-the cog                 settings with the PIN, HELP without it
+Warnings                open and past ones, of both meshes or one
+the cog                 settings with the PIN, Help without it
 ```
 
 ### The notice board
 
-The first page is the overview, MESSAGES or MAP. When MESSAGES or MAP has nothing to show, it is the overview.
+The first page is the overview, Messages or Map. When Messages or Map has nothing to show, it is the overview.
 
-With MESSAGES as the first page, the switch **Hide the menu** leaves only the messages, READ and MENU, for people who want to read and nothing else.
+With Messages as the first page, the switch **Hide the menu** leaves only the messages, Read and Menu, for people who want to read and nothing else.
 
-- MENU brings the bar back until nobody has touched the display for two minutes. It is less to look at and not a lock. Only the PIN protects something.
+- Menu brings the bar back until nobody has touched the display for two minutes. It is less to look at and not a lock. Only the PIN protects something.
 - The light at the top comes only when something is wrong, and notes about updates stay away.
 - When the way to the messages is broken, a sentence says so and since when, if that is known. An empty board must never look like no news.
 
@@ -67,31 +67,39 @@ With MESSAGES as the first page, the switch **Hide the menu** leaves only the me
 
 | Colour | Meaning |
 | --- | --- |
-| Turquoise | fine, chosen, or the main action |
-| Amber | needs your attention, or do not interrupt |
+| Green | fine, or switched on |
+| Orange | needs your attention, or do not interrupt |
 | Red | no data at all |
+| Yellow | the one main action of the page |
+| Dark key, light on the dark display | chosen |
+| Brown | MeshCore on the map, and the key that deletes a digit of the PIN |
 | Grey | explanation, or not set up |
 
-Colour never stands alone. A word is always next to it, because not everybody sees the difference. The background stays dark, so that the display does not light up a room at night.
+Everything else has no colour: warm grey, black and white. A page has at most one yellow key. Colour never stands alone. A word is always next to it, because not everybody sees the difference.
+
+**Bright, dark or auto.** The display is bright by day and dark at night, so that it is easy to read in daylight and does not light up a room at night. The owner chooses on the page Appearance, in the settings or in the setup assistant. Auto uses the same two times as the page Brightness, and stays dark while the clock is not set. Every colour is a variable at the top of `panel.css`, once for bright and once for dark. Look at a new screen in both.
+
+![The page Appearance](images/appearance.png)
 
 ## Type
 
-- **Inter** for titles and sentences.
-- **JetBrains Mono** for numbers and short labels, so that digits do not jump when they change.
+- **Inter** for everything: titles, sentences, buttons and numbers. Its digits are switched to one width (`tnum`), so that they do not jump when they change.
+- **JetBrains Mono** only for what somebody types or compares letter by letter: codes, commands, addresses, passwords and licences. There 0 and O look different.
+- Buttons and labels are written like a sentence, "New message", not in capitals.
 - Sentences are at least 15 pixels high on the 800 x 480 display, labels 14.
 
 ## Touch
 
 - Everything you can tap on a settings page is at least 40 pixels high, the usual line 56 pixels. The whole line reacts, not only its symbol.
 - **On or off is a switch.** The line says what is switched, for example "Install automatically". No text explains what a tap would do.
-- **A choice of a few** is a row of buttons, with the chosen one in turquoise.
+- **A choice of a few** is a row of buttons, with the chosen one as a dark key, or a light one on the dark display.
 - **An action** is a line that says what happens: "Update to 2026.12.3", not "OK".
-- Anything that restarts, installs or overwrites asks once, in a full sentence, with CANCEL and YES.
-- BACK is always at the top right.
+- Anything that restarts, installs or overwrites asks once, in a full sentence, with Cancel and Yes.
+- Back is always at the top right.
 
 ## Sending
 
-- What goes on air is started by a person, with a button that says so: REPLY TO, NEW MESSAGE, SEND, a quick answer, or a word like ON THE AIR.
+- What goes on air is started by a person, with a button that says so: Reply to, New message, Send, a quick answer, or a word like "on the air".
 - Before a message is sent, the page says who can read it and which name others see. Before a request, it says what goes out and who answers.
 - After it, the page says only what is known: sent by the node, heard by another node, or not sure. "Delivered" only when the receiver has confirmed it, and never "read".
 - A refusal keeps the text, so that nobody has to type it twice.
@@ -99,7 +107,7 @@ Colour never stands alone. A word is always next to it, because not everybody se
 ## Waiting
 
 - Longer than a few seconds: say which step runs. If the length is known, show a bar.
-- Say what must not happen meanwhile: "LEAVE THE POWER ON".
+- Say what must not happen meanwhile: "Leave the power on".
 - A failure stays until you tap OK. A good result closes after a minute, and the one of a job in the night at once.
 
 ## Words

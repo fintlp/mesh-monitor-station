@@ -17,6 +17,7 @@ import importlib.util
 import json
 import math
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -294,7 +295,23 @@ def show():
     except (OSError, ValueError, KeyError, TypeError):
         stored, now = {}, {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "quiet": False}
     # Before 2026.12.6 there was one list for both meshes.
+    now["look"] = stored["look"] if stored.get("look") in ("bright", "dark") else "auto"
     return {**now, "numbers": stored.get("numbers") or {mesh: [part for part in now["overview"] if part != "message"] for mesh in MESHES}}
+
+
+CLOCK = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
+
+
+def night():
+    """The two times of the night, for the brightness and for a display that is bright by day and dark at night."""
+    try:
+        plan = json.loads((ETC / "brightness.json").read_text())
+        times = {name: plan[name] for name in ("from", "to")}
+        if all(isinstance(at, str) and CLOCK.fullmatch(at) for at in times.values()):
+            return times
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return {"from": "22:00", "to": "07:00"}
 
 
 def wakes():
@@ -580,7 +597,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 found = [{**{k: v for k, v in n.items() if k != "stations"}, **({"stations": lists[n.get("id")]} if lists[n.get("id")] else {})} for n in found]
                 state = {"networks": tidy(found), "settings": settings, "version": version(), "turned": (ETC / "display-turned").exists(),
                          "splash": not (ETC / "splash-off").exists(), "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
-                         "reply": tidy(replies()), "private": tidy(private()), "tools": tools(), "wakes": wakes(),
+                         "reply": tidy(replies()), "private": tidy(private()), "tools": tools(), "wakes": wakes(), "night": night(),
                          "mapSent": bool(around), "stationsSent": bool(sent), **{kind: ground_sent(data_file.with_name(f"{kind}.json")) if shown["map"] else None for kind in GROUNDS},
                          "health": HEALTH.view(), "network": NETWORK.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
