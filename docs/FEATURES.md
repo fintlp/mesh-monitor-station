@@ -31,6 +31,8 @@ This page lists what the station can do. The way to each page on the display is 
 | Reply on a channel from the display, for a node that the station reads directly. A switch for it and one per channel, the PIN each time if you want, 1 message in 30 seconds and 20 in an hour | off | [Reply from the display](../README.md#reply-from-the-display) | `test_replies` |
 | Direct messages to a node that the station reads directly. The text is hidden until the PIN | off | [Direct messages](../README.md#direct-messages) | `test_private` |
 | Reply to a direct message, only when it stays encrypted for the receiver | off | [Direct messages](../README.md#direct-messages) | `test_private` |
+| NEW MESSAGE on a channel (next): write without a message to answer, where replies are switched on | on, together with the replies | [New message](../README.md#new-message) | `test_replies` |
+| NEW MESSAGE to a person (next): only with a known key, favourites first, a warning when a name is used twice, the PIN each time, at most 3 without an answer | off | [New message](../README.md#new-message) | `test_first` |
 | Page MESSAGES, a notice board for the family | off until a channel is on | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
 | The notice board without a menu, with "Hide the menu" | off | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
 | Choice of the mesh at the top of every page, home symbol | on, with two meshes | [Design rules](DESIGN.md#finding-your-way) | - |
@@ -147,9 +149,9 @@ On the Raspberry Pi, as `sudo mesh-station-admin` and the command.
 
 ## Not possible, on purpose
 
-- Send anything on the air by itself, repeat a message, or send through OpenClaw. Only a person at the display can send: on a channel that is switched on for it, as an answer to a direct message, or a request of the page TOOLS.
+- Send anything on the air by itself, repeat a message, or send through OpenClaw. Only a person at the display can send: on a channel that is switched on for it, a direct message, or a request of the page TOOLS.
 - Change a setting of a node over the network.
-- Show direct messages from OpenClaw, start a direct message to somebody who has not written, or show node ids, keys or coordinates.
+- Show direct messages from OpenClaw, send one that others can read, or show node ids, keys or coordinates.
 - Give OpenClaw a way back: the station has no login on that computer.
 - Load anything from the internet except updates and firmware.
 - Read more than one node per network.

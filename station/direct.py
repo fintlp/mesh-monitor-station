@@ -14,6 +14,7 @@ the gateway starts to report the same mesh.
 """
 import argparse
 import asyncio
+import base64
 import collections
 import contextlib
 import hashlib
@@ -257,6 +258,7 @@ class Private:
     def __init__(self, mesh, folder, rules):
         self.mesh, self.rules, self.file = mesh, rules, folder and folder / f"private-{mesh}.json"
         self.messages, self.about, self.lock = [], None, threading.RLock()
+        self.people = People(mesh, folder, self)
 
     def allowed(self, what):
         try:
@@ -273,6 +275,8 @@ class Private:
         if not isinstance(text, str) or not plain(text) or not self.wanted():
             return
         with self.lock:
+            if state is None:
+                self.people.answered(sender)
             self.messages.append({"id": secrets.token_hex(8), "sender": sender, "name": plain(name) or "Unknown", "text": plain(text, 240), "at": sensible(sent),
                                   "packet": packet, "key": key, "weak": weak, "state": state})
             self.messages = latest(self.messages, self.EACH, self.KEEP)
@@ -285,6 +289,7 @@ class Private:
     def tick(self):
         """Every second: forget what is a day old, or everything once the switch is off."""
         now = time.time()
+        self.people.tick()
         with self.lock:
             kept = [m for m in self.messages if m["at"] > now - 24 * HOUR] if self.messages and self.wanted() else []
             late = [m for m in kept if self.mesh == "meshcore" and m["state"] == "sent" and m["at"] < now - self.CONFIRM_S]
@@ -305,6 +310,88 @@ class Private:
     def save(self):
         if self.file:
             write(self.file, json.dumps({"messages": [{k: m[k] for k in ("id", "name", "text", "at", "weak", "state")} for m in self.messages], "send": self.about}))
+
+
+# usable: the node can encrypt a message for just this one. key: the public key, where the library needs it to send.
+Person = collections.namedtuple("Person", "sender key name hops heard star usable")
+
+
+class People:
+    """Whom somebody at the display may write to first, without a message to answer. In memory only, and only while the owner allows it.
+    The display gets a number for each one that means nothing outside of this program."""
+
+    OPEN = 3  # messages in a day to one that has not answered
+
+    def __init__(self, mesh, folder, private):
+        self.private, self.file = private, folder and folder / f"people-{mesh}.json"
+        self.people, self.ids, self.open, self.shown = [], {}, {}, None
+
+    def allowed(self):
+        return all(self.private.allowed(what) for what in ("on", "reply", "first"))
+
+    def know(self, people):
+        """The favourites come first, then the last one heard. The number belongs to the key, too: with another key it is another one."""
+        with self.private.lock:
+            self.people = sorted(people, key=lambda p: (not p.star, -(number(p.heard) or 0)))[:LISTED]
+            self.ids = {p[:2]: self.ids.get(p[:2]) or secrets.token_hex(6) for p in self.people}
+
+    def find(self, shown):
+        person = next((p for p in self.people if self.ids[p[:2]] == shown), None)
+        if person is None:
+            raise Refused("Not sent. The station no longer knows this one.")
+        if not person.usable:
+            raise Refused("Not sent. Your node has no key of this station, so the message would not be private.")
+        since = [at for at in self.open.get(person.sender, []) if at > time.time() - 24 * HOUR]
+        if len(since) >= self.OPEN:
+            raise Refused(f"Not sent. {self.OPEN} messages without an answer are the limit for one day.")
+        return person
+
+    def wrote(self, sender):
+        """Counts before it is sent: also one that may have gone out."""
+        self.open[sender] = [at for at in self.open.get(sender, []) if at > time.time() - 24 * HOUR] + [time.time()]
+
+    def answered(self, sender):
+        self.open.pop(sender, None)
+
+    def tick(self):
+        """Every second: the list for the display, or none once the switch is off."""
+        if not self.file:
+            return
+        with self.private.lock:
+            shown = None
+            if self.allowed():
+                names = collections.Counter(plain(p.name).casefold() for p in self.people)
+                shown = [[self.ids[p[:2]], plain(p.name), number(p.hops), number(p.heard), p.star, names[plain(p.name).casefold()] > 1, p.usable] for p in self.people]
+            if shown is None:
+                self.file.unlink(missing_ok=True)
+            elif shown != self.shown:
+                write(self.file, json.dumps({"people": shown}))
+            self.shown = shown
+
+
+def people_meshtastic(nodes, own):
+    """Without repeaters, sensors and all others that say that nobody reads their messages. Older firmware does not say it, so the kind counts.
+    A node in the mode for licensed radio amateurs encrypts nothing."""
+    licensed = next((node.get("user", {}).get("isLicensed") for node in nodes if node.get("num") == own), False)
+    people = []
+    for node in nodes:
+        user = node.get("user", {})
+        silent = user.get("isUnmessagable", KINDS.get(str(user.get("role", "CLIENT")).lower()) != "client")
+        if node.get("num") in (None, own) or node.get("viaMqtt") or not user or silent:
+            continue
+        try:
+            key = base64.b64decode(user.get("publicKey") or "", validate=True)
+        except (ValueError, TypeError):
+            key = b""
+        name, heard, hops, *_ = everybody_meshtastic([node], None)[0]
+        people.append(Person(node["num"], key, name, hops, heard, node.get("isFavorite") is True, len(key) == 32 and not licensed and not user.get("isLicensed")))
+    return people
+
+
+def people_meshcore(contacts, last):
+    """The nodes of people. Each contact comes with its key. The lowest bit of the flags is the star in the app."""
+    return [Person(key[:12], key, row[0], row[2], row[1], bool((number(c.get("flags")) or 0) & 1), True)
+            for (key, c), row in zip(contacts.items(), everybody_meshcore(contacts, last), strict=True) if c.get("type") == 1]
 
 
 class Refused(Exception):
@@ -415,7 +502,7 @@ class Tools:
 # near: only the direct way, for the signal finder.
 Request = collections.namedtuple("Request", "letter tool key near")
 
-# channel: its number, or None for a direct message. to: the direct message that is answered. answers: the number of the message.
+# channel: its number, or None for a direct message. to: the direct message that is answered, or somebody from the list. answers: the number of the message.
 Reply = collections.namedtuple("Reply", "letter text channel answers to")
 
 
@@ -451,6 +538,14 @@ class Outbox:
             raise Refused("Not sent. This message was not private, so the answer would not be either.")
         return message
 
+    def first_target(self, letter):
+        """Somebody from the list of this program. The letter has only the number that the display got for it."""
+        people = self.ticker.private.people
+        if not people.allowed():
+            raise Refused("Writing first is not switched on.")
+        person = people.find(letter["first"])
+        return {"sender": person.sender, "key": person.key, "name": person.name, "packet": None}
+
     def channel_target(self, letter):
         """The number of the channel. It comes from the node, not from the letter."""
         try:
@@ -465,8 +560,8 @@ class Outbox:
 
     def check(self, letter):
         text, now = plain(letter["text"], 240), time.time()
-        if "private" in letter:
-            to, about = self.private_target(letter), self.ticker.private.about
+        if "private" in letter or "first" in letter:
+            to, about = self.private_target(letter) if "private" in letter else self.first_target(letter), self.ticker.private.about
             reply = Reply(letter["id"], text, None, to["packet"], to)
         else:
             reply, about = Reply(letter["id"], text, self.channel_target(letter), self.ticker.packet_of(letter["answers"]), None), self.about
@@ -503,6 +598,8 @@ class Outbox:
             self.tell(letter.get("id"), False, str(error) if isinstance(error, Refused) else "Bad request")
             return None
         self.times.append(time.time())
+        if "first" in letter:
+            self.ticker.private.people.wrote(reply.to["sender"])
         return reply
 
     def tell(self, letter, sent, message=""):
@@ -749,6 +846,7 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
             heard.everybody = everybody_meshtastic(list(link.nodes.values()), own.get("num"))
             ticker.tools.know([(node["num"], row[0], row[3], row[2], row[1]) for node in list(link.nodes.values())
                                if node.get("num") not in (None, own.get("num")) and not node.get("viaMqtt") for row in everybody_meshtastic([node], None)])
+            ticker.private.people.know(people_meshtastic(list(link.nodes.values()), own.get("num")))
             metrics, stats = own.get("deviceMetrics", {}), own.get("localStats", {})
             level = number(metrics.get("batteryLevel"))
             channel, sent = (number(stats.get(k, metrics.get(k))) for k in ("channelUtilization", "airUtilTx"))
@@ -998,6 +1096,7 @@ async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
                 book = dict(sorted(book.items(), key=lambda item: (heard.last.get(item[0], 0), item[1].get("lastmod") or 0), reverse=True)[:2 * LISTED])
                 heard.everybody = everybody_meshcore(book, heard.last)
                 ticker.tools.know([(key, row[0], row[3], row[2], row[1]) for key, row in zip(book, heard.everybody, strict=True)])
+                ticker.private.people.know(people_meshcore(book, heard.last))
             core = await stats(node.commands.get_stats_core, EventType.STATS_CORE)
             counts = await stats(node.commands.get_stats_packets, EventType.STATS_PACKETS)
             now = time.time()

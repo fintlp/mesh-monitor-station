@@ -98,7 +98,7 @@ def request(admin, **ask):
 
 def test_the_text_needs_the_pin(admin):
     ready(admin)
-    assert admin.private() == {"on": False, "hide": True, "reply": False}
+    assert admin.private() == {"on": False, "hide": True, "reply": False, "first": False, "ask": True}
     now = time.time()
     message = {"id": "m1", "name": "Hill", "text": "a secret", "at": now, "weak": False, "state": None}
     (admin.TICKER / "private-meshtastic.json").write_text(json.dumps({"messages": [message, {**message, "id": "old", "at": now - 25 * 3600}]}))

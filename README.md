@@ -26,6 +26,7 @@ The overview, as the display shows it:
 - **Messages page:** the newest message of a channel, large enough to read from across the room.
 - **Replies:** if you want, answer on a channel from the display, with a quick answer or your own text. Only for nodes that the station reads directly, and off at first.
 - **Direct messages:** if you want, also the messages to your node, with the text hidden until somebody enters the PIN, and answers to them. For the same nodes, and off at first.
+- **Write first:** NEW MESSAGE starts a message, on a channel or to a person that your node knows. To a person it is off at first and asks for the PIN.
 - **Map:** if you want, the stations around your radio with distance and direction. No coordinates are sent. A street map from OpenStreetMap or a satellite picture can lie behind them: your gateway loads it once, and the display needs no internet for it.
 - **List of stations:** every station that your radio knows, with its kind, signal, battery and hops, and when it was heard. A word next to the signal says if it is strong, good or weak. Filters for the last hour, direct contacts and repeaters, and the weather from stations with a sensor.
 - **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic by kind of packet, and the node itself. For nodes that the station reads directly.
@@ -54,7 +55,7 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | Node pages | no | yes | yes |
 | Messages on the display | yes, off at first, [allow a channel](docs/OPENCLAW.md#messages-of-a-channel) | yes, off at first | yes, off at first |
 | [Reply on a channel](#reply-from-the-display) | no | yes, off at first | yes, off at first |
-| [Direct messages](#direct-messages) | no | yes, off at first | yes, off at first |
+| [Direct messages](#direct-messages), also [written first](#new-message) | no | yes, off at first | yes, off at first |
 | [Tools](#tools) | no | yes, sending off at first | yes, sending off at first |
 | History | yes, if the station history of the plugin is on | yes, starts with the first full hour | yes, starts with the first full hour |
 
@@ -88,18 +89,36 @@ Then the page MESSAGES has the button REPLY TO. A tap on an earlier message answ
 
 ![A direct message after the PIN, with REPLY TO](docs/images/direct-message.png)
 
-Messages that somebody sends to your node alone. The station can show them for a node that it reads directly. Through OpenClaw they never leave the gateway. **What to show**, **Direct messages** has three switches:
+Messages that somebody sends to your node alone. The station can show them for a node that it reads directly. Through OpenClaw they never leave the gateway. **What to show**, **Direct messages** has these switches:
 
 | Switch | At first | What it does |
 | --- | --- | --- |
 | Show direct messages | off | They appear on the page MESSAGES with the mark DIRECT, also when you chose one channel for this page |
 | Hide the text until the PIN | on | Everybody sees who wrote and when. A tap and the PIN show the text of this one message |
 | Reply to direct messages | off | You can answer, with the same limits as on a channel. The PIN is not asked a second time while the message is open |
+| Write to somebody first | off | You can start a direct message, see [New message](#new-message) |
+| PIN before each of these | on | Without it, everybody at the display can write to every person that your node knows |
 
 - **Meshtastic:** a direct message is private only when it is encrypted with the keys of the two nodes. Older nodes and nodes in the mode for licensed radio amateurs send it so that others can read it. The station then says NOT PRIVATE and does not answer it. When your node cannot encrypt an answer for just this receiver, it refuses to send it.
 - **MeshCore:** your node takes direct messages only from its contacts. It hands out each message once: with this switch the station takes them all, and an app that you connect later does not get them.
 - **DELIVERED** means that the other node has confirmed it, not that somebody has read it. With MeshCore the station waits a minute for this and does not send again.
 - The messages are in memory only, at most 20 for each node and for one day. Switching it off deletes them, and so does a restart. When you set up another node, the switch goes off.
+
+### New message
+
+![Choose who gets the message: a channel, a favourite with a star, or another person](docs/images/new-message.png)
+
+**NEW MESSAGE** on the page MESSAGES starts a message without one to answer, for a node that the station reads directly. Choose who gets it, write the text, and tap **SEND**.
+
+- **A channel** is on the list when you may [reply](#reply-from-the-display) on it. It needs no other switch.
+- **A person** is on the list when **Write to somebody first** is on under **What to show**, **Direct messages**. This needs the switches to show direct messages and to reply to them, because otherwise you would not see the answer. The station asks for the PIN before each message, unless you switch that off.
+- **Favourites** of your node come first and have a star. You mark them in the app of the node. Everybody can give a node any name, so this star is the best sign that you write to the right one. When a name is used twice, the station says so before you write.
+- **NO KEY YET** means that your node does not know the key of this station. The message would not be private, so the station does not send it. Meshtastic nodes send their key along with their name, so it often comes by itself after some time.
+- **MeshCore:** the list shows the contacts of your node. The other node must have yours as a contact, too. Otherwise it cannot read the message, and you see NOT CONFIRMED.
+- Repeaters, routers, rooms and sensors are not on the list, and neither are Meshtastic nodes that were heard over the internet.
+- The [limits of the replies](#reply-from-the-display) count here, too: together at most 1 message in 30 seconds and 20 in an hour. To a person who has not answered you can send 3 messages in a day.
+
+**When your agent has a node of its own** in the mesh, you can write to it like to a person. The agent sees only which node writes, not who stands at the display. So leave the PIN on, and do not make the node of the station an owner of the agent.
 
 ### Tools
 

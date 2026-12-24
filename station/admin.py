@@ -729,18 +729,24 @@ def private():
     """Direct messages: shown at all, with the text hidden until the PIN is entered, and with answers. For the nodes that this station reads itself."""
     try:
         stored = json.loads((ETC / "private.json").read_text())
-        return {"on": stored["on"] is True, "hide": stored["hide"] is not False, "reply": stored["reply"] is True}
+        return {"on": stored["on"] is True, "hide": stored["hide"] is not False, "reply": stored["reply"] is True,
+                "first": stored.get("first") is True, "ask": stored.get("ask") is not False}  # these two since 2026.12.9
     except (OSError, ValueError, KeyError, TypeError):
-        return {"on": False, "hide": True, "reply": False}
+        return {"on": False, "hide": True, "reply": False, "first": False, "ask": True}
 
 
-def private_set(on=None, hide=None, reply=None):
+def private_set(on=None, hide=None, reply=None, first=None, each=None):
+    """first: write to somebody who has not written. Without the messages and the answers it makes no sense, so it goes off with them. each: the PIN before each of these."""
     now = private()
-    for name, value in (("on", on), ("hide", hide), ("reply", reply)):
+    for name, value in (("on", on), ("hide", hide), ("reply", reply), ("first", first), ("ask", each)):
         if value is not None:
             if not isinstance(value, bool):
                 raise Problem("Bad request")
             now[name] = value
+    if not (now["on"] and now["reply"]):
+        if first:
+            raise Problem("Switch on the direct messages and the replies to them first.")
+        now["first"] = False
     save(ETC / "private.json", json.dumps(now), 0o644)
     if now["reply"]:
         reply_set()  # server.py finds the quick answers there
@@ -778,19 +784,22 @@ def reply_forget(mesh):
 def reply(ask):
     """Hands one text to direct.py and waits until it is sent. This works without the PIN, unless the settings ask for it:
     the switch behind the PIN is the permission."""
-    rules, mesh, text, to = replies(), ask.get("mesh"), ask.get("text"), ask.get("private")
+    rules, mesh, text, to, first = replies(), ask.get("mesh"), ask.get("text"), ask.get("private"), ask.get("first")
     direct = private()
-    if not (direct["on"] and direct["reply"] if to is not None else rules["on"]):
+    if first is not None:  # to somebody from the list of direct.py, without a message to answer
+        if not (direct["on"] and direct["reply"] and direct["first"]):
+            raise Problem("Writing first is switched off.")
+    elif not (direct["on"] and direct["reply"] if to is not None else rules["on"]):
         raise Problem("Replies are switched off.")
-    if rules["pin"] or to is not None and direct["hide"]:
+    if rules["pin"] or (direct["ask"] if first is not None else to is not None and direct["hide"]):
         check_pin(ask.get("pin"))
     if not isinstance(mesh, str) or mesh not in MESHES or not isinstance(text, str) or not text.strip() or len(text) > 240 or not isinstance(ask.get("answers", ""), str):
         raise Problem("Bad request")
-    if to is not None and not isinstance(to, str):
+    if not isinstance(to, (str, type(None))) or not isinstance(first, (str, type(None))) or to is not None and first is not None:
         raise Problem("Bad request")
-    if sources()[mesh]["mode"] not in ("direct", "usb") or to is None and ask.get("channel") not in rules["channels"][mesh]:
+    if sources()[mesh]["mode"] not in ("direct", "usb") or to is None and first is None and ask.get("channel") not in rules["channels"][mesh]:
         raise Problem("Replies are not switched on for this channel.")
-    hand_over(mesh, {"text": text, **({"private": to} if to is not None else {"channel": ask["channel"], "answers": ask.get("answers", "")})}, "message")
+    hand_over(mesh, {"text": text, **({"private": to} if to is not None else {"first": first} if first is not None else {"channel": ask["channel"], "answers": ask.get("answers", "")})}, "message")
     return {"message": ""}
 
 
@@ -1588,7 +1597,7 @@ def request(raw):
     if action == "reply-set":
         return reply_set(ask.get("on"), ask.get("pinEach"), ask.get("mesh"), ask.get("channel"), ask.get("allowed"), ask.get("quick"))
     if action == "private-set":
-        return private_set(ask.get("on"), ask.get("hide"), ask.get("reply"))
+        return private_set(ask.get("on"), ask.get("hide"), ask.get("reply"), ask.get("first"), ask.get("pinEach"))
     if action == "tools-set":
         return tools_set(ask.get("on"), ask.get("pinEach"))
     if action == "setup-done":
