@@ -374,7 +374,7 @@ def receive_messages(told, choose=False):
             name = plain(c.get("name")) if isinstance(c, dict) else ""
             if name and isinstance(c.get("index"), int) and len(channels) < 40:
                 # Another name is another channel, and that one is off until somebody switches it on.
-                channels[c["index"]] = {"id": f"{c['index']}:{name}:openclaw", "name": name}
+                channels[c["index"]] = {"id": f"{c['index']}:{name}:openclaw", "name": plain(c.get("label")) or name}
         for m in (sent.get("messages") or [])[:200]:
             channel = channels.get(m.get("channel")) if isinstance(m, dict) and isinstance(m.get("channel"), int) else None
             text, at = plain(m.get("text"), 240) if channel else "", m.get("at") if channel else None

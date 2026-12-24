@@ -155,7 +155,7 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .beside { margin-top: 0; }
 .hint { margin-top: 26px; font-size: 19px; line-height: 1.5; color: var(--muted); }
 .hint b { color: var(--ink); font-weight: 600; }
-.list { overflow-y: auto; min-height: 0; flex: 1; touch-action: pan-y; }
+.list { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; min-height: 0; flex: 1; touch-action: pan-y; }
 .list .k { margin: 14px 0 4px; }
 .item { border-top: 1px solid var(--line); padding: 9px 0; font-size: 18px; line-height: 1.35; }
 .item .when { display: block; font: 14px var(--mono); color: var(--muted); margin-top: 3px; }

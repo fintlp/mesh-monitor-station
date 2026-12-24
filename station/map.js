@@ -8,6 +8,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   const BESIDE = 32; // the own radio stays visible, so what is right at it moves this far to the side
   const REACH = 28; // how far beside a mark a finger may land
   const CLOSEST = 200; // pixels per km. Positions come in steps of 100 m, so more would only look exact
+  const LIMITS = [300, 500]; // stations of one mesh that the skill sends, before version 1.4.0 and since
   const WINDS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
   const canvas = el("canvas", "");
   const root = el("div", "map");
@@ -534,6 +535,29 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     whole = 0;
   }
 
+  /** Says that no station of a mesh was heard in the chosen time, and when the last one was. Else an empty map looks like a fault. */
+  function silence(from) {
+    const all = (from === both ? networks : [from]).filter((n) => n.map.stations.length)
+      .map((n) => ({ n, last: Math.min(...n.map.stations.map((s) => s[3] ?? Infinity)) + (n.map.ageS || 0) }));
+    const quiet = all.filter(({ last }) => last > hours * 3600);
+    if (!quiet.length) return null;
+    const last = Math.min(...quiet.map((one) => one.last));
+    const text = last === Infinity ? "no station with a time" : `last station ${duration(last)} ago`;
+    return quiet.length < all.length ? `${quiet[0].n.label}: ${text}` : text;
+  }
+
+  /** Why the gateway knows more stations than it has sent: no position, or more than it sends for one mesh. */
+  function leftOut(from) {
+    const full = Math.max(...(from === both ? networks : [from]).map((n) => n.map.stations.length).filter((n) => LIMITS.includes(n)));
+    return `${from.map.total - from.map.stations.length} ${full > 0 ? `left out, ${full} at most for a mesh` : "without a usable position"}`;
+  }
+
+  /** What is missing to join the two maps: the centre of one mesh, or a skill that sends how far they are apart. */
+  function apart(from) {
+    const lost = networks.find((n) => n.map.centre === "middle");
+    return lost ? `${lost.label} has no centre yet, ask your agent` : `Only ${from.label}. Ask your agent to update the skill`;
+  }
+
   /** The whole page. The canvas stays the same one, so that the view survives new numbers. Another mesh starts with its start view. */
   function render(list, id, now) {
     if (id !== mesh) reset();
@@ -547,8 +571,10 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const from = network();
     if (chosen && !Array.isArray(chosen)) chosen = stations().find((s) => same(s, chosen)) || chosen;
     const change = (action) => () => { action(); redraw(); };
-    const shown = from.map.stations.filter((s) => s[3] !== null && s[3] + (from.map.ageS || 0) <= hours * 3600).length;
-    const facts = [whole && from === both ? `${turns()[whole - 1].label} in the centre` : null, `${shown} on the map`, whole ? null : `${from.map.total - from.map.stations.length} without a usable position`].filter(Boolean).join(", ");
+    const shown = stations().length;
+    const quiet = silence(from);
+    const centred = whole && from === both ? turns()[whole - 1] : null;
+    const facts = (centred && silence(centred) ? [quiet] : [centred ? `${centred.label} in the centre` : null, `${shown} on the map`, whole ? null : quiet || leftOut(from)]).filter(Boolean).join(", ");
     const after = looks()[(looks().indexOf(look()) + 1) % looks().length]; // the button names what the next tap shows
     const credit = look() === "RINGS" ? [] : [shift(streets, "streets") && "© OpenStreetMap", look() === "SAT" && "ESA WorldCover 2021"].filter(Boolean);
     allKey = key(whole < turns().length ? "ALL" : "NEAR", change(() => { const next = whole < turns().length ? whole + 1 : 0; reset(); whole = next; }), "word"); // names what the next tap shows
@@ -558,8 +584,8 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
         looks().length > 1 ? key(after, change(() => { wanted = after; }), "word") : null),
       ...(credit.length ? [el("div", "over credit", credit.join(", "))] : []),
       el("div", "over facts", from === both ? networks.map((n) => [el("i", second({ mesh: n.id }) ? "second" : ""), n.label]) : null, el("i", "fresh"), "last hour", from === both ? null : [el("i", ""), "earlier"], el("i", "direct"), from === both ? "direct" : "direct, north is up"),
-      el("div", "over facts below", !mesh && !both && networks.length > 1 ? `Only ${from.label}. For both, ask your agent to update the skill`
-        : from.map.centre === "middle" ? "No own position, ask your agent to set the centre" : facts));
+      el("div", "over facts below", !mesh && !both && networks.length > 1 ? apart(from)
+        : from.map.centre === "middle" && !quiet ? "No own position, ask your agent to set the centre" : facts));
     later();
     return [root];
   }
