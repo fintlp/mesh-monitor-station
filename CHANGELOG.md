@@ -2,7 +2,7 @@
 
 ## 2026.12.8
 
-- The page STATIONS lists every station that your radio knows, not only the last 20: name, kind with a symbol, signal, battery, how many hops away, and when it was heard. Buttons show only the last hour, only stations heard directly, or only routers and repeaters.
+- The page STATIONS lists every station that your radio knows, not only the last 20: name, kind with a symbol, signal, battery, how many hops away, and when it was heard. It holds the 500 stations heard last, as many as the map. Buttons show only the last hour, only stations heard directly, or only routers and repeaters.
 - The list also works through OpenClaw. It is off at first, with a switch on the gateway and one at the display: `mesh-station.py stations on`, or ask your agent, then **What to show**, **List of stations**. It sends names, also of stations without a position, but no ids, keys or positions. This needs version 1.4.0 of the skill `mesh-station-connect`, and no new version of the plugins.
 - Reply on a channel from the display: tap **REPLY TO** on the page MESSAGES, then a quick answer or your own text. Only for a node that the station reads directly, not through OpenClaw. Off at first: **What to show**, **Replies**, with a switch for each channel, and with the PIN before each message if you want. At most 1 message in 30 seconds and 20 in an hour for each node. **This changes the security of the station:** until now it could send nothing on the radio. It still sends nothing by itself.
 - Direct messages to a node that the station reads directly, on the page MESSAGES. Off at first: **What to show**, **Direct messages**. The text stays hidden until somebody enters the PIN, unless you switch that off. With a third switch you can answer. A message that others can read, too, is marked NOT PRIVATE and cannot be answered. Until now the station dropped all direct messages. Through OpenClaw they still never leave the gateway.
@@ -11,6 +11,11 @@
 - The map no longer shows the id of a Meshtastic station that has not told its name. Such a station has no name there now.
 - A node of its own for one mesh, while the other one still comes through OpenClaw: `mesh-station.py mesh meshtastic off` on the gateway, or ask your agent. OpenClaw then sends nothing of that mesh, and you choose the node at the display under **Mesh setup**. Before, the station refused this as long as OpenClaw sent both. It must be another node than the one OpenClaw uses. This needs version 1.4.0 of the skill `mesh-station-connect`.
 - Loading a street map or a satellite picture leaves no `__pycache__` in the folder of the skill any more. OpenClaw took it for a local change and updated the skill only with `--force`. If that happens with version 1.3.0 or older, `--force` is safe: the pairing and the maps are not in that folder.
+- The map says when a mesh is missing because nothing was heard: "MeshCore: last station 9 d ago", in the line below the map. Before, its stations were just not there.
+- When the two maps can't be put together because one radio has no position, the map tells you to set its centre. Before, it always asked for a new skill.
+- The map shows up to 500 stations of each mesh, the ones heard last. Before, it was 300. This needs version 1.4.0 of the skill `mesh-station-connect`. When a mesh has more, the line below the map says that some are left out. Before, it called them "without a usable position".
+- The first channel of Meshtastic often has no name of its own. The display says "Primary channel" now instead of "Channel 0", or the name that the apps show, for example LongFast, when the plugin tells it. The channel stays switched on.
+- The scroll bar is thin and dark, so that it suits the page.
 
 ## 2026.12.7
 
