@@ -100,6 +100,77 @@ def test_waits_get_longer_and_name_the_likely_cause(direct, tmp_path):
     assert network["link"] == {"connected": False}
 
 
+def usb_node(direct, folder, there, until, monkeypatch, takes=0):
+    """Let the station read a USB node that never answers. there(second) says whether it is plugged in. Gives the seconds of the tries."""
+    device, clock, tries = folder / "node", [0], []
+
+    def pass_time(seconds):
+        for _ in range(seconds):
+            clock[0] += 1
+            device.touch() if there(clock[0]) else device.unlink(missing_ok=True)
+        if clock[0] >= until:
+            raise Stop
+
+    def read(*_):
+        tries.append(clock[0])
+        pass_time(takes)
+        raise ConnectionError("no")
+
+    monkeypatch.setattr(direct.time, "time", lambda: 1_800_000_000 + clock[0])
+    if there(0):
+        device.touch()
+    with pytest.raises(Stop):
+        direct.Station(folder, folder / "data.json").watch("meshtastic", str(device), None, read, pass_time)
+    return tries
+
+
+def test_a_usb_node_is_read_as_soon_as_it_is_plugged_in(direct, tmp_path, monkeypatch):
+    (first, *_) = usb_node(direct, tmp_path, lambda now: now >= 1501, 1520, monkeypatch)
+    assert 1501 <= first <= 1506
+
+
+def test_a_usb_node_that_is_missing_is_named_and_not_opened(direct, tmp_path, monkeypatch):
+    assert usb_node(direct, tmp_path, lambda now: False, 2000, monkeypatch) == []
+    (network,) = json.loads((tmp_path / "direct.json").read_text())["networks"]
+    assert (network["error"], network["link"]) == ("the node is not plugged in", {"connected": False})
+
+
+def test_a_usb_node_that_does_not_answer_is_tried_more_and_more_slowly(direct, tmp_path, monkeypatch):
+    assert usb_node(direct, tmp_path, lambda now: True, 1200, monkeypatch) == [0, 30, 90, 210, 510, 1110]
+
+
+def test_plugging_in_again_ends_a_long_pause(direct, tmp_path, monkeypatch):
+    tries = usb_node(direct, tmp_path, lambda now: not 600 <= now < 640, 660, monkeypatch)
+    assert tries[:5] == [0, 30, 90, 210, 510]
+    assert len(tries) == 6 and 640 <= tries[5] <= 645
+
+
+def test_a_node_that_restarts_when_it_is_opened_is_not_opened_at_once_again(direct, tmp_path, monkeypatch):
+    opened = []
+
+    def there(now):
+        return not any(second < now <= second + 4 for second in opened)
+
+    real = direct.Station.watch
+
+    def watch(self, mesh, host, port, read, sleep):
+        def noted(*args):
+            opened.append(direct.time.time() - 1_800_000_000)
+            read(*args)
+
+        real(self, mesh, host, port, noted, sleep)
+
+    monkeypatch.setattr(direct.Station, "watch", watch)
+    tries = usb_node(direct, tmp_path, there, 1200, monkeypatch, takes=1)
+    assert len(tries) == 6 and all(later - earlier >= 30 for earlier, later in zip(tries, tries[1:], strict=False))
+
+
+def test_a_usb_node_that_was_pulled_out_comes_back_at_once(direct, tmp_path, monkeypatch):
+    # Connected for ten minutes, then away for six seconds.
+    tries = usb_node(direct, tmp_path, lambda now: not 600 <= now < 606, 615, monkeypatch, takes=600)
+    assert len(tries) == 2 and 606 <= tries[1] <= 611
+
+
 def test_never_connects_to_a_mesh_that_openclaw_uses(direct, tmp_path):
     (tmp_path / "data.json").write_text(json.dumps({"networks": [{"id": "meshcore"}]}))
     station = direct.Station(tmp_path, tmp_path / "data.json")

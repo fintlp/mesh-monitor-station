@@ -72,7 +72,7 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 ## When something fails
 
 - **No new numbers for five minutes:** the display says OLD DATA. It never shows old numbers as new.
-- **A node is gone:** `direct.py` tries again after 30 seconds, then more and more slowly, up to 10 minutes. The other mesh goes on.
+- **A node is gone:** `direct.py` tries again after 30 seconds, then more and more slowly, up to 10 minutes. The other mesh goes on. A node on USB that is not plugged in is read a few seconds after somebody plugs it in, `direct.py` looks for its device every 2 seconds. A node that only restarts does not count as plugged in again, so that opening it cannot restart it over and over.
 - **A program stops:** systemd starts it again.
 - **An update does not start:** the station goes back to the version before.
 - **The station is off:** nothing else notices. OpenClaw and the nodes do not depend on it.

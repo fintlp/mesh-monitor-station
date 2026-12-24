@@ -38,6 +38,8 @@ KEEP_DAYS = 90
 READ_EVERY_S = 60
 SHORT_S = 60  # a connection that ends this fast was probably taken by another program
 WAITS_S = (30, 60, 120, 300, 600)
+LOOK_S = 2  # how often to look whether a USB node is plugged in. That does not touch the node
+AWAY_S = 10  # a node that restarts is back on USB sooner. Trying at once could restart it again and again
 
 
 def part(name):
@@ -765,7 +767,7 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
                 "packets1h": traffic.per_hour(),
             })
             for _ in range(READ_EVERY_S):
-                if stopped() or link._wantExit:
+                if stopped() or link._wantExit or not link._rxThread.is_alive():
                     break
                 send_reply()
                 time.sleep(1)
@@ -1060,6 +1062,11 @@ class Station:
                 self.save(mesh, {"link": {"connected": False}, "error": "OpenClaw uses this mesh"})
                 sleep(10 * 60)
                 continue
+            if port is None and not os.path.exists(host):
+                self.save(mesh, {"link": {"connected": False}, "error": "the node is not plugged in", "history": history.view(time.time())})
+                plugged_in(host, WAITS_S[-1], 0, sleep)
+                failures = 0
+                continue
             started = time.time()
 
             def publish(values, started=started):
@@ -1082,7 +1089,8 @@ class Station:
             except Exception as error:  # one node must not stop the other one
                 print(f"{mesh}: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
                 refused = isinstance(error, ConnectionRefusedError)  # for example Meshtastic with the colour screen, or a wrong port
-            failures = failures + 1 if time.time() - started < SHORT_S * 2 else 1
+            short = time.time() - started < SHORT_S * 2
+            failures = failures + 1 if short else 1
             reason = "cannot reach the node"
             if failures >= 3 and port is None and mesh == "meshcore":
                 reason = "no answer on USB, only the USB build of the MeshCore firmware can do that"
@@ -1091,7 +1099,26 @@ class Station:
             elif failures >= 3:
                 reason = "cannot reach the node, or another program uses it"
             self.save(mesh, {"link": {"connected": False}, "error": reason, "history": history.view(time.time())})
-            sleep(WAITS_S[min(failures, len(WAITS_S)) - 1])
+            pause = WAITS_S[min(failures, len(WAITS_S)) - 1]
+            if port is not None:
+                sleep(pause)
+            elif plugged_in(host, pause, AWAY_S if short else 0, sleep):
+                failures = 0
+
+
+def plugged_in(device, most, least, sleep):
+    """Wait, but not longer than until the device is back after more than this many seconds away. True if it came back."""
+    away = 0
+    for _ in range(most // LOOK_S):
+        sleep(LOOK_S)
+        if not os.path.exists(device):
+            away += LOOK_S
+        elif away > least:
+            sleep(LOOK_S)  # the system still sets who may open it
+            return True
+        else:
+            away = 0
+    return False
 
 
 def quiet_libraries():
