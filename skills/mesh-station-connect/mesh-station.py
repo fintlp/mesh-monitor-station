@@ -1004,7 +1004,7 @@ def service_files(openclaw, accounts):
     path = Path.home() / ".config" / "systemd" / "user" / f"{SERVICE}.service"
 
     def quoted(value):
-        return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$") + '"'
+        return json.dumps(value, ensure_ascii=False).replace("%", "%%").replace("$", "$$")
 
     text = "\n".join(["[Unit]", "Description=Numbers for the mesh monitor station", "", "[Service]",
                       f"Environment={quoted('PATH=' + os.environ.get('PATH', '')).replace('$$', '$')}",
