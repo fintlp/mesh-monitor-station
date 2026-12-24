@@ -11,6 +11,8 @@
 - The map says when a mesh is missing because nothing was heard: "MeshCore: last station 9 d ago", in the line below the map. Before, its stations were just not there.
 - When the two maps can't be put together because one radio has no position, the map tells you to set its centre. Before, it always asked for a new skill.
 - The map shows up to 500 stations of each mesh, the ones heard last. Before, it was 300. This needs version 1.4.0 of the skill `mesh-station-connect`. When a mesh has more, the line below the map says that some are left out. Before, it called them "without a usable position".
+- The first channel of Meshtastic often has no name of its own. The display says "Primary channel" now instead of "Channel 0", or the name that the apps show, for example LongFast, when the plugin tells it. The channel stays switched on.
+- The scroll bar is thin and dark, so that it suits the page.
 
 ## 2026.12.7
 

@@ -83,7 +83,7 @@ It needs station 2026.12.7 or newer and the skill in version 1.3.0 or newer.
 
 - **What you permit:** everybody with the PIN can put any channel on the display, also private ones, and channels that you add later.
 - **What is sent:** the names of all channels, and the messages of those that are switched on, at most 8. The station answers with the numbers of these channels. That is the only thing it can tell the gateway, and the gateway accepts only numbers of channels that it has offered.
-- **Names:** Meshtastic tells the names of its channels. MeshCore does not, so there you see "Channel 2", and only channels with stored messages. `channels allow meshcore 2 --name Family` gives one a name.
+- **Names:** Meshtastic tells the names of its channels. Its first channel often has none, and the apps show the name of the radio preset, for example LongFast. The station shows that name when the plugin tells it, and "Primary channel" until then. MeshCore does not, so there you see "Channel 2", and only channels with stored messages. `channels allow meshcore 2 --name Family` gives one a name.
 - **Another channel in the same place** starts off again if its name is different.
 - **No messages?** The page says when the plugin does not store them. Your agent can explain the setting and change it after your yes. The station itself cannot change it.
 - `station-off` ends it. Channels that you allowed one by one stay allowed.
