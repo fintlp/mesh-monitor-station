@@ -575,7 +575,7 @@ def source_set(mesh, mode, host="", port=None, device=None):
             raise Problem("The other mesh uses this USB device")
         entry["device"] = device
     if mode in ("direct", "usb") and mesh in gateway_meshes():
-        raise Problem("OpenClaw uses this mesh. A node serves one connection, so read it through OpenClaw.")
+        raise Problem("OpenClaw uses this mesh. A node serves one connection, so read it through OpenClaw. For a node of its own, ask your agent to leave this mesh out first.")
     stored = {name: {k: v for k, v in s.items()} for name, s in sources().items()}
     stored[mesh] = entry
     ticker_forget(mesh)  # another node has other channels
