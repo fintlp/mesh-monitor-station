@@ -32,3 +32,33 @@ def test_the_word_for_a_signal_counts_the_settings_of_the_radio():
         ["strong", "good", "weak", "weak"],
         ["strong", "strong", "good", "weak"],
         ["", "", "", ""]]  # never a guess
+
+
+def test_each_emoji_is_one_character_and_arrives_as_it_is(server):
+    """DELETE takes away one character, and a sign out of two would leave half of it. The keys look like the others: 4 rows of 10."""
+    rows = run(["const WORDS"], "WORDS.emojis.map((row) => [...row])")
+    signs = [sign for row in rows for sign in row]
+    assert [len(row) for row in rows] == [10] * 4 and len(set(signs)) == 40
+    assert all(len(sign) == 1 and server.plain(sign) == sign for sign in signs)
+
+
+def test_the_choice_on_the_page_messages():
+    """A channel stays reachable next to direct messages, and nobody has to choose when there is only one of them."""
+    setup = """
+      const said = (text) => text, inView = (mesh) => !shown || mesh === shown, onlyBoard = () => quiet;
+      let shown = "", quiet = false, thread = "";
+      const channels = [{ id: "0", mesh: "meshtastic", name: "Family" }, { id: "0", mesh: "meshcore", name: "Hikers" }];
+      const store = { channels, private: {} };
+      const channelsOn = () => store.channels, boardChannel = () => store.one;
+      const board = () => [{ id: 1, mesh: "meshtastic", direct: true }, { id: 2, mesh: "meshtastic", channel: "0" }, { id: 3, mesh: "meshcore", channel: "0" }];
+      const names = () => threads().map(([, label]) => label), ids = () => boardHere().map((m) => m.id);
+    """
+    steps = """(() => { const seen = [names(), ids()];
+      for (const [name] of threads().slice(1)) { thread = name; seen.push(ids()); }
+      thread = "direct"; quiet = true; seen.push(names(), ids()); quiet = false;
+      shown = "meshcore"; thread = "meshtastic 0"; seen.push(names(), ids()); shown = "";
+      store.private = null; store.channels = channels.slice(0, 1); thread = "direct"; seen.push(names(), ids());
+      return seen; })()"""
+    code = "\n".join([setup, part("function threads("), part("function boardHere("), f"console.log(JSON.stringify({steps}))"])
+    seen = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert seen == [["ALL", "DIRECT", "Family", "Hikers"], [1, 2, 3], [1], [2], [3], [], [1, 2, 3], ["ALL", "DIRECT", "Hikers"], [3], [], [1, 2, 3]]

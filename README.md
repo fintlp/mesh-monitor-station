@@ -70,13 +70,15 @@ Meshtastic devices with the colour screen, for example a T-Deck, refuse the netw
 
 ![Reply on a channel: four quick answers and WRITE YOUR OWN](docs/images/reply.png)
 
+![The keyboard with its 40 emojis](docs/images/emojis.png)
+
 For a node that the station reads directly, you can answer on a channel. It is off at first, and three things are needed:
 
 1. **What to show**, **Channels**: the channel is switched on, so that you can read it.
 2. **What to show**, **Replies**: switch on **Reply on channels**, then the channel under **Channels to write on**.
 3. If not everybody at the display may send, also switch on **Ask for the PIN each time**.
 
-Then the page MESSAGES has the button REPLY TO. A tap on an earlier message answers that one. Choose one of four quick answers, which you can change in the settings, or write your own. The line under your text shows how long it may be, how long one transmission takes, and the name that others see: the name of your node.
+Then the page MESSAGES has the button REPLY TO. A tap on an earlier message answers that one. Choose one of four quick answers, which you can change in the settings, or write your own, also with emojis behind the key 😀. The line under your text shows how long it may be, how long one transmission takes, and the name that others see: the name of your node.
 
 - **Everybody with the key of the channel can read it.** On a public channel these are strangers, too.
 - **At most one message in 30 seconds and 20 in an hour** for each node, and none while the radio channel is 40 % busy or more.
@@ -129,6 +131,10 @@ Trace route, Who is around me and the button of the signal finder send on the ai
    ![The notice board without a menu: a large message, READ and MENU](docs/images/messages-only.png)
 
 What somebody sends on that channel then appears large, and stays marked as new until somebody taps READ. Only people with the key can write there. The station does not tell the sender that the message was read. If it reads the node directly, you can [reply from the display](#reply-from-the-display).
+
+With the menu, the page has a choice at the top as soon as there is more than one kind of message: ALL, DIRECT for the direct messages, and each channel. A number shows new messages in the others.
+
+![The choice at the top of MESSAGES: ALL, DIRECT and two channels, one with a new message](docs/images/messages-choice.png)
 
 If the display gets darker at night, a new message can make it bright for half a minute: **Display**, **Brightness**, **Brighter for a new message**. This is off at first.
 
