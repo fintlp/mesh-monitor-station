@@ -81,6 +81,7 @@ One node per network, and one way per network.
 | Allow the list of stations (next) | `stations` | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations` |
 | Allow the map | `map` | [The map](OPENCLAW.md#the-map) | `test_map` |
 | Load the street map or the satellite picture once for the station | `map streets`, `map satellite` | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets`, `test_satellite` |
+| Leave one mesh out, because the station reads a node of its own | `mesh` | [A node of its own for one mesh](OPENCLAW.md#a-node-of-its-own-for-one-mesh) | `test_one_mesh` |
 | Send without an automation in OpenClaw | `bind`, `push`, `service` | [How the numbers get out](OPENCLAW.md#how-the-numbers-get-out) | `test_gateway` |
 
 ## Settings on the display

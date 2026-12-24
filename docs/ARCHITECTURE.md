@@ -18,7 +18,7 @@ The station shows. It receives a few numbers or listens to a node, and by itself
 | 8 | the internet to the station | HTTPS and signed packages | downloads only: station releases, firmware, system packages. No mesh data leaves your network |
 | 9 | `admin.py` to `direct.py` | one file in memory (`/run/mesh-station-direct`), and one back | a reply: the text, and the channel or the direct message that it answers. Or a request: the tool, and a random id that stands for the station. `direct.py` deletes the file before it sends, so nothing goes out twice. It checks the switches in `/etc/mesh-station`, which only root can write, once more, and keeps the limits |
 
-Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serves one connection at a time, so `direct.py` stops when the gateway reports the same mesh.
+Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serves one connection at a time, so `direct.py` stops when the gateway reports the same mesh. For a second node of its own, the owner leaves that mesh out on the gateway (`mesh-station.py mesh`).
 
 ## The parts
 
