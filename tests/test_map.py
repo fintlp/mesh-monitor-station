@@ -65,6 +65,29 @@ def test_both_meshes_on_one_map(gateway, state, station):
         assert "first" not in station.maps()["meshcore"]
 
 
+def test_the_largest_map_still_fits_through(gateway, state, station, monkeypatch):
+    far, name, now = (HOME[0] + 1.23456, HOME[1] - 1.23456), "\U0001f4e1" * 40, int(time.time())
+    contact = {"accountId": "default", "advName": name, "lat": far[0], "lon": far[1], "outPathLen": 3}
+    state("meshtastic-nodes.json", {"nodes": [node("own", *HOME, self=True), *(node(name, *far, lastHeard=now - i) for i in range(600))]})
+    state("meshcore-node-status.json", {"pubkey": "cd" * 32, "position": {"lat": HOME[0], "lon": HOME[1]}})
+    state("meshcore-advert-contacts.json", {"contacts": [{**contact, "publicKeyHex": f"{i:064x}", "lastAdvert": now - i} for i in range(600)]})
+    sent = []
+    monkeypatch.setattr(gateway, "send", sent.append)
+    monkeypatch.setattr(gateway, "map_is_on", lambda: True)
+    assert gateway.send_map({}) is None
+    station.receive(sent[0])  # refuses what is too large
+    assert [(len(m["stations"]), m["total"], m["stations"][0][0]) for m in station.maps().values()] == [(500, 600, name)] * 2
+    assert all(499 <= m["stations"][-1][3] < 530 for m in station.maps().values())  # the ones heard last
+
+
+def test_half_an_emoji_in_a_name_does_not_stop_the_sending(gateway, tmp_path, monkeypatch):
+    (tmp_path / "config.json").write_text('{"host": "192.0.2.1"}')
+    monkeypatch.setattr(gateway, "HOME", tmp_path)
+    run = gateway.subprocess.run
+    monkeypatch.setattr(gateway.subprocess, "run", lambda cmd, **how: run(["cat"], **how))
+    assert gateway.send(json.dumps(["\ud83d Caf\u00e9"], ensure_ascii=False)) == '["? Caf\u00e9"]'
+
+
 def test_radios_far_apart_get_no_common_map(gateway, state):
     state("meshtastic-nodes.json", {"nodes": [node("own", *HOME, self=True), node("Hilltop", *HOME)]})
     state("meshcore-node-status.json", {"pubkey": "cd" * 32, "position": {"lat": HOME[0] + 5, "lon": HOME[1]}})
@@ -110,7 +133,7 @@ def station(server, tmp_path, monkeypatch):
     (tmp_path / "run").mkdir()
 
     def receive(doc):
-        monkeypatch.setattr(server.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(json.dumps(doc).encode())))
+        monkeypatch.setattr(server.sys, "stdin", SimpleNamespace(buffer=io.BytesIO((doc if isinstance(doc, str) else json.dumps(doc)).encode())))
         server.receive(tmp_path / "data" / "data.json")
 
     return SimpleNamespace(receive=receive, maps=server.maps, file=tmp_path / "run" / "map-gateway.json", card=tmp_path / "data")

@@ -75,9 +75,9 @@ TAIL = 1024 * 1024  # of the file with the messages, enough for thousands
 OLD_STATION = "not panel data"  # what a station answers that does not know messages yet
 JOB_NAME = "Mesh Monitor Station: send numbers"
 WORKS = "sending works"
-LISTED_STATIONS = 300  # per mesh
+LISTED_STATIONS = 500  # per mesh, the station takes no more
 MAP_KM = 1000
-MAP_STATIONS = 300
+MAP_STATIONS = LISTED_STATIONS
 MAP_SHIFT_KM = 50  # further away from the middle of the street map, it does not fit any more
 GROUNDS = {"streets": ("street map", 10), "satellite": ("satellite picture", 100)}  # MB to load, once
 MAP_BLUR_KM = 50  # a position less exact than this says nothing
@@ -252,17 +252,21 @@ def station_may_choose():
 
 
 def all_channels(openclaw, accounts):
-    """What the station can choose from: the names that the node tells, or a number for a channel with stored messages. The owner's names win."""
-    known, allowed, out = numbered("station-chooses.json", "names") or {}, allowed_channels(), {}
+    """What the station can choose from: the names that the node tells, or a number for a channel with stored messages. The owner's names win.
+    Also words for the display where the name is only a number. The number stays the name, so that better words switch no channel off."""
+    known, labels, allowed, out = numbered("station-chooses.json", "names") or {}, numbered("station-chooses.json", "labels") or {}, allowed_channels(), {}
     for plugin, _ in PLUGINS:
         if left_out(plugin):
-            out[plugin] = {}
+            out[plugin], labels[plugin] = {}, {}
             continue
-        told = node_channels(openclaw, plugin, accounts.get(plugin)) or known.get(plugin, {})  # the last names while the node is away
+        told, words = node_channels(openclaw, plugin, accounts.get(plugin))
+        if not told:  # the last names while the node is away
+            told, words = known.get(plugin, {}), labels.get(plugin, {})
         heard = {row[0] for row in read_messages(message_log(plugin, accounts.get(plugin)))}
         found = {i: allowed[plugin].get(i) or " ".join(told.get(i, "").split())[:32] or f"Channel {i}" for i in sorted({*told, *heard, *allowed[plugin]})}
         out[plugin] = dict(list(found.items())[:MAX_LISTED])
-    return out
+        labels[plugin] = {i: label for i, label in words.items() if out[plugin].get(i) == f"Channel {i}"}
+    return out, labels
 
 
 def plugin_stores(openclaw, plugin, account):
@@ -328,7 +332,7 @@ def read_messages(path):
     return found
 
 
-def collect_messages(accounts, chosen=None, names=None, stored=None):
+def collect_messages(accounts, chosen=None, names=None, stored=None, labels=None):
     """The latest messages of the allowed or chosen channels, of the last day. The ids of the senders stay here."""
     out, since = {}, time.time() - 24 * 3600
     for plugin, channels in (allowed_channels() if chosen is None else chosen).items():
@@ -344,8 +348,8 @@ def collect_messages(accounts, chosen=None, names=None, stored=None):
                     continue
                 count[sender] = count.get(sender, 0) + 1
                 kept.append({"channel": index, "at": at, "name": name[:40], "text": text[:240], "id": key})
-        listed = channels if names is None else names[plugin]
-        out[plugin] = {"channels": [{"index": i, "name": n} for i, n in sorted(listed.items())], "messages": kept}
+        listed, words = channels if names is None else names[plugin], (labels or {}).get(plugin, {})
+        out[plugin] = {"channels": [{"index": i, "name": n, **({"label": words[i]} if i in words else {})} for i, n in sorted(listed.items())], "messages": kept}
         if stored and stored.get(plugin) is False:
             out[plugin]["stored"] = False
     return {"version": 1, "messages" if names is None else "choose": out}
@@ -354,11 +358,11 @@ def collect_messages(accounts, chosen=None, names=None, stored=None):
 def send_choice(openclaw, accounts):
     """The names of all channels go to the station, and it answers with the numbers of those that are switched on there.
     Only their texts are sent. A number counts only together with the name that the station saw, so another channel in the same place starts off again."""
-    names, stored = all_channels(openclaw, accounts), stores(openclaw, accounts)
+    (names, labels), stored = all_channels(openclaw, accounts), stores(openclaw, accounts)
     chosen = numbered("station-chooses.json", "chosen") or {}
     chosen = {plugin: {i: n for i, n in chosen.get(plugin, {}).items() if names[plugin].get(i) == n} for plugin in names}
     for _ in range(2):  # once more when something else is switched on now
-        answer = first_json(send(json.dumps(collect_messages(accounts, chosen, names, stored), separators=(",", ":"))) or "")
+        answer = first_json(send(json.dumps(collect_messages(accounts, chosen, names, stored, labels), separators=(",", ":"))) or "")
         wanted = answer.get("chosen") if isinstance(answer, dict) else None
         if not isinstance(wanted, dict):
             raise OSError("the station did not say which channels it wants")
@@ -369,7 +373,7 @@ def send_choice(openclaw, accounts):
             now[plugin] = dict(list(now[plugin].items())[:left])
             left -= len(now[plugin])
         if station_may_choose():  # the owner can take it back at any moment
-            write_private(HOME / "station-chooses.json", json.dumps({"names": names, "chosen": now}))
+            write_private(HOME / "station-chooses.json", json.dumps({"names": names, "labels": labels, "chosen": now}))
         if now == chosen:
             return
         chosen = now
@@ -393,13 +397,16 @@ def send_messages(openclaw, accounts):
 
 
 def node_channels(openclaw, plugin, account):
-    """The names of the channels as the node tells them, {number: name}. Empty when the plugin does not say."""
+    """The names of the channels as the node tells them, {number: name}, and words for the first channel of Meshtastic when it has no name.
+    The apps show the name of the radio preset then, for example LongFast. Both are empty when the plugin does not say."""
     try:
         told = openclaw_json(openclaw, "channels", "status", "--json")["channelAccounts"][plugin]
         found = next((a for a in told if a.get("accountId") == (account or "default")), told[0])
-        return {int(c["index"]): str(c.get("name") or "") for c in found.get("meshChannels", [])}
+        told = found.get("meshChannels", [])
+        return ({int(c["index"]): str(c.get("name") or "") for c in told},
+                {int(c["index"]): str(c.get("presetName") or "Primary channel")[:32] for c in told if c.get("role") == "primary" and not c.get("name")})
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
-        return {}
+        return {}, {}
 
 
 def let_station_choose(openclaw, accounts, on):
@@ -450,16 +457,19 @@ def channels(openclaw, accounts, action, plugin, index, name):
             count = {}
             for row in rows:
                 count[row[0]] = count.get(row[0], 0) + 1
-            names = node_channels(openclaw, plugin, accounts.get(plugin))
+            names, words = node_channels(openclaw, plugin, accounts.get(plugin))
             print(f"{label}:" + ("" if rows or names or allowed[plugin] else " no messages of channels are stored here"))
             for i in sorted({*count, *names, *allowed[plugin]}):
-                shown = allowed[plugin].get(i) or names.get(i) or "no name"
+                shown = allowed[plugin].get(i) or names.get(i) or words.get(i) or "no name"
                 print(f"  {i}  {json.dumps(shown, ensure_ascii=False)}, {count.get(i, 0)} messages stored, " + ("ALLOWED on the station" if i in allowed[plugin] else "not allowed"))
         return 0
     if plugin is None or index is None or not 0 <= index <= 255:
         sys.exit("Say which one, for example: channels allow meshtastic 1 --name Family")
     if action == "allow":
-        name = " ".join((name or allowed[plugin].get(index) or node_channels(openclaw, plugin, accounts.get(plugin)).get(index) or "").split())[:32]
+        if not name and index not in allowed[plugin]:
+            names, words = node_channels(openclaw, plugin, accounts.get(plugin))
+            name = names.get(index) or words.get(index)
+        name = " ".join((name or allowed[plugin].get(index) or "").split())[:32]
         if not name:
             sys.exit("Give the channel a name for the display, for example --name Family")
         if index not in allowed[plugin] and sum(map(len, allowed.values())) >= MAX_CHANNELS:
@@ -671,7 +681,7 @@ def send_map(accounts):
     if not map_is_on():
         return None
     try:
-        send(json.dumps(collect_map(accounts), separators=(",", ":")))
+        send(json.dumps(collect_map(accounts), separators=(",", ":"), ensure_ascii=False))  # else 500 names of emoji are too much for the station
     except (OSError, subprocess.TimeoutExpired) as error:
         return "the station needs a newer version for the map" if OLD_STATION in str(error) else str(error)
     return None
@@ -879,7 +889,7 @@ def send(text):
     cmd = ["ssh", "-F", "none", "-T", "-i", str(HOME / "key"), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
            "-o", "StrictHostKeyChecking=yes", "-o", f'UserKnownHostsFile="{HOME / "known_hosts"}"', "-o", "HostKeyAlias=mesh-station",
            "-o", "HostKeyAlgorithms=ssh-ed25519", "-o", "ConnectTimeout=10", f"{USER}@{host}", "receive"]
-    done = subprocess.run(cmd, input=text, text=True, capture_output=True, timeout=30)
+    done = subprocess.run(cmd, input=text, encoding="utf-8", errors="replace", capture_output=True, timeout=30)  # a name can hold half an emoji
     if done.returncode != 0:
         raise OSError(done.stderr.strip()[:200] or f"ssh ended with code {done.returncode}")
     return done.stdout[:4096]
@@ -1157,7 +1167,8 @@ def main():
         if any(allowed_channels().values()) and not station_may_choose():
             print(json.dumps(collect_messages(accounts), indent=2, ensure_ascii=False))
         if station_may_choose():
-            print(json.dumps(collect_messages(accounts, numbered("station-chooses.json", "chosen") or {}, all_channels(args.openclaw, accounts)), indent=2, ensure_ascii=False))
+            names, labels = all_channels(args.openclaw, accounts)
+            print(json.dumps(collect_messages(accounts, numbered("station-chooses.json", "chosen") or {}, names, labels=labels), indent=2, ensure_ascii=False))
         if stations_are_on():
             print(json.dumps(collect_stations(accounts), ensure_ascii=False))
         if map_is_on():
