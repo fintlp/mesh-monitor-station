@@ -691,6 +691,7 @@ def skill_part(name):
     path = Path(__file__).resolve().with_name(f"{name}.py")
     if not path.exists():
         sys.exit(f"{path.name} is missing. Run this command from the folder of the skill.")
+    sys.dont_write_bytecode = True  # a __pycache__ here looks like a local change to OpenClaw, and it refuses the next update
     spec = importlib.util.spec_from_file_location(name.replace("-", "_"), path)
     part = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(part)

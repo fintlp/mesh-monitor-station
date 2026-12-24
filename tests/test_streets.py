@@ -1,11 +1,15 @@
 import gzip
 import io
 import json
+import os
+import shutil
 import struct
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
-from conftest import load
+from conftest import ROOT, load
 
 HOME = (51.4779, -0.0015)
 
@@ -180,3 +184,14 @@ def test_unbind_deletes_the_streets(admin):
     file.write_text("{}")
     admin.unbind()
     assert not file.exists()
+
+
+def test_loading_a_part_leaves_nothing_in_the_folder_of_the_skill(tmp_path):
+    """OpenClaw compares the whole folder before an update."""
+    folder = tmp_path / "skill"
+    shutil.copytree(ROOT / "skills/mesh-station-connect", folder, ignore=shutil.ignore_patterns("__pycache__"))
+    before = sorted(path.name for path in folder.rglob("*"))
+    code = "import runpy, sys; part = runpy.run_path(sys.argv[1])['skill_part']; part('street-map'); part('satellite')"
+    env = {name: value for name, value in os.environ.items() if not name.startswith("PYTHON")}
+    subprocess.run([sys.executable, "-c", code, folder / "mesh-station.py"], check=True, env=env)
+    assert sorted(path.name for path in folder.rglob("*")) == before
