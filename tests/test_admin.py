@@ -12,7 +12,7 @@ def ask(admin, action, pin="123456", **more):
 
 
 def test_every_action_needs_the_pin(admin):
-    actions = ["info", "wifi-list", "wifi-set", "system-update", "station-update", "station-rollback", "station-check", "restart",
+    actions = ["info", "wifi-list", "wifi-set", "system-update", "station-update", "station-rollback", "station-check", "restart", "shut-down",
                "bind-start", "bind-stop", "unbind", "source-set", "ticker-set"]
     for action in actions:
         (admin.STATE / "tries.json").unlink(missing_ok=True)
@@ -417,10 +417,13 @@ def test_jobs_exclude_each_other(admin, tmp_path):
     (admin.ETC / "config.json").write_text(json.dumps({"lockFile": str(other)}))
     with open(other, "w") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
-        for action in ("system-update", "station-update", "restart"):
+        for action in ("system-update", "station-update", "restart", "shut-down"):
             with pytest.raises(admin.Problem, match="Another job is running"):
                 ask(admin, action)
     assert ask(admin, "restart")["message"] == "Restarting"
+    assert admin.commands[-1] == ("systemctl", "--no-block", "reboot")
+    assert ask(admin, "shut-down")["message"] == "Shutting down"
+    assert admin.commands[-1] == ("systemctl", "--no-block", "poweroff")
 
 
 # ---- sources

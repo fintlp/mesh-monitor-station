@@ -85,7 +85,7 @@ Colour never stands alone. A word is always next to it, because not everybody se
 - **On or off is a switch.** The line says what is switched, for example "Install automatically". No text explains what a tap would do.
 - **A choice of a few** is a row of buttons, with the chosen one in turquoise.
 - **An action** is a line that says what happens: "Update to 2026.12.3", not "OK".
-- Anything that restarts, installs or overwrites asks once, in a full sentence, with CANCEL and YES.
+- Anything that restarts, shuts down, installs or overwrites asks once, in a full sentence, with CANCEL and YES.
 - BACK is always at the top right.
 
 ## Sending

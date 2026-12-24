@@ -1626,6 +1626,13 @@ def restart():
     return {"message": "Restarting"}
 
 
+def shut_down():
+    """Only somebody at the power supply can start it again, so nothing but a person at the display asks for this."""
+    with exclusive():
+        run("systemctl", "--no-block", "poweroff")
+    return {"message": "Shutting down"}
+
+
 def request(raw):
     try:
         ask = json.loads(raw)
@@ -1685,6 +1692,8 @@ def request(raw):
         return start_job(action)
     if action == "restart":
         return restart()
+    if action == "shut-down":
+        return shut_down()
     if action == "bind-start":
         return bind_start()
     if action == "bind-stop":
