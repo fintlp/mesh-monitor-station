@@ -56,7 +56,7 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | [Direct messages](#direct-messages) | no | yes, off at first | yes, off at first |
 | History | yes, if the station history of the plugin is on | yes, starts with the first full hour | yes, starts with the first full hour |
 
-**A node serves one connection at a time.** Over the network the station never changes a node. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports, and it tries again only slowly when it loses a node.
+**A node serves one connection at a time.** Over the network the station never changes a node. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports ([how to give it a node of its own](docs/OPENCLAW.md#a-node-of-its-own-for-one-mesh)), and it tries again only slowly when it loses a node.
 
 One node per network is supported.
 
