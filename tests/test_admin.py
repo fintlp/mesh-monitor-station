@@ -392,6 +392,24 @@ def test_brightness_for_day_and_night(admin, monkeypatch, tmp_path):
     for wrong in ({"day": 9}, {"night": 101}, {"day": True}, {"day": "50"}, {"from": "24:00"}, {"to": "7:00"}, {"from": "07:00"}, {"to": "07:00\n"}, {"on": 1}):
         with pytest.raises(admin.Problem):
             ask(admin, "brightness-set", **wrong)
+    # A new message at night, when the owner wants it.
+    monkeypatch.setattr(admin.time, "strftime", lambda *_: "23:00")
+    admin.brightness_apply()
+    before = len(admin.commands)
+    admin.request('{"action": "wake"}')
+    assert ((panel / "brightness").read_text(), len(admin.commands)) == ("26", before)
+    with pytest.raises(admin.Problem):
+        ask(admin, "brightness-set", wake="yes")
+    ask(admin, "brightness-set", wake=True)
+    admin.request('{"action": "wake"}')
+    assert (panel / "brightness").read_text() == "153"
+    assert "--on-active=30" in admin.commands[-1] and admin.commands[-1][-3:] == ("systemctl", "start", "mesh-station-brightness.service")
+    admin.brightness_apply()
+    assert (panel / "brightness").read_text() == "26"
+    before = len(admin.commands)
+    monkeypatch.setattr(admin.time, "strftime", lambda *_: "12:00")
+    admin.request('{"action": "wake"}')
+    assert len(admin.commands) == before
     ask(admin, "brightness-set", on=False)
     assert "OnCalendar" not in admin.NIGHT.read_text()
 

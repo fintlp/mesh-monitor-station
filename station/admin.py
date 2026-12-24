@@ -60,6 +60,8 @@ NIGHT = Path(os.environ.get("MESH_STATION_NIGHT", "/etc/systemd/system/mesh-stat
 BACKLIGHT = Path(os.environ.get("MESH_STATION_BACKLIGHT", "/sys/class/backlight"))
 BIND_JOB = "mesh-station-bind"
 FLASH_JOB = "mesh-station-flash"
+DIM_JOB = "mesh-station-dim"
+WAKE_S = 30
 BIND_PORT = int(os.environ.get("MESH_STATION_BIND_PORT", "8138"))
 BIND_S = 5 * 60
 SERIAL = Path(os.environ.get("MESH_STATION_SERIAL", "/dev/serial/by-id"))
@@ -1377,7 +1379,7 @@ def brightness():
     file, top = backlight()
     if not file or top <= 0:
         return None
-    plan = {"day": max(10, round(100 * int(file.read_text()) / top)), "night": 20, "on": False, "from": "22:00", "to": "07:00"}
+    plan = {"day": max(10, round(100 * int(file.read_text()) / top)), "night": 20, "on": False, "from": "22:00", "to": "07:00", "wake": False}
     with contextlib.suppress(OSError, ValueError):
         plan.update(json.loads((ETC / "brightness.json").read_text()))
     return plan
@@ -1399,6 +1401,18 @@ def brightness_apply():
         file.write_text(str(max(1, round(top * plan["night" if night else "day"] / 100))))
 
 
+def wake():
+    """A new message at night: as bright as on the day for half a minute. The way back is arranged first, so that it never stays bright."""
+    plan = brightness()
+    if plan and plan["on"] and plan["wake"] and is_night(plan, time.strftime("%H:%M")):
+        run("systemctl", "stop", f"{DIM_JOB}.timer", check=False)
+        run("systemd-run", f"--unit={DIM_JOB}", "--collect", f"--on-active={WAKE_S}", "--timer-property=AccuracySec=1",
+            "systemctl", "start", "mesh-station-brightness.service")
+        file, top = backlight()
+        file.write_text(str(max(1, round(top * max(plan["day"], plan["night"]) / 100))))
+    return {"message": ""}
+
+
 def brightness_set(ask):
     before = brightness()
     if before is None:
@@ -1406,7 +1420,7 @@ def brightness_set(ask):
     plan = {name: ask.get(name, value) for name, value in before.items()}
     levels = all(type(plan[n]) is int and 10 <= plan[n] <= 100 for n in ("day", "night"))  # never dark, or nobody finds the way back
     times = all(isinstance(plan[n], str) and re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", plan[n]) for n in ("from", "to"))
-    if not levels or not times or not isinstance(plan["on"], bool) or plan["from"] == plan["to"]:
+    if not levels or not times or not all(isinstance(plan[n], bool) for n in ("on", "wake")) or plan["from"] == plan["to"]:
         raise Problem("Bad request")
     save(ETC / "brightness.json", json.dumps(plan), 0o644)
     if [plan[n] for n in ("on", "from", "to")] != [before[n] for n in ("on", "from", "to")]:
@@ -1467,6 +1481,8 @@ def request(raw):
     if action == "wifi-again":  # without the PIN: it changes no setting and does nothing while the WiFi works
         with exclusive():
             return wifi_again()
+    if action == "wake":  # the same: it does nothing unless the owner has switched it on
+        return wake()
     if action == "reply":  # it checks the PIN itself, when the settings ask for it before each message
         return reply(ask)
     if action == "private-read":  # the same, while the texts are hidden

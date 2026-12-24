@@ -96,6 +96,7 @@ One node per network, and one way per network.
 | Choose the source of each mesh, pair with OpenClaw or undo it | - | [OpenClaw](OPENCLAW.md) | `test_admin`, `test_bind` |
 | What to show: first page (numbers, messages or map), numbers of each mesh, channels, map, list of stations, menu | all numbers, no channel, no map, no list through OpenClaw, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
 | Brightness for day and night | - | [Design rules](DESIGN.md) | `test_admin` |
+| Brighter for a new message at night (next), half a minute | off | [Notice board](../README.md#a-notice-board-at-home) | `test_admin`, `test_server` |
 | Time zone and time server | from the system | [README](../README.md) | `test_admin` |
 | Turn the picture, switch off the start animation | - | [Install](../README.md#install) | `test_admin` |
 | Restart | - | [README](../README.md) | - |

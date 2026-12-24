@@ -257,6 +257,15 @@ def show():
     return {**now, "numbers": stored.get("numbers") or {mesh: [part for part in now["overview"] if part != "message"] for mesh in MESHES}}
 
 
+def wakes():
+    """The display gets brighter for a new message at night. admin.py looks at the time."""
+    try:
+        plan = json.loads((ETC / "brightness.json").read_text())
+        return plan["on"] is True and plan.get("wake") is True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def is_number(value, low, high):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high
 
@@ -518,7 +527,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 found = [{**{k: v for k, v in n.items() if k != "stations"}, **({"stations": lists[n.get("id")]} if lists[n.get("id")] else {})} for n in found]
                 state = {"networks": tidy(found), "settings": settings, "version": version(), "turned": (ETC / "display-turned").exists(),
                          "splash": not (ETC / "splash-off").exists(), "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
-                         "reply": tidy(replies()), "private": tidy(private()),
+                         "reply": tidy(replies()), "private": tidy(private()), "wakes": wakes(),
                          "mapSent": bool(around), "stationsSent": bool(sent), **{kind: ground_sent(data_file.with_name(f"{kind}.json")) if shown["map"] else None for kind in GROUNDS},
                          "health": HEALTH.view(), "network": NETWORK.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())

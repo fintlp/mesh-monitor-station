@@ -109,6 +109,8 @@ Messages that somebody sends to your node alone. The station can show them for a
 
 What somebody sends on that channel then appears large, and stays marked as new until somebody taps READ. Only people with the key can write there. The station does not tell the sender that the message was read. If it reads the node directly, you can [reply from the display](#reply-from-the-display).
 
+If the display gets darker at night, a new message can make it bright for half a minute: **Display**, **Brightness**, **Brighter for a new message**. This is off at first.
+
 ## How it works
 
 ![The parts of the station and the ways between them](docs/images/architecture.svg)

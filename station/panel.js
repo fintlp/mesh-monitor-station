@@ -459,11 +459,19 @@
   const unreadIn = (id) => board().filter((m) => m.mesh === id && unread.has(m.id)).length;
   const unreadHere = () => board().filter((m) => unread.has(m.id)).length;
 
+  const WAKE_AGAIN_MS = 2 * 60 * 1000; // many messages must not keep the room bright
+  let lastWake = 0;
+
   /** What arrived since the last look. After a start, or when a channel was just switched on, its old messages do not count as new. */
   function lookForNew() {
     const messages = [...(store.messages || []), ...(store.private ? store.private.messages : [])];
     const ids = new Set(messages.map((m) => m.id));
-    for (const m of messages) if (!m.state && !before.ids.has(m.id) && before.channels.has(m.direct ? "direct" : m.channel)) unread.add(m.id);
+    const fresh = messages.filter((m) => !m.state && !before.ids.has(m.id) && before.channels.has(m.direct ? "direct" : m.channel));
+    for (const m of fresh) unread.add(m.id);
+    if (store.wakes && Date.now() - lastWake > WAKE_AGAIN_MS && board().some((m) => fresh.includes(m))) {
+      lastWake = Date.now();
+      post({ action: "wake" });
+    }
     for (const id of unread) if (!ids.has(id)) unread.delete(id);
     before = { ids, channels: new Set([...channelsOn().map((c) => c.id), ...(store.private ? ["direct"] : [])]) };
   }
@@ -1481,7 +1489,9 @@
     return [head("Brightness", back("display")), s.message ? message : null, el("div", "list gap",
       levels("Day", "day", [20, 40, 60, 80, 100]),
       switchKey(s, "Darker at night", plan.on, () => setBrightness({ on: !plan.on })),
-      plan.on ? [levels("Night", "night", [10, 20, 40, 60, 80]), step("Night starts", "from"), step("Night ends", "to")] : null)];
+      plan.on ? [levels("Night", "night", [10, 20, 40, 60, 80]), step("Night starts", "from"), step("Night ends", "to"),
+        switchKey(s, "Brighter for a new message", plan.wake, () => setBrightness({ wake: !plan.wake })),
+        el("p", "text", "For half a minute as bright as on the day, at most once in two minutes.")] : null)];
   }
 
   /* Time: the zone brings daylight saving with it, so only the zone and the server are settings. */
