@@ -40,11 +40,11 @@ def test_the_list_has_names_but_no_ids_keys_or_places(gateway, state):
 
 
 def test_a_long_list_keeps_the_latest_and_the_number_of_all(gateway, state):
-    state("meshtastic-nodes.json", {"nodes": [node(f"{i} " + "\U0001f4e1" * 60, lastHeard=NOW - i) for i in range(400)]})
-    state("meshcore-advert-contacts.json", {"contacts": [{"accountId": "default", "advName": f"{i} " + "\U0001f4e1" * 60, "publicKeyHex": "ab", "lastAdvert": NOW - i, "outPathLen": 1} for i in range(400)]})
+    state("meshtastic-nodes.json", {"nodes": [node(f"{i} " + "\U0001f4e1" * 60, lastHeard=NOW - i) for i in range(600)]})
+    state("meshcore-advert-contacts.json", {"contacts": [{"accountId": "default", "advName": f"{i} " + "\U0001f4e1" * 60, "publicKeyHex": "ab", "lastAdvert": NOW - i, "outPathLen": 1} for i in range(600)]})
     sent = gateway.collect_stations({}, NOW)
     found = sent["stations"]["meshtastic"]
-    assert (found["total"], len(found["list"]), found["list"][-1][1]) == (400, 300, 299)
+    assert (found["total"], len(found["list"]), found["list"][-1][1]) == (600, 500, 499)
     assert len(json.dumps(sent, separators=(",", ":"), ensure_ascii=False).encode()) < 256 * 1024  # what the station takes
 
 

@@ -19,7 +19,7 @@ def pair(gateway, server, admin, tmp_path, monkeypatch):
     for name in ("ETC", "TICKER"):
         monkeypatch.setattr(server, name, getattr(admin, name))
     monkeypatch.setattr(gateway, "read_plugin", lambda _, plugin, label, account: {"id": plugin, "label": label, "heard24h": 5})
-    monkeypatch.setattr(gateway, "node_channels", lambda _, plugin, account: {1: f"{plugin} channel"})
+    monkeypatch.setattr(gateway, "node_channels", lambda _, plugin, account: ({1: f"{plugin} channel"}, {}))
     monkeypatch.setattr(gateway, "plugin_stores", lambda *_: False)
     row = {"channel": "channel:1", "from": "!1", "name": "x", "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 60))}
     for plugin in ("meshtastic", "meshcore"):
