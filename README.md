@@ -140,9 +140,9 @@ The station shows: numbers come in, and nothing goes on air, except what somebod
 
 ## What you need
 
-- Raspberry Pi 3B or newer with a display. The layout is made for the official 7 inch touch display (800 x 480) and scales to others, also upright.
+- Raspberry Pi 3B or newer with a display. The layout is made for the official 7 inch touch display (800 x 480) and scales to others, also upright. A normal monitor with a USB mouse works, too.
 - Raspberry Pi OS Lite, 64-bit, based on Debian 13 (Trixie) or newer.
-- A power supply that is strong enough. A Raspberry Pi 3B with display needs 5.1 V and 2.5 A. Nodes on USB need more, or a USB hub with its own supply. The display warns with LOW POWER.
+- A power supply that is strong enough. A Raspberry Pi 3B with display needs 5.1 V and 2.5 A. Nodes on USB need more, or a USB hub with its own supply. The display warns with LOW POWER. If the station restarts again and again after you connected a node on USB, unplug the node: the supply is probably too weak for both.
 - Optional: SSH access for yourself. Use a key, not a password, see [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md#your-own-login).
 
 ## Cases
