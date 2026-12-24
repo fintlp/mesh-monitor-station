@@ -8,6 +8,8 @@
 - The map no longer shows the id of a Meshtastic station that has not told its name. Such a station has no name there now.
 - A node of its own for one mesh, while the other one still comes through OpenClaw: `mesh-station.py mesh meshtastic off` on the gateway, or ask your agent. OpenClaw then sends nothing of that mesh, and you choose the node at the display under **Mesh setup**. Before, the station refused this as long as OpenClaw sent both. It must be another node than the one OpenClaw uses. This needs version 1.4.0 of the skill `mesh-station-connect`.
 - Loading a street map or a satellite picture leaves no `__pycache__` in the folder of the skill any more. OpenClaw took it for a local change and updated the skill only with `--force`. If that happens with version 1.3.0 or older, `--force` is safe: the pairing and the maps are not in that folder.
+- The first channel of Meshtastic often has no name of its own. The display says "Primary channel" now instead of "Channel 0", or the name that the apps show, for example LongFast, when the plugin tells it. The channel stays switched on.
+- The scroll bar is thin and dark, so that it suits the page.
 
 ## 2026.12.7
 
