@@ -59,6 +59,8 @@ def show(*lines):
             raise ValueError
     except (OSError, ValueError):
         rows, columns = 30, 100
+    # A monitor that does not tell its size for a moment gets 1024 x 768 and shows only that corner of a bigger picture.
+    rows, columns = min(rows, 48), min(columns, 128)
     lines = [part for line in lines for part in textwrap.wrap(line, max(20, columns - 8)) or [""]]
     text = "\033[2J\033[?25l"
     for i, line in enumerate(lines):

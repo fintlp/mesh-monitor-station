@@ -11,6 +11,9 @@ say() {
   rows="${size% *}"
   columns="${size#* }"
   [ "${rows:-0}" -gt 0 ] && [ "${columns:-0}" -gt 0 ] || { rows=30; columns=100; }
+  # A monitor that does not tell its size for a moment gets 1024 x 768 and shows only that corner of a bigger picture.
+  [ "$rows" -le 48 ] || rows=48
+  [ "$columns" -le 128 ] || columns=128
   left=$(((columns - $2) / 2 + 1))
   [ "$left" -gt 0 ] || left=1
   printf '\033[2J\033[%d;%dH%s' $((rows / 2)) "$left" "$1" > "$SCREEN" 2> /dev/null || true

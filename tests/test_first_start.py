@@ -95,6 +95,13 @@ def test_a_failed_installation_says_why(first, tmp_path):
         first.install(tmp_path, first.time.monotonic())
 
 
+@pytest.mark.parametrize("size,at", [("30 100", "\033[15;49H"), ("72 256", "\033[24;63H"), ("", "\033[15;49H")])
+def test_the_text_stays_visible_when_a_big_monitor_falls_back_to_a_small_picture(first, monkeypatch, tmp_path, size, at):
+    monkeypatch.setattr(first.subprocess, "run", lambda cmd, **_: subprocess.CompletedProcess(cmd, 0, size))
+    first.show("Test")
+    assert f"{at}Test" in (tmp_path / "screen").read_text()
+
+
 @pytest.mark.parametrize("error,kind", [(urllib.error.URLError("no route"), "Offline"), (TimeoutError(), "Offline"), (urllib.error.HTTPError("", 403, "", {}, None), "Problem")])
 def test_no_network_is_not_the_same_as_an_error(first, monkeypatch, error, kind):
     def urlopen(*_, **__):
