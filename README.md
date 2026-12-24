@@ -26,7 +26,7 @@ The overview, as the display shows it:
 - **Messages page:** the newest message of a channel, large enough to read from across the room.
 - **Replies:** if you want, answer on a channel from the display, with a quick answer or your own text. Only for nodes that the station reads directly, and off at first.
 - **Direct messages:** if you want, also the messages to your node, with the text hidden until somebody enters the PIN, and answers to them. For the same nodes, and off at first.
-- **Map:** if you want, the stations around your radio with distance and direction. No coordinates are sent. A street map from OpenStreetMap or a satellite picture can lie behind them: your gateway loads it once, and the display needs no internet for it.
+- **Map:** if you want, the stations around your radio with distance and direction. The display gets no coordinates. For a mesh through OpenClaw, a street map from OpenStreetMap or a satellite picture can lie behind them: your gateway loads it once, and the display needs no internet for it.
 - **List of stations:** every station that your radio knows, with its kind, signal, battery and hops, and when it was heard. A word next to the signal says if it is strong, good or weak. Filters for the last hour, direct contacts and repeaters, and the weather from stations with a sensor.
 - **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic by kind of packet, and the node itself. For nodes that the station reads directly.
 - **Tools:** trace the route to a station, see who hears you directly, and find the best place for an antenna. For the same nodes. What sends is off at first.
@@ -50,12 +50,14 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | --- | --- | --- | --- |
 | Use it when | [openclaw-meshtastic](https://github.com/fintlp/openclaw-meshtastic) or [openclaw-meshcore](https://github.com/fintlp/openclaw-meshcore) uses the node | nothing else uses the node | nothing else uses the node |
 | You need | pairing with a code (below) | IP address and port of the node (Meshtastic 4403, MeshCore 5000) | the node plugged into the Raspberry Pi. MeshCore only with the USB build of its firmware |
-| Warnings | yes, if [radio warnings](docs/OPENCLAW.md#history-and-warnings) are on | no | no |
-| Node pages | no | yes | yes |
+| [Map with distance rings](docs/OPENCLAW.md#the-map) | yes, off at first | yes, off at first | yes, off at first |
+| Street map and satellite picture | yes, off at first, your gateway loads them | not yet: the station cannot load them itself | not yet: the station cannot load them itself |
+| Warnings | yes, if [radio warnings](docs/OPENCLAW.md#history-and-warnings) are on | not yet: the plugin works them out | not yet: the plugin works them out |
+| Node pages | no: the plugin sends only the main numbers | yes | yes |
 | Messages on the display | yes, off at first, [allow a channel](docs/OPENCLAW.md#messages-of-a-channel) | yes, off at first | yes, off at first |
-| [Reply on a channel](#reply-from-the-display) | no | yes, off at first | yes, off at first |
-| [Direct messages](#direct-messages) | no | yes, off at first | yes, off at first |
-| [Tools](#tools) | no | yes, sending off at first | yes, sending off at first |
+| [Reply on a channel](#reply-from-the-display) | no: the station has no way to send through OpenClaw, on purpose | yes, off at first | yes, off at first |
+| [Direct messages](#direct-messages) | no: they never leave the gateway | yes, off at first | yes, off at first |
+| [Tools](#tools) | no: the station has no way to send through OpenClaw, on purpose | yes, sending off at first | yes, sending off at first |
 | History | yes, if the station history of the plugin is on | yes, starts with the first full hour | yes, starts with the first full hour |
 
 **A node serves one connection at a time.** Over the network the station never changes a node. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports ([how to give it a node of its own](docs/OPENCLAW.md#a-node-of-its-own-for-one-mesh)), and it tries again only slowly when it loses a node.

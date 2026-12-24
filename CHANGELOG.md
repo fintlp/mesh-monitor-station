@@ -32,6 +32,8 @@
 - The scroll bar is thin and dark, so that it suits the page.
 - A node on USB connects within seconds after you plug it in. Before, it could take up to 10 minutes. A node that is plugged in but does not answer, and a node on the network, are still tried more and more slowly.
 - **Shut down** next to **Restart** on the page **Display, restart**, with the PIN. Use it before you unplug the power, because that can damage the memory card. The display asks first, and says when you can unplug it and how to start the station again.
+- The page MAP also works without OpenClaw, for a node that the station reads over the network or USB: names, distance and direction of the stations that share a position. Off at first: **What to show**, **Map**. The coordinates stay in the program that reads the node. The street map and the satellite picture still need OpenClaw.
+- The table "Three ways to get the numbers" in the README now has the map, and says why a way cannot do something.
 
 ## 2026.12.7
 

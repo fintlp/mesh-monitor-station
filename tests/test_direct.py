@@ -255,7 +255,7 @@ def test_meshcore_library_against_a_pretend_node(direct, over, shown, tmp_path):
             body = stream.read(struct.unpack("<H", head[1:])[0])
             commands.append(body[0])
             if body[0] == 0x01:  # app start: self info
-                send(bytes([5, 1, 22, 22]) + b"K" * 32 + struct.pack("<ii", 0, 0) + bytes(4) + struct.pack("<II", 869618, 62500) + bytes([8, 8]) + b"Node")
+                send(bytes([5, 1, 22, 22]) + b"K" * 32 + struct.pack("<ii", 51477900, -1500) + bytes(4) + struct.pack("<II", 869618, 62500) + bytes([8, 8]) + b"Node")
             elif body[0] == 0x16:
                 send(bytes([13, 3, 50, 3]) + bytes(4) + b"1 Dec 2026".ljust(12, b"\0") + b"Example board".ljust(40, b"\0") + b"v1.19.0".ljust(20, b"\0"))
             elif body[0] == 0x38:
@@ -273,7 +273,7 @@ def test_meshcore_library_against_a_pretend_node(direct, over, shown, tmp_path):
                     send(bytes([0x88, 20, 200, header, 0]) + b"A" * 12)
                 now = int(time.time())
                 send(struct.pack("<BI", 2, 1))
-                send(b"\x03" + b"C" * 32 + bytes([2, 0, 0]) + bytes(64) + b"Hill".ljust(32, b"\0") + struct.pack("<IiiI", now - 60, 0, 0, now))
+                send(b"\x03" + b"C" * 32 + bytes([2, 0, 0]) + bytes(64) + b"Hill".ljust(32, b"\0") + struct.pack("<IiiI", now - 60, 51577900, -1500, now))
                 send(struct.pack("<BI", 4, now))
 
     ticker = ticker_for(direct, tmp_path, "meshcore", *["0:Public:public"] * shown)
@@ -289,6 +289,8 @@ def test_meshcore_library_against_a_pretend_node(direct, over, shown, tmp_path):
     assert (station["name"], station["hops"]) == ("Hill", 0)
     ((name, _, *more),) = heard.everybody
     assert (name, more) == ("Hill", [0, "repeater", None, None])
+    ((name, spot, _, *more),) = heard.spots
+    assert (heard.home, name, spot, more) == ((51.4779, -0.0015), "Hill", (51.5779, -0.0015), [0, 0])
     told = json.loads((tmp_path / "ticker-meshcore.json").read_text())
     assert told["channels"] == [{"id": "0:Public:public", "name": "Public", "public": True}, {"id": "1:Family:private", "name": "Family", "public": False}]
     assert [(m["name"], m["text"]) for m in told["messages"]] == [("Hill", "Good morning")] * shown
@@ -322,10 +324,12 @@ def test_meshtastic_library_against_a_pretend_node(direct, over, tmp_path):
                 send(metadata=mesh_pb2.DeviceMetadata(firmware_version="2.7.26"))
                 own = telemetry_pb2.DeviceMetrics(battery_level=101, channel_utilization=11.24, air_util_tx=0.51, uptime_seconds=7200)
                 send(node_info=mesh_pb2.NodeInfo(num=1, user=mesh_pb2.User(id="!00000001", long_name="My node", hw_model="HELTEC_V4", role="ROUTER"),
-                                                last_heard=now, device_metrics=own))
+                                                last_heard=now, device_metrics=own,
+                                                position=mesh_pb2.Position(latitude_i=514779000, longitude_i=-15000)))
                 lora = config_pb2.Config.LoRaConfig(use_preset=True, region="EU_868", hop_limit=3)
                 send(config=config_pb2.Config(lora=lora))
-                send(node_info=mesh_pb2.NodeInfo(num=2, user=mesh_pb2.User(id="!00000002", long_name="Bad\n\x1bname"), last_heard=now - 30, snr=6.5, hops_away=2))
+                send(node_info=mesh_pb2.NodeInfo(num=2, user=mesh_pb2.User(id="!00000002", long_name="Bad\n\x1bname"), last_heard=now - 30, snr=6.5, hops_away=2,
+                                                position=mesh_pb2.Position(latitude_i=515007290, longitude_i=-1246250, precision_bits=13)))
                 send(node_info=mesh_pb2.NodeInfo(num=3, user=mesh_pb2.User(id="!00000003"), last_heard=now - 30, via_mqtt=True))
                 for index, role, name, psk in ((0, "PRIMARY", "", b"\1"), (1, "SECONDARY", "Family", b"S" * 32), (2, "DISABLED", "", b"")):
                     send(channel=channel_pb2.Channel(index=index, role=role, settings=channel_pb2.ChannelSettings(name=name, psk=psk)))
@@ -355,6 +359,8 @@ def test_meshtastic_library_against_a_pretend_node(direct, over, tmp_path):
     (station,) = heard.latest()
     assert (station["name"], station["snr"], station["hops"]) == ("Bad name", 6.5, 2)
     assert [(name, more) for name, _, *more in heard.everybody] == [("Bad name", [2, "client", None, None]), ("", ["MQTT", "client", None, None])]
+    assert heard.home == pytest.approx((51.4779, -0.0015))
+    assert [(name, spot and pytest.approx(spot), hops, rough and round(rough, 1)) for name, spot, _, hops, rough in heard.spots] == [("Bad name", (51.500729, -0.124625), 2, 2.9), ("", None, "MQTT", None)]
     assert "packet" not in received
 
 

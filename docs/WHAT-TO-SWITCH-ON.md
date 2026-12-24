@@ -73,7 +73,8 @@ OpenClaw is not involved, and none of its settings change anything here.
 | [Reply on a channel](../README.md#reply-from-the-display) | first the channel as above, then **What to show**, **Replies**: switch it on, and the channel to write on. This is not possible through OpenClaw |
 | [Direct messages](../README.md#direct-messages) | **What to show**, **Direct messages**, switch it on. This is not possible through OpenClaw either |
 | [Trace route, Who is around me](../README.md#tools) | **What to show**, **Tools**, **Send requests on the air**. The signal finder needs no switch. This is not possible through OpenClaw |
-| Map, streets, satellite picture, radio warnings, airtime of the bot | not possible, these come only through OpenClaw |
+| Page MAP with distance rings | **What to show**, **Map**, switch it on |
+| Streets, satellite picture, radio warnings, airtime of the bot | not possible, these come only through OpenClaw |
 
 ## Which switch is missing?
 

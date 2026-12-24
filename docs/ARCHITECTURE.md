@@ -27,6 +27,7 @@ Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serv
 | `skills/mesh-station-connect/mesh-station.py` | computer with OpenClaw | pairs with the station and sends the numbers. An automation in OpenClaw starts it every minute. Needs only Python and `ssh`. `SKILL.md` next to it tells an agent how to use it |
 | `station/server.py` | Raspberry Pi | `receive` stores the numbers, `serve` gives them to the display. Also watches voltage and heat |
 | `station/direct.py` | Raspberry Pi | reads a node without OpenClaw |
+| `station/around.py` | Raspberry Pi | turns the positions that a node tells into distance and direction, for the map |
 | `station/plain.py` | Raspberry Pi | makes text from strangers safe to show, in every language |
 | `station/panel.html`, `panel.js`, `panel.css` | Chromium | the whole display. Plain JavaScript, no framework, no build step |
 | `station/map.js` | Chromium | the page MAP: distance and direction, and the street map or satellite picture if there is one, drawn on this computer. It loads nothing from the internet |
