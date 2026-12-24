@@ -65,6 +65,8 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .charts { margin-top: 10px; }
 .range { display: flex; gap: 8px; margin: 10px 0 0; }
 .range button { height: 40px; padding: 0 16px; border: 1px solid var(--line); background: none; color: var(--muted); font: 600 15px var(--mono); }
+.filters { flex-wrap: wrap; }
+.filters button { white-space: nowrap; }
 .range button.on { border-color: var(--accent); color: var(--accent); }
 .pages { margin-bottom: -2px; flex-wrap: wrap; }
 .pages .space { flex: 1; }
@@ -146,6 +148,7 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .who > .name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; font: 18px Inter, "DejaVu Sans", system-ui, sans-serif; }
 .who .name svg { flex: none; color: var(--accent); }
 .who .name span { overflow: hidden; text-overflow: ellipsis; }
+.who.weather > :not(.name) { flex-basis: 100px; }
 .who.titles, .who.titles > .name { flex: none; margin: 12px 0 6px; font: 600 14px var(--mono); color: var(--muted); text-transform: uppercase; }
 .who.titles > .name { flex: 1; margin: 0; }
 .row .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

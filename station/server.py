@@ -312,6 +312,16 @@ def in_the_list(row, more):
             "kind": kind if kind in KINDS else None, "snr": snr if is_number(snr, -50, 50) else None, "battery": battery if is_number(battery, 0, 101) else None}
 
 
+def in_the_weather(row, more):
+    """One sensor: name, seconds since it told, °C, % humidity, hPa. A number that no weather on earth has is left out."""
+    if not isinstance(row, list) or len(row) != 5 or not is_number(row[1], 0, 1e6):
+        return None
+    name, age, warmth, humidity, pressure = row
+    found = {"warmth": warmth if is_number(warmth, -90, 90) else None, "humidity": humidity if is_number(humidity, 0, 100) else None,
+             "pressure": pressure if is_number(pressure, 300, 1100) else None}
+    return {"name": plain(name, 40), "ageS": round(age + more), **found} if any(value is not None for value in found.values()) else None
+
+
 def everybody(mesh=None):
     """The list of all stations of each mesh from the gateway, or of the mesh that direct.py reads. In memory only, and forgotten like the map."""
     try:
@@ -325,6 +335,9 @@ def everybody(mesh=None):
         for one, sent in lists.items():
             rows = [s for s in (in_the_list(row, age) for row in sent["list"][:500]) if s]
             found[one] = {"total": max(len(rows), sent["total"] if is_number(sent["total"], 0, 1e6) else 0), "list": rows}
+            weather = [w for w in (in_the_weather(row, age) for row in (sent.get("weather") or [])[:500]) if w]
+            if weather:
+                found[one]["weather"] = weather
         return found
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return {}

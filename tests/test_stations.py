@@ -39,6 +39,16 @@ def test_the_list_has_names_but_no_ids_keys_or_places(gateway, state):
     assert not any(secret in text for secret in ("51.", "SECRET", "a1b2c3d4", "abab", "lat"))
 
 
+def test_the_weather_goes_along_with_the_list(gateway, state):
+    told = {"at": NOW - 600, "temperature": 21.46, "relativeHumidity": 40, "SECRET": 1}
+    state("meshtastic-nodes.json", {"nodes": [
+        node("My node", self=True, environment={**told, "at": NOW - 60}), node("Harbour", environment=told), node("Quarry", environment={**told, "at": NOW - 90000}),
+        node("Hill", environment={"at": NOW, "temperature": "odd"}), node("Old Mill", environment="odd")]})
+    sent = gateway.collect_stations({}, NOW)["stations"]["meshtastic"]
+    assert sent["weather"] == [["My node", 60, 21.5, 40, None], ["Harbour", 600, 21.5, 40, None]]
+    assert "SECRET" not in json.dumps(sent)
+
+
 def test_a_long_list_keeps_the_latest_and_the_number_of_all(gateway, state):
     state("meshtastic-nodes.json", {"nodes": [node(f"{i} " + "\U0001f4e1" * 60, lastHeard=NOW - i) for i in range(600)]})
     state("meshcore-advert-contacts.json", {"contacts": [{"accountId": "default", "advName": f"{i} " + "\U0001f4e1" * 60, "publicKeyHex": "ab", "lastAdvert": NOW - i, "outPathLen": 1} for i in range(600)]})
@@ -136,12 +146,20 @@ def test_a_node_read_by_the_station_tells_its_whole_list(direct, station):
     assert direct.everybody_meshcore(contacts, {"a": now - 10}) == [["Summit", now - 10, 0, "repeater", None, None], ["Garden", now - 60, None, None, None, None]]
 
 
+def test_impossible_weather_is_left_out(station):
+    rows = [["Hill\n", 60, -12.5, 80, 1013.2], ["Odd", 60, 999, 101, 0], ["Half", 60, 20, None, 5], ["Old", "x", 20, 50, 1000], ["Short", 60], "odd"]
+    station.receive({"version": 1, "stations": {"meshtastic": {"total": 0, "list": [], "weather": rows}}})
+    assert [(w["name"], w["warmth"], w["humidity"], w["pressure"]) for w in station.everybody()["meshtastic"]["weather"]] == [("Hill", -12.5, 80, 1013.2), ("Half", 20, None, None)]
+
+
 def test_the_list_of_a_node_goes_to_the_memory_not_to_the_card(direct, station, server, tmp_path, monkeypatch):
     class Stop(BaseException):
         pass
 
     def read(host, port, heard, publish, *_):
         heard.everybody = [["Old Mill", None, 1, None, None, None], ["Hilltop", time.time() - 60, 0, "router", 6.5, 80]]
+        heard.feel("b", "Hilltop", time.time() - 90, {"temperature": 4})
+        heard.feel("a", "Old Mill", None, {"voltage": 4})  # no weather
         publish({"noiseDbm": -100, "channelPercent": 5, "battery": None})
         raise Stop
 
@@ -151,4 +169,5 @@ def test_the_list_of_a_node_goes_to_the_memory_not_to_the_card(direct, station, 
         direct.Station(card, card / "data.json", server.TICKER, tmp_path / "ticker.json").watch("meshtastic", "192.0.2.10", 4403, read)
     found = station.everybody("meshtastic")["meshtastic"]
     assert (found["total"], [s["name"] for s in found["list"]]) == (2, ["Hilltop", "Old Mill"])
+    assert [(w["name"], w["warmth"]) for w in found["weather"]] == [("Hilltop", 4)]
     assert not any("Hilltop" in file.read_text() for file in card.iterdir())

@@ -141,7 +141,7 @@ Off at first. The page STATIONS of a mesh lists every station that the radio kno
 
 **1. Say what will happen, and wait for a clear yes:**
 
-> From now on OpenClaw sends the station the names of all stations that your radio knows, also of those that share no position, with their kind, signal, battery, hops and when they were heard. It sends no ids, keys or positions. Everybody in the room can read the list once it is switched on at the display. Shall I switch it on?
+> From now on OpenClaw sends the station the names of all stations that your radio knows, also of those that share no position, with their kind, signal, battery, hops and when they were heard, and the weather that sensors among them measure. It sends no ids, keys or positions. Everybody in the room can read the list once it is switched on at the display. Shall I switch it on?
 
 **2. Switch it on:**
 

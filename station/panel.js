@@ -768,22 +768,34 @@
     return icon;
   }
 
+  /** What the sensors of the mesh told. The numbers come from strangers and nobody checks them. */
+  function weatherList(weather) {
+    const columns = [["Temp.", "warmth", "°C"], ["Humidity", "humidity", "%"], ["Pressure", "pressure", "hPa"]].filter(([, field]) => weather.some((w) => isNumber(w[field])));
+    const number = (field, content) => (field === "warmth" ? content.toFixed(1) : String(Math.round(content))).replace("-", "−");
+    return [el("div", "who weather titles", el("span", "name", "Station"), columns.map(([title]) => el("span", "", title)), el("span", "", "Told")),
+      el("div", "list", weather.map((w) => el("div", "row who weather", el("span", "name", symbol("sensor"), el("span", "", w.name ? said(w.name) : "Unknown")),
+        columns.map(([, field, unit]) => el("span", "", isNumber(w[field]) ? `${number(field, w[field])} ${unit}` : "–")), el("span", "", w.ageS < 90 ? "now" : duration(w.ageS)))))];
+  }
+
   function stationsPage(network) {
     const all = everybody(network);
     const kinds = { all: ["ALL", () => true], hour: ["1 H", (s) => isNumber(s.ageS) && s.ageS <= 3600], direct: ["DIRECT", (s) => s.hops === 0], repeat: ["REPEATERS", (s) => s.kind === "router" || s.kind === "repeater"] };
-    const count = (id) => (id === "all" && network.stations ? network.stations.total : all.filter(kinds[id][1]).length);
-    const chosen = count(only) > 0 ? only : "all";
+    const weather = (network.stations && network.stations.weather) || [];
+    if (weather.length > 0) kinds.weather = ["WEATHER"];
+    const count = (id) => (id === "weather" ? weather.length : id === "all" && network.stations ? network.stations.total : all.filter(kinds[id][1]).length);
+    const chosen = kinds[only] && count(only) > 0 ? only : "all";
     const buttons = Object.keys(kinds).filter((id) => id === "all" || count(id) > 0).map((id) => {
       const button = el("button", id === chosen ? "on" : "", `${kinds[id][0]} ${count(id)}`);
       button.addEventListener("click", () => { only = id; document.querySelector(".list").scrollTop = 0; draw(); });
       return button;
     });
+    if (chosen === "weather") return [el("div", "range filters", buttons), ...weatherList(weather)];
     // A column that no station fills is left out: MeshCore tells neither signal nor battery.
     const columns = [["Kind", (s) => KINDS[s.kind], "kind"], ["Signal", (s) => signal(s, network), "signal"], ["Battery", (s) => (s.battery > 100 ? "USB" : isNumber(s.battery) ? `${s.battery} %` : "")], ["Way", way],
       ["Heard", (s) => (isNumber(s.ageS) ? (s.ageS < 90 ? "now" : duration(s.ageS)) : "")]].filter(([, content]) => all.some(content));
     const line = (s) => el("div", "row who", el("span", "name", symbol(s.kind), el("span", "", s.name ? said(s.name) : "Unknown")), columns.map(([, content, name]) => el("span", name || "", content(s) || "–")));
     const left = chosen === "all" ? count("all") - all.length : 0;
-    return [buttons.length > 1 ? el("div", "range", buttons) : null,
+    return [buttons.length > 1 ? el("div", "range filters", buttons) : null,
       el("div", "who titles", el("span", "name", "Station"), columns.map(([title, , name]) => el("span", name || "", title))),
       el("div", "list", all.filter(kinds[chosen][1]).map(line), left > 0 ? el("p", "text", `And ${left} more that were heard longer ago.`) : null)];
   }
@@ -1715,6 +1727,7 @@
       "Heard twice: copies of packets that other nodes repeated. That is normal in a mesh, but many copies fill the channel.",
       "Kinds of packets: what the packets carry that your node heard in 24 hours. Telemetry is battery, load and weather. Names are what a node tells about itself, and on MeshCore (Adverts) also its place. Not readable are packets of a channel whose key your node does not have.",
       "A MeshCore node counts repeated packets each time. A Meshtastic node counts each one once, and only those for everybody or for itself.",
+      "Weather: what sensors in the mesh told in the last 24 hours. The pressure is the one at the height of the sensor, so it is lower than in the weather report. Nobody checks the numbers.",
       "By flood: packets sent to everybody and repeated by every node, because no direct way was known.",
       "Hops: how many nodes passed a message on before you heard it. The dB value is the signal compared with the noise, higher is better.",
       "Strong, good or weak: how much of the signal is left before your radio could no longer read it. Weak is less than 6 dB, strong 15 dB or more. The settings of the radio count, so the same dB value can be weak in one mesh and good in the other."]],
