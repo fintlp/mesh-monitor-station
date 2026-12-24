@@ -15,7 +15,7 @@ The station shows. It receives a few numbers or listens to a node, and by itself
 | 5 | `server.py serve` to Chromium | HTTP on this computer only (127.0.0.1:8137), every 10 seconds | text that `plain.py` has cleaned |
 | 6 | the settings page to `admin.py` | one sudo rule with one fixed command | a request with the PIN. `admin.py` checks the PIN itself, so the page and the server cannot do anything without it. Some requests work without the PIN: to try the known WiFi networks again, to make the display brighter for a new message when the owner has switched that on, and, once the owner has switched them on with the PIN and does not ask for it each time, a reply, a request of the page TOOLS, and the text of a direct message |
 | 7 | a job to `flash.py`, only with `--flash` | started by systemd as another user, for one task | backup, firmware or restore, for nodes on the list of root |
-| 8 | the internet to the station | HTTPS and signed packages | downloads only: station releases, firmware, system packages. No mesh data leaves your network |
+| 8 | the internet to the station | HTTPS and signed packages | downloads only: station releases, firmware, system packages, and the street map of a region when somebody with the PIN asks for it. No mesh data leaves your network |
 | 9 | `admin.py` to `direct.py` | one file in memory (`/run/mesh-station-direct`), and one back | a reply: the text, and the channel or the direct message that it answers. Or a request: the tool, and a random id that stands for the station. `direct.py` deletes the file before it sends, so nothing goes out twice. It checks the switches in `/etc/mesh-station`, which only root can write, once more, and keeps the limits |
 
 Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serves one connection at a time, so `direct.py` stops when the gateway reports the same mesh. For a second node of its own, the owner leaves that mesh out on the gateway (`mesh-station.py mesh`).
@@ -28,6 +28,7 @@ Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serv
 | `station/server.py` | Raspberry Pi | `receive` stores the numbers, `serve` gives them to the display. Also watches voltage and heat |
 | `station/direct.py` | Raspberry Pi | reads a node without OpenClaw |
 | `station/around.py` | Raspberry Pi | turns the positions that a node tells into distance and direction, for the map |
+| `station/street-map.py` | Raspberry Pi | cuts the street map of a region, when somebody asks for it. The same file as in the skill |
 | `station/plain.py` | Raspberry Pi | makes text from strangers safe to show, in every language |
 | `station/panel.html`, `panel.js`, `panel.css` | Chromium | the whole display. Plain JavaScript, no framework, no build step |
 | `station/map.js` | Chromium | the page MAP: distance and direction, and the street map or satellite picture if there is one, drawn on this computer. It loads nothing from the internet |

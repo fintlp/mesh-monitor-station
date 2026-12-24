@@ -24,6 +24,7 @@ import math
 import os
 import secrets
 import statistics
+import subprocess
 import sys
 import tempfile
 import threading
@@ -33,6 +34,7 @@ from pathlib import Path
 
 USB = Path("/dev/serial/by-id")
 MAP_FILE = "map-direct.json"  # server.py reads it
+STREETS_FILE = "streets-own.json"  # the street map that this station has loaded itself
 LABELS = {"meshtastic": "Meshtastic", "meshcore": "MeshCore"}
 HOUR = 3600
 KEEP_DAYS = 90
@@ -1048,6 +1050,87 @@ async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
         await node.disconnect()
 
 
+class StreetMap:
+    """Loads the street map once, after somebody with the PIN has asked for it. Another process does the work, so that its memory is free again."""
+
+    LIMIT_S = 15 * 60  # a slow connection on a small computer
+
+    def __init__(self, folder, memory, around):
+        self.folder, self.memory, self.around = folder, memory, around
+        self.worker = None
+
+    def tell(self, state, message=""):
+        write(self.memory / "streets-state.json", json.dumps({"state": state, "message": message, "at": time.time()}))
+
+    def take(self):
+        """admin.py leaves what somebody has asked for. It is done once, or never when it is too old."""
+        box = self.memory / "map-ask.json"
+        try:
+            told = json.loads(box.read_text())
+            box.unlink()
+            if not 0 <= time.time() - told["at"] < 30:
+                return
+            if told["do"] == "load" and not self.worker:
+                self.load()
+            elif told["do"] == "place":
+                spot = self.around.shown(told["id"], float(told["east"]), float(told["north"]))
+                if spot:
+                    write(self.folder / around.HOME_FILE, json.dumps({"lat": round(spot[0], 4), "lon": round(spot[1], 4)}))
+        except FileNotFoundError:
+            pass
+        except (ValueError, KeyError, TypeError) as error:
+            print(f"map: {type(error).__name__}", file=sys.stderr, flush=True)
+
+    def load(self):
+        centre = self.around.cut_here()
+        if not centre:
+            return self.tell("failed", "No position is known yet, neither of your node nor of another station.")
+        number = secrets.token_hex(4)
+        worker = subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve()), "--cut", "--folder", str(self.folder)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        worker.stdin.write(json.dumps({"id": number, "lat": centre[0], "lon": centre[1]}))  # not as an argument, every program could read that
+        worker.stdin.close()
+        self.worker = worker, {"id": number, "lat": centre[0], "lon": centre[1]}, time.time()
+        self.tell("loading")
+
+    def follow(self):
+        if not self.worker:
+            return
+        worker, region, since = self.worker
+        if worker.poll() is None:
+            if time.time() - since > self.LIMIT_S:
+                worker.kill()
+            return
+        problem = worker.stdout.read(500)
+        worker.stdout.close()
+        self.worker = None
+        if worker.returncode == 0:
+            write(self.folder / around.REGION_FILE, json.dumps(region))
+            self.tell("done")
+        else:
+            self.tell("failed", problem or "The street map could not be loaded. Try again later.")
+
+    def tick(self):
+        self.take()
+        self.follow()
+        self.around.look(self.folder)
+
+
+def cut_streets(folder, source=None):
+    """The other process: loads the region, checks it like one from the gateway, and puts it on the card."""
+    with contextlib.suppress(OSError):
+        os.nice(15)  # the display comes first
+    told = json.load(sys.stdin)
+    try:
+        cutter = part("street-map")
+        levels = cutter.cut(told["lat"], told["lon"], source or cutter.SOURCE)
+        part("server").receive_ground("streets", {"id": told["id"], "levels": levels}, folder / STREETS_FILE)
+    except ValueError as error:
+        return f"The street map does not work: {error}"
+    except OSError:
+        return "No answer from the server of the map. Is the station connected to the internet?"
+    return None
+
+
 READERS = {"meshtastic": read_meshtastic, "meshcore": read_meshcore}
 
 
@@ -1143,7 +1226,12 @@ def main():
     top = argparse.ArgumentParser(description="Read nodes directly for the mesh monitor station.")
     top.add_argument("--folder", default="/var/lib/mesh-station")
     top.add_argument("--sources", default="/etc/mesh-station/sources.json")
+    top.add_argument("--cut", action="store_true", help=argparse.SUPPRESS)
     args = top.parse_args()
+    if args.cut:
+        problem = cut_streets(Path(args.folder))
+        print(problem or "", end="")
+        return 1 if problem else 0
     quiet_libraries()
     try:
         sources = json.loads(Path(args.sources).read_text())
@@ -1158,9 +1246,11 @@ def main():
         where = {"direct": (source.get("host"), source.get("port")), "usb": (str(USB / source.get("device", "")), None)}.get(source.get("mode"))
         if where:
             threading.Thread(target=station.watch, args=(mesh, *where), daemon=True).start()
+    streets = StreetMap(folder, station.memory, station.around)
     while True:  # settings restart the service, but not the switch of the map
         if station.memory:
             try:
+                streets.tick()
                 station.tell_map()
             except OSError as error:  # a full memory must not stop the readers
                 print(f"map: {type(error).__name__}", file=sys.stderr, flush=True)
@@ -1169,6 +1259,6 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        sys.exit(main())
     except KeyboardInterrupt:
         pass

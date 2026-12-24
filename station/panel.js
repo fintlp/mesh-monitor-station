@@ -1301,12 +1301,60 @@
     const missing = { own: "Your node knows no other station yet, or it has just been connected. The map appears by itself.",
       both: ["For the node that this station reads itself, the map appears by itself. For the other one, ask your agent: ", el("b", "", "“Show the map on my mesh station.”")],
       gateway: ["OpenClaw does not send the stations around you yet. Ask your agent: ", el("b", "", "“Show the map on my mesh station.”")] };
+    const here = mapped().filter((n) => n.direct);
+    const go = (view) => () => { Object.assign(settings, { view, message: "" }); if (view === "place") picker.reset(); draw(); };
+    const loading = store.streetsJob && store.streetsJob.state === "loading";
     return [head("Map", back("show")), s.message ? message : null, el("div", "list gap",
       switchKey(s, "Show the map", s.info.show.map === true, () => setShow({ map: s.info.show.map !== true })),
+      ways !== "gateway" && (s.info.show.map || store.streetsOwn) ? wideKey(s, "Street map", loading ? "loading…" : store.streetsOwn ? "loaded" : "not loaded", go("streets")) : null,
+      here.length ? wideKey(s, "Centre of the map", here.every((n) => n.map.centre === "own" && !n.map.byHand) ? "position of the node" : here.some((n) => n.map.byHand) ? "the place you have shown" : "middle of the stations", go("place")) : null,
       store.mapSent ? null : el("p", "text", missing[ways]),
       el("p", "text", "Everybody in the room can then see the names of the stations that share a position, how far away they are and in which direction. ",
-        ways === "gateway" ? "Your own coordinates are not sent to this station, and the stations are not stored on the card." : "The display gets no coordinates, and nothing of it is stored on the card."),
-      el("p", "text", store.streets || store.satellite ? "A street map or a satellite picture is stored on the card. With it, everybody at the display also sees where you are. Your agent can delete it." : ways === "own" ? "Roads and towns behind the stations come only through OpenClaw." : ["For roads and towns behind the stations, ask your agent: ", el("b", "", "“Show streets on the map of my mesh station.”")]))];
+        ways === "gateway" ? "Your own coordinates are not sent to this station, and the stations are not stored on the card." : "The display gets no coordinates, and the stations are not stored on the card."),
+      el("p", "text", store.streets || store.satellite ? "A street map or a satellite picture is stored on the card. With it, everybody at the display also sees where you are. Your agent can delete it." : ways === "own" ? (store.streetsOwn ? "The street map is stored on the card. With it, everybody at the display also sees where you are." : "") : ["For roads and towns behind the stations, ask your agent: ", el("b", "", "“Show streets on the map of my mesh station.”")]))];
+  }
+
+  async function ownMap(ask_, view) {
+    const answer = await ask("own-map", ask_);
+    if (answer.left) return;
+    if (answer.ok) {
+      settings.view = view;
+      await new Promise((done) => { setTimeout(done, 2500); }); // direct.py looks every two seconds
+      store = await loadNetworks();
+    }
+    draw();
+  }
+
+  /** For a node that the station reads itself. The station loads the street map, and only after this question. */
+  function streetsScreen(s, back, message) {
+    const job = store.streetsJob || {};
+    const from = el("p", "text", "© OpenStreetMap contributors, through Protomaps and Source Cooperative.");
+    if (job.state === "loading") return [head("Street map", back("map")), el("div", "list gap", el("p", "text", "Loading. This can take some minutes, and you can leave this page. The map then has the button MAP."), from)];
+    const failed = job.state === "failed" ? el("p", "message warn", job.message) : null;
+    if (store.streetsOwn) {
+      return [head("Street map", back("map")), s.message ? message : failed, el("div", "list gap",
+        el("p", "text", "The street map is on this station and needs no internet. If your node has moved or you want newer roads, load it again: about 10 MB."), from),
+      el("div", "choices low", key("DELETE", () => ownMap({ do: "forget-streets" }, "map"), "word"), key("LOAD AGAIN", () => ownMap({ do: "load" }, "streets"), "word"))];
+    }
+    return [head("Load the street map?", back("map")), s.message ? message : failed, el("div", "list gap", el("ul", "text",
+      el("li", "", "This station loads the roads, waters and towns around your node from the internet: about 10 MB, once."),
+      el("li", "", "The server of the map sees your internet address and the region, exact to a few kilometres. It learns nothing about your mesh."),
+      el("li", "", "The map stays on the card, less than 1 MB. Everybody at the display, and whoever has the card, can then see where you are."),
+      el("li", "", "After that the map needs no internet. You can delete it here at any time.")), from),
+    el("div", "choices low", key("NOT NOW", () => { s.view = "map"; draw(); }, "word"), key("LOAD IT", () => ownMap({ do: "load" }, "streets"), "word main"))];
+  }
+
+  /** Where the node is, when it does not know that itself: the street map moves under a cross. */
+  function placeScreen(s, back, message) {
+    const here = mapped().filter((n) => n.direct);
+    const lost = here.find((n) => n.map.centre !== "own" || n.map.byHand);
+    const text = (words) => [head("Centre of the map", back("map")), s.message ? message : null, el("div", "list gap", el("p", "text", words))];
+    if (!lost) return text("Your node tells its own position, and the map counts from there.");
+    if (!lost.map.streets) return text("Your node does not know its position, so the map counts from the middle of all stations. Load the street map first. Then you can show here where your node is.");
+    const save = () => { const spot = picker.middle(); if (spot && !s.waiting) ownMap({ do: "place", ...spot }, "map"); };
+    return [head("Where is your node?", el("div", "buttons", lost.map.byHand ? key("FORGET", () => ownMap({ do: "forget-place" }, "map"), "small") : null, back("map"))),
+      el("div", "pick", picker.render([lost], lost.id, grounds()), el("i", "cross")),
+      el("div", "pickline", el("p", "text", s.message || "Move the map until your place is under the cross."), key("THIS IS MY PLACE", save, "word main"))];
   }
 
   /** The same two switches for the list. A node that the station reads itself has shown its stations from the beginning. */
@@ -1959,7 +2007,7 @@
     ["The map", [
       "It shows how far away stations are and in which direction. North is up, and the house is your radio. Turn it on in Settings, What to show, Map. For a mesh through OpenClaw, your agent must allow it, too: Show the map on my mesh station.",
       "With two meshes, OVERVIEW at the top shows both: the first one as turquoise circles, the second one as violet diamonds. Each tap on ALL shows all stations of the next mesh, then NEAR goes back.",
-      "With a street map, the button MAP shows roads, waters and towns, and RINGS hides them. Ask your agent: Show streets on the map of my mesh station. It is loaded once and then lies on this station. © OpenStreetMap contributors, openstreetmap.org/copyright.",
+      "With a street map, the button MAP shows roads, waters and towns, and RINGS hides them. For a node that this station reads itself, load it in Settings, What to show, Map. Through OpenClaw, ask your agent: Show streets on the map of my mesh station. It is loaded once and then lies on this station. © OpenStreetMap contributors, openstreetmap.org/copyright.",
       "SAT shows a satellite picture, also only after you ask your agent for it. One pixel is about 25 m, so you see woods, fields and towns, but no houses. © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0.",
       "A number is a group of stations close together. Tap it to zoom in. If they are all at one place, you get a list.",
       "Many stations send no position or a rough one. ± tells how rough. Such stations often seem to stand at the same place."]],
@@ -2067,6 +2115,8 @@
     if (s.view === "show") return showScreen(s, back, message);
     if (s.view === "overview") return overviewScreen(s, back, message);
     if (s.view === "map") return mapScreen(s, back, message);
+    if (s.view === "streets") return streetsScreen(s, back, message);
+    if (s.view === "place") return placeScreen(s, back, message);
     if (s.view === "stations") return stationsScreen(s, back, message);
     if (s.view === "reply") return replyScreen(s, back, message);
     if (s.view === "private") return privateScreen(s, back, message);
@@ -2179,11 +2229,13 @@
 
   /* The page MAP is in map.js. It exists only while there are stations to show. */
   const map = window.stationMap({ el, key, said, duration, redraw: () => draw() });
+  const picker = window.stationMap({ el, key, said, duration, redraw: () => draw() }); // a second one, so that the page MAP keeps its view
   const mapped = () => networks().filter((n) => n.map);
+  const grounds = () => ({ streets: store.streets, satellite: store.satellite, "streets-own": store.streetsOwn });
 
   function mapPage() {
     if (!mapped().some((n) => inView(n.id))) return [head("Map", null), el("p", "hint", `There is no map of ${chosenMesh().label}. It appears when stations around you share their position. Through OpenClaw, your agent must allow it.`)];
-    return map.render(mapped(), several() ? mesh : "", { streets: store.streets, satellite: store.satellite });
+    return map.render(mapped(), several() ? mesh : "", grounds());
   }
 
   function house() {
@@ -2297,7 +2349,8 @@
     if (current === "map" && map.busy()) return; // nor a finger on the map
     if (current === "messages" && reply) return;
     if (current === "overview" && tool && (tool.step === "pin" || Date.now() - lastTouch < 1000)) return;
-    if (current !== "settings" || settings.guide === "check") draw(); // a redraw must not swallow a tap on the keyboard
+    const waitsForStreets = settings.view === "streets" && !settings.waiting;
+    if (current !== "settings" || settings.guide === "check" || waitsForStreets) draw(); // a redraw must not swallow a tap on the keyboard
   }
 
   async function refreshAddon() {

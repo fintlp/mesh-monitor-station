@@ -2,7 +2,9 @@
 
 ## Next
 
-- The page MAP also works without OpenClaw, for a node that the station reads over the network or USB: names, distance and direction of the stations that share a position. Off at first: **What to show**, **Map**. The coordinates stay in the program that reads the node. The street map and the satellite picture still need OpenClaw.
+- The page MAP also works without OpenClaw, for a node that the station reads over the network or USB: names, distance and direction of the stations that share a position. Off at first: **What to show**, **Map**. The coordinates stay in the program that reads the node.
+- The street map works for such a node, too: **What to show**, **Map**, **Street map**. The station loads about 10 MB once, only after you tap **LOAD IT**, and then needs no internet. The server of the map sees your internet address and the region. **This changes what the station loads from the internet:** until now only updates and firmware. The satellite picture still needs OpenClaw.
+- If your node does not know its position, show it on the street map: **Centre of the map**, then **THIS IS MY PLACE**.
 - The table "Three ways to get the numbers" in the README now has the map, and says why a way cannot do something.
 
 ## 2026.12.8

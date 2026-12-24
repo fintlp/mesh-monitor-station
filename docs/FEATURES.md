@@ -42,7 +42,8 @@ This page lists what the station can do. The way to each page on the display is 
 | The map says when a mesh is missing because nothing was heard (next) | on, with the map | [The map](OPENCLAW.md#the-map) | - |
 | Page MAP: stations with distance and direction | off. Through OpenClaw two locks | [The map](OPENCLAW.md#the-map) | `test_map` |
 | The map for a node that the station reads itself (next) | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_map`, `test_direct` |
-| Street map behind the stations. Only through OpenClaw | off | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets` |
+| Street map for a node that the station reads itself (next), and THIS IS MY PLACE for a node without a position | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_streets` |
+| Street map behind the stations | off | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets` |
 | Satellite picture behind the stations. Only through OpenClaw | off | [Satellite picture](OPENCLAW.md#a-satellite-picture) | `test_satellite` |
 | List of all stations (next): name, kind, signal, battery, way, last heard | on for a node that the station reads. Through OpenClaw off, two locks | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations`, `test_server` |
 | Node pages: radio, traffic, node. Not through OpenClaw | on | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
@@ -153,7 +154,7 @@ On the Raspberry Pi, as `sudo mesh-station-admin` and the command.
 - Change a setting of a node over the network.
 - Show direct messages from OpenClaw, start a direct message to somebody who has not written, or show node ids, keys or coordinates.
 - Give OpenClaw a way back: the station has no login on that computer.
-- Load anything from the internet except updates and firmware.
+- Load anything from the internet except updates, firmware, and the street map when somebody with the PIN asks for it.
 - Read more than one node per network.
 
 ## Keeping this page right
