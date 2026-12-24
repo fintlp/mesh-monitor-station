@@ -201,6 +201,24 @@ python3 {baseDir}/mesh-station.py map satellite on
 
 This takes up to a minute. The button on the page MAP then also has SAT. `map satellite off` deletes the picture.
 
+## A node of its own for one mesh
+
+Only when the owner says that the station gets, or has, a node of its own, for example on USB. OpenClaw then leaves that mesh out, and the other one is still sent.
+
+**1. Say what will happen, and wait for a clear yes:**
+
+> From now on OpenClaw sends nothing of this mesh to the station: no numbers, warnings, messages or map. The station reads its own node instead, which has no warnings and no map. It must be another node than the one OpenClaw uses, otherwise OpenClaw loses its connection. Shall I leave this mesh out?
+
+**2. Leave it out**, `meshtastic` or `meshcore`:
+
+```bash
+python3 {baseDir}/mesh-station.py mesh meshtastic off
+```
+
+**3. Tell the owner the last step at the display:** cog wheel, Mesh setup, the mesh, USB cable or Network.
+
+`mesh` alone shows the state. `mesh meshtastic on` sends the mesh again, after a yes, also the channels, the list and the map that were allowed before. Then the owner sets the display back to Through OpenClaw.
+
 ## Check and disconnect
 
 ```bash
@@ -242,7 +260,7 @@ The folder can differ: `openclaw skills info mesh-station-connect` shows it.
 
 ## What it leaves on the computer
 
-`~/.config/mesh-station` with a key that can only hand numbers, allowed messages, the list of stations and the map to this one station, the address, the lists of allowed and chosen channels, whether the list of stations and the map are on, the middle of the street map and the satellite picture, and a copy of the program. `disconnect` removes all of it.
+`~/.config/mesh-station` with a key that can only hand numbers, allowed messages, the list of stations and the map to this one station, the address, the lists of allowed and chosen channels, whether the list of stations and the map are on, which mesh is left out, the middle of the street map and the satellite picture, and a copy of the program. `disconnect` removes all of it.
 
 ## More
 
