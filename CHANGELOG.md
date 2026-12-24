@@ -7,6 +7,11 @@
 
 ## 2026.12.8
 
+- Set up a new station without SSH and without a command line: write Raspberry Pi OS Lite to a card, copy the file `vendor-data` onto it, switch on. The display shows the installation, and it goes on after a power cut.
+- You choose the PIN of the settings on the display. The installer no longer asks for it.
+- A station update can also bring new system files and libraries, so later releases do not need `install.sh` by hand any more. In the night, such a version waits for your tap. **Earlier version** puts the old system files back, too. A station with 2026.12.7 or older has to tap **Station update** twice this one time: first for the program, then for the system files.
+- Fixed: with a normal monitor and no mouse, the display stayed black. The station starts there now, and a mouse can be plugged in later.
+- Fixed: after a station update, the security check could not compare the files of the station.
 - The page STATIONS lists every station that your radio knows, not only the last 20: name, kind with a symbol, signal, battery, how many hops away, and when it was heard. It holds the 500 stations heard last, as many as the map. Buttons show only the last hour, only stations heard directly, or only routers and repeaters.
 - The list also works through OpenClaw. It is off at first, with a switch on the gateway and one at the display: `mesh-station.py stations on`, or ask your agent, then **What to show**, **List of stations**. It sends names, also of stations without a position, but no ids, keys or positions. This needs version 1.4.0 of the skill `mesh-station-connect`, and no new version of the plugins.
 - Reply on a channel from the display: tap **REPLY TO** on the page MESSAGES, then a quick answer or your own text. Only for a node that the station reads directly, not through OpenClaw. Off at first: **What to show**, **Replies**, with a switch for each channel, and with the PIN before each message if you want. At most 1 message in 30 seconds and 20 in an hour for each node. **This changes the security of the station:** until now it could send nothing on the radio. It still sends nothing by itself.
@@ -30,6 +35,7 @@
 - The map shows up to 500 stations of each mesh, the ones heard last. Before, it was 300. This needs version 1.4.0 of the skill `mesh-station-connect`. When a mesh has more, the line below the map says that some are left out. Before, it called them "without a usable position".
 - The first channel of Meshtastic often has no name of its own. The display says "Primary channel" now instead of "Channel 0", or the name that the apps show, for example LongFast, when the plugin tells it. The channel stays switched on.
 - The scroll bar is thin and dark, so that it suits the page.
+- A node on USB connects within seconds after you plug it in. Before, it could take up to 10 minutes. A node that is plugged in but does not answer, and a node on the network, are still tried more and more slowly.
 
 ## 2026.12.7
 

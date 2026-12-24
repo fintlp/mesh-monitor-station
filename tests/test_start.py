@@ -77,6 +77,10 @@ def test_no_messages_of_the_display_program_on_the_display():
     assert {"StandardInput=tty-fail", "StandardOutput=journal", "StandardError=journal"} <= set(unit)
 
 
+def test_the_display_starts_without_a_mouse_or_a_touch_display():
+    assert "Environment=WLR_LIBINPUT_NO_DEVICES=1" in (ROOT / "system/mesh-station-kiosk.service").read_text().splitlines()
+
+
 class Screen:
     """Plays the display program and reads what the dots send, like the real one it wants the numbers in order."""
 
