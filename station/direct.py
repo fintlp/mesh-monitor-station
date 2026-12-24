@@ -117,7 +117,7 @@ KINDS = {"client": "client", "client_mute": "client", "client_hidden": "client",
          "router": "router", "router_client": "router", "router_late": "router", "repeater": "repeater",
          "tracker": "tracker", "tak_tracker": "tracker", "lost_and_found": "tracker", "sensor": "sensor"}
 MESHCORE_KINDS = {1: "client", 2: "repeater", 3: "room", 4: "sensor"}
-LISTED = 300
+LISTED = 500  # per mesh, as through OpenClaw
 
 
 def listed(name, when, hops, kind, snr=None, battery=None):

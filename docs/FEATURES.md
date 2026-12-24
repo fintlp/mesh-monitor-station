@@ -37,6 +37,7 @@ This page lists what the station can do. The way to each page on the display is 
 | Both meshes on one map, ALL goes through them | on, with two maps | [The map](OPENCLAW.md#the-map) | `test_map` |
 | Signal in words (next): strong, good or weak next to the dB value, for stations heard directly | on, when the node tells its radio settings | [README](../README.md) | `test_panel` |
 | Page TRAFFIC, KINDS (next): what fills the channel, packets of 24 hours by kind | on. Through OpenClaw it needs a later version of the plugins | [README](../README.md) | `test_direct`, `test_gateway` |
+| The map says when a mesh is missing because nothing was heard (next) | on, with the map | [The map](OPENCLAW.md#the-map) | - |
 | Page MAP: stations with distance and direction. Only through OpenClaw | off, two locks | [The map](OPENCLAW.md#the-map) | `test_map` |
 | Street map behind the stations | off | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets` |
 | Satellite picture behind the stations | off | [Satellite picture](OPENCLAW.md#a-satellite-picture) | `test_satellite` |
