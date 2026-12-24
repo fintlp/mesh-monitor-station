@@ -28,6 +28,7 @@ To begin with, connect the station once: [Connect the station to OpenClaw](OPENC
 | Curves for 24 hours | **station history**, later plugin version | by itself | by itself |
 | Page WARNINGS | **radio warnings**, later plugin version. Warnings about noise and reception also need 14 days or more of station history | by itself | by itself |
 | Messages of a channel | **group log** for this channel | allow the channel, or **permit once** that you choose at the station | **Channels**, switch it on |
+| List of all stations | always | **stations on** | **List of stations**, switch it on |
 | Page MAP with distance rings | always | **map on** | **Map**, switch it on |
 | Streets behind the map | nothing | map on, then **streets on** | with the map, button MAP |
 | Satellite picture behind the map | nothing | map on, then **satellite on** | with the map, button SAT |
@@ -45,6 +46,7 @@ You can also do all of this [in a terminal](OPENCLAW.md#with-a-terminal). The ag
 | 1, group log | "Store the Meshtastic channel messages for my mesh station." The same for MeshCore | `groupPolicy` must let the channel in, and `groupMonitorMode` must be `digest`, as it is at first. See GROUP-LOG.md for [Meshtastic](https://github.com/fintlp/openclaw-meshtastic/blob/main/docs/GROUP-LOG.md) or [MeshCore](https://github.com/fintlp/openclaw-meshcore/blob/main/docs/GROUP-LOG.md) |
 | 2, messages, once for all channels | "Let me choose the channels at my mesh station." | [Choose the channels at the station](OPENCLAW.md#choose-the-channels-at-the-station). Everybody with the PIN can then show every channel, also private ones. Needs station 2026.12.7 and skill 1.3.0 |
 | 2, messages, one channel | "Show the messages of the channel Family on my mesh station." | [Messages of a channel](OPENCLAW.md#messages-of-a-channel) |
+| 2, list of stations | "Show the list of stations on my mesh station." | [The list of stations](OPENCLAW.md#the-list-of-stations) |
 | 2, map | "Show the map on my mesh station." | [The map](OPENCLAW.md#the-map) |
 | 2, streets | "Show streets on the map of my mesh station." | [A street map behind it](OPENCLAW.md#a-street-map-behind-it) |
 | 2, satellite picture | "Show the satellite picture on my mesh station." | [A satellite picture](OPENCLAW.md#a-satellite-picture) |
@@ -81,6 +83,7 @@ For a mesh through OpenClaw, the display tells you:
 | A channel is on, but its messages never come | 1, the group log does not let this channel in. Or nobody has written on it since |
 | "OpenClaw does not store the messages of channels" | 1, group log |
 | "OpenClaw sends no channel yet", or "OpenClaw sends only the channels above" | 2, messages |
+| **List of stations**: "on, nothing sent" | 2, list of stations |
 | **Map**: "on, nothing sent" | 2, map |
 | The page MAP or MESSAGES is not in the menu | 3, or 2. Open **What to show**: the pages **Map** and **Channels** tell you which |
 | No page WARNINGS at all | the plugin is too old for it |
@@ -89,7 +92,7 @@ For a mesh through OpenClaw, the display tells you:
 ## Switching off again
 
 - **SHOW off** hides something on the display. The gateway still sends it.
-- **SEND off** keeps it on your gateway. The station forgets messages and the map.
+- **SEND off** keeps it on your gateway. The station forgets messages, the list of stations and the map.
 - **STORE off** ends the recording in the plugin. What it has stored so far is a file on your gateway, see the guides of the plugins.
 
 If you do not want messages of strangers stored at all, leave the group log off. No switch on the display can turn it on.

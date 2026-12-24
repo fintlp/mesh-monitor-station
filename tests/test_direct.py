@@ -202,6 +202,8 @@ def test_meshcore_library_against_a_pretend_node(direct, over, shown, tmp_path):
     assert heard.count(HOUR) == 1
     (station,) = heard.latest()
     assert (station["name"], station["hops"]) == ("Hill", 0)
+    ((name, _, *more),) = heard.everybody
+    assert (name, more) == ("Hill", [0, "repeater", None, None])
     told = json.loads((tmp_path / "ticker-meshcore.json").read_text())
     assert told["channels"] == [{"id": "0:Public:public", "name": "Public", "public": True}, {"id": "1:Family:private", "name": "Family", "public": False}]
     assert [(m["name"], m["text"]) for m in told["messages"]] == [("Hill", "Good morning")] * shown
@@ -259,6 +261,7 @@ def test_meshtastic_library_against_a_pretend_node(direct, over, tmp_path):
     assert heard.count(HOUR) == 1
     (station,) = heard.latest()
     assert (station["name"], station["snr"], station["hops"]) == ("Bad name", 6.5, 2)
+    assert [(name, more) for name, _, *more in heard.everybody] == [("Bad name", [2, "client", None, None]), ("", ["MQTT", "client", None, None])]
     assert "packet" not in received
 
 

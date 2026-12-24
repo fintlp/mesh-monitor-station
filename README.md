@@ -25,7 +25,8 @@ The overview, as the display shows it:
 - **Live page:** a tap on a mesh shows its numbers and, if you want, the messages of the channels you choose.
 - **Messages page:** the newest message of a channel, large enough to read from across the room.
 - **Map:** if you want, the stations around your radio with distance and direction. No coordinates are sent. A street map from OpenStreetMap or a satellite picture can lie behind them: your gateway loads it once, and the display needs no internet for it.
-- **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic, latest stations, and the node itself. For nodes that the station reads directly.
+- **List of stations:** every station that your radio knows, with its kind, signal, battery and hops, and when it was heard. Filters for the last hour, direct contacts and repeaters.
+- **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic, and the node itself. For nodes that the station reads directly.
 - **History:** the last 24 hours and 30 days, per network.
 - **Warnings:** open and past radio warnings, when the numbers come through OpenClaw. LOW POWER and TOO HOT for the Raspberry Pi itself.
 - **All languages and emojis**, also from right to left. Text from strangers is cleaned first.

@@ -9,6 +9,7 @@
   python3 mesh-station.py channels allow meshtastic 1 --name Family
   python3 mesh-station.py channels remove meshtastic 1
   python3 mesh-station.py channels station-on        let the station choose among all channels
+  python3 mesh-station.py stations on                also send the list of all stations, stations off ends it
   python3 mesh-station.py map on                     also send the stations around you, map off ends it
   python3 mesh-station.py map streets on             load a street map once and store it on the station
   python3 mesh-station.py map satellite on           the same with a satellite picture
@@ -27,6 +28,8 @@ Messages are the exception that you make yourself: "channels allow" sends the
 texts of one channel, with the names of the senders, and "channels station-on"
 those of every channel that somebody with the PIN chooses at the station. Direct
 messages never leave, because the plugins do not write them to the file that this program reads.
+With "stations on" it also sends the names of all stations that your radio knows, when
+they were heard, over how many hops, what kind they are, signal and battery.
 With "map on" it also sends the names of the stations that share a position, and
 how far away and in which direction they are. Never a coordinate, also not yours.
 "map streets on" and "map satellite on" also send a picture of the region, so the
@@ -71,6 +74,7 @@ TAIL = 1024 * 1024  # of the file with the messages, enough for thousands
 OLD_STATION = "not panel data"  # what a station answers that does not know messages yet
 JOB_NAME = "Mesh Monitor Station: send numbers"
 WORKS = "sending works"
+LISTED_STATIONS = 300  # per mesh
 MAP_KM = 1000
 MAP_STATIONS = 300
 MAP_SHIFT_KM = 50  # further away from the middle of the street map, it does not fit any more
@@ -457,7 +461,16 @@ def channels(openclaw, accounts, action, plugin, index, name):
     print(f"But they could not be sent now: {problem}" if problem else "The station knows. " + (
         "Now switch the channel on there: Settings, What to show, Channels." if action == "allow" else "It shows them no longer."))
     return 1 if problem else 0
-# ---- the map: distance and direction, only after "map on" ------------------------
+
+
+# ---- the stations of a mesh, only after "stations on" or "map on" -----------------
+
+# What a station is for, in the few words that the display knows. direct.py has the same list.
+KINDS = {"client": "client", "client_mute": "client", "client_hidden": "client", "client_base": "client", "tak": "client",
+         "router": "router", "router_client": "router", "router_late": "router", "repeater": "repeater",
+         "tracker": "tracker", "tak_tracker": "tracker", "lost_and_found": "tracker", "sensor": "sensor"}
+MESHCORE_KINDS = {1: "client", 2: "repeater", 3: "room", 4: "sensor"}
+
 
 def state_file(name):
     try:
@@ -488,7 +501,7 @@ def rows(doc, key):
 
 
 def meshtastic_stations(account):
-    """The own place, and of each other station: name, place, last heard, hops, blur in km."""
+    """The own place, and of each other station: name, place, last heard, hops, blur in km, (kind, signal in dB, battery in percent)."""
     own, found = None, []
     for n in rows(state_file(named("meshtastic-nodes", account)), "nodes"):
         if n.get("self") is True:
@@ -496,7 +509,12 @@ def meshtastic_stations(account):
             continue
         bits = number(n.get("precisionBits"))
         blur = None if bits is None else 0 if bits >= 32 else 2 ** (32 - bits) * 1e-7 * 111.32 / 2
-        found.append((n.get("name"), place(n), number(n.get("lastHeard")), "MQTT" if n.get("viaMqtt") is True else number(n.get("hopsAway")), blur))
+        hops = "MQTT" if n.get("viaMqtt") is True else number(n.get("hopsAway"))
+        metrics = n["deviceMetrics"] if isinstance(n.get("deviceMetrics"), dict) else {}
+        # The signal belongs to the last radio on the way, so it says something about this station only without a hop.
+        about = (KINDS.get(str(n.get("role"))), number(n.get("snr")) if hops == 0 else None, number(metrics.get("batteryLevel")))
+        name = "" if n.get("name") == n.get("id") else n.get("name")  # the plugin writes the id when it knows no name
+        found.append((name, place(n), number(n.get("lastHeard")), hops, blur, about))
     return own, found
 
 
@@ -510,8 +528,13 @@ def meshcore_stations(account):
             continue
         path = c.get("outPathLen")
         hops = path & 63 if isinstance(path, int) and path & 0xFF != 0xFF else None
-        found.append((c.get("advName"), place(c), number(c.get("lastAdvert")), hops, 0))  # lastHeardAt is not a sign of life, every sync sets it
+        found.append((c.get("advName"), place(c), number(c.get("lastAdvert")), hops, 0, (MESHCORE_KINDS.get(number(c.get("type"))), None, None)))  # lastHeardAt is not a sign of life, every sync sets it
     return place(status.get("position")), found
+
+
+def age_of(heard, now):
+    """A clock that runs ahead tells nothing. Up to five minutes count as now."""
+    return round(max(0, now - heard)) if heard and heard <= now + 300 else None
 
 
 def km_from(centre, spot):
@@ -536,12 +559,10 @@ def around(plugin, account, now):
     if not stations:
         return None
     found = []
-    for name, spot, heard, hops, blur in usable:
+    for name, spot, heard, hops, blur, _ in usable:
         east, north = km_from(centre, spot)
-        # A clock that runs ahead tells nothing. Up to five minutes count as now.
-        age = round(max(0, now - heard)) if heard and heard <= now + 300 else None
         if math.hypot(east, north) <= MAP_KM:
-            found.append([str(name or "")[:40], round(east, 1), round(north, 1), age, hops, blur and round(blur, 1)])
+            found.append([str(name or "")[:40], round(east, 1), round(north, 1), age_of(heard, now), hops, blur and round(blur, 1)])
     found.sort(key=lambda s: math.inf if s[3] is None else s[3])
     out = {"centre": "own" if known else "middle", "total": len(stations), "stations": found[:MAP_STATIONS]}
     for kind in GROUNDS:
@@ -565,6 +586,56 @@ def collect_map(accounts):
         if shift and math.hypot(*shift) <= MAP_SHIFT_KM:
             one["first"] = shift
     return {"version": 1, "maps": maps}
+
+
+def collect_stations(accounts, now=None):
+    """All stations that the radios know, those heard last first: name, seconds since it was heard, hops, kind, signal, battery."""
+    out, now = {}, time.time() if now is None else now
+    for plugin, _ in PLUGINS:
+        stations = (meshtastic_stations if plugin == "meshtastic" else meshcore_stations)(accounts.get(plugin))[1]
+        found = [[str(name or "")[:40], age_of(heard, now), hops, *about] for name, _, heard, hops, _, about in stations]
+        found.sort(key=lambda s: math.inf if s[1] is None else s[1])
+        if found:
+            out[plugin] = {"total": len(found), "list": found[:LISTED_STATIONS]}
+    return {"version": 1, "stations": out}
+
+
+def stations_are_on():
+    return (HOME / "stations-on").exists()
+
+
+def send_stations(accounts):
+    """In a document of its own, for the same reason as the messages. Returns what went wrong."""
+    if not stations_are_on():
+        return None
+    try:
+        send(json.dumps(collect_stations(accounts), separators=(",", ":"), ensure_ascii=False))
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return "the station needs version 2026.12.8 or newer for the list" if OLD_STATION in str(error) else str(error)
+    return None
+
+
+def switch_stations(action, accounts):
+    if action == "on":
+        if not (HOME / "config.json").exists():
+            sys.exit("Connect a station first.")
+        write_private(HOME / "stations-on", "")
+        copy_program()
+    if action == "off":
+        (HOME / "stations-on").unlink(missing_ok=True)
+        try:
+            send(json.dumps({"version": 1, "stations": {}}))
+        except (OSError, subprocess.TimeoutExpired):
+            print("The station does not answer. It forgets the list by itself after 15 minutes.")
+    problem = send_stations(accounts) if action == "on" else None
+    print(f"The list of stations is {'on' if stations_are_on() else 'off'}." + (" Now switch it on at the display, too: Settings, What to show, List of stations." if action == "on" else ""))
+    if problem:
+        print(f"But it could not be sent now: {problem}")
+    if action != "off":
+        for plugin, label in PLUGINS:
+            one = collect_stations(accounts)["stations"].get(plugin)
+            print(f"{label}: " + (f"{one['total']} stations known" if one else "the plugin has no list of stations here"))
+    return 1 if problem else 0
 
 
 def map_is_on():
@@ -770,7 +841,7 @@ def push(openclaw, accounts, every, job=False):
             send(json.dumps(collect(openclaw, accounts), separators=(",", ":")))
         except (OSError, subprocess.TimeoutExpired) as error:
             problem = str(error)
-        missing = [f"{what}: {why}" for what, why in (("messages", texts), ("map", None if problem else send_map(accounts))) if why]
+        missing = [f"{what}: {why}" for what, why in (("messages", texts), ("list of stations", None if problem else send_stations(accounts)), ("map", None if problem else send_map(accounts))) if why]
         words = problem or WORKS + (f", but not the {', not the '.join(missing)}" if missing else "")
         if words != last_words:  # one line per change, not one per minute
             print(f"{datetime.now().isoformat(timespec='seconds')} {words}", file=sys.stderr, flush=True)
@@ -909,7 +980,7 @@ def disconnect(openclaw):
         service("remove", openclaw, {})
     for job in find_jobs(openclaw):
         openclaw_json(openclaw, "cron", "rm", job["id"], "--json")
-    for name in ("config.json", "channels.json", "station-chooses.json", "stores.json", "key", "key.pub", "known_hosts", "map-on", *(f"{kind}.json" for kind in GROUNDS), "mesh-station.py"):
+    for name in ("config.json", "channels.json", "station-chooses.json", "stores.json", "key", "key.pub", "known_hosts", "stations-on", "map-on", *(f"{kind}.json" for kind in GROUNDS), "mesh-station.py"):
         (HOME / name).unlink(missing_ok=True)
     print("Nothing is sent any more. On the display: Mesh setup, OpenClaw, UNBIND.")
 
@@ -991,6 +1062,8 @@ def main():
     join.add_argument("--name", default="OpenClaw gateway", help="shown on the station")
     sub.add_parser("status", parents=[common], help="does it still work?")
     sub.add_parser("disconnect", parents=[common], help="stop sending and forget the station")
+    everybody = sub.add_parser("stations", parents=[common], help="send the list of all stations, too")
+    everybody.add_argument("action", nargs="?", choices=("on", "off", "state"), default="state")
     chart = sub.add_parser("map", parents=[common], help="send the stations around you, too")
     chart.add_argument("action", nargs="?", choices=("on", "off", "state", *GROUNDS), default="state")
     chart.add_argument("switch", nargs="?", choices=("on", "off"), default="on", help="with streets or satellite: store it on the station, or delete it")
@@ -1021,9 +1094,13 @@ def main():
             print(json.dumps(collect_messages(accounts), indent=2, ensure_ascii=False))
         if station_may_choose():
             print(json.dumps(collect_messages(accounts, numbered("station-chooses.json", "chosen") or {}, all_channels(args.openclaw, accounts)), indent=2, ensure_ascii=False))
+        if stations_are_on():
+            print(json.dumps(collect_stations(accounts), ensure_ascii=False))
         if map_is_on():
             print(json.dumps(collect_map(accounts), ensure_ascii=False))
         return 0
+    if args.command == "stations":
+        return switch_stations(args.action, accounts)
     if args.command == "channels":
         return channels(args.openclaw, accounts, args.action, args.plugin, args.channel, args.name)
     if args.command == "service":
