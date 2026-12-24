@@ -80,6 +80,7 @@ MAP_KM = 1000
 MAP_STATIONS = LISTED_STATIONS
 MAP_SHIFT_KM = 50  # further away from the middle of the street map, it does not fit any more
 GROUNDS = {"streets": ("street map", 10), "satellite": ("satellite picture", 100)}  # MB to load, once
+PERMISSIONS = ("channels.json", "station-chooses.json", "stores.json", "stations-on", "map-on", *(f"{kind}.json" for kind in GROUNDS))
 MAP_BLUR_KM = 50  # a position less exact than this says nothing
 
 
@@ -757,6 +758,18 @@ def forget_ground(kind):
     return None
 
 
+def region(plugins, accounts):
+    """Which mesh a street map is cut around, and where: the own radio first, else the middle of the stations."""
+    centres = [(plugin, *middle_of(plugin, accounts.get(plugin))[:2]) for plugin, _ in plugins]
+    return next(((p, c) for p, c, known in centres if c and known), None) or next(((p, c) for p, c, _ in centres if c), (None, None))
+
+
+def grounds_of(plugin, accounts):
+    """What on the station shows the region of this mesh. Before version 1.4.0 the file did not name the mesh."""
+    return [kind for kind in GROUNDS if ground_centre(kind)
+            and (json.loads((HOME / f"{kind}.json").read_text()).get("mesh") or region(PLUGINS, accounts)[0]) == plugin]
+
+
 def switch_ground(kind, on, accounts, source=None):
     name, size = GROUNDS[kind]
     if not on:
@@ -765,8 +778,7 @@ def switch_ground(kind, on, accounts, source=None):
         return 1 if problem else 0
     if not map_is_on():
         sys.exit("Switch the map on first: map on")
-    centres = [middle_of(plugin, accounts.get(plugin))[:2] for plugin, _ in PLUGINS]
-    centre = next((c for c, known in centres if c and known), None) or next((c for c, _ in centres if c), None)
+    mesh, centre = region(sent_plugins(), accounts)  # a mesh that is left out must not decide it
     if not centre:
         sys.exit("No position is known yet, neither of your radio nor of another station.")
     print(f"Loading the region, about {size} MB ...", flush=True)
@@ -781,7 +793,7 @@ def switch_ground(kind, on, accounts, source=None):
     except (OSError, subprocess.TimeoutExpired) as error:
         old = any(words in str(error) for words in (OLD_STATION, "too much data"))
         sys.exit(f"The station needs version 2026.12.6 or newer for the {name}." if old else str(error))
-    write_private(HOME / f"{kind}.json", json.dumps({"id": key, "lat": centre[0], "lon": centre[1]}))
+    write_private(HOME / f"{kind}.json", json.dumps({"id": key, "lat": centre[0], "lon": centre[1], "mesh": mesh}))
     copy_program()
     problem = send_map(accounts)
     print(f"The {name} is on the station, {round(len(text.encode()) / 1000)} KB. It stays there and is not loaded again."
@@ -829,15 +841,20 @@ def switch_mesh(openclaw, accounts, plugin, action):
         return 0
     if not (HOME / "config.json").exists():
         sys.exit("Connect a station first.")
-    label, mark = dict(PLUGINS)[plugin], HOME / f"{plugin}-off"
+    label, mark, grounds = dict(PLUGINS)[plugin], HOME / f"{plugin}-off", []
     if action == "off":
         if not any(n["id"] != plugin for n in collect(openclaw, accounts)["networks"]):
             sys.exit("Nothing was changed, because then there is nothing left to send. To end the connection: disconnect, and UNBIND at the display.")
+        grounds = grounds_of(plugin, accounts)
         write_private(mark, "")
     else:
         mark.unlink(missing_ok=True)
     copy_program()
     print(f"{label} is " + ("left out from now on." if action == "off" else "sent again, with the channels, the list and the map that you allowed before."))
+    for kind in grounds:
+        name = GROUNDS[kind][0]
+        print(f"The {name} showed the region of {label}, so it " + (f"must go, too, but the station does not answer. Delete it later with: map {kind} off" if forget_ground(kind)
+              else f"is deleted on the station. Load it again for the other mesh with: map {kind} on"))
     problem = push(openclaw, accounts, None)
     if problem:
         print("But the station could not be told now. The automation tries again every minute.")
@@ -878,6 +895,19 @@ def clean_code(code):
     return code
 
 
+def forget_permissions(host_key):
+    """What the owner allowed was for one station. Another one, known by its host key, starts with everything off."""
+    try:
+        before = (HOME / "known_hosts").read_text().split()[1:3]
+    except OSError:
+        return
+    if before != host_key.split():
+        for name in PERMISSIONS:
+            (HOME / name).unlink(missing_ok=True)
+        print("This is another station than before. Messages, the list of stations and the map are off for it, until you allow them again. "
+              "On the old station: Mesh setup, OpenClaw, UNBIND. It then deletes its street map and satellite picture, too.")
+
+
 def bind(host, code, name, port=None):
     clean_address(host)
     HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -900,6 +930,7 @@ def bind(host, code, name, port=None):
     if not re.fullmatch(r"ssh-ed25519 [A-Za-z0-9+/]{68}", host_key) or not hmac.compare_digest(
             bind_proof(code, "station", host_key, key, nonce).encode(), proof.encode()):
         sys.exit("The answer does not come from the station with this code. Nothing was saved.")
+    forget_permissions(host_key)
     # The station has taken the new key by now, so the old one is of no use any more.
     new_key.replace(HOME / "key")
     (HOME / "key.new.pub").replace(HOME / "key.pub")
@@ -1078,8 +1109,7 @@ def disconnect(openclaw):
         service("remove", openclaw, {})
     for job in find_jobs(openclaw):
         openclaw_json(openclaw, "cron", "rm", job["id"], "--json")
-    for name in ("config.json", "channels.json", "station-chooses.json", "stores.json", "key", "key.pub", "known_hosts", "stations-on", "map-on",
-                 *(f"{plugin}-off" for plugin, _ in PLUGINS), *(f"{kind}.json" for kind in GROUNDS), "mesh-station.py"):
+    for name in ("config.json", "key", "key.pub", "known_hosts", *PERMISSIONS, *(f"{plugin}-off" for plugin, _ in PLUGINS), "mesh-station.py"):
         (HOME / name).unlink(missing_ok=True)
     print("Nothing is sent any more. On the display: Mesh setup, OpenClaw, UNBIND.")
 

@@ -41,6 +41,8 @@ python3 mesh-station.py connect K7QM-2XPA-9RTD 192.0.2.20
 
 **Without the automation:** `python3 mesh-station.py bind ADDRESS CODE` and `python3 mesh-station.py service install` start a background service of its own (LaunchAgent on macOS, user service on Linux). On macOS, Python then needs the permission above. On Linux, `loginctl enable-linger` keeps the service running while you are logged out.
 
+To pair another station, get a new code there. It starts with everything off, also what you allowed for the station before. Then **UNBIND** on the old one.
+
 To stop: ask your agent to disconnect the station, or run `python3 mesh-station.py disconnect`. Then **UNBIND** on the display.
 
 ## What is sent

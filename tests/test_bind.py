@@ -49,6 +49,18 @@ def test_three_wrong_codes_end_it(admin, gateway, listening):
     assert not (gateway.HOME / "config.json").exists()
 
 
+@pytest.mark.parametrize("before, kept", [("H", True), ("X", False)])
+def test_another_station_starts_with_everything_off(gateway, listening, before, kept, capsys):
+    code, port, _ = listening
+    gateway.write_private(gateway.HOME / "known_hosts", "mesh-station ssh-ed25519 " + before * 68 + "\n")
+    for name in (*gateway.PERMISSIONS, "meshcore-off"):
+        gateway.write_private(gateway.HOME / name, "{}")
+    gateway.bind("127.0.0.1", code, "x", port)
+    assert [(gateway.HOME / name).exists() for name in gateway.PERMISSIONS] == [kept] * len(gateway.PERMISSIONS)
+    assert (gateway.HOME / "meshcore-off").exists()  # leaving out is no permission, so it stays
+    assert ("another station" in capsys.readouterr().out) is not kept
+
+
 def test_a_false_station_is_noticed(gateway):
     with socket.create_server(("127.0.0.1", 0)) as server:
         def pretend():
