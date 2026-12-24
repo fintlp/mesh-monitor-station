@@ -1273,7 +1273,7 @@
       el("div", "levels first", el("span", "", "First page"), first("numbers", "NUMBERS"), first("messages", "MESSAGES"), plan.map || plan.first === "map" ? first("map", "MAP") : null),
       plan.first === "messages" ? switchKey(s, "Hide the menu", plan.quiet === true, () => setShow({ quiet: plan.quiet !== true })) : null,
       wideKey(s, "Numbers on the overview", meshesIn(s).map((mesh) => plan.numbers[mesh].length).join(" and ") + ` of ${NUMBERS.length}`, go("overview")),
-      wideKey(s, "Map", !plan.map ? "off" : store.mapSent ? "on" : "on, nothing sent", go("map")),
+      wideKey(s, "Map", !plan.map ? "off" : store.mapSent ? "on" : "on, no stations yet", go("map")),
       throughOpenClaw() ? wideKey(s, "List of stations", !plan.stations ? "off" : store.stationsSent ? "on" : "on, nothing sent", go("stations")) : null,
       wideKey(s, "Channels", on.length === 0 ? "no messages" : `${on.length} on`, go("ticker")),
       on.length > 1 || plan.channel ? wideKey(s, "Channel on the page MESSAGES", large ? said(large.name) : plan.channel ? "is off" : "all", go("board")) : null,
@@ -1281,7 +1281,7 @@
       readHere(s).length ? wideKey(s, "Direct messages", !s.info.private.on ? "off" : s.info.private.hide ? "on, text hidden" : "on", go("private")) : null,
       readHere(s).length ? wideKey(s, "Tools", s.info.tools.on ? "requests on the air" : "only listening", go("tools")) : null,
       el("p", "text", plan.first === "messages" && (plan.channel ? !large : on.length === 0) ? "The page MESSAGES appears as soon as its channel is on. Until then the display shows the numbers."
-        : plan.first === "map" && !(plan.map && store.mapSent) ? "The page MAP appears as soon as it is on and OpenClaw sends the stations. Until then the display shows the numbers."
+        : plan.first === "map" && !(plan.map && store.mapSent) ? "The page MAP appears as soon as it is on and there are stations to show. Until then the display shows the numbers."
         : "After two minutes without a touch, the display goes back to the first page. MESSAGES shows the newest message large, for example as a notice board for the family."
           + (plan.first === "messages" ? " Without the menu, only READ and MENU are left. That is no lock: MENU opens the other pages." : "")))];
   }
@@ -1295,13 +1295,18 @@
       switchKey(s, "Latest message", latest, () => setShow({ part: "message", on: !latest })))];
   }
 
-  /** Two switches must be on: the one of the owner at the gateway, and this one, because everybody in the room can read the display. */
+  /** For a mesh through OpenClaw two switches must be on: the one of the owner at the gateway, and this one, because everybody in the room can read the display. */
   function mapScreen(s, back, message) {
+    const ways = readHere(s).length ? (throughOpenClaw() ? "both" : "own") : "gateway";
+    const missing = { own: "Your node knows no other station yet, or it has just been connected. The map appears by itself.",
+      both: ["For the node that this station reads itself, the map appears by itself. For the other one, ask your agent: ", el("b", "", "“Show the map on my mesh station.”")],
+      gateway: ["OpenClaw does not send the stations around you yet. Ask your agent: ", el("b", "", "“Show the map on my mesh station.”")] };
     return [head("Map", back("show")), s.message ? message : null, el("div", "list gap",
       switchKey(s, "Show the map", s.info.show.map === true, () => setShow({ map: s.info.show.map !== true })),
-      store.mapSent ? null : el("p", "text", "OpenClaw does not send the stations around you yet. Ask your agent: ", el("b", "", "“Show the map on my mesh station.”")),
-      el("p", "text", "Everybody in the room can then see the names of the stations that share a position, how far away they are and in which direction. Your own coordinates are not sent to this station, and the stations are not stored on the card."),
-      el("p", "text", store.streets || store.satellite ? "A street map or a satellite picture is stored on the card. With it, everybody at the display also sees where you are. Your agent can delete it." : ["For roads and towns behind the stations, ask your agent: ", el("b", "", "“Show streets on the map of my mesh station.”")]))];
+      store.mapSent ? null : el("p", "text", missing[ways]),
+      el("p", "text", "Everybody in the room can then see the names of the stations that share a position, how far away they are and in which direction. ",
+        ways === "gateway" ? "Your own coordinates are not sent to this station, and the stations are not stored on the card." : "The display gets no coordinates, and nothing of it is stored on the card."),
+      el("p", "text", store.streets || store.satellite ? "A street map or a satellite picture is stored on the card. With it, everybody at the display also sees where you are. Your agent can delete it." : ways === "own" ? "Roads and towns behind the stations come only through OpenClaw." : ["For roads and towns behind the stations, ask your agent: ", el("b", "", "“Show streets on the map of my mesh station.”")]))];
   }
 
   /** The same two switches for the list. A node that the station reads itself has shown its stations from the beginning. */
@@ -1952,7 +1957,7 @@
       "Hide the menu, below the first page, leaves only the messages, READ and MENU. MENU brings the other pages back until nobody has touched the display for two minutes.",
       "The display keeps messages for a day and stores nothing on the card. When the station reads the node itself, it can also show direct messages, and you can reply: What to show, Direct messages and Replies. Both are off at first."]],
     ["The map", [
-      "It shows how far away stations are and in which direction. North is up, and the house is your radio. Turn it on in Settings, What to show, Map. It works through OpenClaw, and your agent must allow it: Show the map on my mesh station.",
+      "It shows how far away stations are and in which direction. North is up, and the house is your radio. Turn it on in Settings, What to show, Map. For a mesh through OpenClaw, your agent must allow it, too: Show the map on my mesh station.",
       "With two meshes, OVERVIEW at the top shows both: the first one as turquoise circles, the second one as violet diamonds. Each tap on ALL shows all stations of the next mesh, then NEAR goes back.",
       "With a street map, the button MAP shows roads, waters and towns, and RINGS hides them. Ask your agent: Show streets on the map of my mesh station. It is loaded once and then lies on this station. © OpenStreetMap contributors, openstreetmap.org/copyright.",
       "SAT shows a satellite picture, also only after you ask your agent for it. One pixel is about 25 m, so you see woods, fields and towns, but no houses. © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0.",
@@ -2172,12 +2177,12 @@
     return icon;
   }
 
-  /* The page MAP is in map.js. It exists only while the gateway sends positions. */
+  /* The page MAP is in map.js. It exists only while there are stations to show. */
   const map = window.stationMap({ el, key, said, duration, redraw: () => draw() });
   const mapped = () => networks().filter((n) => n.map);
 
   function mapPage() {
-    if (!mapped().some((n) => inView(n.id))) return [head("Map", null), el("p", "hint", `There is no map of ${chosenMesh().label}. It comes only from OpenClaw, when stations around you share their position.`)];
+    if (!mapped().some((n) => inView(n.id))) return [head("Map", null), el("p", "hint", `There is no map of ${chosenMesh().label}. It appears when stations around you share their position. Through OpenClaw, your agent must allow it.`)];
     return map.render(mapped(), several() ? mesh : "", { streets: store.streets, satellite: store.satellite });
   }
 

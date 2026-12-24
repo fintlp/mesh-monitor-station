@@ -554,7 +554,9 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
 
   /** What is missing to join the two maps: the centre of one mesh, or a skill that sends how far they are apart. */
   function apart(from) {
+    if (new Set(networks.map((n) => Boolean(n.direct))).size > 1) return `Only ${from.label}. The other mesh has a map of its own`;
     const lost = networks.find((n) => n.map.centre === "middle");
+    if (from.direct) return lost ? `${lost.label} has no position of its own` : `Only ${from.label}. The nodes are too far apart for one map`;
     return lost ? `${lost.label} has no centre yet, ask your agent` : `Only ${from.label}. Ask your agent to update the skill`;
   }
 
@@ -585,7 +587,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       ...(credit.length ? [el("div", "over credit", credit.join(", "))] : []),
       el("div", "over facts", from === both ? networks.map((n) => [el("i", second({ mesh: n.id }) ? "second" : ""), n.label]) : null, el("i", "fresh"), "last hour", from === both ? null : [el("i", ""), "earlier"], el("i", "direct"), from === both ? "direct" : "direct, north is up"),
       el("div", "over facts below", !mesh && !both && networks.length > 1 ? apart(from)
-        : from.map.centre === "middle" && !quiet ? "No own position, ask your agent to set the centre" : facts));
+        : from.map.centre === "middle" && !quiet ? (from.direct ? "Your node has no position, km count from the middle" : "No own position, ask your agent to set the centre") : facts));
     later();
     return [root];
   }

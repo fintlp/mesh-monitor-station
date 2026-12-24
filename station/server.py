@@ -35,6 +35,7 @@ TICKER = Path(os.environ.get("MESH_STATION_TICKER", "/run/mesh-station-direct"))
 MESHES = ("meshtastic", "meshcore")
 OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message")  # what a card on the overview can show
 MAP_FILE = "map-gateway.json"  # receive writes it into the same folder, so it is never on the card
+OWN_MAP_FILE = "map-direct.json"  # the same from direct.py, for the nodes that the station reads itself
 STATIONS_FILE = "stations-gateway.json"  # the same for the list of all stations
 MAP_LASTS_S = 15 * 60  # both are forgotten after this time
 SENT = ("sent", "heard", "delivered", "unheard", "failed", "unsure")  # what is known about a reply from this station
@@ -304,28 +305,43 @@ def on_the_map(row):
             hops if hops == "MQTT" or is_number(hops, 0, 64) else None, blur if is_number(blur, 0, 100) else None]
 
 
-def maps():
-    """The stations around each mesh. They are in memory only, and gone when the gateway stops sending them."""
+def one_map(one, age):
+    """The map of one mesh, checked. Names come from strangers, and km from the gateway or from direct.py."""
+    stations = [s for s in map(on_the_map, one["stations"][:500]) if s]
+    total = one["total"] if is_number(one["total"], 0, 1e6) else 0
+    found = {"ageS": round(age), "centre": "own" if one["centre"] == "own" else "middle", "total": max(len(stations), total), "stations": stations}
+    first = one.get("first")
+    if isinstance(first, list) and len(first) == 2 and all(is_number(km, -100, 100) for km in first):
+        found["first"] = first
+    for kind in GROUNDS:
+        ground = one.get(kind)
+        if isinstance(ground, list) and len(ground) == 3 and is_number(ground[1], -100, 100) and is_number(ground[2], -100, 100):
+            found[kind] = [plain(ground[0], 40), *ground[1:]]
+    return found
+
+
+def maps(own=False):
+    """The stations around each mesh, from the gateway, or own: from the nodes that direct.py reads.
+    They are in memory only, and gone when nobody renews them."""
     try:
-        file = TICKER / MAP_FILE
-        age = max(0, time.time() - file.stat().st_mtime)
-        if age > MAP_LASTS_S:
-            return {}
-        found = {}
+        file = TICKER / (OWN_MAP_FILE if own else MAP_FILE)
+        written, found = file.stat().st_mtime, {}
         for mesh, one in json.loads(file.read_text())["maps"].items():
-            stations = [s for s in map(on_the_map, one["stations"][:500]) if s]
-            total = one["total"] if is_number(one["total"], 0, 1e6) else 0
-            found[mesh] = {"ageS": round(age), "centre": "own" if one["centre"] == "own" else "middle", "total": max(len(stations), total), "stations": stations}
-            first = one.get("first")
-            if isinstance(first, list) and len(first) == 2 and all(is_number(km, -100, 100) for km in first):
-                found[mesh]["first"] = first
-            for kind in GROUNDS:
-                ground = one.get(kind)
-                if isinstance(ground, list) and len(ground) == 3 and is_number(ground[1], -100, 100) and is_number(ground[2], -100, 100):
-                    found[mesh][kind] = [plain(ground[0], 40), *ground[1:]]
+            age = max(0, time.time() - (one["at"] if own else written))
+            if age <= MAP_LASTS_S:
+                found[mesh] = one_map(one, age)
         return found
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return {}
+
+
+def all_maps(found):
+    """For each network the map of the way it takes."""
+    sent, own = maps(), maps(own=True)
+    around = {n.get("id"): (own if n.get("direct") else sent).get(n.get("id")) for n in found}
+    ways = {bool(n.get("direct")) for n in found if around[n.get("id")]}
+    # The two ways do not know how far their centres are apart, so "first" means another place in each.
+    return {mesh: {k: v for k, v in one.items() if k != "first" or len(ways) == 1} for mesh, one in around.items() if one}
 
 
 def in_the_list(row, more):
@@ -557,8 +573,8 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 nodes = configured()
                 found = [n for n in found if n.get("id") not in nodes["off"]]
                 channels, texts = heard(nodes["off"])
-                around, shown = maps(), show()
-                found = [{**{k: v for k, v in n.items() if k != "map"}, **({"map": around[n["id"]]} if shown["map"] and n.get("id") in around and not n.get("direct") else {})} for n in found]
+                around, shown = all_maps(found), show()
+                found = [{**{k: v for k, v in n.items() if k != "map"}, **({"map": around[n["id"]]} if shown["map"] and n.get("id") in around else {})} for n in found]
                 # A node that the station reads itself shows its stations anyway. Through OpenClaw somebody has to switch them on here, too.
                 sent = everybody()
                 lists = {n.get("id"): (everybody(n["id"]) if n.get("direct") else sent if shown["stations"] else {}).get(n.get("id")) for n in found}

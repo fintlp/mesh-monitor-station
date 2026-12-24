@@ -1,5 +1,10 @@
 # Changelog
 
+## Next
+
+- The page MAP also works without OpenClaw, for a node that the station reads over the network or USB: names, distance and direction of the stations that share a position. Off at first: **What to show**, **Map**. The coordinates stay in the program that reads the node. The street map and the satellite picture still need OpenClaw.
+- The table "Three ways to get the numbers" in the README now has the map, and says why a way cannot do something.
+
 ## 2026.12.8
 
 - The page STATIONS lists every station that your radio knows, not only the last 20: name, kind with a symbol, signal, battery, how many hops away, and when it was heard. It holds the 500 stations heard last, as many as the map. Buttons show only the last hour, only stations heard directly, or only routers and repeaters.

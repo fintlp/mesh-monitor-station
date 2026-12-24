@@ -4,6 +4,10 @@ Please open an issue before a larger change. Every change goes through a pull re
 
 This repository is public. Use placeholders in code, tests, docs, pull requests and issues: addresses `192.0.2.x`, node ids `!a1b2c3d4`, names such as `Hilltop Router`, email `name@example.com`.
 
+## The three ways stay even
+
+A node reaches the station through OpenClaw, over the network or over USB. A feature works in all three ways. If one way cannot do it, the table [Three ways to get the numbers](README.md#three-ways-to-get-the-numbers) says "no" or "not yet", and why. Every pull request that adds a feature updates this table. A test checks that each "no" has a reason. It cannot notice a feature that nobody has entered.
+
 ## Release
 
 For the maintainer. A station installs only signed releases.

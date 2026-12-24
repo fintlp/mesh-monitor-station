@@ -165,3 +165,67 @@ def test_the_switch_at_the_display(admin):
     assert admin.show_set(around=True)["show"]["map"] is True
     with pytest.raises(admin.Problem):
         admin.show_set(around="yes")
+
+
+def test_a_node_read_here_gives_the_same_map_as_the_gateway(direct, gateway, state):
+    """The way of the node must not change what the map shows."""
+    around = direct.around
+    spots = [("Hilltop", HOME[0] + 0.1, HOME[1], 32, 0, NOW - 60), ("Harbour", HOME[0], HOME[1] + 0.1, 13, 2, NOW - 60), ("Far bridge", HOME[0] - 0.1, HOME[1], None, "MQTT", NOW + 9999),
+             ("Vague", HOME[0], HOME[1], 8, 1, NOW), ("Nowhere", 0, 0, None, 1, NOW), ("Other side", -51, 170, None, 1, NOW)]
+    here = around.Around()
+    for own in ([node("own", *HOME, self=True)], []):
+        state("meshtastic-nodes.json", {"nodes": own + [
+            node(name, lat, lon, precisionBits=bits, lastHeard=when, **({"viaMqtt": True} if hops == "MQTT" else {"hopsAway": hops})) for name, lat, lon, bits, hops, when in spots]})
+        here.set("meshtastic", HOME if own else None, [(name, around.place(lat, lon), when, hops, around.blur(bits)) for name, lat, lon, bits, hops, when in spots], NOW)
+        found = here.view()["maps"]["meshtastic"]
+        assert (found.pop("at"), found.pop("first")) == (NOW, [0, 0])
+        assert found == gateway.around("meshtastic", None, NOW)
+    assert "51." not in json.dumps(here.view())
+
+
+def test_two_nodes_read_here_fit_on_one_map(direct):
+    here = direct.around.Around()
+    here.set("meshcore", (HOME[0] + 0.02, HOME[1]), [("Old Mill", HOME, NOW, 0, 0)], NOW)
+    assert here.view()["maps"]["meshcore"]["first"] == [0, 0]
+    here.set("meshtastic", HOME, [("Hilltop", HOME, NOW, 0, 0)], NOW)
+    assert {mesh: one["first"] for mesh, one in here.view()["maps"].items()} == {"meshtastic": [0, 0], "meshcore": [0, -2.21]}
+    here.set("meshcore", (HOME[0] + 5, HOME[1]), [("Old Mill", HOME, NOW, 0, 0)], NOW)
+    assert "first" not in here.view()["maps"]["meshcore"]
+    here.set("meshcore", None, [], NOW)
+    assert list(here.view()["maps"]) == ["meshtastic"]
+
+
+def test_the_map_of_a_node_read_here_is_there_only_while_it_is_switched_on(direct, server, tmp_path, monkeypatch):
+    (tmp_path / "run").mkdir()
+    station = direct.Station(tmp_path, tmp_path / "data.json", tmp_path / "run", tmp_path / "ticker.json")
+    file = tmp_path / "run" / "map-direct.json"
+    station.around.set("meshtastic", HOME, [("Hilltop", (HOME[0] + 0.1, HOME[1]), time.time(), 0, 0)], time.time())
+    station.tell_map()
+    assert not file.exists()
+    (tmp_path / "show.json").write_text('{"map": true}')
+    station.tell_map()
+    monkeypatch.setattr(server, "TICKER", tmp_path / "run")
+    assert server.maps(own=True)["meshtastic"]["stations"] == [["Hilltop", 0.0, 11.1, 0, 0, 0]]
+    file.unlink()
+    station.tell_map()
+    assert not file.exists()  # nothing new, nothing written
+    station.around.set("meshtastic", HOME, [("Hilltop", HOME, 1, 0, 0)], time.time() - 16 * 60)
+    station.tell_map()
+    assert server.maps(own=True) == {}  # the node has been away for too long
+    (tmp_path / "show.json").write_text('{"map": false}')
+    station.tell_map()
+    assert not file.exists()
+
+
+def test_each_mesh_gets_the_map_of_the_way_it_takes(server, tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "TICKER", tmp_path)
+    one = {"centre": "own", "total": 1, "first": [0, 0], "at": time.time()}
+    for file, name in (("map-gateway.json", "through OpenClaw"), ("map-direct.json", "read here")):
+        (tmp_path / file).write_text(json.dumps({"maps": {mesh: {**one, "stations": [[name, 1, 1, 5, 0, 0]]} for mesh in ("meshtastic", "meshcore")}}))
+
+    def seen(*direct):
+        return {mesh: (m["stations"][0][0], "first" in m) for mesh, m in server.all_maps([{"id": mesh, "direct": mesh in direct} for mesh in ("meshtastic", "meshcore")]).items()}
+
+    assert seen() == {"meshtastic": ("through OpenClaw", True), "meshcore": ("through OpenClaw", True)}
+    assert seen("meshtastic", "meshcore") == {"meshtastic": ("read here", True), "meshcore": ("read here", True)}
+    assert seen("meshcore") == {"meshtastic": ("through OpenClaw", False), "meshcore": ("read here", False)}  # nobody knows how far they are apart

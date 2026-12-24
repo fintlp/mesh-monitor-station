@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 USB = Path("/dev/serial/by-id")
+MAP_FILE = "map-direct.json"  # server.py reads it
 LABELS = {"meshtastic": "Meshtastic", "meshcore": "MeshCore"}
 HOUR = 3600
 KEEP_DAYS = 90
@@ -49,6 +50,7 @@ def part(name):
 
 
 plain = part("plain").plain
+around = part("around")
 
 
 def iso(when):
@@ -61,12 +63,14 @@ def number(value):
 
 class Heard:
     """When each station was last heard. Ids stay in memory. Counts are kept, names only of the latest stations.
-    everybody is the list of all stations that the node knows, as rows of listed(). It never goes to the card."""
+    everybody is the list of all stations that the node knows, as rows of listed(). It never goes to the card.
+    home and spots are for the map: the place of the node, and of each station its name, place, time, hops and blur."""
 
     def __init__(self):
         self.last = {}
         self.about = {}
         self.everybody = []
+        self.home, self.spots = None, []
         self.kinds = Kinds()
         self.weather = {}
 
@@ -148,6 +152,17 @@ def everybody_meshcore(contacts, last):
     """The time of an advert comes from the clock of its sender. What this program heard itself counts more."""
     return [listed(c.get("adv_name"), last.get(key) or c.get("last_advert"), hops if (number(hops := c.get("out_path_len")) or 0) >= 0 else None, MESHCORE_KINDS.get(c.get("type")))
             for key, c in contacts.items()]
+
+
+def spots_meshtastic(nodes, own, rows):
+    """For the map: the rows of everybody_meshtastic together with the places."""
+    places = [n["position"] if isinstance(n.get("position"), dict) else {} for n in nodes if n.get("num") != own]
+    return [(name, around.place(p.get("latitude"), p.get("longitude")), when, hops, around.blur(p.get("precisionBits"))) for (name, when, hops, *_), p in zip(rows, places, strict=True)]
+
+
+def spots_meshcore(contacts, rows):
+    """MeshCore sends a position as it is, or none."""
+    return [(name, around.place(c.get("adv_lat"), c.get("adv_lon")), when, hops, 0) for (name, when, hops, *_), c in zip(rows, contacts.values(), strict=True)]
 
 
 class Load:
@@ -746,7 +761,10 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
             for station, node in list(link.nodes.items()):
                 if node.get("num") != own.get("num") and not node.get("viaMqtt"):
                     heard.add(station, node.get("lastHeard"), node.get("user", {}).get("longName"), node.get("snr"), node.get("hopsAway"))
-            heard.everybody = everybody_meshtastic(list(link.nodes.values()), own.get("num"))
+            nodes = list(link.nodes.values())
+            heard.everybody = everybody_meshtastic(nodes, own.get("num"))
+            heard.home = around.place(own.get("position", {}).get("latitude"), own.get("position", {}).get("longitude"))
+            heard.spots = spots_meshtastic(nodes, own.get("num"), heard.everybody)
             ticker.tools.know([(node["num"], row[0], row[3], row[2], row[1]) for node in list(link.nodes.values())
                                if node.get("num") not in (None, own.get("num")) and not node.get("viaMqtt") for row in everybody_meshtastic([node], None)])
             metrics, stats = own.get("deviceMetrics", {}), own.get("localStats", {})
@@ -997,6 +1015,8 @@ async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
                 # The node forgets old contacts and tells nobody. So only the latest ones stay here, too.
                 book = dict(sorted(book.items(), key=lambda item: (heard.last.get(item[0], 0), item[1].get("lastmod") or 0), reverse=True)[:2 * LISTED])
                 heard.everybody = everybody_meshcore(book, heard.last)
+                heard.home = around.place((node.self_info or {}).get("adv_lat"), (node.self_info or {}).get("adv_lon"))
+                heard.spots = spots_meshcore(book, heard.everybody)
                 ticker.tools.know([(key, row[0], row[3], row[2], row[1]) for key, row in zip(book, heard.everybody, strict=True)])
             core = await stats(node.commands.get_stats_core, EventType.STATS_CORE)
             counts = await stats(node.commands.get_stats_packets, EventType.STATS_PACKETS)
@@ -1035,12 +1055,29 @@ class Station:
     def __init__(self, folder, gateway_file, memory=None, choice=Path("/etc/mesh-station/ticker.json")):
         self.folder, self.gateway_file, self.memory, self.choice = folder, gateway_file, memory, choice
         self.networks = {}
+        self.around = around.Around()
+        self.told = None  # which map is in the file
         self.lock = threading.Lock()
 
     def save(self, mesh, network):
         with self.lock:
             self.networks[mesh] = {"id": mesh, "label": LABELS[mesh], "direct": True, "readAt": time.time(), **network}
             write(self.folder / "direct.json", json.dumps({"version": 1, "networks": list(self.networks.values())}))
+
+    def tell_map(self):
+        """The map goes into memory (/run) only while it is switched on under What to show. Coordinates never leave this program."""
+        try:
+            on = json.loads(self.choice.with_name("show.json").read_text()).get("map") is True
+        except (OSError, ValueError, AttributeError):
+            on = False
+        file = self.memory / MAP_FILE
+        if not on:
+            file.unlink(missing_ok=True)
+            self.told = None
+        elif self.told != self.around.changed:
+            changed = self.around.changed
+            write(file, json.dumps(self.around.view()))
+            self.told = changed
 
     def used_by_gateway(self, mesh):
         try:
@@ -1058,6 +1095,7 @@ class Station:
         while True:
             if self.used_by_gateway(mesh):
                 self.save(mesh, {"link": {"connected": False}, "error": "OpenClaw uses this mesh"})
+                self.around.drop(mesh)
                 sleep(10 * 60)
                 continue
             started = time.time()
@@ -1070,6 +1108,7 @@ class Station:
                 history.add(now, values["noiseDbm"], h1, h24, values["channelPercent"], values.get("packets1h"), battery.get("volts", battery.get("percent")))
                 self.save(mesh, {"link": {"connected": True, "since": iso(started)}, "heard1h": h1, "heard24h": h24, "latest": heard.latest(), "kinds": heard.kinds.view(now),
                                  "history": history.view(now), **values})
+                self.around.set(mesh, heard.home, heard.spots, now)
                 if self.memory:
                     rows = sorted(heard.everybody, key=lambda row: -(row[1] or 0))
                     rows = [[name, None if when is None else max(0, round(now - when)), *more] for name, when, *more in rows]
@@ -1119,8 +1158,13 @@ def main():
         where = {"direct": (source.get("host"), source.get("port")), "usb": (str(USB / source.get("device", "")), None)}.get(source.get("mode"))
         if where:
             threading.Thread(target=station.watch, args=(mesh, *where), daemon=True).start()
-    while True:  # settings restart the service
-        time.sleep(HOUR)
+    while True:  # settings restart the service, but not the switch of the map
+        if station.memory:
+            try:
+                station.tell_map()
+            except OSError as error:  # a full memory must not stop the readers
+                print(f"map: {type(error).__name__}", file=sys.stderr, flush=True)
+        time.sleep(2)
 
 
 if __name__ == "__main__":
