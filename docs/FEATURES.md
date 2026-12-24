@@ -112,7 +112,8 @@ One node per network, and one way per network.
 | Brighter for a new message at night (next), half a minute | off | [Notice board](../README.md#a-notice-board-at-home) | `test_admin`, `test_server` |
 | Time zone and time server | from the system | [README](../README.md) | `test_admin` |
 | Turn the picture, switch off the start animation | - | [Install](../README.md#install) | `test_admin` |
-| Restart | - | [README](../README.md) | - |
+| Restart | - | [README](../README.md) | `test_admin` |
+| Shut down (next) | - | [Before you unplug it](../README.md#before-you-unplug-it) | `test_admin` |
 
 ## Updates
 
