@@ -2102,9 +2102,10 @@
         el("p", "text", "Mesh Monitor Station ", el("b", "", store.version || "development version")),
         el("p", "text", "Shows how your LoRa mesh is doing. It sends nothing on the radio, except what you start here after you have switched it on: a reply, or a request of the page TOOLS. No numbers leave your network."),
         el("p", "text", "A new version installs only if the maintainer signed it: when you tap Station update, or in the night to Sunday if you switch on \"Install automatically\" there."),
-        el("p", "text", "Independent, not made or endorsed by Meshtastic or MeshCore. The names belong to their owners.")),
+        el("p", "text", "Independent, not made or endorsed by Meshtastic or MeshCore. The names belong to their owners."),
+        el("p", "text", "Free software as it is, without any warranty or guarantee, and without liability, to the maximum extent permitted by applicable law. What counts is the MIT licence.")),
       el("div", "codes", el("div", "", qrCode(REPO_QR), el("div", "k", "Guide and help")),
-        el("div", "", qrCode(DONATE_QR), el("div", "k", "Buy me a beer")), el("div", "address", REPO, el("div", "gap", "© 2026 fintlp, MIT licence"))));
+        el("div", "", qrCode(DONATE_QR), el("div", "k", "Buy me a beer")), el("div", "address", REPO, el("div", "gap", "© 2026 fintlp, MIT licence, no warranty"))));
     } else {
       body = el("div", "list gap", (s.licences || []).map((item) => {
         const button = key(item.name, () => { if (item.file) openText(item.name, item.file); }, "wide");
