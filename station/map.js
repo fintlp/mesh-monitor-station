@@ -1,6 +1,6 @@
 /* The page MAP of the mesh monitor station: distance and direction of the stations around the own radio.
-   The station never learns a coordinate. If the owner has sent a street map or a satellite picture, a button puts it behind the stations.
-   It lies on this computer, nothing is loaded from the internet. panel.js shows the page. */
+   The display never learns a coordinate. If there is a street map or a satellite picture, a button puts it behind the stations.
+   It lies on this computer, this page loads nothing from the internet. panel.js shows the page. */
 "use strict";
 window.stationMap = ({ el, key, said, duration, redraw }) => {
   const SPANS = [[1, "1 H"], [24, "24 H"], [168, "7 D"]];
@@ -24,7 +24,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   let moved = false;
   let waiting = false;
   let colours = null;
-  let streets = null; // { id, levels } as the gateway has cut it out
+  const cuts = { streets: null, "streets-own": null }; // { id, levels } as the gateway has cut it out, or the station itself for the nodes that it reads
   let satellite = null; // { id, pictures }, loaded only when somebody wants to see it
   const versions = {}; // of what is loaded
   let sent = {}; // the versions on this computer
@@ -129,6 +129,8 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     return [1, 2, 5, 10].map((m) => m * power).find((s) => s >= raw);
   }
 
+  const streets = () => cuts[(network() === both ? networks[0] : network()).direct ? "streets-own" : "streets"];
+
   /** How far the street map or the picture is moved against the centre of this mesh, or null if it does not belong here. */
   const shift = (ground, kind) => {
     const [id, east, north] = network().map[kind] || [];
@@ -136,7 +138,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   };
 
   /** What the button can show for this mesh, and what it shows now. */
-  const looks = () => ["MAP", "SAT", "RINGS"].filter((name) => name === "RINGS" || (name === "MAP" ? shift(streets, "streets") : sent.satellite && network().map.satellite));
+  const looks = () => ["MAP", "SAT", "RINGS"].filter((name) => name === "RINGS" || (name === "MAP" ? shift(streets(), "streets") : sent.satellite && network().map.satellite));
   const look = () => (looks().includes(wanted) ? wanted : looks()[0]);
 
   /** Loads a file from this station when there is a new one. */
@@ -170,8 +172,8 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     satellite = { id: found.id, pictures: pictures.sort((a, b) => b.km - a.km) }; // the near one lies on top
   }
 
-  function unpackStreets(found) {
-    if (!found) return void (streets = null);
+  const unpackStreets = (kind) => (found) => {
+    if (!found) return void (cuts[kind] = null);
     const { id, levels } = found;
     const line = (steps) => {
       const points = new Float32Array(steps.length);
@@ -184,8 +186,8 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       return { points, box };
     };
     const clean = levels.map(({ km, names, ...kinds }) => ({ km, names, ...Object.fromEntries(Object.entries(kinds).map(([kind, lines]) => [kind, lines.map(line)])) }));
-    streets = { id, levels: clean.sort((a, b) => a.km - b.km) };
-  }
+    cuts[kind] = { id, levels: clean.sort((a, b) => a.km - b.km) };
+  };
 
   /** Draws the street map or the satellite picture once for the place that is shown, half a page larger than the page. */
   function lay(W, H, sharp, x, y, scale, name, key) {
@@ -201,14 +203,15 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
         pen.drawImage(picture, wide / 2 + (photo[0] - km - x) * scale, high / 2 - (photo[1] + km - y) * scale, 2 * km * scale, 2 * km * scale);
       }
     }
-    const moved = shift(streets, "streets");
+    const moved = shift(streets(), "streets");
     sheet = { paper, x, y, scale, sharp, W, H, key, names: [], moved };
     if (!moved) return;
     const [cx, cy] = [x - moved[0], y - moved[1]]; // the middle of the picture on the street map
     const [halfW, halfH] = [wide / 2 / scale, high / 2 / scale];
     // The finest level that covers the page, else the next one.
     const covers = (l) => Math.abs(cx) + W / 2 / scale <= l.km && Math.abs(cy) + H / 2 / scale <= l.km;
-    const level = streets.levels.find(covers) || streets.levels[streets.levels.length - 1];
+    const { levels } = streets();
+    const level = levels.find(covers) || levels[levels.length - 1];
     const trace = (lines) => {
       pen.beginPath();
       for (const { points, box } of lines) {
@@ -235,7 +238,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   function under(pen, W, H, sharp, { x, y, scale }) {
     const name = look();
     if (name === "RINGS") return null;
-    const key = [name, W, H, sharp, shift(streets, "streets"), shift(satellite, "satellite")].join();
+    const key = [name, W, H, sharp, (streets() || {}).id, shift(streets(), "streets"), shift(satellite, "satellite")].join();
     const fits = sheet && sheet.key === key;
     const stretch = fits ? scale / sheet.scale : 0;
     const inside = fits && Math.abs(sheet.x - x) * scale <= (W * (1.5 * stretch - 1)) / 2 && Math.abs(sheet.y - y) * scale <= (H * (1.5 * stretch - 1)) / 2;
@@ -554,7 +557,9 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
 
   /** What is missing to join the two maps: the centre of one mesh, or a skill that sends how far they are apart. */
   function apart(from) {
+    if (new Set(networks.map((n) => Boolean(n.direct))).size > 1) return `Only ${from.label}. The other mesh has a map of its own`;
     const lost = networks.find((n) => n.map.centre === "middle");
+    if (from.direct) return lost ? `${lost.label} has no position of its own` : `Only ${from.label}. The nodes are too far apart for one map`;
     return lost ? `${lost.label} has no centre yet, ask your agent` : `Only ${from.label}. Ask your agent to update the skill`;
   }
 
@@ -565,7 +570,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     networks = list;
     both = together();
     sent = now;
-    load("streets", unpackStreets);
+    for (const kind of Object.keys(cuts)) load(kind, unpackStreets(kind));
     if (look() === "SAT") load("satellite", unpackSatellite);
     fingers.clear(); // the canvas is put in again, and a finger on it is lost
     const from = network();
@@ -576,7 +581,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const centred = whole && from === both ? turns()[whole - 1] : null;
     const facts = (centred && silence(centred) ? [quiet] : [centred ? `${centred.label} in the centre` : null, `${shown} on the map`, whole ? null : quiet || leftOut(from)]).filter(Boolean).join(", ");
     const after = looks()[(looks().indexOf(look()) + 1) % looks().length]; // the button names what the next tap shows
-    const credit = look() === "RINGS" ? [] : [shift(streets, "streets") && "© OpenStreetMap", look() === "SAT" && "ESA WorldCover 2021"].filter(Boolean);
+    const credit = look() === "RINGS" ? [] : [shift(streets(), "streets") && "© OpenStreetMap", look() === "SAT" && "ESA WorldCover 2021"].filter(Boolean);
     allKey = key(whole < turns().length ? "ALL" : "NEAR", change(() => { const next = whole < turns().length ? whole + 1 : 0; reset(); whole = next; }), "word"); // names what the next tap shows
     root.replaceChildren(canvas,
       ...[chosen ? card() : el("div", "over range right", SPANS.map(([h, label]) => choice(label, h === hours, change(() => { hours = h; }))))],
@@ -585,10 +590,17 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       ...(credit.length ? [el("div", "over credit", credit.join(", "))] : []),
       el("div", "over facts", from === both ? networks.map((n) => [el("i", second({ mesh: n.id }) ? "second" : ""), n.label]) : null, el("i", "fresh"), "last hour", from === both ? null : [el("i", ""), "earlier"], el("i", "direct"), from === both ? "direct" : "direct, north is up"),
       el("div", "over facts below", !mesh && !both && networks.length > 1 ? apart(from)
-        : from.map.centre === "middle" && !quiet ? "No own position, ask your agent to set the centre" : facts));
+        : from.map.centre === "middle" && !quiet ? (from.direct ? "Your node has no position. Show it under Settings, What to show, Map" : "No own position, ask your agent to set the centre") : facts));
     later();
     return [root];
   }
 
-  return { render, busy: () => fingers.size > 0, reset };
+  /** Where the middle of the picture is on the street map: its number, km east, km north. For the settings, to show where the node is. */
+  function middle() {
+    const { x, y } = current(stations());
+    const moved = look() === "MAP" && shift(streets(), "streets");
+    return moved ? { id: streets().id, east: x - moved[0], north: y - moved[1] } : null;
+  }
+
+  return { render, busy: () => fingers.size > 0, reset, middle };
 };

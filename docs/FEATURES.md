@@ -10,6 +10,7 @@ This page lists what the station can do. The way to each page on the display is 
 
 ## The feature tree
 
+- [Setting up a new station](#setting-up-a-new-station): one file on the memory card, or by hand
 - [What the display shows](#what-the-display-shows): overview, live page, messages, map, list of stations, node pages, history, warnings, status light, power and heat
 - [Where the numbers come from](#where-the-numbers-come-from): through OpenClaw, network, USB
 - [Connection to OpenClaw](#connection-to-openclaw): pairing by photo, check, allowed channels, list of stations, map, street map and satellite picture
@@ -19,6 +20,14 @@ This page lists what the station can do. The way to each page on the display is 
 - [Nodes on USB: backup and firmware](#nodes-on-usb-backup-and-firmware)
 - [Commands](#commands)
 - [Not possible, on purpose](#not-possible-on-purpose)
+
+## Setting up a new station
+
+| Feature | Default | More | Tests |
+| --- | --- | --- | --- |
+| First setup with the file `vendor-data` on the memory card, without SSH: it checks the signature, shows the steps on the display, and goes on after a power cut **(next)** | - | [Install](../README.md#install) | `test_first_start` |
+| Choose the first PIN on the display **(next)** | on, only while there is no PIN | [Install](../README.md#install) | `test_admin` |
+| By hand with `install.sh`, on a system that is already running | - | [On a running system](../README.md#on-a-system-that-is-already-running) | `test_files` |
 
 ## What the display shows
 
@@ -42,9 +51,11 @@ This page lists what the station can do. The way to each page on the display is 
 | Page TRAFFIC, KINDS (next): what fills the channel, packets of 24 hours by kind | on. Through OpenClaw it needs a later version of the plugins | [README](../README.md) | `test_direct`, `test_gateway` |
 | Weather from the mesh (next): temperature, humidity and air pressure from sensors, 24 hours. Only Meshtastic | on when a sensor sends it. Through OpenClaw with the list of stations, and a later version of the plugin | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations`, `test_direct` |
 | The map says when a mesh is missing because nothing was heard (next) | on, with the map | [The map](OPENCLAW.md#the-map) | - |
-| Page MAP: stations with distance and direction. Only through OpenClaw | off, two locks | [The map](OPENCLAW.md#the-map) | `test_map` |
+| Page MAP: stations with distance and direction | off. Through OpenClaw two locks | [The map](OPENCLAW.md#the-map) | `test_map` |
+| The map for a node that the station reads itself (next) | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_map`, `test_direct` |
+| Street map for a node that the station reads itself (next), and THIS IS MY PLACE for a node without a position | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_streets` |
 | Street map behind the stations | off | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets` |
-| Satellite picture behind the stations | off | [Satellite picture](OPENCLAW.md#a-satellite-picture) | `test_satellite` |
+| Satellite picture behind the stations. Only through OpenClaw | off | [Satellite picture](OPENCLAW.md#a-satellite-picture) | `test_satellite` |
 | List of all stations (next): name, kind, signal, battery, way, last heard | on for a node that the station reads. Through OpenClaw off, two locks | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations`, `test_server` |
 | Node pages: radio, traffic, node. Not through OpenClaw | on | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
 | Page TOOLS (next): trace route, who is around me, signal finder. Not through OpenClaw. 1 request in 35 seconds and 10 in an hour, the PIN each time if you want | the signal finder listens. Sending is off | [Tools](../README.md#tools) | `test_tools` |
@@ -68,7 +79,8 @@ One node per network, and one way per network.
 | Directly over the network. It changes nothing on the node | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
 | Directly over a USB cable | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct`, `test_admin` |
 | Never disturbs a node that OpenClaw uses | on | [System architecture](ARCHITECTURE.md#the-ways) | `test_direct`, `test_admin` |
-| Marks old numbers, and tries a lost node again more and more slowly | on | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_direct` |
+| The receivers of an amateur radio: show, tune, and who was heard. It never transmits. An add-on in trial, not tried with a real radio | off, not installed | [The page RADIO](../addons/radio/README.md) | `test_radio`, `test_server` |
+| Marks old numbers, and tries a lost node again more and more slowly. A USB node connects when you plug it in | on | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_direct` |
 
 ## Connection to OpenClaw
 
@@ -105,13 +117,15 @@ One node per network, and one way per network.
 | Brighter for a new message at night (next), half a minute | off | [Notice board](../README.md#a-notice-board-at-home) | `test_admin`, `test_server` |
 | Time zone and time server | from the system | [README](../README.md) | `test_admin` |
 | Turn the picture, switch off the start animation | - | [Install](../README.md#install) | `test_admin` |
-| Restart | - | [README](../README.md) | - |
+| Restart | - | [README](../README.md) | `test_admin` |
+| Shut down (next) | - | [Before you unplug it](../README.md#before-you-unplug-it) | `test_admin` |
 
 ## Updates
 
 | Feature | Default | More | Tests |
 | --- | --- | --- | --- |
 | Station update, only with the signature of the maintainer | on your tap | [Updates](../README.md#updates) | `test_admin` |
+| Brings new system files and libraries, too. At night such a version waits for your tap **(next)** | on | [Updates](../README.md#updates) | `test_admin`, `test_audit` |
 | Goes back by itself if the new version does not start, or by hand | on | [Updates](../README.md#updates) | `test_admin` |
 | System update | on your tap, security updates every day | [Updates](../README.md#updates) | `test_admin`, `test_audit` |
 | Looks for updates every week, and installs them if you allow it | installs system updates only | [Updates](../README.md#updates) | `test_audit` |
@@ -154,7 +168,7 @@ On the Raspberry Pi, as `sudo mesh-station-admin` and the command.
 - Change a setting of a node over the network.
 - Show direct messages from OpenClaw, send one that others can read, or show node ids, keys or coordinates.
 - Give OpenClaw a way back: the station has no login on that computer.
-- Load anything from the internet except updates and firmware.
+- Load anything from the internet except updates, firmware, and the street map when somebody with the PIN asks for it.
 - Read more than one node per network.
 
 ## Keeping this page right

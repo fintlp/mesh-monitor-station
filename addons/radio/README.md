@@ -1,0 +1,70 @@
+# The page RADIO
+
+An add-on in trial. It shows the receivers of an amateur radio side by side on the display of the Mesh Monitor Station, tunes them, and remembers who was heard. The radio is connected with its programming cable.
+
+![Three receivers, and who was heard in the last three hours. All names are invented](../../docs/images/radio.png)
+
+**State:** tested with a pretend radio, and with the simulator of the Ferrite firmware on a computer. Not with a real radio yet. It is not part of a release.
+
+## What it does
+
+- **All receivers at once:** frequency, name of the channel, mode, zone and signal. The green one receives right now.
+- **Who was heard:** a line for each receiver with the last three hours, and a list of the last 24 hours with name, signal and length. So you see what happened while nobody was in the room. No sound is recorded, and the list is gone after a restart.
+- **Tuning:** tap a receiver, then a channel in its zone, one step up or down, another zone, scanning, muting, or type a frequency.
+- **LET GO:** while the station is connected, the radio itself refuses its own transmit key. **LET GO** ends the connection, and 10 seconds later the key works again. It then sends where the radio is tuned, also when somebody has tuned it at the display. Look at the radio first.
+
+![One receiver with its channels](../../docs/images/radio-tune.png)
+
+## What you need
+
+- An installed Mesh Monitor Station, 2026.12.8 or newer.
+- A Radtel RT-950 Pro with the [Ferrite](https://github.com/FerriteFW/ferrite) firmware, and its cable with a serial chip. KISS must be off, or not on the cable. The add-on is written from the published description of the protocol, and nothing of that firmware is in this repository.
+- Other radios need [a driver of their own](DRIVERS.md).
+
+The page [APRS](https://github.com/fintlp/mesh-monitor-station/pull/76) is another add-on. The station has room for one, and the two need different settings of the radio.
+
+## It never transmits
+
+Over the same cable, a program could also press the transmit key. So this add-on is different from a page that only reads, and it has these locks:
+
+- A list of the few requests that may go to the radio, each with a check of its whole content. All others do not leave the program: keys, commands, beacons, messages, writing the memory. One place in the program writes to the port, and it looks at the list first. A test tries all 256 kinds of request.
+- Before each tuning, the station looks at the radio. It does not tune while the radio transmits, works as a repeater, or somebody is in its menu.
+- The firmware says about these requests that they never press the transmit key.
+- If the cable is set to KISS, a radio puts on air what it gets between two certain bytes. Until the radio has answered in the right language, nothing that the station sends has such a byte.
+- The program runs without a network and without the rights to anything but USB serial devices.
+
+**Two things to know:**
+
+- Never choose the radio under **Mesh setup**. There the station speaks another language to the device.
+- When a program opens a serial port, Linux raises two control lines for a moment. Some radio cables use them as the transmit key. The program lowers them at once. Look at the radio when you connect it for the first time, with the lowest power and an antenna or a dummy load. If its transmit light comes on, pull the cable and tell us.
+
+Everybody at the display can tune the radio, without the PIN. If you do not want that, install it with the word `show`.
+
+What you may listen to is not the same in every country.
+
+## Install
+
+On the Raspberry Pi, in a copy of this repository. Without a name, the script lists the USB devices:
+
+```bash
+sudo bash addons/radio/install.sh
+sudo bash addons/radio/install.sh usb-NAME
+```
+
+To show the radio only, and never tune it:
+
+```bash
+sudo bash addons/radio/install.sh usb-NAME show
+```
+
+To remove the page and its settings:
+
+```bash
+sudo bash addons/radio/install.sh remove
+```
+
+## Later
+
+- The APRS stations that the radio hears, over the same connection.
+- Settings on the display instead of the command.
+- Transmitting is another decision, with rules of its own, and is not planned here.

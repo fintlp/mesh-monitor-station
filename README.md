@@ -27,14 +27,14 @@ The overview, as the display shows it:
 - **Replies:** if you want, answer on a channel from the display, with a quick answer or your own text. Only for nodes that the station reads directly, and off at first.
 - **Direct messages:** if you want, also the messages to your node, with the text hidden until somebody enters the PIN, and answers to them. For the same nodes, and off at first.
 - **Write first:** NEW MESSAGE starts a message, on a channel or to a person that your node knows. To a person it is off at first and asks for the PIN.
-- **Map:** if you want, the stations around your radio with distance and direction. No coordinates are sent. A street map from OpenStreetMap or a satellite picture can lie behind them: your gateway loads it once, and the display needs no internet for it.
+- **Map:** if you want, the stations around your radio with distance and direction. The display gets no coordinates. A street map from OpenStreetMap can lie behind them. It is loaded once, by your gateway or by the station, and then needs no internet. Through OpenClaw there is also a satellite picture for it.
 - **List of stations:** every station that your radio knows, with its kind, signal, battery and hops, and when it was heard. A word next to the signal says if it is strong, good or weak. Filters for the last hour, direct contacts and repeaters, and the weather from stations with a sensor.
 - **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic by kind of packet, and the node itself. For nodes that the station reads directly.
 - **Tools:** trace the route to a station, see who hears you directly, and find the best place for an antenna. For the same nodes. What sends is off at first.
 - **History:** the last 24 hours and 30 days, per network.
 - **Warnings:** open and past radio warnings, when the numbers come through OpenClaw. LOW POWER and TOO HOT for the Raspberry Pi itself.
 - **All languages and emojis**, also from right to left. Text from strangers is cleaned first.
-- **Settings behind a PIN:** WiFi, automatic (DHCP) or manual address, node addresses, pairing with OpenClaw, system updates, station updates, a security check, time zone and time server, brightness, restart.
+- **Settings behind a PIN:** WiFi, automatic (DHCP) or manual address, node addresses, pairing with OpenClaw, system updates, station updates, a security check, time zone and time server, brightness, restart, shut down.
 - **Start animation**, which you can switch off.
 - **Status light and clock** on every screen: green all fine, orange some trouble, red no data, grey not set up.
 - **Setup assistant, help and licences** on the display itself.
@@ -51,12 +51,16 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | --- | --- | --- | --- |
 | Use it when | [openclaw-meshtastic](https://github.com/fintlp/openclaw-meshtastic) or [openclaw-meshcore](https://github.com/fintlp/openclaw-meshcore) uses the node | nothing else uses the node | nothing else uses the node |
 | You need | pairing with a code (below) | IP address and port of the node (Meshtastic 4403, MeshCore 5000) | the node plugged into the Raspberry Pi. MeshCore only with the USB build of its firmware |
-| Warnings | yes, if [radio warnings](docs/OPENCLAW.md#history-and-warnings) are on | no | no |
-| Node pages | no | yes | yes |
+| [Map with distance rings](docs/OPENCLAW.md#the-map) | yes, off at first | yes, off at first | yes, off at first |
+| [Street map](docs/OPENCLAW.md#a-street-map-behind-it) | yes, off at first, your gateway loads it once | yes, off at first, the station loads it once | yes, off at first, the station loads it once |
+| [Satellite picture](docs/OPENCLAW.md#a-satellite-picture) | yes, off at first, your gateway loads it once | not yet: making it needs too much memory for a small Raspberry Pi | not yet: making it needs too much memory for a small Raspberry Pi |
+| Warnings | yes, if [radio warnings](docs/OPENCLAW.md#history-and-warnings) are on | not yet: the plugin works them out | not yet: the plugin works them out |
+| Node pages | no: the plugin sends only the main numbers | yes | yes |
 | Messages on the display | yes, off at first, [allow a channel](docs/OPENCLAW.md#messages-of-a-channel) | yes, off at first | yes, off at first |
-| [Reply on a channel](#reply-from-the-display) | no | yes, off at first | yes, off at first |
-| [Direct messages](#direct-messages), also [written first](#new-message) | no | yes, off at first | yes, off at first |
-| [Tools](#tools) | no | yes, sending off at first | yes, sending off at first |
+| [Reply on a channel](#reply-from-the-display) | no: the station has no way to send through OpenClaw, on purpose | yes, off at first | yes, off at first |
+| [Direct messages](#direct-messages), also [written first](#new-message) | no: they never leave the gateway | yes, off at first | yes, off at first |
+| [Tools](#tools) | no: the station has no way to send through OpenClaw, on purpose | yes, sending off at first | yes, sending off at first |
+| [An amateur radio](addons/radio/README.md), an add-on in trial | no: OpenClaw does not read this radio | not yet: only the programming cable of the radio is tried | yes, with a radio of its own |
 | History | yes, if the station history of the plugin is on | yes, starts with the first full hour | yes, starts with the first full hour |
 
 **A node serves one connection at a time.** Over the network the station never changes a node. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports ([how to give it a node of its own](docs/OPENCLAW.md#a-node-of-its-own-for-one-mesh)), and it tries again only slowly when it loses a node.
@@ -155,6 +159,10 @@ With the menu, the page has a choice at the top as soon as there is more than on
 
 ![The choice at the top of MESSAGES: ALL, DIRECT and two channels, one with a new message](docs/images/messages-choice.png)
 
+The station keeps the messages for 24 hours, in memory only. After a restart, the page starts empty for a node that the station reads itself. Messages of channels through OpenClaw come back in about a minute.
+
+![MESSAGES without messages, right after a restart](docs/images/messages-empty.png)
+
 If the display gets darker at night, a new message can make it bright for half a minute: **Display**, **Brightness**, **Brighter for a new message**. This is off at first.
 
 ## How it works
@@ -165,10 +173,10 @@ The station shows: numbers come in, and nothing goes on air, except what somebod
 
 ## What you need
 
-- Raspberry Pi 3B or newer with a display. The layout is made for the official 7 inch touch display (800 x 480) and scales to others, also upright.
+- Raspberry Pi 3B or newer with a display. The layout is made for the official 7 inch touch display (800 x 480) and scales to others, also upright. A normal monitor with a USB mouse works, too.
 - Raspberry Pi OS Lite, 64-bit, based on Debian 13 (Trixie) or newer.
-- A power supply that is strong enough. A Raspberry Pi 3B with display needs 5.1 V and 2.5 A. Nodes on USB need more, or a USB hub with its own supply. The display warns with LOW POWER.
-- SSH access for yourself. Use a key, not a password, see [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md#your-own-login).
+- A power supply that is strong enough. A Raspberry Pi 3B with display needs 5.1 V and 2.5 A. Nodes on USB need more, or a USB hub with its own supply. The display warns with LOW POWER. If the station restarts again and again after you connected a node on USB, unplug the node. One possible cause is a supply that is too weak for both.
+- Optional: SSH access for yourself. Use a key, not a password, see [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md#your-own-login).
 
 ## Cases
 
@@ -188,19 +196,31 @@ These are rendered pictures with example values, not photos. The white case is m
 
 ## Install
 
-On the Raspberry Pi, in a copy of this repository:
+You need no SSH and no command line, only a memory card of 16 GB or more and the internet.
+
+1. Open [Raspberry Pi Imager](https://www.raspberrypi.com/software/), version 2 or newer. Choose your Raspberry Pi and **Raspberry Pi OS Lite (64-bit)**. Set a user name, a password and your WiFi, then write the card.
+2. Download the file [`vendor-data`](https://github.com/fintlp/mesh-monitor-station/releases/latest/download/vendor-data) and copy it to the drive **bootfs** of the card. If the drive is gone, take the card out and put it in again. The name must stay `vendor-data`, without an ending such as `.txt`.
+3. Put the card into the Raspberry Pi and switch it on. The display shows what happens. It downloads the station, checks its signature, and installs it together with the browser, fonts and libraries. That takes 10 to 30 minutes. Leave the power on. If it is cut off anyway, the installation goes on after the next start.
+
+If the display says that there is no internet, the WiFi name or the password is wrong. Write the card again, or plug in a network cable.
+
+Then tap **SET UP** on the display and choose a PIN for the settings (6 to 12 digits). Do that soon, because until then anybody in front of the display could choose it. If the picture is upside down, the first page of the assistant turns it, and touch follows.
+
+![A new station asks for a PIN of your choice](docs/images/pin.png)
+
+The assistant checks the network, asks how to read each node, pairs with OpenClaw by a message to your agent, for example on WhatsApp, and shows whether the numbers arrive. You can start it again under the cog wheel. For OpenClaw, follow [docs/OPENCLAW.md](docs/OPENCLAW.md).
+
+![The setup assistant](docs/images/setup.png)
+
+### On a system that is already running
+
+With SSH, in a copy of this repository:
 
 ```sh
 sudo bash install.sh
 ```
 
-It downloads the browser, fonts for all common scripts and the Python libraries, so the first run takes a while. It asks you for the PIN of the settings screen (6 to 12 digits) and starts the display. Run it again after a release that says so; your settings stay.
-
-If the picture is upside down, run `sudo mesh-station-admin turn-display`. Touch follows the picture.
-
-Then tap **SET UP** on the display. The assistant asks for the PIN, checks the network, asks how to read each node, pairs with OpenClaw by a message to your agent, for example on WhatsApp, and shows whether the numbers arrive. You can start it again under the cog wheel. For OpenClaw, follow [docs/OPENCLAW.md](docs/OPENCLAW.md).
-
-![The setup assistant](docs/images/setup.png)
+The PIN is chosen on the display here, too. You can run it again at any time, your settings stay.
 
 ## Nodes on USB: backup and firmware
 
@@ -208,10 +228,16 @@ Optional, for spare and test nodes: with `sudo bash install.sh --flash` the stat
 
 ## Updates
 
-- **Station update** shows the installed and the latest version and what is new. It gets the published release of this repository, checks its signature and files, and goes back by itself if the new version does not start. **Earlier version** undoes it.
+- **Station update** shows the installed and the latest version and what is new. It gets the published release of this repository, checks its signature and files, and goes back by itself if the new version does not start. If a version also needs new system files, the update runs its installer, which takes a few minutes longer. **Earlier version** undoes it.
 - **System update** installs all waiting updates of the operating system. Debian's security updates install themselves every day.
 - **Every week**, in the night to Sunday, the station looks for both kinds of updates. Each kind has a switch **Install automatically**. When it is on, the station installs what it finds, with a restart if the system needs one. When it is off, a note at the top of the display tells you. At first it is on for system updates and off for station updates.
 - On a node, nothing is ever installed by itself.
+
+## Before you unplug it
+
+![The question before the station shuts down](docs/images/shut-down.png)
+
+Shut the station down first, or the memory card can be damaged: cog wheel, PIN, **Display, restart**, **Shut down**. Wait until the green light on the Raspberry Pi stays off, or one minute if you cannot see it. The red light may stay on. Then unplug the power. To start the station again, plug it in.
 
 ## Security
 
@@ -231,6 +257,14 @@ Run `python3 scripts/make-manifest.py` after a change in `station/`. The start o
 ## Licence
 
 [MIT](LICENSE). The fonts, libraries and programs it uses keep their own licences, all listed in [docs/LICENCES.md](docs/LICENCES.md). The installer downloads the [Meshtastic library](https://pypi.org/project/meshtastic/), which is under GPL-3.0. That matters only if you pass on a finished station or a memory card. This is an independent project, not made or endorsed by Meshtastic or MeshCore.
+
+## No warranty
+
+You get this software for free and as it is, without any warranty or guarantee: not that it works without faults, not that its numbers are right, and not that it fits your purpose. To the maximum extent permitted by applicable law, the authors are not liable for any damage or loss from using it.
+
+Two pieces of advice, not conditions of the licence: do not rely on it where people or property could come to harm, for example for emergency calls. And check the rules for radio where you live, because you are responsible for what you send.
+
+This is a summary in plain words. What counts is the text of the [MIT licence](LICENSE).
 
 ## Support
 

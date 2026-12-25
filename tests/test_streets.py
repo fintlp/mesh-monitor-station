@@ -6,6 +6,8 @@ import shutil
 import struct
 import subprocess
 import sys
+import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -195,3 +197,114 @@ def test_loading_a_part_leaves_nothing_in_the_folder_of_the_skill(tmp_path):
     env = {name: value for name, value in os.environ.items() if not name.startswith("PYTHON")}
     subprocess.run([sys.executable, "-c", code, folder / "mesh-station.py"], check=True, env=env)
     assert sorted(path.name for path in folder.rglob("*")) == before
+
+
+# ---- a node that the station reads itself ---------------------------------------------
+
+@pytest.fixture
+def own(direct, tmp_path):
+    """direct.py with one node, and the place where it leaves its files."""
+    around = direct.around.Around()
+    around.set("meshtastic", HOME, [("Hilltop", (HOME[0] + 0.1, HOME[1]), 1, 0, 0)], 1)
+    for name in ("run", "card"):
+        (tmp_path / name).mkdir()
+    streets = direct.StreetMap(tmp_path / "card", tmp_path / "run", around)
+
+    def ask(**told):
+        (tmp_path / "run" / "map-ask.json").write_text(json.dumps({"at": time.time(), **told}))
+        streets.tick()
+
+    return SimpleNamespace(streets=streets, around=around, ask=ask, card=tmp_path / "card", state=lambda: json.loads((tmp_path / "run" / "streets-state.json").read_text()))
+
+
+def test_the_station_cuts_with_the_same_program_as_the_gateway():
+    assert (ROOT / "station/street-map.py").read_text() == (ROOT / "skills/mesh-station-connect/street-map.py").read_text(), "copy the one of the skill"
+
+
+def test_the_station_loads_the_streets_itself_when_somebody_asks(direct, server, own, tmp_path, monkeypatch):
+    run, source = direct.subprocess.Popen, pmtiles(tmp_path / "map", TILE)
+    code = "import importlib.util, sys, pathlib; s = importlib.util.spec_from_file_location('d', sys.argv[1]); d = importlib.util.module_from_spec(s); s.loader.exec_module(d)\n" \
+           "problem = d.cut_streets(pathlib.Path(sys.argv[2]), sys.argv[3]); print(problem or '', end=''); sys.exit(1 if problem else 0)"
+    seen = []
+
+    def start(cmd, **how):
+        seen.append(cmd)
+        return run([sys.executable, "-I", "-c", code, cmd[2], str(own.card), source], **how)
+
+    monkeypatch.setattr(direct.subprocess, "Popen", start)
+    own.streets.tick()
+    assert not seen  # never by itself
+    own.ask(do="load")
+    assert own.state()["state"] == "loading"
+    own.ask(do="load")
+    assert len(seen) == 1 and "51." not in " ".join(seen[0])
+    own.streets.worker[0].wait(30)
+    own.streets.tick()
+    assert own.state()["state"] == "done"
+    streets = json.loads((own.card / "streets-own.json").read_text())
+    assert "51.4" not in json.dumps(streets) and [one["km"] for one in streets["levels"]] == [500, 130, 45, 16]
+    assert json.loads((own.card / "streets-own-place.json").read_text()) == {"id": streets["id"], "lat": 51.48, "lon": 0.0}  # rounded
+    assert own.around.view()["maps"]["meshtastic"]["streets"] == [streets["id"], 0.1, 0.23]
+    Path(source).write_text("<html>" * 99)
+    own.ask(do="load")
+    own.streets.worker[0].wait(30)
+    own.streets.tick()
+    assert own.state()["state"] == "failed" and "not a map file" in own.state()["message"]
+    assert json.loads((own.card / "streets-own.json").read_text()) == streets  # the old one stays
+    monkeypatch.setattr(server, "TICKER", own.card.parent / "run")
+    assert server.streets_job()["state"] == "failed"
+
+
+def test_an_old_or_odd_request_is_dropped(own):
+    for told in ({"do": "load", "at": 1}, {"do": "place"}, {"do": "place", "id": "a", "east": "x", "north": 0}, {"do": "odd"}):
+        own.ask(**told)
+        assert not own.streets.worker and not list(own.card.iterdir())
+
+
+def test_somebody_shows_where_the_node_is(own):
+    (own.card / "streets-own-place.json").write_text(json.dumps({"id": "0a1b2c3d", "lat": HOME[0], "lon": HOME[1]}))
+    own.around.set("meshtastic", None, [("Hilltop", (HOME[0] + 0.1, HOME[1]), 1, 0, 0)], 1)
+    own.streets.tick()
+    assert own.around.view()["maps"]["meshtastic"]["centre"] == "middle"
+    own.ask(do="place", id="ffffffff", east=0, north=0)  # another street map than the one on the display
+    assert not (own.card / "map-place.json").exists()
+    own.ask(do="place", id="0a1b2c3d", east=2, north=-1)
+    one = own.around.view()["maps"]["meshtastic"]
+    assert (one["centre"], one["byHand"], one["streets"]) == ("own", True, ["0a1b2c3d", pytest.approx(-2, abs=0.02), pytest.approx(1, abs=0.02)])
+    assert (own.card / "map-place.json").stat().st_mode & 0o777 == 0o600
+    own.around.set("meshtastic", HOME, [("Hilltop", HOME, 1, 0, 0)], 1)  # what the node says counts more
+    assert "byHand" not in own.around.view()["maps"]["meshtastic"]
+
+
+def test_the_settings_pass_on_only_what_makes_sense(admin, monkeypatch):
+    with pytest.raises(admin.Problem, match="reads itself"):
+        admin.own_map("load")
+    (admin.ETC / "sources.json").write_text(json.dumps({"meshtastic": {"mode": "usb"}}))
+    for bad in ({"do": "odd"}, {"do": "place"}, {"do": "place", "id": "0a1b2c3d", "east": 1e9, "north": 0}, {"do": "place", "id": "../../x", "east": 1, "north": 0},
+                {"do": "place", "id": "0a1b2c3d", "east": True, "north": 0}):
+        with pytest.raises(admin.Problem, match="Bad request"):
+            admin.own_map(**bad)
+    box, seen = admin.TICKER / "map-ask.json", []
+
+    def sleep(_):
+        seen.append(json.loads(box.read_text()))
+        box.unlink()
+
+    monkeypatch.setattr(admin.time, "sleep", sleep)
+    admin.own_map("place", id="0a1b2c3d", east=1.5, north=-2)
+    assert {k: v for k, v in seen[0].items() if k != "at"} == {"do": "place", "id": "0a1b2c3d", "east": 1.5, "north": -2}
+    monkeypatch.setattr(admin.time, "sleep", lambda _: None)
+    with pytest.raises(admin.Problem, match="does not read a node"):
+        admin.own_map("load")
+    assert not box.exists()
+
+
+def test_the_own_street_map_goes_with_the_last_node(admin):
+    files = [admin.DATA.with_name(name) for name in ("streets-own.json", "streets-own-place.json", "map-place.json")]
+    for file in files:
+        file.write_text("{}")
+    admin.source_set("meshtastic", "direct", "192.0.2.31", 4403)
+    admin.unbind()
+    assert all(file.exists() for file in files)
+    admin.source_set("meshtastic", "off")
+    assert not any(file.exists() for file in files)
