@@ -1124,7 +1124,8 @@ def cut_streets(folder, source=None):
     with contextlib.suppress(OSError):
         os.nice(15)  # the display comes first
     # The limit of the service does not count on a Raspberry Pi, because its system starts without that part of the kernel.
-    resource.setrlimit(resource.RLIMIT_DATA, (CUT_BYTES, CUT_BYTES))
+    if sys.platform == "linux":  # macOS, where the tests run too, refuses this limit
+        resource.setrlimit(resource.RLIMIT_DATA, (CUT_BYTES, CUT_BYTES))
     told = json.load(sys.stdin)
     try:
         cutter = part("street-map")

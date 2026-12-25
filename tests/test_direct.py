@@ -3,9 +3,12 @@ import os
 import pty
 import socket
 import struct
+import subprocess
+import sys
 import threading
 import time
 import tty
+from pathlib import Path
 
 import pytest
 
@@ -393,3 +396,10 @@ def test_what_the_libraries_print_goes_nowhere(direct, monkeypatch, capsys):
     print("a whole packet")
     direct.sys.stdout.close()
     assert capsys.readouterr().out == ""
+
+
+def test_too_much_memory_is_a_message_and_not_a_full_computer(tmp_path):
+    code = "import importlib.util, sys, pathlib; s = importlib.util.spec_from_file_location('d', sys.argv[1]); d = importlib.util.module_from_spec(s); s.loader.exec_module(d)\n" \
+           "d.part = lambda name: type('P', (), {'SOURCE': '', 'cut': lambda *_: bytearray(400 * 1024 * 1024)}); print(d.cut_streets(pathlib.Path('.')))"
+    done = subprocess.run([sys.executable, "-I", "-c", code, Path(__file__).parent.parent / "station/direct.py"], input='{"id": "a", "lat": 1, "lon": 1}', capture_output=True, text=True)
+    assert "too large for this computer" in done.stdout, done.stderr

@@ -255,13 +255,6 @@ def test_the_station_loads_the_streets_itself_when_somebody_asks(direct, server,
     assert server.streets_job()["state"] == "failed"
 
 
-def test_too_much_memory_is_a_message_and_not_a_full_computer(tmp_path):
-    code = "import importlib.util, sys, pathlib; s = importlib.util.spec_from_file_location('d', sys.argv[1]); d = importlib.util.module_from_spec(s); s.loader.exec_module(d)\n" \
-           "d.part = lambda name: type('P', (), {'SOURCE': '', 'cut': lambda *_: bytearray(400 * 1024 * 1024)}); print(d.cut_streets(pathlib.Path('.')))"
-    done = subprocess.run([sys.executable, "-I", "-c", code, ROOT / "station/direct.py"], input='{"id": "a", "lat": 1, "lon": 1}', capture_output=True, text=True)
-    assert "too large for this computer" in done.stdout, done.stderr
-
-
 def test_an_old_or_odd_request_is_dropped(own):
     for told in ({"do": "load", "at": 1}, {"do": "place"}, {"do": "place", "id": "a", "east": "x", "north": 0}, {"do": "odd"}):
         own.ask(**told)
