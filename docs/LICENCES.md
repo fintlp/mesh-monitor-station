@@ -8,8 +8,10 @@ The station's own code is under the [MIT licence](../LICENSE). This page lists e
 | --- | --- |
 | Inter (font) | SIL OFL 1.1, [text](../station/ofl-inter.txt) |
 | JetBrains Mono (font) | SIL OFL 1.1, [text](../station/ofl-jetbrains-mono.txt) |
+| jieba 0.42.1 (words of the Chinese keys, and how often they are used) | MIT, [text](../station/chinese-licence.txt) |
+| pypinyin 0.56.0 (how these words are pronounced) | MIT, [text](../station/chinese-licence.txt) |
 
-There is no other code from third parties in it. The panel uses no JavaScript library.
+`station/chinese.txt` is made from these two by `scripts/make-chinese.py`. There is no other code from third parties in it. The panel uses no JavaScript library.
 
 ## The street map and the satellite picture, only after you ask for them
 

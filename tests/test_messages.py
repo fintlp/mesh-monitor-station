@@ -176,13 +176,14 @@ def test_the_settings_of_the_display(admin, server, monkeypatch):
     admin.show_set(mesh="meshtastic", part="battery", on=True)
     admin.show_set(mesh="meshcore", part="day", on=False)
     admin.show_set(quiet=True)
-    assert server.show() == {"first": "messages", "overview": ["day", "hour", "noise", "channel", "airtime", "message"], "channel": FAMILY, "map": False, "stations": False, "quiet": True,
+    admin.show_set(chinese=True)
+    assert server.show() == {"first": "messages", "overview": ["day", "hour", "noise", "channel", "airtime", "message"], "channel": FAMILY, "map": False, "stations": False, "quiet": True, "chinese": True,
                              "numbers": {"meshtastic": ["day", "hour", "noise", "channel", "airtime", "battery"], "meshcore": ["hour", "noise", "channel", "airtime"]}}
     assert admin.show() == server.show()
     admin.show_set(part="message", on=False)
     assert "message" not in server.show()["overview"] and server.show()["numbers"]["meshcore"] == ["hour", "noise", "channel", "airtime"]
     for bad in ({"first": "x"}, {"part": "x", "on": True}, {"part": "day", "mesh": "meshcore"}, {"part": "day", "on": True}, {"part": "day", "on": True, "mesh": "x"},
-                {"part": ["day"], "on": True}, {"channel": 5}, {"quiet": "yes"}):
+                {"part": ["day"], "on": True}, {"channel": 5}, {"quiet": "yes"}, {"chinese": "yes"}):
         with pytest.raises(admin.Problem):
             admin.show_set(**bad)
     (admin.ETC / "show.json").write_text(json.dumps({"first": "messages", "overview": ["noise", "message"], "channel": ""}))  # from before the switch, with one list for both meshes
