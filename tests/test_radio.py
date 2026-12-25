@@ -1,0 +1,409 @@
+"""The add-on Radio: it may tune the radio, and it must never be able to make it transmit."""
+import ast
+import json
+import os
+import pty
+import random
+import re
+import select
+import struct
+import termios
+import time
+
+import pytest
+from conftest import ROOT, load
+from ferrite_example import CHANNELS, Pretend, event, radio, slot
+
+ADDON = ROOT / "addons" / "radio"
+KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD = 0x30, 0x31, 0x32, 0x36, 0x3B, 0x54, 0x55
+A, B, C = 0, 1, 2
+
+
+DRIVERS = sorted((ADDON / "drivers").glob("*.py"))
+
+
+@pytest.fixture
+def program():
+    return load("addons/radio/radio.py", "addon_radio")
+
+
+@pytest.fixture
+def talk():
+    return load("addons/radio/drivers/ferrite1.py", "driver_ferrite1")
+
+
+class Table:
+    """The program and a pretend radio, connected without a cable, with a clock of their own."""
+
+    def __init__(self, program, talk, tune=True, connect=True):
+        self.now, self.sent = 1000.0, []
+        self.pretend = Pretend(talk)
+        self.radio = program.Desk(talk, self.sent.append, tune)
+        self.radio.connect()
+        if connect:
+            self.run(3)
+            self.tell({"radio": radio(), A: slot(0), B: slot(11), C: slot(30)})
+
+    def run(self, seconds):
+        for _ in range(int(seconds * 10)):
+            self.now += 0.1
+            self.radio.turn(self.now)
+            while self.sent:
+                self.radio.feed(self.pretend.feed(self.sent.pop(0)), self.now)
+
+    def tell(self, parts):
+        self.radio.feed(self.pretend.tell(parts), self.now)
+
+    def wish(self, **asked):
+        """What the radio was asked because of it."""
+        before = len(self.pretend.heard)
+        self.radio.wish(asked, self.now)
+        self.run(1)
+        return [one for one in self.pretend.heard[before:] if one[0] in (0x16, 0x35)]
+
+    @property
+    def view(self):
+        return self.radio.view(self.now)
+
+
+@pytest.fixture
+def table(program, talk):
+    return Table(program, talk)
+
+
+# It never transmits
+
+@pytest.mark.parametrize("path", DRIVERS, ids=lambda path: path.stem)
+def test_only_the_list_leaves_the_program(program, path):
+    """All 256 kinds of request, with everything that could be in them. For every driver."""
+    driver, dice, sent = load(path.relative_to(ROOT), path.stem), random.Random(5), []
+    desk = program.Desk(driver, sent.append)
+    payloads = [bytes(n) for n in range(12)] + [bytes([a, b, c]) for a in range(4) for b in range(8) for c in (0, 1, 2, 16, 255)] + [dice.randbytes(dice.randrange(12)) for _ in range(300)]
+    for kind in range(256):
+        for payload in payloads:
+            before = len(sent)
+            try:
+                desk.send(kind, payload, 1)
+                assert kind in driver.ALLOWED
+            except program.Refused:
+                assert len(sent) == before
+
+
+def test_ferrite_can_not_be_asked_to_transmit(program, talk):
+    assert set(talk.ALLOWED) == {0x01, 0x16, 0x17, 0x33, 0x35, 0x50}
+    assert not set(talk.ALLOWED) & {KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD}
+    sent = []
+    desk = program.Desk(talk, sent.append)
+    whole = struct.pack("<I", 14550000)
+    for kind, payload in (
+        (talk.SUBSCRIBE, bytes([128, 3, 0])), (talk.SUBSCRIBE, bytes([16 | 128, 3, 0])), (talk.SUBSCRIBE, bytes([255, 3, 0])),  # 128 hands the APRS transmitter over
+        (talk.SLOT, bytes([0, 0x3F]) + whole), (talk.SLOT, bytes([0, 0x29]) + whole), (talk.SLOT, bytes([0, 0x21]) + whole + b"\x01"), (talk.SLOT, bytes([3, 0x21]) + whole),
+        (talk.SLOT, bytes([0, 0x21]) + bytes(4)), (talk.SLOT, bytes([0, 0x21]) + b"\xff" * 4), (talk.SLOT, b"\x00"),
+        (talk.TUNE, bytes([0, 7, 1])), (talk.TUNE, bytes([0, 0, 1])), (talk.TUNE, bytes([0, 2, 100])), (talk.TUNE, bytes([0, 5, 2])), (talk.TUNE, bytes([0, 6, 2])), (talk.TUNE, bytes([3, 2, 1])),
+        (talk.STATUS, b"\x00"), (talk.STATUS, b"\x02\x00"), (talk.HELLO, bytes([1]) + bytes(8) + b"KEY 1"), (talk.HELLO, bytes([1, 1]) + bytes(7) + b"station"), (talk.READ_MANY, struct.pack("<BHH", 5, 0, 9)),
+    ):
+        with pytest.raises(program.Refused):
+            desk.send(kind, payload, 1)
+    assert sent == []
+
+
+def test_one_place_writes_to_the_port():
+    def calls(path):
+        return [ast.unparse(node.func) for node in ast.walk(ast.parse(path.read_text())) if isinstance(node, ast.Call)]
+
+    common, source = calls(ADDON / "radio.py"), (ADDON / "radio.py").read_text()
+    assert common.count("os.write") == 1 and common.count("self.write") == 1 and common.count("self.module.frame") == 1
+    assert not {"os.writev", "os.sendfile", "os.fdopen", "termios.tcsendbreak", "open"} & set(common)
+    assert not re.search(r"TIOCSTI|TIOCMBIS|TIOCMSET|TIOCSBRK", source)
+    for path in DRIVERS:
+        imports = {name.name for node in ast.walk(ast.parse(path.read_text())) if isinstance(node, (ast.Import, ast.ImportFrom)) for name in node.names}
+        assert imports <= {"collections", "contextlib", "math", "struct"}, "a driver talks to the radio only through send"
+        assert not {"frame", "open", "eval", "exec", "__import__"} & set(calls(path))
+
+
+def test_a_radio_in_kiss_mode_gets_nothing_that_it_could_send(program, talk):
+    """What stands between two bytes C0 goes on air there. Before the radio has answered, there is no such byte at all."""
+    for number in range(256):
+        for request in (talk.hello(), talk.watch(), talk.watch(again=True), (talk.STATUS, b"\x02"), talk.turned(0, talk.BY_STEP, -1)):
+            assert b"\xc0" not in talk.frame(*request, number)[0]
+    table = Table(program, talk, connect=False)
+    table.pretend.silent = True
+    table.radio.wish({"do": "frequency", "receiver": 0, "frequency": 126322560}, table.now)
+    table.run(60)
+    assert {kind for kind, _ in table.pretend.heard} == {talk.HELLO} and b"\xc0" not in table.pretend.wire
+
+
+def test_the_list_is_asked_even_when_a_driver_is_wrong(program, talk):
+    table = Table(program, talk)
+    table.pretend.heard.clear()
+    with pytest.raises(program.Refused):
+        table.radio.driver.request((KEY, b"\x01"), None, table.now)
+    assert table.pretend.heard == [] and table.sent == []
+
+
+def test_strange_wishes_do_nothing(table):
+    whole = {"do": "frequency", "receiver": 0, "frequency": 145500000}
+    step, mine = {"do": "step", "receiver": 0, "by": 1}, {"do": "channel", "receiver": 0, "channel": 1}
+    for asked in ({}, {"do": "key", "receiver": 0, "on": True}, {"do": "help", "receiver": 0}, {"do": ["step"], "receiver": 0, "by": 1},
+                  {**step, "by": 0}, {**step, "by": 5}, {**step, "by": True}, {**step, "by": [1]}, {**step, "receiver": 3}, {**step, "receiver": "0"}, {**step, "receiver": True},
+                  {**mine, "channel": 8}, {**mine, "channel": [1]}, {**mine, "channel": {}}, {**mine, "channel": True}, {**whole, "frequency": 1.5}, {**whole, "frequency": 17_999_990},
+                  {**whole, "frequency": 1_000_000_000}, {**whole, "frequency": "KEY"}, {"do": "scan", "receiver": 0, "on": 1}, {"do": "mute", "receiver": 0}, {"do": "rest", "on": 1},
+                  {"do": "zone-list", "zone": 70000}, {"do": "zone-list", "zone": {}}):
+        assert table.wish(**asked) == [], asked
+    assert table.view["state"] == "ready"
+
+
+@pytest.mark.parametrize("status, why", [
+    ("st scr=Home keyed=A xb=0", "transmitting"), ("st scr=Home keyed=- xb=1", "repeater"), ("st scr=Menu keyed=- xb=0", "another page"), ("st scr=Home xb=0", "transmitting"), ("", "transmitting")])
+def test_it_looks_before_it_tunes(table, status, why):
+    table.pretend.status = status
+    assert table.wish(do="step", receiver=0, by=1) == []
+    assert why in table.view["message"]
+
+
+def test_showing_only(program, talk):
+    table = Table(program, talk, tune=False)
+    assert table.view["state"] == "ready" and table.view["tune"] is False
+    assert table.wish(do="step", receiver=0, by=1) == [] and table.wish(do="frequency", receiver=0, frequency=145500000) == []
+
+
+# What it does
+
+def test_it_reads_the_radio(table):
+    view = table.view
+    assert (view["state"], view["about"], view["complete"]) == ("ready", "v0.9.18", True)
+    assert [(s["name"], s["zoneName"], s["frequency"]) for s in view["receivers"]] == [("Hilltop", "Repeaters", 145600000), ("Calling 70 cm", "Simplex", 433500000), ("Marine 16", "Marine", 156800000)]
+    assert view["zones"] == [[0, "Repeaters", 7], [1, "Simplex", 3], [2, "Air", 2], [4, "Marine", 1], [None, "No zone", 1]]
+    table.wish(do="zone-list", zone=2)
+    assert table.view["channels"] == [[20, "Guard", 121500000], [21, "Tower", 118100000]]
+    assert len(table.radio.driver.channels) == len(CHANNELS)
+
+
+def test_the_place_of_the_radio_stays_inside(table):
+    assert not re.search(r"515007|124625|51\.5|0\.1246", json.dumps(table.view))
+
+
+def test_it_tunes(table):
+    assert table.wish(do="step", receiver=0, by=1) == [(0x35, bytes([0, 2, 1]))]
+    assert table.wish(do="step", receiver=2, by=-1) == [(0x35, bytes([2, 2, 255]))]
+    assert table.wish(do="zone", receiver=1, by=1) == [(0x35, bytes([1, 3, 1]))]
+    assert table.wish(do="channel", receiver=1, channel=21) == [(0x35, bytes([1, 1, 21, 0]))]
+    assert table.wish(do="scan", receiver=0, on=True) == [(0x35, bytes([0, 5, 1]))]
+    assert table.wish(do="mute", receiver=0, on=False) == [(0x35, bytes([0, 6, 0]))]
+    assert table.wish(do="frequency", receiver=0, frequency=145500000) == [(0x16, bytes([0, 0x21]) + struct.pack("<I", 14550000))]
+
+
+def test_the_radio_says_why_not(table):
+    table.pretend.tuned = (9, b"this zone is empty\x1b[2J\xe2\x80\xae")
+    table.wish(do="zone", receiver=0, by=1)
+    assert table.view["message"].startswith("this zone is empty") and table.view["message"].isprintable()
+    table.run(9)
+    assert table.view["message"] == ""
+    table.pretend.tuned = (4, b"")
+    table.wish(do="zone", receiver=0, by=1)
+    assert table.view["message"] == "The radio has refused this."
+
+
+def test_letting_go_is_silent_until_somebody_connects_again(table):
+    """The radio's own transmit key works again only when nobody has talked to it for 10 seconds."""
+    table.wish(do="rest", on=True)
+    heard = len(table.pretend.heard)
+    table.run(60)
+    assert len(table.pretend.heard) == heard and table.view["state"] == "resting"
+    assert table.wish(do="step", receiver=0, by=1) == []
+    table.wish(do="rest", on=False)
+    table.run(3)
+    assert table.view["state"] == "ready"
+
+
+def test_a_silent_radio_is_asked_again(table):
+    table.pretend.silent = True
+    table.run(20)
+    assert table.view["state"] == "silent" and table.view["receivers"] == []
+    table.pretend.silent = False
+    table.run(5)
+    assert table.view["state"] == "ready"
+
+
+def test_a_lost_tuning_is_not_repeated(table):
+    """A step that comes twice would be another channel."""
+    asked = []
+    table.pretend.answer = lambda kind, payload, real=table.pretend.answer: asked.append(kind) or real(kind, payload)
+    table.radio.wish({"do": "step", "receiver": 0, "by": 1}, table.now)
+    table.radio.turn(table.now)
+    table.radio.feed(table.pretend.feed(table.sent.pop()), table.now)
+    table.pretend.silent = True
+    table.run(1)
+    table.pretend.silent = False
+    table.run(4)
+    assert [kind for kind, _ in table.pretend.heard if kind == 0x35] == [0x35]
+    assert "did not answer" in table.view["message"]
+
+
+@pytest.mark.parametrize("change, state", [({"protocol": 2}, "other"), ({"open": 0}, "silent")])
+def test_another_version_or_a_locked_radio(program, talk, change, state):
+    table = Table(program, talk, connect=False)
+    vars(table.pretend).update(change)
+    table.run(10)
+    assert table.view["state"] == state
+    assert {kind for kind, _ in table.pretend.heard} == {0x01}
+
+
+def test_who_was_heard(table):
+    table.tell({A: slot(0, signal=-95)})
+    table.run(4)
+    table.tell({A: slot(0, signal=-80)})
+    table.run(4)
+    table.tell({A: slot(0)})
+    table.run(1)
+    table.tell({A: slot(0, signal=-90)})  # a short gap belongs to the same call
+    table.run(2)
+    assert table.view["heard"][0]["on"] is True
+    table.tell({A: slot(1, signal=-100)})  # another channel is another call
+    table.run(5)
+    table.tell({A: slot(1), B: slot(11, signal=-70, flags=32)})  # a broadcast is not a call
+    calls = table.view["heard"]
+    assert [(c["name"], c["signal"], c["on"]) for c in calls] == [("Lakeside", -100, False), ("Hilltop", -80, False)]
+    assert 10 < calls[1]["lastS"] < 12
+    table.run(1)
+    table.now += 25 * 3600
+    assert table.view["heard"] == []
+
+
+def test_the_list_never_grows_too_long(program, talk):
+    activity = program.Activity()
+    for i in range(2000):
+        view = {"label": "A", **talk.read_slot(slot(None, 14500000 + i, signal=-90))}
+        activity.look(0, view, i * 5)
+    assert len(activity.view(10_000)) <= program.KEPT + 1
+
+
+# Other radios
+
+class Other:
+    """A small radio of another kind: one receiver, no zones, no channels, no scan. Its language is one letter and a number."""
+    NAME, BAUD = "Test", 38400
+    ALLOWED = {"F": lambda p: p.isdigit()}
+    CAN = {"frequency": [[50_000_000, 76_000_000], [108_000_000, 600_000_000]], "step": True, "rest": "", "help": "Switch it on."}
+
+    @staticmethod
+    def frame(kind, payload, number):
+        return f"{kind}{payload}\n".encode(), number
+
+    class Driver:
+        def __init__(self, send, changed):
+            self.send, self.changed, self.state, self.about, self.message, self.complete = send, changed, "ready", "", "", True
+            self.can = Other.CAN
+            self.radio, self.zones, self.channels = {"active": 0, "sends": False, "low": False, "percent": None}, {}, {}
+            self.receivers = {0: {"label": "RX", "scans": False, "open": False, "sends": False, "use": "", "locked": "", "muted": False, "off": False, "channel": None, "zone": None,
+                                  "frequency": 145500000, "mode": "FM", "signal": None, "name": ""}}
+
+        def turn(self, now):
+            pass
+
+        def feed(self, data, now):
+            self.receivers[0].update(open=data == b"open")
+            self.changed(0, self.receivers[0], now)
+
+        def do(self, wish, receiver, value, now):
+            self.receivers[receiver]["frequency"] = value if wish == "frequency" else self.receivers[receiver]["frequency"] + value * 12500
+            self.send("F", str(self.receivers[receiver]["frequency"]), 0)
+
+
+def test_another_kind_of_radio_needs_only_a_driver(program):
+    sent = []
+    desk = program.Desk(Other, sent.append)
+    desk.connect()
+    desk.wish({"do": "frequency", "receiver": 0, "frequency": 433500000}, 1)
+    desk.wish({"do": "step", "receiver": 0, "by": 1}, 1)
+    for asked in ({"do": "scan", "receiver": 0, "on": True}, {"do": "mute", "receiver": 0, "on": True}, {"do": "zone", "receiver": 0, "by": 1}, {"do": "frequency", "receiver": 0, "frequency": 90_000_000},
+                  {"do": "step", "receiver": 1, "by": 1}, {"do": "rest", "on": True}, {"do": "help", "receiver": 0}):
+        desk.wish(asked, 1)
+    assert sent == [b"F433500000\n", b"F433512500\n"]
+    desk.feed(b"open", 2)
+    desk.feed(b"", 5)
+    view = desk.view(6)
+    assert view["state"] == "ready" and [(c["label"], c["lastS"]) for c in view["heard"]] == [("RX", 3)]
+
+
+@pytest.mark.parametrize("path", DRIVERS, ids=lambda path: path.stem)
+def test_every_driver_offers_what_the_page_needs(program, path):
+    assert set(program.DRIVERS) == {p.stem for p in DRIVERS}
+    driver = load(path.relative_to(ROOT), path.stem)
+    assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}") and set(driver.CAN) <= {"step", "zone", "channel", "scan", "mute", "frequency", "rest", "help"}
+    one = driver.Driver(lambda *_: 0, lambda *_: None)
+    assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "turn", "feed", "do"))
+
+
+# Strange bytes
+
+def test_text_from_the_radio_is_cleaned(table):
+    table.tell({A: slot(None, 14550000)[:13] + b"\x1b[2J<img src=x>\x07"})
+    name = table.view["receivers"][0]["name"]
+    assert name.isprintable() and len(name) <= 16
+    assert "innerHTML" not in (ADDON / "addon.js").read_text()
+
+
+def test_packing(talk):
+    dice = random.Random(3)
+    for _ in range(500):
+        data = bytes(dice.choice((0, 0, 1, 255, 192)) for _ in range(dice.randrange(1, 250)))
+        assert 0 not in talk.pack(data) and talk.unpack(talk.pack(data)) == data
+    assert talk.checksum(b"123456789") == 0x29B1  # the check value of CRC-16/CCITT-FALSE
+
+
+def test_nonsense_never_stops_the_program(table):
+    dice, good = random.Random(9), event({"radio": radio(), A: slot(0, signal=-90), C: slot(30)})
+    for i in range(5000):
+        raw = bytearray(good)
+        for _ in range(dice.randrange(1, 6)):
+            raw[dice.randrange(len(raw))] = dice.randrange(256)
+        raw = raw[:dice.randrange(len(raw) + 1)] if i % 3 else raw
+        table.radio.feed(table.pretend.pack(0x51, 0, bytes(raw)), table.now)
+        table.radio.feed(dice.randbytes(40), table.now)
+        if i % 500 == 0:
+            json.dumps(table.view, allow_nan=False)
+    table.run(5)
+    for kind in range(256):
+        table.radio.connect()
+        driver = table.radio.driver
+        driver.waiting = {"kind": kind & 0x7F, "number": 1, "then": driver.welcome if kind % 2 else driver.listed(3, 0), "until": 0, "request": None, "tries": 1}
+        table.radio.feed(table.pretend.pack(kind | 0x80, 1, dice.randbytes(dice.randrange(60))), table.now)
+    json.dumps(table.view, allow_nan=False)
+
+
+# The port and the page
+
+def test_the_port_does_not_echo(program):
+    radio_side, port = pty.openpty()
+    try:
+        assert termios.tcgetattr(port)[3] & termios.ECHO
+        opened = program.open_port(os.ttyname(port))
+        os.write(radio_side, b"hello\r\n\x00\xc0\x00x\xc0")
+        assert select.select([opened], [], [], 1)[0] and os.read(opened, 100) == b"hello\r\n\x00\xc0\x00x\xc0"
+        assert not select.select([radio_side], [], [], 0.2)[0]
+        os.close(opened)
+    finally:
+        os.close(radio_side)
+        os.close(port)
+
+
+def test_a_wish_counts_once_and_only_when_it_is_fresh(program, tmp_path, monkeypatch):
+    monkeypatch.setattr(program, "RUN", tmp_path)
+    file = tmp_path / "ask.json"
+    assert program.wished() is None
+    file.write_text('{"do": "rest", "on": true}')
+    assert program.wished() == {"do": "rest", "on": True} and program.wished() is None
+    file.write_text('{"do": "rest", "on": true}')
+    os.utime(file, (time.time() - 60,) * 2)
+    assert program.wished() is None and not file.exists()
+    for wrong in ("[1]", "{", "[" * 4000):
+        file.write_text(wrong)
+        assert program.wished() is None and not file.exists()
+
+
+def test_systemd_gives_it_the_port_and_nothing_else():
+    unit = (ADDON / "mesh-station-radio.service").read_text()
+    assert re.findall(r"^DeviceAllow=(.*)$", unit, re.M) == ["char-ttyUSB rw", "char-ttyACM rw"]
+    for line in ("DevicePolicy=closed", "PrivateNetwork=yes", "ProtectSystem=strict", "NoNewPrivileges=yes"):
+        assert line in unit

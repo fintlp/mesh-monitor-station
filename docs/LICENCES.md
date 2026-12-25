@@ -21,7 +21,7 @@ Nothing of them is in this repository, except in the example pictures of the gui
 | ESA WorldCover (satellite picture) | CC BY 4.0, © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium |
 | Protomaps (form of the map data) | ODbL 1.0 |
 
-The page MAP shows "© OpenStreetMap" as long as the street map is visible, and "ESA WorldCover 2021" with the satellite picture. If you publish a picture of the page, keep this line. The tiles of openstreetmap.org are not used, because their rules forbid to store them for use without a connection.
+The page Map shows "© OpenStreetMap" as long as the street map is visible, and "ESA WorldCover 2021" with the satellite picture. If you publish a picture of the page, keep this line. The tiles of openstreetmap.org are not used, because their rules forbid to store them for use without a connection.
 
 ## Python libraries, installed from PyPI
 
@@ -95,7 +95,7 @@ Not in this repository. With `--flash`, the station downloads it from the offici
 
 The Meshtastic library is under GPL-3.0, and `direct.py` and `flash.py` load it. MIT code may be combined with it, so this repository stays under MIT and does not contain the library.
 
-- **You install the station for yourself:** there is nothing to do.
+- **You install the station for yourself, also with the file for a new card:** there is nothing to do. That file only downloads, it contains no library.
 - **You pass on a finished station, a memory card or an image:** then you pass on the combination with the library. The GPL-3.0 applies to it as a whole, so offer the source code of all of it, including the library. For `esptool` (GPL-2.0 or later) and the system packages, their own terms apply as well.
 
 `esptool` runs as a separate program. This page is not legal advice.

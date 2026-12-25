@@ -1,0 +1,306 @@
+"""Driver: a radio with the Ferrite firmware on its programming cable, link protocol 1. Tried for the Radtel RT-950 Pro.
+
+Written from the published description of the protocol. No code of Ferrite is in here.
+The same connection can also key the transmitter. So only what stands in ALLOWED leaves the program, and nothing there transmits.
+What a driver has to offer is written in ../DRIVERS.md.
+"""
+import collections
+import contextlib
+import math
+import struct
+
+NAME = "Ferrite, link protocol 1"
+BAUD = 115200
+
+HELLO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT = 0x01, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51
+PROTOCOL = 1
+OK, INVALID = 0, 9
+NONE16, NONE32 = 0xFFFF, 0x7FFFFFFF
+CHANNELS, ZONES = 2, 3
+MODES = {0: "FM", 1: "NFM", 2: "AM", 6: "WFM", 7: "NAM"}
+TO_VFO, FREQUENCY = 32, 1
+WATCH_STATE = 16
+BY_CHANNEL, BY_STEP, BY_ZONE, SCAN, SOUND = 1, 2, 3, 5, 6
+STEP = 10  # Hz, the unit of a frequency on this link
+LOWEST, HIGHEST = 18_000_00, 999_999_99  # the frequencies that a receiver takes, in steps
+LONGEST = 260  # bytes of one frame, unpacked
+ANSWER_S = 2
+TRIES = 3
+HELLO_S = 3
+STAY_S = 4  # the radio forgets a listener after 10 seconds
+LISTS = {"zones": 512, "channels": 4000}
+SAID_S = 8
+
+# What the page may offer with this radio.
+CAN = {"step": True, "zone": True, "channel": True, "scan": True, "mute": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
+       "rest": "The transmit key on the radio works again after 10 seconds.", "help": "Switch the radio on. It needs the Ferrite firmware, and KISS must not be on the cable."}
+
+# What may be asked. Each line looks at the whole request, so that no byte more gets through.
+# Left out on purpose: KEY (keys and the transmit key), CMD, BEACON, MSG_SEND, FRAME, every WRITE, and subscribing to anything
+# but the state: one bit there would hand the APRS transmitter to the station.
+ALLOWED = {
+    HELLO: lambda p: p[:9] == bytes([PROTOCOL]) + bytes(8) and p[9:].isalpha() and len(p) <= 24,
+    STATUS: lambda p: p == b"\x02",
+    READ_MANY: lambda p: len(p) == 5 and p[0] in (CHANNELS, ZONES),
+    SUBSCRIBE: lambda p: len(p) == 3 and p[0] == WATCH_STATE and p[2] in (0, 1),
+    SLOT: lambda p: len(p) == 6 and p[0] < 3 and p[1] == TO_VFO | FREQUENCY and LOWEST <= int.from_bytes(p[2:], "little") <= HIGHEST,
+    TUNE: lambda p: (len(p) == 4 and p[0] < 3 and p[1] == BY_CHANNEL) or (len(p) == 3 and p[0] < 3 and (
+        (p[1] in (BY_STEP, BY_ZONE) and p[2] in (1, 255)) or (p[1] in (SCAN, SOUND) and p[2] in (0, 1)))),
+}
+
+
+def checksum(data):
+    crc = 0xFFFF
+    for byte in data:
+        crc ^= byte << 8
+        for _ in range(8):
+            crc = (crc << 1 ^ 0x1021 if crc & 0x8000 else crc << 1) & 0xFFFF
+    return crc
+
+
+def pack(data):
+    """COBS: no zero inside, so that a zero can end the frame. Short frames only."""
+    return b"".join(bytes([len(part) + 1]) + part for part in data.split(b"\0"))
+
+
+def unpack(data):
+    found, at = bytearray(), 0
+    while at < len(data):
+        step = data[at]
+        if step == 0 or at + step > len(data):
+            return None
+        found += data[at + 1:at + step]
+        at += step
+        if step < 255 and at < len(data):
+            found.append(0)
+    return bytes(found)
+
+
+def frame(kind, payload, number):
+    """One request, ready for the cable, and the number that its answer carries. radio.py calls it, after it has looked at ALLOWED.
+
+    A radio in KISS mode puts on air what stands between two bytes C0. So the number is chosen in a way that neither it nor the
+    checksum is C0, and the first request, before the radio has answered, has no such byte at all. Tuning, whose frequency can
+    hold one, follows only right after an answer in this language, and a port in KISS mode does not speak it.
+    """
+    for step in range(256):
+        body = bytes([kind, (number + step) % 256]) + payload
+        body += struct.pack("<H", checksum(body))
+        if body.count(0xC0) == payload.count(0xC0):
+            return b"\0" + pack(body) + b"\0", (number + step) % 256
+    raise ValueError
+
+
+class Frames:
+    """Cuts the bytes from the radio into (type, number, payload). What is broken or too long is left out."""
+
+    def __init__(self):
+        self.rest, self.bad = bytearray(), False
+
+    def feed(self, data):
+        found = []
+        for byte in data:
+            if byte:
+                self.bad = self.bad or len(self.rest) > LONGEST
+                if not self.bad:
+                    self.rest.append(byte)
+                continue
+            body = unpack(bytes(self.rest)) if self.rest and not self.bad else None
+            self.rest, self.bad = bytearray(), False
+            if body and len(body) >= 4 and struct.unpack("<H", body[-2:])[0] == checksum(body[:-2]):
+                found.append((body[0], body[1], body[2:-2]))
+        return found
+
+
+def hello(name=b"station"):
+    return HELLO, bytes([PROTOCOL]) + bytes(8) + name
+
+
+def many(what, first):
+    return READ_MANY, struct.pack("<BHH", what, first, 0xFFFF - first)
+
+
+def watch(again=False):
+    return SUBSCRIBE, bytes([WATCH_STATE, 3, 1 if again else 0])
+
+
+def tuned(slot, frequency):
+    return SLOT, struct.pack("<BBI", slot, TO_VFO | FREQUENCY, frequency // STEP)
+
+
+def to_channel(slot, number):
+    return TUNE, struct.pack("<BBH", slot, BY_CHANNEL, number)
+
+
+def turned(slot, op, value):
+    return TUNE, bytes([slot, op, value % 256])
+
+
+def text(raw):
+    return raw.split(b"\0")[0].decode("ascii", "ignore")
+
+
+def read_hello(payload):
+    """The protocol, whether the radio goes on without its PIN, and the firmware."""
+    length = payload[3]
+    return {"protocol": payload[0], "open": payload[2] == 1, "firmware": text(payload[4:4 + length])}
+
+
+def read_status(payload):
+    """The line with what the radio is doing: `scr=Home keyed=- xb=0` and more."""
+    words = payload[1:].decode("ascii", "ignore").split()
+    return dict(word.split("=", 1) for word in words if "=" in word)
+
+
+def read_radio(part):
+    """The radio's part of the state. Its place is in there, too, and stays there."""
+    return {"active": part[1] if part[1] < 3 else None, "sends": bool(part[2] & 1), "low": bool(part[2] & 8), "percent": part[3] if part[3] <= 100 else None}
+
+
+def read_slot(part):
+    flags, channel, zone, frequency, mode, _, signal = struct.unpack("<BHHIBBh", part[:13])
+    heard, use = bool(flags & 4), "APRS" if flags & 16 else "Broadcast" if flags & 32 else ""
+    return {"scans": bool(flags & 2), "open": heard, "sends": bool(flags & 8), "use": use, "locked": "The radio holds this receiver for APRS." if flags & 16 else "",
+            "muted": bool(flags & 64), "off": bool(flags & 128), "channel": None if channel == NONE16 else channel, "zone": zone if zone < LISTS["zones"] else None,
+            "frequency": frequency * STEP, "mode": MODES.get(mode, ""), "signal": signal if heard and -160 <= signal <= 20 else None, "name": text(part[13:29])}
+
+
+RADIO_PART, SLOT_PART = 16, 29
+
+
+def read_parts(payload):
+    """An event with the state: which parts, then the parts. Returns (radio or None, {slot: ...})."""
+    mask, at, radio, slots = payload[0], 1, None, {}
+    if mask & 1:
+        radio, at = read_radio(payload[at:at + RADIO_PART]), at + RADIO_PART
+    for slot in range(3):
+        if mask & 2 << slot:
+            slots[slot], at = read_slot(payload[at:at + SLOT_PART]), at + SLOT_PART
+    if at != len(payload):
+        raise ValueError
+    return radio, slots
+
+
+def read_list(what, payload):
+    """Where to go on, and the records: channels as (number, zone, frequency, name), zones as (number, name)."""
+    following, at, found = struct.unpack("<H", payload[:2])[0], 2, []
+    while at < len(payload):
+        number, length = struct.unpack("<HB", payload[at:at + 3])
+        record, at = payload[at + 3:at + 3 + length], at + 3 + length
+        if at > len(payload):
+            raise ValueError
+        if what == CHANNELS:
+            number, zone, frequency = struct.unpack("<HHI", record[:8])
+            found.append((number, None if zone == NONE16 else zone, frequency * STEP, text(record[8:24])))
+        else:
+            found.append((number, text(record[:16])))
+    return following, found
+
+
+class Driver:
+    """One conversation: a request, its answer, the next request. The radio tells on its own when something changes."""
+
+    def __init__(self, send, changed):
+        self.send, self.changed, self.can = send, changed, CAN
+        self.state, self.about, self.radio, self.receivers = "silent", "", {}, {}
+        self.zones, self.channels, self.complete = {}, {}, False
+        self.waiting, self.queue, self.frames, self.number = None, collections.deque(), Frames(), 0
+        self.asked = self.stayed = self.said = -math.inf
+        self.message = ""
+
+    def request(self, request, then, now, tries=1):
+        self.number = self.send(*request, self.number + 1)
+        self.waiting = {"kind": request[0], "number": self.number, "then": then, "until": now + ANSWER_S, "request": request, "tries": tries}
+
+    def turn(self, now):
+        if self.message and now - self.said > SAID_S:
+            self.message = ""
+        if self.waiting:
+            if now < self.waiting["until"]:
+                return
+            again, self.waiting = self.waiting, None
+            if self.state != "ready" or again["tries"] >= TRIES:
+                self.state = "lost"
+                return
+            if again["kind"] not in (SLOT, TUNE):
+                self.request(again["request"], again["then"], now, again["tries"] + 1)
+                return
+            self.say("The radio did not answer. Try again.", now)  # it may have done it, and a second step would be another channel
+        if self.state != "ready":
+            if now - self.asked >= HELLO_S:
+                self.asked = now
+                self.request(hello(), self.welcome, now)
+        elif now - self.stayed >= STAY_S:
+            self.request(watch(again=self.stayed > -math.inf), None, now)
+            self.stayed = now
+        elif self.queue:
+            request, then = self.queue.popleft()
+            self.request(request, then, now)
+
+    def say(self, message, now):
+        self.message, self.said = message, now
+
+    def feed(self, data, now):
+        for kind, number, payload in self.frames.feed(data):
+            with contextlib.suppress(ValueError, IndexError, struct.error):  # half an answer is no answer
+                if kind == EVENT:
+                    if self.state == "ready" and payload[0] == 6:
+                        self.news(*read_parts(payload[1:]), now)
+                elif self.waiting and kind == self.waiting["kind"] | 0x80 and number == self.waiting["number"]:
+                    then, self.waiting = self.waiting["then"], None
+                    if then:
+                        then(payload[0], payload[1:], now)
+
+    def news(self, radio, slots, now):
+        self.radio = radio or self.radio
+        for number, slot in slots.items():
+            self.receivers[number] = {"label": "ABC"[number], **slot}
+            self.changed(number, self.receivers[number], now)
+
+    def welcome(self, status, payload, _now):
+        about = read_hello(payload)
+        if status != OK or about["protocol"] != PROTOCOL:
+            self.state = "other"
+        elif about["open"]:
+            self.state, self.about = "ready", about["firmware"]
+            self.queue.append((many(ZONES, 0), self.listed(ZONES, 0)))
+            self.queue.append((many(CHANNELS, 0), self.listed(CHANNELS, 0)))
+
+    def listed(self, what, first):
+        found, most = (self.channels, LISTS["channels"]) if what == CHANNELS else (self.zones, LISTS["zones"])
+
+        def then(status, payload, _now):
+            following, records = read_list(what, payload) if status == OK else (NONE16, [])
+            for number, *rest in records:
+                if number < most:
+                    found[number] = rest if what == CHANNELS else rest[0]
+            if first < following < most:
+                self.queue.append((many(what, following), self.listed(what, following)))
+            elif what == CHANNELS:
+                self.complete = True
+        return then
+
+    def do(self, wish, receiver, value, now):
+        """One wish that radio.py has checked. Before it, a look at what the radio is doing."""
+        request = {"channel": lambda: to_channel(receiver, value), "frequency": lambda: tuned(receiver, value),
+                   "step": lambda: turned(receiver, BY_STEP, value), "zone": lambda: turned(receiver, BY_ZONE, value),
+                   "scan": lambda: turned(receiver, SCAN, int(value)), "mute": lambda: turned(receiver, SOUND, int(value))}[wish]()
+        self.queue = collections.deque(entry for entry in self.queue if entry[0][0] != STATUS)  # the newest tap counts
+        self.queue.appendleft(((STATUS, b"\x02"), self.looked(request)))
+
+    def looked(self, request):
+        """The radio could be repeating what it hears, or somebody holds it and is in a menu. Then nothing is tuned."""
+        def then(status, payload, now):
+            doing = read_status(payload) if status == OK else {}
+            if doing.get("keyed") != "-":
+                self.say("The radio is transmitting. Tune it afterwards.", now)
+            elif doing.get("xb") != "0":
+                self.say("The radio works as a repeater. Tuning would change where it transmits.", now)
+            elif doing.get("scr") not in ("Home", "Scan"):
+                self.say("The radio shows another page. Go back to its first page.", now)
+            else:
+                self.queue.appendleft((request, self.done))
+        return then
+
+    def done(self, status, payload, now):
+        self.say("" if status == OK else payload.decode("ascii", "ignore") if status == INVALID and payload else "The radio has refused this.", now)

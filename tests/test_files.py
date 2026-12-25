@@ -13,6 +13,16 @@ def test_manifest_is_up_to_date(admin):
     assert all(admin.FILE_NAME.fullmatch(line.split()[1]) for line in text.splitlines())
 
 
+def test_the_list_of_system_files_is_up_to_date_and_complete(admin):
+    text = (ROOT / "station" / "setup-files.txt").read_text()
+    assert text == load("scripts/make-manifest.py", "make_manifest").setup_files(), "run: python3 scripts/make-manifest.py"
+    names = {line.split()[1] for line in text.splitlines()}
+    assert all(admin.SETUP_NAME.fullmatch(name) for name in names)
+    installer = (ROOT / "install.sh").read_text()
+    used = set(re.findall(r'"\$HERE/((?:system/|requirements-)[a-z.-]+)"', installer))
+    assert len(used) > 8 and used <= names
+
+
 def test_version(admin):
     assert admin.TAG.fullmatch("v" + (ROOT / "VERSION").read_text().strip())
 
@@ -91,3 +101,13 @@ def test_the_feature_list_is_complete_and_its_pointers_work():
     inside = {"brightness", "auto-update", "bind-listen", "request"}
     assert len(commands) > 12
     assert [name for name in commands if name not in inside and f"`{name}`" not in text] == []
+
+
+def test_the_three_ways_stay_even():
+    """CONTRIBUTING.md: when one way cannot do something, the table says why."""
+    table = (ROOT / "README.md").read_text().partition("## Three ways to get the numbers")[2].partition("\n\n**")[0]
+    rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in table.splitlines() if line.startswith("| ")][2:]
+    assert len(rows) > 8 and all(len(row) == 4 and all(row) for row in rows)
+    for feature, *ways in rows:
+        for way in ways:
+            assert not re.match(r"no\b|not\b", way) or re.match(r"(no|not yet): \w.{10,}", way), f"{feature}: say why not"

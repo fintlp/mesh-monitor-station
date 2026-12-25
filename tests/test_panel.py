@@ -77,3 +77,27 @@ def test_bright_by_day_and_dark_at_night():
     code = "\n".join([setup, part("function isDark("), f"console.log(JSON.stringify({steps}))"])
     seen = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
     assert seen == [[True, False, False, True, True, True], [False, True, True, False], [False, False], [True], [False, True]]
+
+
+def test_the_empty_page_says_what_a_restart_does():
+    """Only a gateway sends its messages again. A page without messages must not look like a fault."""
+    setup = """
+      const inView = () => true, boardChannel = () => null, networks = () => nets, channelsOn = () => channels;
+      let nets, channels, store;
+      nets = [{ id: "a", direct: true }, { id: "b", direct: false }];
+      const says = (direct, priv) => { channels = direct.map((mesh) => ({ mesh })); store = { private: priv }; return emptyBoard().split("After a restart, ")[1]; };
+    """
+    steps = 'says(["a"], null), says(["b"], null), says(["a", "b"], null), says(["b"], { send: {} }), says([], { send: { a: {} } })'
+    code = "\n".join([setup, part("function emptyBoard("), f"console.log(JSON.stringify([{steps}]))"])
+    own, sent, both, private, only = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert own == only == "this page starts empty."
+    assert sent == "they come back in about a minute."
+    assert both == private and "starts empty, and those through OpenClaw" in both
+
+
+def test_a_heading_never_takes_the_whole_page():
+    """The rules of the map centre once moved the choice of Messages to the middle, because both had the same class."""
+    css = (Path(__file__).parents[1] / "station/panel.css").read_text()
+    names = {name for more in re.findall(r'el\("div", "head ([a-z ]+)"', PANEL) for name in more.split()}
+    assert "chooser" in names
+    assert not [name for name in names if re.search(rf"^\.{name} \{{[^}}]*\bflex: 1", css, re.M)]

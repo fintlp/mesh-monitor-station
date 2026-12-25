@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs the mesh monitor station on Raspberry Pi OS (64-bit, Lite). Safe to run again.
-# Usage: sudo bash install.sh           screen, status and settings
+# Usage: sudo bash install.sh           screen, status and settings. You choose the PIN on the display
 #        sudo bash install.sh --flash   also backs up and flashes nodes on USB
 set -euo pipefail
 
@@ -8,7 +8,12 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 VERSION="v$(tr -d '[:space:]' < "$HERE/VERSION")"
 
 FLASH=""
+UPDATE=""
 if [ "${1:-}" = "--flash" ] || [ -d /var/lib/mesh-flash ]; then FLASH="yes"; fi
+if [ "${1:-}" = "--update" ]; then UPDATE="yes"; fi  # admin.py calls this from a station update
+
+# The display shows these lines: during the first setup (card/vendor-data) and during a station update (admin.py).
+say() { echo "== $*"; }
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "Run this with sudo."
@@ -22,14 +27,38 @@ if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 13))'; then
   echo "This needs Raspberry Pi OS based on Debian 13 (Trixie) or newer."
   exit 1
 fi
-if systemctl is-active --quiet mesh-station-job.service mesh-station-flash.service; then
+if [ -z "$UPDATE" ] && systemctl is-active --quiet mesh-station-job.service mesh-station-flash.service; then
   echo "The station is working on something. Wait until it is done."
   exit 1
 fi
 (cd "$HERE/station" && sha256sum --quiet --check <(sed 's/ /  /' MANIFEST))
+(cd "$HERE" && sha256sum --quiet --check <(sed 's/ /  /' station/setup-files.txt))
 
-apt-get update
-apt-get install -y python3-venv sudo curl cage chromium fonts-noto-color-emoji fonts-noto-core fonts-noto-cjk openssh-server network-manager unattended-upgrades nftables iproute2 systemd-timesyncd
+# A new card without SSH: the pairing with OpenClaw needs SSH, but nobody should get in with a password.
+SSH_WAS_OFF=""
+if [ ! -f /etc/mesh-station/installed ] && ! systemctl is-enabled --quiet ssh.service 2> /dev/null; then SSH_WAS_OFF="yes"; fi
+
+# The daily updates of the system can hold the lock, above all right after the first start.
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
+say "Looking for the programs that the station needs"
+dpkg --force-confold --configure -a  # an earlier run may have been cut off, for example by a power cut
+for try in 1 2 3 4 5 6; do
+  apt-get update && break
+  [ "$try" -lt 6 ] || exit 1
+  sleep 20
+done
+say "Downloading and installing the browser and the fonts"
+apt-get -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confold install -y python3-venv sudo curl cage chromium fonts-noto-color-emoji fonts-noto-core fonts-noto-cjk openssh-server network-manager unattended-upgrades nftables iproute2 systemd-timesyncd
+
+# From here on the system changes. The mark comes back at the end, so a run that was cut off is noticed.
+rm -f /etc/mesh-station/setup-files.txt
+
+if [ -n "$SSH_WAS_OFF" ]; then
+  install -d -m 755 /etc/ssh/sshd_config.d
+  printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/00-keys-only.conf
+  ssh-keygen -A
+  systemctl enable ssh.service
+fi
 
 id mesh-station > /dev/null 2>&1 || useradd --system --home-dir /var/lib/mesh-station --shell /bin/sh mesh-station
 id mesh-kiosk > /dev/null 2>&1 || useradd --create-home --shell /usr/sbin/nologin mesh-kiosk
@@ -52,6 +81,19 @@ rm -rf "$NEW"
 mv "$NEW.new" "$NEW"
 ln -sfn "$NEW" /opt/mesh-station/current
 
+# The installer stays beside it, so that "Earlier version" can put the system files of that version back.
+KEEP="/opt/mesh-station/setup/$VERSION"
+if [ "$HERE" != "$KEEP" ]; then
+  rm -rf "$KEEP"
+  install -d -m 755 /opt/mesh-station/setup "$KEEP" "$KEEP/system"
+  while read -r _ name; do
+    install -m 644 "$HERE/$name" "$KEEP/$name"
+  done < "$HERE/station/setup-files.txt"
+  install -m 644 "$HERE/VERSION" "$KEEP/"
+  ln -s "$NEW" "$KEEP/station"
+fi
+
+say "Installing the libraries for the nodes"
 [ -x /opt/mesh-station/venv/bin/python ] || python3 -m venv /opt/mesh-station/venv
 /opt/mesh-station/venv/bin/pip install --quiet --require-hashes --only-binary :all: -r "$HERE/requirements-direct.txt"
 
@@ -64,6 +106,7 @@ if [ -n "$FLASH" ]; then
   /opt/mesh-station/venv/bin/pip install --quiet --require-hashes --only-binary :all: --no-binary esptool --no-build-isolation -r "$HERE/requirements-flash.txt"
 fi
 
+say "Setting up the services and the firewall"
 cat > /usr/local/sbin/mesh-station-admin <<'EOF'
 #!/bin/sh
 exec /usr/bin/python3 -I /opt/mesh-station/current/admin.py "$@"
@@ -74,12 +117,13 @@ visudo -cqf "$HERE/system/sudoers"
 install -m 440 "$HERE/system/sudoers" /etc/sudoers.d/mesh-station
 install -d -m 755 /etc/ssh/sshd_config.d /etc/chromium/policies/managed
 install -m 644 "$HERE/system/sshd.conf" /etc/ssh/sshd_config.d/mesh-station.conf
+install -d -m 755 /run/sshd  # missing until SSH has run once, and the test needs it
 if ! sshd -t; then
   rm /etc/ssh/sshd_config.d/mesh-station.conf
   echo "The SSH settings were not accepted. Nothing was changed there."
   exit 1
 fi
-systemctl reload ssh || true
+if systemctl is-enabled --quiet ssh.service; then systemctl reload-or-restart ssh || true; fi
 install -m 644 "$HERE/system/kiosk.pam" /etc/pam.d/mesh-station-kiosk
 install -m 644 "$HERE/system/chromium-policy.json" /etc/chromium/policies/managed/mesh-station.json
 
@@ -142,15 +186,17 @@ systemctl enable mesh-station-server.service mesh-station-direct.service mesh-st
 python3 -I "$HERE/system/quiet-start.py"
 systemctl set-default graphical.target
 
-if [ ! -f /etc/mesh-station/pin.json ]; then
-  echo "Choose a PIN for the settings screen."
-  /usr/local/sbin/mesh-station-admin set-pin
-fi
+install -m 644 "$HERE/station/setup-files.txt" /etc/mesh-station/setup-files.txt
 
+say "Starting the display"
 systemctl restart mesh-station-server.service mesh-station-direct.service
 systemctl restart mesh-station-kiosk.service
 echo
 /usr/local/sbin/mesh-station-admin security-check || echo "Please fix the lines that start with FIX."
 echo
-echo "Done. Tap the cog wheel on the display, then Mesh setup."
+if [ -f /etc/mesh-station/pin.json ]; then
+  echo "Done. Tap the cog wheel on the display, then Mesh setup."
+else
+  echo "Done. Tap SET UP on the display and choose a PIN for the settings."
+fi
 echo "Is the picture upside down? Run: sudo mesh-station-admin turn-display"

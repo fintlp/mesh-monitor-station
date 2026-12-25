@@ -3,9 +3,12 @@ import os
 import pty
 import socket
 import struct
+import subprocess
+import sys
 import threading
 import time
 import tty
+from pathlib import Path
 
 import pytest
 
@@ -100,6 +103,77 @@ def test_waits_get_longer_and_name_the_likely_cause(direct, tmp_path):
     assert network["link"] == {"connected": False}
 
 
+def usb_node(direct, folder, there, until, monkeypatch, takes=0):
+    """Let the station read a USB node that never answers. there(second) says whether it is plugged in. Gives the seconds of the tries."""
+    device, clock, tries = folder / "node", [0], []
+
+    def pass_time(seconds):
+        for _ in range(seconds):
+            clock[0] += 1
+            device.touch() if there(clock[0]) else device.unlink(missing_ok=True)
+        if clock[0] >= until:
+            raise Stop
+
+    def read(*_):
+        tries.append(clock[0])
+        pass_time(takes)
+        raise ConnectionError("no")
+
+    monkeypatch.setattr(direct.time, "time", lambda: 1_800_000_000 + clock[0])
+    if there(0):
+        device.touch()
+    with pytest.raises(Stop):
+        direct.Station(folder, folder / "data.json").watch("meshtastic", str(device), None, read, pass_time)
+    return tries
+
+
+def test_a_usb_node_is_read_as_soon_as_it_is_plugged_in(direct, tmp_path, monkeypatch):
+    (first, *_) = usb_node(direct, tmp_path, lambda now: now >= 1501, 1520, monkeypatch)
+    assert 1501 <= first <= 1506
+
+
+def test_a_usb_node_that_is_missing_is_named_and_not_opened(direct, tmp_path, monkeypatch):
+    assert usb_node(direct, tmp_path, lambda now: False, 2000, monkeypatch) == []
+    (network,) = json.loads((tmp_path / "direct.json").read_text())["networks"]
+    assert (network["error"], network["link"]) == ("the node is not plugged in", {"connected": False})
+
+
+def test_a_usb_node_that_does_not_answer_is_tried_more_and_more_slowly(direct, tmp_path, monkeypatch):
+    assert usb_node(direct, tmp_path, lambda now: True, 1200, monkeypatch) == [0, 30, 90, 210, 510, 1110]
+
+
+def test_plugging_in_again_ends_a_long_pause(direct, tmp_path, monkeypatch):
+    tries = usb_node(direct, tmp_path, lambda now: not 600 <= now < 640, 660, monkeypatch)
+    assert tries[:5] == [0, 30, 90, 210, 510]
+    assert len(tries) == 6 and 640 <= tries[5] <= 645
+
+
+def test_a_node_that_restarts_when_it_is_opened_is_not_opened_at_once_again(direct, tmp_path, monkeypatch):
+    opened = []
+
+    def there(now):
+        return not any(second < now <= second + 4 for second in opened)
+
+    real = direct.Station.watch
+
+    def watch(self, mesh, host, port, read, sleep):
+        def noted(*args):
+            opened.append(direct.time.time() - 1_800_000_000)
+            read(*args)
+
+        real(self, mesh, host, port, noted, sleep)
+
+    monkeypatch.setattr(direct.Station, "watch", watch)
+    tries = usb_node(direct, tmp_path, there, 1200, monkeypatch, takes=1)
+    assert len(tries) == 6 and all(later - earlier >= 30 for earlier, later in zip(tries, tries[1:], strict=False))
+
+
+def test_a_usb_node_that_was_pulled_out_comes_back_at_once(direct, tmp_path, monkeypatch):
+    # Connected for ten minutes, then away for six seconds.
+    tries = usb_node(direct, tmp_path, lambda now: not 600 <= now < 606, 615, monkeypatch, takes=600)
+    assert len(tries) == 2 and 606 <= tries[1] <= 611
+
+
 def test_never_connects_to_a_mesh_that_openclaw_uses(direct, tmp_path):
     (tmp_path / "data.json").write_text(json.dumps({"networks": [{"id": "meshcore"}]}))
     station = direct.Station(tmp_path, tmp_path / "data.json")
@@ -184,7 +258,7 @@ def test_meshcore_library_against_a_pretend_node(direct, over, shown, tmp_path):
             body = stream.read(struct.unpack("<H", head[1:])[0])
             commands.append(body[0])
             if body[0] == 0x01:  # app start: self info
-                send(bytes([5, 1, 22, 22]) + b"K" * 32 + struct.pack("<ii", 0, 0) + bytes(4) + struct.pack("<II", 869618, 62500) + bytes([8, 8]) + b"Node")
+                send(bytes([5, 1, 22, 22]) + b"K" * 32 + struct.pack("<ii", 51477900, -1500) + bytes(4) + struct.pack("<II", 869618, 62500) + bytes([8, 8]) + b"Node")
             elif body[0] == 0x16:
                 send(bytes([13, 3, 50, 3]) + bytes(4) + b"1 Dec 2026".ljust(12, b"\0") + b"Example board".ljust(40, b"\0") + b"v1.19.0".ljust(20, b"\0"))
             elif body[0] == 0x38:
@@ -202,7 +276,7 @@ def test_meshcore_library_against_a_pretend_node(direct, over, shown, tmp_path):
                     send(bytes([0x88, 20, 200, header, 0]) + b"A" * 12)
                 now = int(time.time())
                 send(struct.pack("<BI", 2, 1))
-                send(b"\x03" + b"C" * 32 + bytes([2, 0, 0]) + bytes(64) + b"Hill".ljust(32, b"\0") + struct.pack("<IiiI", now - 60, 0, 0, now))
+                send(b"\x03" + b"C" * 32 + bytes([2, 0, 0]) + bytes(64) + b"Hill".ljust(32, b"\0") + struct.pack("<IiiI", now - 60, 51577900, -1500, now))
                 send(struct.pack("<BI", 4, now))
 
     ticker = ticker_for(direct, tmp_path, "meshcore", *["0:Public:public"] * shown)
@@ -218,6 +292,8 @@ def test_meshcore_library_against_a_pretend_node(direct, over, shown, tmp_path):
     assert (station["name"], station["hops"]) == ("Hill", 0)
     ((name, _, *more),) = heard.everybody
     assert (name, more) == ("Hill", [0, "repeater", None, None])
+    ((name, spot, _, *more),) = heard.spots
+    assert (heard.home, name, spot, more) == ((51.4779, -0.0015), "Hill", (51.5779, -0.0015), [0, 0])
     told = json.loads((tmp_path / "ticker-meshcore.json").read_text())
     assert told["channels"] == [{"id": "0:Public:public", "name": "Public", "public": True}, {"id": "1:Family:private", "name": "Family", "public": False}]
     assert [(m["name"], m["text"]) for m in told["messages"]] == [("Hill", "Good morning")] * shown
@@ -251,10 +327,12 @@ def test_meshtastic_library_against_a_pretend_node(direct, over, tmp_path):
                 send(metadata=mesh_pb2.DeviceMetadata(firmware_version="2.7.26"))
                 own = telemetry_pb2.DeviceMetrics(battery_level=101, channel_utilization=11.24, air_util_tx=0.51, uptime_seconds=7200)
                 send(node_info=mesh_pb2.NodeInfo(num=1, user=mesh_pb2.User(id="!00000001", long_name="My node", hw_model="HELTEC_V4", role="ROUTER"),
-                                                last_heard=now, device_metrics=own))
+                                                last_heard=now, device_metrics=own,
+                                                position=mesh_pb2.Position(latitude_i=514779000, longitude_i=-15000)))
                 lora = config_pb2.Config.LoRaConfig(use_preset=True, region="EU_868", hop_limit=3)
                 send(config=config_pb2.Config(lora=lora))
-                send(node_info=mesh_pb2.NodeInfo(num=2, user=mesh_pb2.User(id="!00000002", long_name="Bad\n\x1bname"), last_heard=now - 30, snr=6.5, hops_away=2))
+                send(node_info=mesh_pb2.NodeInfo(num=2, user=mesh_pb2.User(id="!00000002", long_name="Bad\n\x1bname"), last_heard=now - 30, snr=6.5, hops_away=2,
+                                                position=mesh_pb2.Position(latitude_i=515007290, longitude_i=-1246250, precision_bits=13)))
                 send(node_info=mesh_pb2.NodeInfo(num=3, user=mesh_pb2.User(id="!00000003"), last_heard=now - 30, via_mqtt=True))
                 for index, role, name, psk in ((0, "PRIMARY", "", b"\1"), (1, "SECONDARY", "Family", b"S" * 32), (2, "DISABLED", "", b"")):
                     send(channel=channel_pb2.Channel(index=index, role=role, settings=channel_pb2.ChannelSettings(name=name, psk=psk)))
@@ -284,6 +362,8 @@ def test_meshtastic_library_against_a_pretend_node(direct, over, tmp_path):
     (station,) = heard.latest()
     assert (station["name"], station["snr"], station["hops"]) == ("Bad name", 6.5, 2)
     assert [(name, more) for name, _, *more in heard.everybody] == [("Bad name", [2, "client", None, None]), ("", ["MQTT", "client", None, None])]
+    assert heard.home == pytest.approx((51.4779, -0.0015))
+    assert [(name, spot and pytest.approx(spot), hops, rough and round(rough, 1)) for name, spot, _, hops, rough in heard.spots] == [("Bad name", (51.500729, -0.124625), 2, 2.9), ("", None, "MQTT", None)]
     assert "packet" not in received
 
 
@@ -316,3 +396,10 @@ def test_what_the_libraries_print_goes_nowhere(direct, monkeypatch, capsys):
     print("a whole packet")
     direct.sys.stdout.close()
     assert capsys.readouterr().out == ""
+
+
+def test_too_much_memory_is_a_message_and_not_a_full_computer(tmp_path):
+    code = "import importlib.util, sys, pathlib; s = importlib.util.spec_from_file_location('d', sys.argv[1]); d = importlib.util.module_from_spec(s); s.loader.exec_module(d)\n" \
+           "d.part = lambda name: type('P', (), {'SOURCE': '', 'cut': lambda *_: bytearray(400 * 1024 * 1024)}); print(d.cut_streets(pathlib.Path('.')))"
+    done = subprocess.run([sys.executable, "-I", "-c", code, Path(__file__).parent.parent / "station/direct.py"], input='{"id": "a", "lat": 1, "lon": 1}', capture_output=True, text=True)
+    assert "too large for this computer" in done.stdout, done.stderr

@@ -128,7 +128,7 @@ Then on the display: **Mesh setup**, the mesh, **USB cable** or **Network**.
 
 - **Another node than the one OpenClaw uses.** A node serves one connection. The station cannot know the address of the node behind OpenClaw, so it cannot warn you. If you choose that one, OpenClaw loses it.
 - **What stops:** numbers, warnings, messages, the list of stations and the map of this mesh. OpenClaw itself keeps its node and works as before.
-- **What the own node does not have:** warnings and the map. They exist only through OpenClaw. The history starts again.
+- **What the own node does not have:** warnings and the satellite picture. They exist only through OpenClaw. The map with rings and streets [works for it, too](#a-node-that-the-station-reads-itself). The history starts again.
 - **Back again:** `mesh meshtastic on`. Channels, list and map that you allowed before are then sent again. Set the display back to **Through OpenClaw**.
 - With only one plugin, there is nothing left to send. Then use `disconnect`, and **Unbind** on the display.
 - It needs the skill in version 1.4.0 or newer. If you use the background service instead of the automation, run `service install` once more after the update of the skill.
@@ -153,6 +153,19 @@ Then on the display: **What to show**, **Map**.
 - **After `map off`**, the display forgets the map at once, or after 15 minutes if it could not be reached.
 
 ![A station on the map](images/map-station.png)
+
+### A node that the station reads itself
+
+Over the network or USB, the map needs no gateway and only one switch: **What to show**, **Map**. It follows the same rules as above, and nothing goes on air for it.
+
+- **Where the positions stay:** the node hands the coordinates of the stations to the station. The program that reads the node turns them into km at once. Only names, distance and direction go further, in memory and not on the card, and only while the map is switched on.
+- **The centre** is the position of your node. If it has none, km count from the middle of all stations, and the display says so. With the street map you can then show where your node is: **Map**, **Centre of the map**, move the map until your place is under the cross, **This is my place**. The place stays on the card of the station until you tap **Forget**.
+- **The street map:** **Map**, **Street map**, **Load it**. The station then loads about 10 MB once, from the same source as [below](#a-street-map-behind-it), and never by itself. It needs the internet only for that. The server of the map sees your internet address and the region, exact to about 2 km. **Delete** is in the same place.
+- **No satellite picture yet:** making it needs too much memory for a small Raspberry Pi.
+
+![Show where your node is](images/map-place.png)
+
+- **Two nodes read by the station** are on one map when they are less than 50 km apart. If one mesh comes through OpenClaw and the other does not, each has a map of its own, because nobody knows how far the two radios are apart.
 
 ### A street map behind it
 

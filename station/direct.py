@@ -6,7 +6,7 @@ network or USB in the settings. It changes no setting on the node. Messages of t
 channels that you switched on under What to show are kept in memory, never on the
 card. Direct messages are left out until they have been switched on, too. It asks the
 node to send only two things, and only after a tap at the display: a reply, on a channel
-that is switched on for it or to a direct message, and one request of the page TOOLS.
+that is switched on for it or to a direct message, and one request of the page Tools.
 
 A node serves one connection at a time. So a node that OpenClaw or an app uses
 must not be read from here; the settings refuse it, and this script stops when
@@ -23,8 +23,10 @@ import json
 import logging
 import math
 import os
+import resource
 import secrets
 import statistics
+import subprocess
 import sys
 import tempfile
 import threading
@@ -33,12 +35,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 USB = Path("/dev/serial/by-id")
+MAP_FILE = "map-direct.json"  # server.py reads it
+CUT_BYTES = 300 * 1024 * 1024  # memory for loading a street map. It needs about 90 MB
+STREETS_FILE = "streets-own.json"  # the street map that this station has loaded itself
 LABELS = {"meshtastic": "Meshtastic", "meshcore": "MeshCore"}
 HOUR = 3600
 KEEP_DAYS = 90
 READ_EVERY_S = 60
 SHORT_S = 60  # a connection that ends this fast was probably taken by another program
 WAITS_S = (30, 60, 120, 300, 600)
+LOOK_S = 2  # how often to look whether a USB node is plugged in. That does not touch the node
+AWAY_S = 10  # a node that restarts is back on USB sooner. Trying at once could restart it again and again
 
 
 def part(name):
@@ -50,6 +57,7 @@ def part(name):
 
 
 plain = part("plain").plain
+around = part("around")
 
 
 def iso(when):
@@ -62,12 +70,14 @@ def number(value):
 
 class Heard:
     """When each station was last heard. Ids stay in memory. Counts are kept, names only of the latest stations.
-    everybody is the list of all stations that the node knows, as rows of listed(). It never goes to the card."""
+    everybody is the list of all stations that the node knows, as rows of listed(). It never goes to the card.
+    home and spots are for the map: the place of the node, and of each station its name, place, time, hops and blur."""
 
     def __init__(self):
         self.last = {}
         self.about = {}
         self.everybody = []
+        self.home, self.spots = None, []
         self.kinds = Kinds()
         self.weather = {}
 
@@ -149,6 +159,17 @@ def everybody_meshcore(contacts, last):
     """The time of an advert comes from the clock of its sender. What this program heard itself counts more."""
     return [listed(c.get("adv_name"), last.get(key) or c.get("last_advert"), hops if (number(hops := c.get("out_path_len")) or 0) >= 0 else None, MESHCORE_KINDS.get(c.get("type")))
             for key, c in contacts.items()]
+
+
+def spots_meshtastic(nodes, own, rows):
+    """For the map: the rows of everybody_meshtastic together with the places."""
+    places = [n["position"] if isinstance(n.get("position"), dict) else {} for n in nodes if n.get("num") != own]
+    return [(name, around.place(p.get("latitude"), p.get("longitude")), when, hops, around.blur(p.get("precisionBits"))) for (name, when, hops, *_), p in zip(rows, places, strict=True)]
+
+
+def spots_meshcore(contacts, rows):
+    """MeshCore sends a position as it is, or none."""
+    return [(name, around.place(c.get("adv_lat"), c.get("adv_lon")), when, hops, 0) for (name, when, hops, *_), c in zip(rows, contacts.values(), strict=True)]
 
 
 class Load:
@@ -843,7 +864,10 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
             for station, node in list(link.nodes.items()):
                 if node.get("num") != own.get("num") and not node.get("viaMqtt"):
                     heard.add(station, node.get("lastHeard"), node.get("user", {}).get("longName"), node.get("snr"), node.get("hopsAway"))
-            heard.everybody = everybody_meshtastic(list(link.nodes.values()), own.get("num"))
+            nodes = list(link.nodes.values())
+            heard.everybody = everybody_meshtastic(nodes, own.get("num"))
+            heard.home = around.place(own.get("position", {}).get("latitude"), own.get("position", {}).get("longitude"))
+            heard.spots = spots_meshtastic(nodes, own.get("num"), heard.everybody)
             ticker.tools.know([(node["num"], row[0], row[3], row[2], row[1]) for node in list(link.nodes.values())
                                if node.get("num") not in (None, own.get("num")) and not node.get("viaMqtt") for row in everybody_meshtastic([node], None)])
             ticker.private.people.know(people_meshtastic(list(link.nodes.values()), own.get("num")))
@@ -863,7 +887,7 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
                 "packets1h": traffic.per_hour(),
             })
             for _ in range(READ_EVERY_S):
-                if stopped() or link._wantExit:
+                if stopped() or link._wantExit or not link._rxThread.is_alive():
                     break
                 send_reply()
                 time.sleep(1)
@@ -1095,6 +1119,8 @@ async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
                 # The node forgets old contacts and tells nobody. So only the latest ones stay here, too.
                 book = dict(sorted(book.items(), key=lambda item: (heard.last.get(item[0], 0), item[1].get("lastmod") or 0), reverse=True)[:2 * LISTED])
                 heard.everybody = everybody_meshcore(book, heard.last)
+                heard.home = around.place((node.self_info or {}).get("adv_lat"), (node.self_info or {}).get("adv_lon"))
+                heard.spots = spots_meshcore(book, heard.everybody)
                 ticker.tools.know([(key, row[0], row[3], row[2], row[1]) for key, row in zip(book, heard.everybody, strict=True)])
                 ticker.private.people.know(people_meshcore(book, heard.last))
             core = await stats(node.commands.get_stats_core, EventType.STATS_CORE)
@@ -1127,6 +1153,92 @@ async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
         await node.disconnect()
 
 
+class StreetMap:
+    """Loads the street map once, after somebody with the PIN has asked for it. Another process does the work, so that its memory is free again."""
+
+    LIMIT_S = 15 * 60  # a slow connection on a small computer
+
+    def __init__(self, folder, memory, around):
+        self.folder, self.memory, self.around = folder, memory, around
+        self.worker = None
+
+    def tell(self, state, message=""):
+        write(self.memory / "streets-state.json", json.dumps({"state": state, "message": message, "at": time.time()}))
+
+    def take(self):
+        """admin.py leaves what somebody has asked for. It is done once, or never when it is too old."""
+        box = self.memory / "map-ask.json"
+        try:
+            told = json.loads(box.read_text())
+            box.unlink()
+            if not 0 <= time.time() - told["at"] < 30:
+                return
+            if told["do"] == "load" and not self.worker:
+                self.load()
+            elif told["do"] == "place":
+                spot = self.around.shown(told["id"], float(told["east"]), float(told["north"]))
+                if spot:
+                    write(self.folder / around.HOME_FILE, json.dumps({"lat": round(spot[0], 4), "lon": round(spot[1], 4)}))
+        except FileNotFoundError:
+            pass
+        except (ValueError, KeyError, TypeError) as error:
+            print(f"map: {type(error).__name__}", file=sys.stderr, flush=True)
+
+    def load(self):
+        centre = self.around.cut_here()
+        if not centre:
+            return self.tell("failed", "No position is known yet, neither of your node nor of another station.")
+        number = secrets.token_hex(4)
+        worker = subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve()), "--cut", "--folder", str(self.folder)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        worker.stdin.write(json.dumps({"id": number, "lat": centre[0], "lon": centre[1]}))  # not as an argument, every program could read that
+        worker.stdin.close()
+        self.worker = worker, {"id": number, "lat": centre[0], "lon": centre[1]}, time.time()
+        self.tell("loading")
+
+    def follow(self):
+        if not self.worker:
+            return
+        worker, region, since = self.worker
+        if worker.poll() is None:
+            if time.time() - since > self.LIMIT_S:
+                worker.kill()
+            return
+        problem = worker.stdout.read(500)
+        worker.stdout.close()
+        self.worker = None
+        if worker.returncode == 0:
+            write(self.folder / around.REGION_FILE, json.dumps(region))
+            self.tell("done")
+        else:
+            self.tell("failed", problem or "The street map could not be loaded. Try again later.")
+
+    def tick(self):
+        self.take()
+        self.follow()
+        self.around.look(self.folder)
+
+
+def cut_streets(folder, source=None):
+    """The other process: loads the region, checks it like one from the gateway, and puts it on the card."""
+    with contextlib.suppress(OSError):
+        os.nice(15)  # the display comes first
+    # The limit of the service does not count on a Raspberry Pi, because its system starts without that part of the kernel.
+    if sys.platform == "linux":  # macOS, where the tests run too, refuses this limit
+        resource.setrlimit(resource.RLIMIT_DATA, (CUT_BYTES, CUT_BYTES))
+    told = json.load(sys.stdin)
+    try:
+        cutter = part("street-map")
+        levels = cutter.cut(told["lat"], told["lon"], source or cutter.SOURCE)
+        part("server").receive_ground("streets", {"id": told["id"], "levels": levels}, folder / STREETS_FILE)
+    except ValueError as error:
+        return f"The street map does not work: {error}"
+    except MemoryError:
+        return "The street map of this region is too large for this computer."
+    except OSError:
+        return "No answer from the server of the map. Is the station connected to the internet?"
+    return None
+
+
 READERS = {"meshtastic": read_meshtastic, "meshcore": read_meshcore}
 
 
@@ -1134,12 +1246,29 @@ class Station:
     def __init__(self, folder, gateway_file, memory=None, choice=Path("/etc/mesh-station/ticker.json")):
         self.folder, self.gateway_file, self.memory, self.choice = folder, gateway_file, memory, choice
         self.networks = {}
+        self.around = around.Around()
+        self.told = None  # which map is in the file
         self.lock = threading.Lock()
 
     def save(self, mesh, network):
         with self.lock:
             self.networks[mesh] = {"id": mesh, "label": LABELS[mesh], "direct": True, "readAt": time.time(), **network}
             write(self.folder / "direct.json", json.dumps({"version": 1, "networks": list(self.networks.values())}))
+
+    def tell_map(self):
+        """The map goes into memory (/run) only while it is switched on under What to show. Coordinates never leave this program."""
+        try:
+            on = json.loads(self.choice.with_name("show.json").read_text()).get("map") is True
+        except (OSError, ValueError, AttributeError):
+            on = False
+        file = self.memory / MAP_FILE
+        if not on:
+            file.unlink(missing_ok=True)
+            self.told = None
+        elif self.told != self.around.changed:
+            changed = self.around.changed
+            write(file, json.dumps(self.around.view()))
+            self.told = changed
 
     def used_by_gateway(self, mesh):
         try:
@@ -1157,7 +1286,13 @@ class Station:
         while True:
             if self.used_by_gateway(mesh):
                 self.save(mesh, {"link": {"connected": False}, "error": "OpenClaw uses this mesh"})
+                self.around.drop(mesh)
                 sleep(10 * 60)
+                continue
+            if port is None and not os.path.exists(host):
+                self.save(mesh, {"link": {"connected": False}, "error": "the node is not plugged in", "history": history.view(time.time())})
+                plugged_in(host, WAITS_S[-1], 0, sleep)
+                failures = 0
                 continue
             started = time.time()
 
@@ -1169,6 +1304,7 @@ class Station:
                 history.add(now, values["noiseDbm"], h1, h24, values["channelPercent"], values.get("packets1h"), battery.get("volts", battery.get("percent")))
                 self.save(mesh, {"link": {"connected": True, "since": iso(started)}, "heard1h": h1, "heard24h": h24, "latest": heard.latest(), "kinds": heard.kinds.view(now),
                                  "history": history.view(now), **values})
+                self.around.set(mesh, heard.home, heard.spots, now)
                 if self.memory:
                     rows = sorted(heard.everybody, key=lambda row: -(row[1] or 0))
                     rows = [[name, None if when is None else max(0, round(now - when)), *more] for name, when, *more in rows]
@@ -1181,7 +1317,8 @@ class Station:
             except Exception as error:  # one node must not stop the other one
                 print(f"{mesh}: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
                 refused = isinstance(error, ConnectionRefusedError)  # for example Meshtastic with the colour screen, or a wrong port
-            failures = failures + 1 if time.time() - started < SHORT_S * 2 else 1
+            short = time.time() - started < SHORT_S * 2
+            failures = failures + 1 if short else 1
             reason = "cannot reach the node"
             if failures >= 3 and port is None and mesh == "meshcore":
                 reason = "no answer on USB, only the USB build of the MeshCore firmware can do that"
@@ -1190,7 +1327,26 @@ class Station:
             elif failures >= 3:
                 reason = "cannot reach the node, or another program uses it"
             self.save(mesh, {"link": {"connected": False}, "error": reason, "history": history.view(time.time())})
-            sleep(WAITS_S[min(failures, len(WAITS_S)) - 1])
+            pause = WAITS_S[min(failures, len(WAITS_S)) - 1]
+            if port is not None:
+                sleep(pause)
+            elif plugged_in(host, pause, AWAY_S if short else 0, sleep):
+                failures = 0
+
+
+def plugged_in(device, most, least, sleep):
+    """Wait, but not longer than until the device is back after more than this many seconds away. True if it came back."""
+    away = 0
+    for _ in range(most // LOOK_S):
+        sleep(LOOK_S)
+        if not os.path.exists(device):
+            away += LOOK_S
+        elif away > least:
+            sleep(LOOK_S)  # the system still sets who may open it
+            return True
+        else:
+            away = 0
+    return False
 
 
 def quiet_libraries():
@@ -1203,7 +1359,12 @@ def main():
     top = argparse.ArgumentParser(description="Read nodes directly for the mesh monitor station.")
     top.add_argument("--folder", default="/var/lib/mesh-station")
     top.add_argument("--sources", default="/etc/mesh-station/sources.json")
+    top.add_argument("--cut", action="store_true", help=argparse.SUPPRESS)
     args = top.parse_args()
+    if args.cut:
+        problem = cut_streets(Path(args.folder))
+        print(problem or "", end="")
+        return 1 if problem else 0
     quiet_libraries()
     try:
         sources = json.loads(Path(args.sources).read_text())
@@ -1218,12 +1379,19 @@ def main():
         where = {"direct": (source.get("host"), source.get("port")), "usb": (str(USB / source.get("device", "")), None)}.get(source.get("mode"))
         if where:
             threading.Thread(target=station.watch, args=(mesh, *where), daemon=True).start()
-    while True:  # settings restart the service
-        time.sleep(HOUR)
+    streets = StreetMap(folder, station.memory, station.around)
+    while True:  # settings restart the service, but not the switch of the map
+        if station.memory:
+            try:
+                streets.tick()
+                station.tell_map()
+            except OSError as error:  # a full memory must not stop the readers
+                print(f"map: {type(error).__name__}", file=sys.stderr, flush=True)
+        time.sleep(2)
 
 
 if __name__ == "__main__":
     try:
-        main()
+        sys.exit(main())
     except KeyboardInterrupt:
         pass

@@ -101,6 +101,7 @@
     if (document.documentElement.classList.contains("dark") === dark) return;
     document.documentElement.classList.toggle("dark", dark);
     map.recolour();
+    picker.recolour();
   }
 
   /** This computer itself has no network, so all numbers get old. */
@@ -553,6 +554,16 @@
     }));
   }
 
+  /** After a restart the page is empty although there were messages. Only a gateway sends its messages again. */
+  function emptyBoard() {
+    const one = boardChannel();
+    const meshes = [...(one ? [one] : channelsOn()).map((c) => c.mesh), ...(store.private ? Object.keys(store.private.send) : [])].filter(inView);
+    const own = Boolean(store.private) || meshes.some((id) => networks().some((n) => n.id === id && n.direct));
+    const sent = meshes.some((id) => networks().some((n) => n.id === id && !n.direct));
+    const after = !sent ? "this page starts empty." : own ? "this page starts empty, and those through OpenClaw come back in about a minute." : "they come back in about a minute.";
+    return `No messages now. The station keeps them for 24 hours, in memory only. After a restart, ${after}`;
+  }
+
   const readAll = (style) => key("Read", () => { boardHere().forEach((m) => unread.delete(m.id)); draw(); }, `word read ${style}`);
 
   function messagesPage() {
@@ -566,7 +577,7 @@
     const count = fresh ? el("span", "state new", `${fresh} new`) : null;
     const start = !onlyBoard() && (firstMeshes().length > 0 || firstChannels().length > 0) ? key("New message", startNew, "small") : null;
     const state = start ? el("div", "buttons", count, start) : count;
-    const title = choice ? el("div", "head pick", el("h2", "", "Messages"), choice, state)
+    const title = choice ? el("div", "head chooser", el("h2", "", "Messages"), choice, state)
       : head(store.private ? "Messages" : one ? said(one.name) : channelsOn().length === 1 ? said(channelsOn()[0].name) : "Messages", state);
     // Only direct messages: say why there are no others.
     const missing = store.private && channelsOn().length === 0 && !onlyBoard() ? el("p", "tiny", "No channel is switched on. You choose the channels in the settings: What to show, Channels.") : null;
@@ -574,7 +585,7 @@
       const { label } = chosenMesh();
       return [title, el("p", "hint", one ? ["This page shows only the channel ", el("b", "", said(one.name)), "."] : `No channel of ${label} is switched on.`, " You choose the channels in the settings under ", el("b", "", "What to show"), ".")];
     }
-    if (!latest) return [title, el("p", "hint", "No messages in the last 24 hours."), missing, boardTrouble()];
+    if (!latest) return [title, el("p", "hint", emptyBoard()), missing, boardTrouble()];
     const text = (m) => (m.hidden ? el("span", "hid", m.state ? "" : "Private message. Tap and enter the PIN to read it.") : said(m.text));
     const length = latest.hidden ? 100 : [...latest.text].length;
     const large = el("div", `latest${unread.has(latest.id) ? " new" : ""}`,
@@ -1183,6 +1194,21 @@
     draw();
   }
 
+  /** A new station has no PIN. Whoever sets it up types one twice, then the settings open. */
+  async function choosePin() {
+    const s = settings;
+    if (!s.firstPin) Object.assign(s, s.pin.length < 6 ? { message: "At least 6 digits" } : { firstPin: s.pin, pin: "", message: "" });
+    else if (s.firstPin !== s.pin) Object.assign(s, { firstPin: "", pin: "", message: "Not the same. Once more, please." });
+    else {
+      const answer = await ask("pin-first");
+      if (answer.left) return;
+      store.pinSet = true;  // also when somebody was faster: then the usual page asks for it
+      if (answer.ok) return unlock();
+      s.pin = s.firstPin = "";
+    }
+    draw();
+  }
+
   async function reloadInfo() {
     const answer = await ask("info");
     if (answer.ok) settings.info = answer;
@@ -1221,12 +1247,13 @@
     settings.view = view;
     const answer = await ask(action, extra);
     if (answer.ok && (action === "ticker-set" || action === "private-set")) store = await loadNetworks(); // the page Messages comes or goes with a channel
-    if (answer.ok && action !== "restart") await reloadInfo();
+    if (answer.ok && action === "shut-down") settings.view = "off";
+    else if (answer.ok && action !== "restart") await reloadInfo();
     draw();
   }
 
-  const confirmFirst = (question, action, extra = {}, after = "menu") => () => {
-    Object.assign(settings, { view: "confirm", question, action, extra, after, message: "" });
+  const confirmFirst = (question, action, extra = {}, after = "menu", detail = "") => () => {
+    Object.assign(settings, { view: "confirm", question, detail, action, extra, after, message: "" });
     draw();
   };
 
@@ -1364,7 +1391,7 @@
       el("div", "levels first", el("span", "", "First page"), first("numbers", "Numbers"), first("messages", "Messages"), plan.map || plan.first === "map" ? first("map", "Map") : null),
       plan.first === "messages" ? switchKey(s, "Hide the menu", plan.quiet === true, () => setShow({ quiet: plan.quiet !== true })) : null,
       wideKey(s, "Numbers on the overview", meshesIn(s).map((mesh) => plan.numbers[mesh].length).join(" and ") + ` of ${NUMBERS.length}`, go("overview")),
-      wideKey(s, "Map", !plan.map ? "off" : store.mapSent ? "on" : "on, nothing sent", go("map")),
+      wideKey(s, "Map", !plan.map ? "off" : store.mapSent ? "on" : "on, no stations yet", go("map")),
       throughOpenClaw() ? wideKey(s, "List of stations", !plan.stations ? "off" : store.stationsSent ? "on" : "on, nothing sent", go("stations")) : null,
       wideKey(s, "Channels", on.length === 0 ? "no messages" : `${on.length} on`, go("ticker")),
       on.length > 1 || plan.channel ? wideKey(s, "Channel on the page Messages", large ? said(large.name) : plan.channel ? "is off" : "all", go("board")) : null,
@@ -1372,7 +1399,7 @@
       readHere(s).length ? wideKey(s, "Direct messages", !s.info.private.on ? "off" : s.info.private.hide ? "on, text hidden" : "on", go("private")) : null,
       readHere(s).length ? wideKey(s, "Tools", s.info.tools.on ? "requests on the air" : "only listening", go("tools")) : null,
       el("p", "text", plan.first === "messages" && (plan.channel ? !large : on.length === 0) ? "The page Messages appears as soon as its channel is on. Until then the display shows the numbers."
-        : plan.first === "map" && !(plan.map && store.mapSent) ? "The page Map appears as soon as it is on and OpenClaw sends the stations. Until then the display shows the numbers."
+        : plan.first === "map" && !(plan.map && store.mapSent) ? "The page Map appears as soon as it is on and there are stations to show. Until then the display shows the numbers."
         : "After two minutes without a touch, the display goes back to the first page. Messages shows the newest message large, for example as a notice board for the family."
           + (plan.first === "messages" ? " Without the menu, only Read and Menu are left. That is no lock: Menu opens the other pages." : "")))];
   }
@@ -1386,13 +1413,66 @@
       switchKey(s, "Latest message", latest, () => setShow({ part: "message", on: !latest })))];
   }
 
-  /** Two switches must be on: the one of the owner at the gateway, and this one, because everybody in the room can read the display. */
+  /** For a mesh through OpenClaw two switches must be on: the one of the owner at the gateway, and this one, because everybody in the room can read the display. */
   function mapScreen(s, back, message) {
+    const ways = readHere(s).length ? (throughOpenClaw() ? "both" : "own") : "gateway";
+    const missing = { own: "Your node knows no other station yet, or it has just been connected. The map appears by itself.",
+      both: ["For the node that this station reads itself, the map appears by itself. For the other one, ask your agent: ", el("b", "", "“Show the map on my mesh station.”")],
+      gateway: ["OpenClaw does not send the stations around you yet. Ask your agent: ", el("b", "", "“Show the map on my mesh station.”")] };
+    const here = mapped().filter((n) => n.direct);
+    const go = (view) => () => { Object.assign(settings, { view, message: "" }); if (view === "place") picker.reset(); draw(); };
+    const loading = store.streetsJob && store.streetsJob.state === "loading";
     return [head("Map", back("show")), s.message ? message : null, el("div", "list gap",
       switchKey(s, "Show the map", s.info.show.map === true, () => setShow({ map: s.info.show.map !== true })),
-      store.mapSent ? null : el("p", "text", "OpenClaw does not send the stations around you yet. Ask your agent: ", el("b", "", "“Show the map on my mesh station.”")),
-      el("p", "text", "Everybody in the room can then see the names of the stations that share a position, how far away they are and in which direction. Your own coordinates are not sent to this station, and the stations are not stored on the card."),
-      el("p", "text", store.streets || store.satellite ? "A street map or a satellite picture is stored on the card. With it, everybody at the display also sees where you are. Your agent can delete it." : ["For roads and towns behind the stations, ask your agent: ", el("b", "", "“Show streets on the map of my mesh station.”")]))];
+      ways !== "gateway" && (s.info.show.map || store.streetsOwn) ? wideKey(s, "Street map", loading ? "loading…" : store.streetsOwn ? "loaded" : "not loaded", go("streets")) : null,
+      here.length ? wideKey(s, "Centre of the map", here.every((n) => n.map.centre === "own" && !n.map.byHand) ? "position of the node" : here.some((n) => n.map.byHand) ? "the place you have shown" : "middle of the stations", go("place")) : null,
+      store.mapSent ? null : el("p", "text", missing[ways]),
+      el("p", "text", "Everybody in the room can then see the names of the stations that share a position, how far away they are and in which direction. ",
+        ways === "gateway" ? "Your own coordinates are not sent to this station, and the stations are not stored on the card." : "The display gets no coordinates, and the stations are not stored on the card."),
+      el("p", "text", store.streets || store.satellite ? "A street map or a satellite picture is stored on the card. With it, everybody at the display also sees where you are. Your agent can delete it." : ways === "own" ? (store.streetsOwn ? "The street map is stored on the card. With it, everybody at the display also sees where you are." : "") : ["For roads and towns behind the stations, ask your agent: ", el("b", "", "“Show streets on the map of my mesh station.”")]))];
+  }
+
+  async function ownMap(ask_, view) {
+    const answer = await ask("own-map", ask_);
+    if (answer.left) return;
+    if (answer.ok) {
+      settings.view = view;
+      await new Promise((done) => { setTimeout(done, 2500); }); // direct.py looks every two seconds
+      store = await loadNetworks();
+    }
+    draw();
+  }
+
+  /** For a node that the station reads itself. The station loads the street map, and only after this question. */
+  function streetsScreen(s, back, message) {
+    const job = store.streetsJob || {};
+    const from = el("p", "text", "© OpenStreetMap contributors, through Protomaps and Source Cooperative.");
+    if (job.state === "loading") return [head("Street map", back("map")), el("div", "list gap", el("p", "text", "Loading. This can take some minutes, and you can leave this page. The map then has the button Map."), from)];
+    const failed = job.state === "failed" ? el("p", "message warn", job.message) : null;
+    if (store.streetsOwn) {
+      return [head("Street map", back("map")), s.message ? message : failed, el("div", "list gap",
+        el("p", "text", "The street map is on this station and needs no internet. If your node has moved or you want newer roads, load it again: about 10 MB."), from),
+      el("div", "choices low", key("Delete", () => ownMap({ do: "forget-streets" }, "map"), "word"), key("Load again", () => ownMap({ do: "load" }, "streets"), "word"))];
+    }
+    return [head("Load the street map?", back("map")), s.message ? message : failed, el("div", "list gap", el("ul", "text",
+      el("li", "", "This station loads the roads, waters and towns around your node from the internet: about 10 MB, once."),
+      el("li", "", "The server of the map sees your internet address and the region, exact to a few kilometres. It learns nothing about your mesh."),
+      el("li", "", "The map stays on the card, less than 1 MB. Everybody at the display, and whoever has the card, can then see where you are."),
+      el("li", "", "After that the map needs no internet. You can delete it here at any time.")), from),
+    el("div", "choices low", key("Not now", () => { s.view = "map"; draw(); }, "word"), key("Load it", () => ownMap({ do: "load" }, "streets"), "word main"))];
+  }
+
+  /** Where the node is, when it does not know that itself: the street map moves under a cross. */
+  function placeScreen(s, back, message) {
+    const here = mapped().filter((n) => n.direct);
+    const lost = here.find((n) => n.map.centre !== "own" || n.map.byHand);
+    const text = (words) => [head("Centre of the map", back("map")), s.message ? message : null, el("div", "list gap", el("p", "text", words))];
+    if (!lost) return text("Your node tells its own position, and the map counts from there.");
+    if (!lost.map.streets) return text("Your node does not know its position, so the map counts from the middle of all stations. Load the street map first. Then you can show here where your node is.");
+    const save = () => { const spot = picker.middle(); if (spot && !s.waiting) ownMap({ do: "place", ...spot }, "map"); };
+    return [head("Where is your node?", el("div", "buttons", lost.map.byHand ? key("Forget", () => ownMap({ do: "forget-place" }, "map"), "small") : null, back("map"))),
+      el("div", "pick", picker.render([lost], lost.id, grounds()), el("i", "cross")),
+      el("div", "pickline", el("p", "text", s.message || "Move the map until your place is under the cross."), key("This is my place", save, "word main"))];
   }
 
   /** The same two switches for the list. A node that the station reads itself has shown its stations from the beginning. */
@@ -1918,11 +1998,14 @@
 
   const turnKey = (s) => wideKey(s, "Turn the picture", "if it is upside down", turnDisplay);
 
+  const UNPLUG = "Wait until the green light on the Raspberry Pi stays off, or one minute if you cannot see it. Then you can unplug the power.";
+
   function displayScreen(s, back, message) {
     return [head("Display and restart", back("menu")), message, el("div", "list", wideKey(s, "Appearance", { bright: "bright", dark: "dark" }[s.info.show.look] || "auto", () => { Object.assign(s, { view: "look", message: "" }); draw(); }), turnKey(s),
       s.info.brightness ? wideKey(s, "Brightness", s.info.brightness.on ? "day and night" : `${s.info.brightness.day} %`, () => { Object.assign(s, { view: "brightness", message: "" }); draw(); }) : null,
       switchKey(s, "Start animation", store.splash, () => setSplash(!store.splash)),
       wideKey(s, "Restart", "takes about a minute", confirmFirst("Restart this computer now?", "restart")),
+      wideKey(s, "Shut down", "before you unplug it", confirmFirst("Shut down this computer now?", "shut-down", {}, "menu", `${UNPLUG} To start the station again, unplug the power and plug it in.`)),
       el("p", "text", "Touch follows the picture. The lines of text during a start stay as they are."))];
   }
 
@@ -2070,10 +2153,10 @@
       "Hide the menu, below the first page, leaves only the messages, Read and Menu. Menu brings the other pages back until nobody has touched the display for two minutes.",
       "The display keeps messages for a day and stores nothing on the card. When the station reads the node itself, it can also show direct messages, and you can reply: What to show, Direct messages and Replies. Both are off at first."]],
     ["The map", [
-      "It shows how far away stations are and in which direction. North is up, and the house is your radio. Turn it on in Settings, What to show, Map. It works through OpenClaw, and your agent must allow it: Show the map on my mesh station.",
+      "It shows how far away stations are and in which direction. North is up, and the house is your radio. Turn it on in Settings, What to show, Map. For a mesh through OpenClaw, your agent must allow it, too: Show the map on my mesh station.",
       "With two meshes, Overview at the top shows both: the first one as circles, the second one as diamonds. Each tap on All shows all stations of the next mesh, then Near goes back.",
-      "With a street map, the button Map shows roads, waters and towns, and Rings hides them. Ask your agent: Show streets on the map of my mesh station. It is loaded once and then lies on this station. © OpenStreetMap contributors, openstreetmap.org/copyright.",
-      "Sat shows a satellite picture, also only after you ask your agent for it. One pixel is about 25 m, so you see woods, fields and towns, but no houses. © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC by 4.0.",
+      "With a street map, the button Map shows roads, waters and towns, and Rings hides them. For a node that this station reads itself, load it in Settings, What to show, Map. Through OpenClaw, ask your agent: Show streets on the map of my mesh station. It is loaded once and then lies on this station. © OpenStreetMap contributors, openstreetmap.org/copyright.",
+      "Sat shows a satellite picture, also only after you ask your agent for it. One pixel is about 25 m, so you see woods, fields and towns, but no houses. © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0.",
       "A number is a group of stations close together. Tap it to zoom in. If they are all at one place, you get a list.",
       "Many stations send no position or a rough one. ± tells how rough. Such stations often seem to stand at the same place."]],
     ["No history or warnings", [
@@ -2148,9 +2231,10 @@
         el("p", "text", "Mesh Monitor Station ", el("b", "", store.version || "development version")),
         el("p", "text", "Shows how your LoRa mesh is doing. It sends nothing on the radio, except what you start here after you have switched it on: a reply, or a request of the page Tools. No numbers leave your network."),
         el("p", "text", "A new version installs only if the maintainer signed it: when you tap Station update, or in the night to Sunday if you switch on \"Install automatically\" there."),
-        el("p", "text", "Independent, not made or endorsed by Meshtastic or MeshCore. The names belong to their owners.")),
+        el("p", "text", "Independent, not made or endorsed by Meshtastic or MeshCore. The names belong to their owners."),
+        el("p", "text", "Free software as it is, without any warranty or guarantee, and without liability, to the maximum extent permitted by applicable law. What counts is the MIT licence.")),
       el("div", "codes", el("div", "", qrCode(REPO_QR), el("div", "k", "Guide and help")),
-        el("div", "", qrCode(DONATE_QR), el("div", "k", "Buy me a beer")), el("div", "address", REPO, el("div", "gap", "© 2026 fintlp, MIT licence"))));
+        el("div", "", qrCode(DONATE_QR), el("div", "k", "Buy me a beer")), el("div", "address", REPO, el("div", "gap", "© 2026 fintlp, MIT licence, no warranty"))));
     } else {
       body = el("div", "list gap", (s.licences || []).map((item) => {
         const button = key(item.name, () => { if (item.file) openText(item.name, item.file); }, "wide");
@@ -2166,12 +2250,14 @@
     const back = (view) => key("Back", () => { Object.assign(settings, { view, message: "", password: "" }); draw(); }, "small");
     const message = el("p", "message", s.waiting ? "Working…" : s.message || "");
     if (s.view === "pin") {
+      const fresh = store.pinSet === false;
       const press = (digit) => () => { if (!s.waiting && s.pin.length < 12) { s.pin += digit; s.message = ""; draw(); } };
       const pad = el("div", "pad",
         [..."123456789"].map((d) => key(d, press(d))),
         key("Delete", () => { s.pin = s.pin.slice(0, -1); draw(); }, "word"), key("0", press("0")),
-        key("OK", () => { if (!s.waiting && s.pin) unlock(); }, "word main"));
-      return [head("Settings", key("Help and about", () => { openInfo("help"); }, "small")), el("div", "pinrow", el("div", "", el("div", "k", "PIN"), el("div", "dots", "•".repeat(s.pin.length) || " "), message), pad)];
+        key("OK", () => { if (!s.waiting && s.pin) (fresh ? choosePin : unlock)(); }, "word main"));
+      return [head("Settings", key("Help and about", () => { openInfo("help"); }, "small")), el("div", "pinrow", el("div", "", el("div", "k", fresh ? (s.firstPin ? "The same PIN again" : "Choose a PIN") : "PIN"),
+        el("div", "dots", "•".repeat(s.pin.length) || " "), fresh ? el("p", "hint", "6 to 12 digits. It protects the settings, so keep it in mind.") : null, message), pad)];
     }
     if (s.view === "info") return infoScreen(s, message);
     if (s.view === "text") return [head(s.title, back("info")), el("div", "list", el("pre", "licence", s.text))];
@@ -2180,6 +2266,8 @@
     if (s.view === "show") return showScreen(s, back, message);
     if (s.view === "overview") return overviewScreen(s, back, message);
     if (s.view === "map") return mapScreen(s, back, message);
+    if (s.view === "streets") return streetsScreen(s, back, message);
+    if (s.view === "place") return placeScreen(s, back, message);
     if (s.view === "stations") return stationsScreen(s, back, message);
     if (s.view === "reply") return replyScreen(s, back, message);
     if (s.view === "private") return privateScreen(s, back, message);
@@ -2238,8 +2326,9 @@
           joinWifi(s.ssid, s.password);
         })];
     }
+    if (s.view === "off") return [head("Shutting down", null), el("p", "question", UNPLUG)];
     if (s.view === "confirm") {
-      return [head("Settings", null), el("p", "question", s.question), el("div", "choices", key("Cancel", () => { s.view = s.after; draw(); }, "word"), key("Yes", () => runJob(s.action, s.extra, s.after), "word main"))];
+      return [head("Settings", null), el("p", "question", s.question), s.detail ? el("p", "text", s.detail) : null, el("div", `choices${s.detail ? " gap" : ""}`, key("Cancel", () => { s.view = s.after; draw(); }, "word"), key("Yes", () => runJob(s.action, s.extra, s.after), "word main"))];
     }
     const info = s.info || {};
     const job = info.job;
@@ -2291,13 +2380,15 @@
     return icon;
   }
 
-  /* The page Map is in map.js. It exists only while the gateway sends positions. */
+  /* The page Map is in map.js. It exists only while there are stations to show. */
   const map = window.stationMap({ el, key, said, duration, redraw: () => draw() });
+  const picker = window.stationMap({ el, key, said, duration, redraw: () => draw() }); // a second one, so that the page Map keeps its view
   const mapped = () => networks().filter((n) => n.map);
+  const grounds = () => ({ streets: store.streets, satellite: store.satellite, "streets-own": store.streetsOwn });
 
   function mapPage() {
-    if (!mapped().some((n) => inView(n.id))) return [head("Map", null), el("p", "hint", `There is no map of ${chosenMesh().label}. It comes only from OpenClaw, when stations around you share their position.`)];
-    return map.render(mapped(), several() ? mesh : "", { streets: store.streets, satellite: store.satellite });
+    if (!mapped().some((n) => inView(n.id))) return [head("Map", null), el("p", "hint", `There is no map of ${chosenMesh().label}. It appears when stations around you share their position. Through OpenClaw, your agent must allow it.`)];
+    return map.render(mapped(), several() ? mesh : "", grounds());
   }
 
   function house() {
@@ -2413,7 +2504,8 @@
     if (current === "map" && map.busy()) return; // nor a finger on the map
     if (current === "messages" && reply) return;
     if (current === "overview" && tool && (tool.step === "pin" || Date.now() - lastTouch < 1000)) return;
-    if (current !== "settings" || settings.guide === "check") draw(); // a redraw must not swallow a tap on the keyboard
+    const waitsForStreets = settings.view === "streets" && !settings.waiting;
+    if (current !== "settings" || settings.guide === "check" || waitsForStreets) draw(); // a redraw must not swallow a tap on the keyboard
   }
 
   async function refreshAddon() {

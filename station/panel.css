@@ -82,14 +82,14 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .charts { margin-top: 10px; }
 .range { display: flex; gap: 8px; margin: 10px 0 0; }
 .range button { height: 40px; padding: 0 14px; font: 500 15px var(--sans); }
-.head.pick { align-items: center; padding-bottom: 8px; }
-.pick h2 { display: none; }
+.head.chooser { align-items: center; padding-bottom: 8px; }
+.chooser h2 { display: none; }
 .head .buttons { align-items: center; flex: none; }
-.pick .key.small { margin: 0; }
+.chooser .key.small { margin: 0; }
 .threads { margin: 0; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .threads button { display: flex; align-items: center; gap: 8px; flex: none; max-width: 210px; }
-.upright .pick { flex-wrap: wrap; }
-.upright .pick h2 { display: block; }
+.upright .chooser { flex-wrap: wrap; }
+.upright .chooser h2 { display: block; }
 .upright .threads { order: 1; flex: 0 0 100%; }
 .filters { flex-wrap: wrap; }
 .filters button { white-space: nowrap; }
@@ -305,6 +305,16 @@ svg text { font: 14px var(--sans); fill: var(--muted); }
 .place button.row { width: 100%; min-height: 48px; align-items: center; background: none; border-width: 1px 0 0; color: var(--ink); font-family: inherit; text-align: left; }
 .upright .over.credit { bottom: 56px; z-index: 2; }
 .upright .over.place { left: 18px; width: auto; top: auto; bottom: 10px; max-height: 60%; z-index: 1; }
+/* Settings: show on the map where the node is */
+.pick { position: relative; flex: 1; min-height: 0; margin: 0 -18px; }
+.pick .over.facts, .pick .over.range, .pick .over.place, .pick .zoom .word { display: none; }
+.pick .cross { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border: 3px solid var(--ink); border-radius: 50%; pointer-events: none; }
+.pick .cross::before, .pick .cross::after { content: ""; position: absolute; background: var(--ink); }
+.pick .cross::before { left: 12.5px; top: -14px; width: 3px; height: 56px; }
+.pick .cross::after { top: 12.5px; left: -14px; height: 3px; width: 56px; }
+.pickline { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.pickline .key { flex: none; height: 48px; padding: 0 22px; }
+.pickline { padding: 6px 0; }
 /* Upright displays, 480 wide */
 .upright .code { font-size: 38px; }
 .upright .photo .code { font-size: 48px; }
