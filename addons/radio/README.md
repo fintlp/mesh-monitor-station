@@ -1,4 +1,4 @@
-# The page RADIO
+# The page Radio
 
 An add-on in trial. It shows the receivers of an amateur radio side by side on the display of the Mesh Monitor Station, tunes them, and remembers who was heard. The radio is connected with its programming cable.
 
@@ -11,7 +11,7 @@ An add-on in trial. It shows the receivers of an amateur radio side by side on t
 - **All receivers at once:** frequency, name of the channel, mode, zone and signal. The green one receives right now.
 - **Who was heard:** a line for each receiver with the last three hours, and a list of the last 24 hours with name, signal and length. So you see what happened while nobody was in the room. No sound is recorded, and the list is gone after a restart.
 - **Tuning:** tap a receiver, then a channel in its zone, one step up or down, another zone, scanning, muting, or type a frequency.
-- **LET GO:** while the station is connected, the radio itself refuses its own transmit key. **LET GO** ends the connection, and 10 seconds later the key works again. It then sends where the radio is tuned, also when somebody has tuned it at the display. Look at the radio first.
+- **Let go:** while the station is connected, the radio itself refuses its own transmit key. **Let go** ends the connection, and 10 seconds later the key works again. It then sends where the radio is tuned, also when somebody has tuned it at the display. Look at the radio first.
 
 ![One receiver with its channels](../../docs/images/radio-tune.png)
 

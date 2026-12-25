@@ -544,6 +544,30 @@ def test_brightness_for_day_and_night(admin, monkeypatch, tmp_path):
     assert "OnCalendar" not in admin.NIGHT.read_text()
 
 
+def test_the_night_also_works_without_a_brightness_setting(admin, server, monkeypatch, tmp_path):
+    """A display that is dark at night needs the two times, even when its brightness cannot be changed."""
+    monkeypatch.setattr(server, "ETC", admin.ETC)
+    monkeypatch.setattr(admin, "BACKLIGHT", tmp_path / "backlight")
+    monkeypatch.setattr(admin, "NIGHT", tmp_path / "night.conf")
+    assert admin.night() == server.night() == {"from": "22:00", "to": "07:00"}
+    assert ask(admin, "night-set", **{"from": "21:30"})["night"] == {"from": "21:30", "to": "07:00"} == server.night()
+    assert admin.commands == [] and not admin.NIGHT.exists()
+    for wrong in ({"from": "24:00"}, {"to": "7:00"}, {"to": "21:30"}, {"to": None}, {"to": "07:00\n"}):
+        with pytest.raises(admin.Problem):
+            ask(admin, "night-set", **wrong)
+    panel = tmp_path / "backlight" / "panel"
+    panel.mkdir(parents=True)
+    (panel / "max_brightness").write_text("255\n")
+    (panel / "brightness").write_text("255\n")
+    ask(admin, "brightness-set", on=True)
+    done = ask(admin, "night-set", to="06:00")
+    assert done["night"] == {"from": "21:30", "to": "06:00"} == server.night() and done["brightness"]["on"] is True
+    assert "06:00:00" in admin.NIGHT.read_text()  # the brightness follows
+    for broken in ("[]", "x", '{"from": 5, "to": "07:00"}'):
+        (admin.ETC / "brightness.json").write_text(broken)
+        assert server.night() == {"from": "22:00", "to": "07:00"}
+
+
 def test_only_known_time_zones(admin, monkeypatch):
     def run(*cmd, **_):
         admin.commands.append(cmd)
