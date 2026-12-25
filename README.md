@@ -59,6 +59,7 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | [Reply on a channel](#reply-from-the-display) | no: the station has no way to send through OpenClaw, on purpose | yes, off at first | yes, off at first |
 | [Direct messages](#direct-messages) | no: they never leave the gateway | yes, off at first | yes, off at first |
 | [Tools](#tools) | no: the station has no way to send through OpenClaw, on purpose | yes, sending off at first | yes, sending off at first |
+| [APRS stations](addons/aprs/README.md), an add-on in trial | no: OpenClaw does not read this radio | not yet: only the USB cable of the radio is tried | yes, with a radio of its own that speaks KISS |
 | History | yes, if the station history of the plugin is on | yes, starts with the first full hour | yes, starts with the first full hour |
 
 **A node serves one connection at a time.** Over the network the station never changes a node. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports ([how to give it a node of its own](docs/OPENCLAW.md#a-node-of-its-own-for-one-mesh)), and it tries again only slowly when it loses a node.

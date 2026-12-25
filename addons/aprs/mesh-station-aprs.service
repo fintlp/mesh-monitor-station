@@ -1,0 +1,34 @@
+[Unit]
+Description=Mesh monitor station: APRS packets that a radio on USB hears
+After=systemd-modules-load.service
+
+[Service]
+User=mesh-station
+ExecStart=/usr/bin/python3 -I /opt/mesh-station/addons/aprs/aprs.py
+Restart=always
+RestartSec=30
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+InaccessiblePaths=-/var/lib/mesh-station -/run/mesh-station-direct
+RuntimeDirectory=mesh-station-aprs
+RuntimeDirectoryMode=0700
+# USB serial devices, for reading only: a radio in KISS mode puts what it gets on air.
+SupplementaryGroups=dialout
+DevicePolicy=closed
+DeviceAllow=char-ttyUSB r
+DeviceAllow=char-ttyACM r
+# It needs no network at all.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryMax=100M
+
+[Install]
+WantedBy=multi-user.target

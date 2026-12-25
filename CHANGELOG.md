@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.9
+
+- In trial, as an add-on: the page [APRS](addons/aprs/README.md) lists the stations that an amateur radio in KISS mode hears, over its USB cable. The station only listens, it never writes to the radio. Not in the update, you install it from the source. Not tried with a real radio yet.
+
 ## 2026.12.8
 
 - Set up a new station without SSH and without a command line: write Raspberry Pi OS Lite to a card, copy the file `vendor-data` onto it, switch on. The display shows the installation, and it goes on after a power cut.

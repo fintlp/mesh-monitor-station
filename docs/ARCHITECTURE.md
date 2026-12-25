@@ -66,6 +66,7 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 | Service | Runs |
 | --- | --- |
 | `mesh-station-server`, `-direct`, `-kiosk` | always |
+| `mesh-station-aprs`, only with the [add-on APRS](../addons/aprs/README.md) | always |
 | `mesh-station-firewall`, `-starting` | at the start |
 | `mesh-station-update.timer` | in the night to Sunday |
 | `mesh-station-brightness.timer` | after the start and at the two times of the night |
