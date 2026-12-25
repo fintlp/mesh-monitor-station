@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.9
+
+- The README and the page **Help and about** say in plain words that the software comes without warranty. The licence is the same as before: MIT.
+
 ## 2026.12.8
 
 - Set up a new station without SSH and without a command line: write Raspberry Pi OS Lite to a card, copy the file `vendor-data` onto it, switch on. The display shows the installation, and it goes on after a power cut.

@@ -234,6 +234,14 @@ Run `python3 scripts/make-manifest.py` after a change in `station/`. The start o
 
 [MIT](LICENSE). The fonts, libraries and programs it uses keep their own licences, all listed in [docs/LICENCES.md](docs/LICENCES.md). The installer downloads the [Meshtastic library](https://pypi.org/project/meshtastic/), which is under GPL-3.0. That matters only if you pass on a finished station or a memory card. This is an independent project, not made or endorsed by Meshtastic or MeshCore.
 
+## No warranty
+
+You get this software for free and as it is, without any warranty or guarantee: not that it works without faults, not that its numbers are right, and not that it fits your purpose. To the maximum extent permitted by applicable law, the authors are not liable for any damage or loss from using it.
+
+Two pieces of advice, not conditions of the licence: do not rely on it where people or property could come to harm, for example for emergency calls. And check the rules for radio where you live, because you are responsible for what you send.
+
+This is a summary in plain words. What counts is the text of the [MIT licence](LICENSE).
+
 ## Support
 
 If you like the station, you can [buy me a beer](DONATE.md).
