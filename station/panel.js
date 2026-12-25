@@ -524,6 +524,16 @@
     }));
   }
 
+  /** After a restart the page is empty although there were messages. Only a gateway sends its messages again. */
+  function emptyBoard() {
+    const one = boardChannel();
+    const meshes = [...(one ? [one] : channelsOn()).map((c) => c.mesh), ...(store.private ? Object.keys(store.private.send) : [])].filter(inView);
+    const own = Boolean(store.private) || meshes.some((id) => networks().some((n) => n.id === id && n.direct));
+    const sent = meshes.some((id) => networks().some((n) => n.id === id && !n.direct));
+    const after = !sent ? "this page starts empty." : own ? "this page starts empty, and those through OpenClaw come back in about a minute." : "they come back in about a minute.";
+    return `No messages now. The station keeps them for 24 hours, in memory only. After a restart, ${after}`;
+  }
+
   const readAll = () => key("READ", () => { boardHere().forEach((m) => unread.delete(m.id)); draw(); }, "word main read");
 
   function messagesPage() {
@@ -535,7 +545,7 @@
     const [latest, ...earlier] = all;
     const from = (m) => (m.direct ? [m.state ? "You to " : null, said(m.name), " ", el("span", "tag", "DIRECT")] : m.state ? ["You, ", said(m.channelName)] : one || channelsOn().length < 2 ? said(m.name) : [said(m.name), ", ", said(m.channelName)]);
     const count = fresh ? el("span", "state new", `${fresh} NEW`) : null;
-    const title = choice ? el("div", "head pick", el("h2", "", "Messages"), choice, count)
+    const title = choice ? el("div", "head chooser", el("h2", "", "Messages"), choice, count)
       : head(store.private ? "Messages" : one ? said(one.name) : channelsOn().length === 1 ? said(channelsOn()[0].name) : "Messages", count);
     // Only direct messages: say why there are no others.
     const missing = store.private && channelsOn().length === 0 && !onlyBoard() ? el("p", "tiny", "No channel is switched on. You choose the channels in the settings: What to show, Channels.") : null;
@@ -543,7 +553,7 @@
       const { label } = chosenMesh();
       return [title, el("p", "hint", one ? ["This page shows only the channel ", el("b", "", said(one.name)), "."] : `No channel of ${label} is switched on.`, " You choose the channels in the settings under ", el("b", "", "What to show"), ".")];
     }
-    if (!latest) return [title, el("p", "hint", "No messages in the last 24 hours."), missing, boardTrouble()];
+    if (!latest) return [title, el("p", "hint", emptyBoard()), missing, boardTrouble()];
     const text = (m) => (m.hidden ? el("span", "hid", m.state ? "" : "Private message. Tap and enter the PIN to read it.") : said(m.text));
     const length = latest.hidden ? 100 : [...latest.text].length;
     const large = el("div", `latest${unread.has(latest.id) ? " new" : ""}`,
