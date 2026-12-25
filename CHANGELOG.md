@@ -1,10 +1,5 @@
 # Changelog
 
-## 2026.12.9
-
-- In trial, as an add-on: the page [RADIO](addons/radio/README.md) shows the three receivers of a Radtel RT-950 Pro with the Ferrite firmware, tunes them, and lists who was heard in the last 24 hours. Not in the update, you install it from the source. Not tried with a real radio yet. **This changes the security of the station, only if you install it:** the station writes to the USB port of a radio. What it may say there is a short list, and nothing on it transmits.
-- An add-on that root has installed can take taps from its own page. Without such an add-on the station refuses them.
-
 ## 2026.12.8
 
 - Set up a new station without SSH and without a command line: write Raspberry Pi OS Lite to a card, copy the file `vendor-data` onto it, switch on. The display shows the installation, and it goes on after a power cut.
@@ -42,6 +37,8 @@
 - If your node does not know its position, show it on the street map: **Centre of the map**, then **THIS IS MY PLACE**.
 - The table "Three ways to get the numbers" in the README now has the map, and says why a way cannot do something.
 - The README and the page **Help and about** say in plain words that the software comes without warranty. The licence is the same as before: MIT.
+- In trial, as an add-on: the page [RADIO](addons/radio/README.md) shows the three receivers of a Radtel RT-950 Pro with the Ferrite firmware, tunes them, and lists who was heard in the last 24 hours. Not in the update, you install it from the source. Not tried with a real radio yet. **This changes the security of the station, only if you install it:** the station writes to the USB port of a radio. What it may say there is a short list, and nothing on it transmits.
+- An add-on that root has installed can take taps from its own page. Without such an add-on the station refuses them.
 
 ## 2026.12.7
 

@@ -17,7 +17,7 @@ An add-on in trial. It shows the receivers of an amateur radio side by side on t
 
 ## What you need
 
-- An installed Mesh Monitor Station, newer than 2026.12.8.
+- An installed Mesh Monitor Station, 2026.12.8 or newer.
 - A Radtel RT-950 Pro with the [Ferrite](https://github.com/FerriteFW/ferrite) firmware, and its cable with a serial chip. KISS must be off, or not on the cable. The add-on is written from the published description of the protocol, and nothing of that firmware is in this repository.
 - Other radios need [a driver of their own](DRIVERS.md).
 
