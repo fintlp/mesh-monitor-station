@@ -1385,11 +1385,21 @@
     const on = Object.entries(s.info.ticker).flatMap(([mesh, list]) => (list || []).filter((c) => c.on).map((c) => ({ ...c, mesh })));
     const plan = s.info.show;
     const go = (view) => () => { Object.assign(s, { view, message: "" }); reloadInfo(); };
-    const first = (id, label) => key(label, () => { if (!s.waiting) setShow({ first: id }); }, `word${plan.first === id ? " main" : ""}`);
+    const first = (id, label, off = false) => {
+      const button = key(label, () => { if (!s.waiting) setShow({ first: id }); }, `word${plan.first === id ? " main" : ""}`);
+      button.disabled = off;
+      return button;
+    };
     const large = on.find((c) => c.id === plan.channel);
+    const empty = plan.first === "messages" && (plan.channel ? !large : on.length === 0) ? "Its channel is off, so you see the numbers"
+      : plan.first === "map" && !(plan.map && store.mapSent) ? "No stations yet, so you see the numbers" : "";
+    // The menu can only be hidden on Messages as the first page. The line stays where it is, so that nothing jumps under the finger.
+    const hide = plan.first === "messages" ? switchKey(s, "Hide the menu on Messages", plan.quiet === true, () => setShow({ quiet: plan.quiet !== true }))
+      : wideKey(s, "Hide the menu on Messages", "only as the first page", () => {});
+    hide.disabled = plan.first !== "messages";
     return [head("What to show", back("menu")), s.message ? message : null, el("div", "list gap",
-      el("div", "levels first", el("span", "", "First page"), first("numbers", "Numbers"), first("messages", "Messages"), plan.map || plan.first === "map" ? first("map", "Map") : null),
-      plan.first === "messages" ? switchKey(s, "Hide the menu", plan.quiet === true, () => setShow({ quiet: plan.quiet !== true })) : null,
+      el("div", "first", el("div", "", el("b", "", "First page"), el("small", "", empty || "The display returns here after two minutes")),
+        el("div", "which", first("numbers", "Numbers"), first("messages", "Messages"), first("map", "Map", !plan.map && plan.first !== "map"))),
       wideKey(s, "Numbers on the overview", meshesIn(s).map((mesh) => plan.numbers[mesh].length).join(" and ") + ` of ${NUMBERS.length}`, go("overview")),
       wideKey(s, "Map", !plan.map ? "off" : store.mapSent ? "on" : "on, no stations yet", go("map")),
       throughOpenClaw() ? wideKey(s, "List of stations", !plan.stations ? "off" : store.stationsSent ? "on" : "on, nothing sent", go("stations")) : null,
@@ -1398,10 +1408,9 @@
       readHere(s).length ? wideKey(s, "Replies", !s.info.reply.on ? "off" : `on ${writeOn(s).length} channel${writeOn(s).length === 1 ? "" : "s"}`, go("reply")) : null,
       readHere(s).length ? wideKey(s, "Direct messages", !s.info.private.on ? "off" : s.info.private.hide ? "on, text hidden" : "on", go("private")) : null,
       readHere(s).length ? wideKey(s, "Tools", s.info.tools.on ? "requests on the air" : "only listening", go("tools")) : null,
-      el("p", "text", plan.first === "messages" && (plan.channel ? !large : on.length === 0) ? "The page Messages appears as soon as its channel is on. Until then the display shows the numbers."
-        : plan.first === "map" && !(plan.map && store.mapSent) ? "The page Map appears as soon as it is on and there are stations to show. Until then the display shows the numbers."
-        : "After two minutes without a touch, the display goes back to the first page. Messages shows the newest message large, for example as a notice board for the family."
-          + (plan.first === "messages" ? " Without the menu, only Read and Menu are left. That is no lock: Menu opens the other pages." : "")))];
+      hide,
+      el("p", "text", "After two minutes without a touch, the display goes back to the first page. Messages shows the newest message large, for example as a notice board for the family. Without the menu, only Read and Menu are left there. That is no lock: Menu opens the other pages."),
+      plan.map ? null : el("p", "text", "Map can be the first page as soon as the map is on."))];
   }
 
   function overviewScreen(s, back, message) {
@@ -2150,7 +2159,7 @@
       "Through OpenClaw, you permit this there first. Ask your agent: Let me choose the channels at my mesh station. A new message takes about a minute.",
       "As a notice board for the family: make a private channel on your nodes, switch it on here, and choose Messages as the first page. What you send on that channel appears large, and stays marked as new until somebody taps Read.",
       "With several channels or direct messages, the buttons at the top of Messages choose what you see: All, Direct or one channel. A number shows new messages in the others.",
-      "Hide the menu, below the first page, leaves only the messages, Read and Menu. Menu brings the other pages back until nobody has touched the display for two minutes.",
+      "Hide the menu on Messages, under What to show, leaves only the messages, Read and Menu. Menu brings the other pages back until nobody has touched the display for two minutes.",
       "The display keeps messages for a day and stores nothing on the card. When the station reads the node itself, it can also show direct messages, and you can reply: What to show, Direct messages and Replies. Both are off at first."]],
     ["The map", [
       "It shows how far away stations are and in which direction. North is up, and the house is your radio. Turn it on in Settings, What to show, Map. For a mesh through OpenClaw, your agent must allow it, too: Show the map on my mesh station.",

@@ -155,7 +155,15 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .read { flex: none; height: 52px; margin: 8px 0 10px; }
 .menu.many { grid-auto-rows: 60px; gap: 8px; }
 .menu.many small { margin-top: 2px; }
-.levels.first .key { width: 150px; }
+.first { display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 8px 8px 8px 16px; margin-bottom: 8px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line); }
+.first > :first-child { flex: 1; min-width: 0; }
+.first b { display: block; font: 500 19px var(--sans); }
+.first small { font-size: 15px; color: var(--muted); }
+.first .which { display: flex; gap: 6px; }
+.first .key { width: 116px; height: 52px; }
+.upright .first { display: block; padding: 10px 8px 8px; }
+.upright .first > :first-child { padding: 0 8px 10px; }
+.upright .first .key { flex: 1; }
 .ticks { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 12px; }
 .ticks .k { margin-top: 0; }
 .ticks .key, .ticks + .key { height: 40px; margin-bottom: 5px; }
@@ -214,7 +222,7 @@ svg text { font: 14px var(--sans); fill: var(--muted); }
 .key.word { font-size: 16px; }
 .key.main, .key.act { background: var(--main); color: var(--main-ink); }
 .key.main small, .key.act small { color: inherit; }
-.levels .key.main, .wide.main, .choice.main { background: var(--chosen); color: var(--chosen-ink); box-shadow: inset 0 1px 3px rgb(0 0 0 / .5); } /* a choice, not an action */
+.levels .key.main, .first .key.main, .wide.main, .choice.main { background: var(--chosen); color: var(--chosen-ink); box-shadow: inset 0 1px 3px rgb(0 0 0 / .5); } /* a choice, not an action */
 .key.small { font-size: 15px; height: 40px; padding: 0 18px; margin: -10px 0 0; }
 .message { min-height: 22px; margin: 8px 0; font-size: 17px; color: var(--muted); }
 .message.warn { color: var(--warn); }

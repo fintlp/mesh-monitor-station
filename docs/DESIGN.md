@@ -58,7 +58,7 @@ the cog                 settings with the PIN, Help without it
 
 The first page is the overview, Messages or Map. When Messages or Map has nothing to show, it is the overview.
 
-With Messages as the first page, the switch **Hide the menu** leaves only the messages, Read and Menu, for people who want to read and nothing else.
+With Messages as the first page, the switch **Hide the menu on Messages** leaves only the messages, Read and Menu, for people who want to read and nothing else.
 
 - Menu brings the bar back until nobody has touched the display for two minutes. It is less to look at and not a lock. Only the PIN protects something.
 - The light at the top comes only when something is wrong, and notes about updates stay away.
@@ -126,6 +126,7 @@ Everything else has no colour: warm grey, black and white. A page has at most on
 - Everybody in the room can read the display. Passwords and keys are never shown without the PIN. A password you type is hidden until you switch on "Show password". Distance and direction of stations are shown only after somebody has switched on the map with the PIN, and coordinates never. The list of stations from OpenClaw needs its own switch with the PIN. A street map or a satellite picture shows where the station is, so it comes only after the owner has asked for it at the gateway. Messages are shown only from channels that somebody has switched on with the PIN, and direct messages never.
 - Text from the mesh comes from strangers. It is shown as plain text and cut to a safe length. Every language and emoji stays readable, but control signs, signs that turn the direction and piles of accents are removed (`station/plain.py`). In the panel, put such text through `said()`, so that Arabic or Hebrew does not mix up the words around it.
 - After two minutes without a touch, the display goes back to the first page and the settings are locked.
+- A choice never moves the other lines of a page. A line that needs another setting stays in its place, grey, and says what it needs.
 
 ## Sizes
 

@@ -95,6 +95,29 @@ def test_the_empty_page_says_what_a_restart_does():
     assert both == private and "starts empty, and those through OpenClaw" in both
 
 
+def test_no_line_moves_when_the_first_page_changes():
+    setup = """
+      const NUMBERS = [1, 2], MESHES = { a: "A" }, store = { mapSent: true };
+      const el = (tag, name, ...children) => ({ name, text: children.flat().filter((c) => typeof c === "string").join(""), children: children.flat().filter(Boolean) });
+      const key = (label, action, name) => ({ name, text: label }), wideKey = (s, label, detail) => ({ name: "wide", text: label, detail }), switchKey = (s, label) => ({ name: "switch", text: label });
+      const head = () => null, back = () => null, meshesIn = () => ["a"], readHere = () => ["a"], writeOn = () => [], throughOpenClaw = () => true, said = (text) => text, setShow = () => {};
+      const page = (first, map, on) => {
+        const info = { ticker: { a: [{ id: "f", name: "Family", on }] }, show: { first, map, numbers: { a: [1] }, channel: "" }, reply: {}, private: {}, tools: {} };
+        const lines = showScreen({ info }, back, null)[2].children;
+        const [title, keys] = lines[0].children;
+        return { lines: lines.filter((l) => l.name !== "text").map((l) => l.text), off: lines.filter((l) => l.disabled).map((l) => l.text),
+                 says: title.children[1].text, keys: keys.children.map((k) => [k.text, !!k.disabled]) };
+      };
+    """
+    code = "\n".join([setup, part("function showScreen("), 'console.log(JSON.stringify([page("numbers", true, true), page("messages", true, true), page("map", true, true), page("messages", false, false)]))'])
+    numbers, messages, on_map, empty = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert numbers["lines"] == messages["lines"] == on_map["lines"] == empty["lines"] and "Hide the menu on Messages" in numbers["lines"]
+    assert numbers["off"] == on_map["off"] == ["Hide the menu on Messages"] and messages["off"] == []
+    assert numbers["says"] == messages["says"] == on_map["says"] == "The display returns here after two minutes"
+    assert empty["says"] == "Its channel is off, so you see the numbers"
+    assert [off for _, off in numbers["keys"]] == [False] * 3 and empty["keys"][2] == ["Map", True]
+
+
 def test_a_heading_never_takes_the_whole_page():
     """The rules of the map centre once moved the choice of Messages to the middle, because both had the same class."""
     css = (Path(__file__).parents[1] / "station/panel.css").read_text()

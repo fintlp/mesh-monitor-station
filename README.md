@@ -149,7 +149,7 @@ Trace route, Who is around me and the button of the signal finder send on the ai
 
 1. Make a channel with its own key on your nodes, for example "Family", also on the node that the station or OpenClaw uses.
 2. Let the station see it: through OpenClaw, [allow the channel](docs/OPENCLAW.md#messages-of-a-channel) first, or [let the station choose](docs/OPENCLAW.md#choose-the-channels-at-the-station).
-3. On the display: **What to show**, **Channels**, switch it on. Then choose it as the channel of the page Messages, and Messages as the first page. With **Hide the menu**, only the messages, Read and Menu are left. That is not a lock: Menu opens the other pages.
+3. On the display: **What to show**, **Channels**, switch it on. Then choose it as the channel of the page Messages, and Messages as the first page. With **Hide the menu on Messages**, only the messages, Read and Menu are left. That is not a lock: Menu opens the other pages.
 
    ![The notice board without a menu: a large message, Read and Menu](docs/images/messages-only.png)
 
