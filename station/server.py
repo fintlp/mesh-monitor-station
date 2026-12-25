@@ -548,6 +548,20 @@ def networks(gateway, direct):
     return sorted(found, key=lambda n: n.get("id") != "meshtastic")
 
 
+def ask_addon(folder, raw):
+    """Hands a wish of the add-on's page to its own program, as one file. Root has made the link `ask`, or there is no way."""
+    try:
+        place = (folder / "ask").resolve(strict=True)
+        if not isinstance(json.loads(raw), dict):
+            return False
+        new = place / "ask.new"
+        new.write_bytes(raw)
+        new.replace(place / "ask.json")
+        return True
+    except (OSError, ValueError, TypeError, RecursionError):
+        return False
+
+
 def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh-flash/status.json"), job_file=Path("/run/mesh-station-job.json")):
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
@@ -622,13 +636,15 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
         def do_POST(self):
             host = self.headers.get("Host")
             # Only the panel's own page may ask. A foreign page would send another Origin.
-            if (not settings or host not in allowed_hosts or self.path != "/admin"
+            if (not settings or host not in allowed_hosts or self.path not in ("/admin", "/addon")
                     or self.headers.get("Origin") != f"http://{host}"
                     or self.headers.get("Content-Type") != "application/json"):
                 return self.answer(403, "text/plain", b"forbidden")
             length = self.headers.get("Content-Length", "")
             if not length.isdigit() or int(length) > 4096:
                 return self.answer(413, "text/plain", b"too big")
+            if self.path == "/addon":
+                return self.answer(200, "application/json", json.dumps({"ok": ask_addon(addon_dir, self.rfile.read(int(length)))}).encode())
             NETWORK.touched = time.monotonic()
             return self.answer(200, "application/json", ask_admin(self.rfile.read(int(length))))
 

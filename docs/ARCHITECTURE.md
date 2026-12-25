@@ -66,6 +66,7 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 | Service | Runs |
 | --- | --- |
 | `mesh-station-server`, `-direct`, `-kiosk` | always |
+| `mesh-station-radio`, only with the [add-on RADIO](../addons/radio/README.md) | always |
 | `mesh-station-firewall`, `-starting` | at the start |
 | `mesh-station-update.timer` | in the night to Sunday |
 | `mesh-station-brightness.timer` | after the start and at the two times of the night |

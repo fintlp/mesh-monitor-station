@@ -104,6 +104,27 @@ def test_settings_only_from_the_own_page(site):
     assert site.asked == [b"{}"]
 
 
+def test_a_wish_for_the_add_on_goes_only_where_root_has_made_a_link(server, tmp_path):
+    page, place = tmp_path / "addon", tmp_path / "run"
+    page.mkdir()
+    place.mkdir()
+    assert server.ask_addon(page, b'{"do": 1}') is False and server.ask_addon(None, b"{}") is False
+    (page / "ask").symlink_to(place)
+    assert server.ask_addon(page, b'{"do": 1}') is True
+    assert [file.name for file in place.iterdir()] == ["ask.json"] and (place / "ask.json").read_text() == '{"do": 1}'
+    for wrong in (b"[1]", b"{", b"\xff", b"[" * 4000):
+        assert server.ask_addon(page, wrong) is False
+    assert (place / "ask.json").read_text() == '{"do": 1}'
+
+
+def test_a_wish_for_the_add_on_only_from_the_own_page(site):
+    good = {"Origin": f"http://127.0.0.1:{site.port}", "Content_Type": "application/json"}
+    assert json.loads(site.call("POST", "/addon", "{}", **good)[1]) == {"ok": False}
+    for change in ({"Origin": "http://evil.example"}, {"Content_Type": "text/plain"}, {"Host": "evil.example"}):
+        assert site.call("POST", "/addon", "{}", **{**good, **change})[0] == 403
+    assert site.asked == []
+
+
 def test_direct_readings_fill_the_gaps(site):
     now = time.time()
     (site.folder / "data.json").write_text(json.dumps({"version": 1, "networks": [{"id": "meshcore", "heard1h": 1}]}))

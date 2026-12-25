@@ -1,0 +1,81 @@
+#!/bin/bash
+# Adds the page RADIO to a mesh monitor station that is already installed. Safe to run again.
+# Usage: sudo bash addons/radio/install.sh                     lists the USB devices
+#        sudo bash addons/radio/install.sh usb-NAME            shows the radio, and tunes it
+#        sudo bash addons/radio/install.sh usb-NAME show       shows the radio only
+#        sudo bash addons/radio/install.sh remove
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PLACE=/opt/mesh-station/addons/radio
+PAGE=/etc/mesh-station/addon
+SETTINGS=/etc/mesh-station/radio.json
+RUN=/run/mesh-station-radio
+UNIT=mesh-station-radio.service
+# The only driver so far: Ferrite on the Radtel RT-950 Pro, link protocol 1.
+DRIVER=ferrite1
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Run this with sudo."
+  exit 1
+fi
+if [ ! -f /opt/mesh-station/current/plain.py ]; then
+  echo "Install the mesh monitor station first."
+  exit 1
+fi
+if [ -e "$PAGE/addon.js" ] && ! grep -q "The page RADIO" "$PAGE/addon.js"; then
+  echo "The station has another add-on, and there is room for one."
+  exit 1
+fi
+
+if [ "${1:-}" = "remove" ]; then
+  systemctl disable --now "$UNIT" 2> /dev/null || true
+  rm -rf "$PLACE"
+  rm -f "/etc/systemd/system/$UNIT" "$SETTINGS" "$PAGE/addon.js" "$PAGE/addon.json" "$PAGE/ask"
+  systemctl daemon-reload
+  systemctl restart mesh-station-kiosk.service
+  echo "The page RADIO is gone."
+  exit 0
+fi
+
+DEVICE="${1:-}"
+case "${2:-tune}" in
+  tune) TUNE=true ;;
+  show) TUNE=false ;;
+  *) echo "After the name comes nothing, or the word show."; exit 1 ;;
+esac
+if ! grep -q "def ask_addon" /opt/mesh-station/current/server.py; then
+  echo "This station is too old for the page RADIO. Update it first."
+  exit 1
+fi
+if [ -z "$DEVICE" ]; then
+  echo "Connect the radio and run this again with its name:"
+  ls /dev/serial/by-id 2> /dev/null || echo "(no USB device found)"
+  exit 1
+fi
+if ! [[ "$DEVICE" =~ ^usb-[A-Za-z0-9_.:+-]{1,200}$ ]] || [ ! -e "/dev/serial/by-id/$DEVICE" ]; then
+  echo "This USB device is not connected."
+  exit 1
+fi
+# A mesh would talk to the radio in another language.
+if grep -qF "\"$DEVICE\"" /etc/mesh-station/sources.json 2> /dev/null; then
+  echo "A mesh uses this USB device. Choose another one under Mesh setup first."
+  exit 1
+fi
+
+install -d -m 755 /opt/mesh-station/addons "$PLACE"
+install -m 644 "$HERE/radio.py" "$PLACE/"
+install -d -m 755 "$PLACE/drivers"
+install -m 644 "$HERE"/drivers/*.py "$PLACE/drivers/"
+printf '{"device": "%s", "driver": "%s", "tune": %s}\n' "$DEVICE" "$DRIVER" "$TUNE" > "$SETTINGS"
+chmod 644 "$SETTINGS"
+install -m 644 "$HERE/addon.js" "$PAGE/"
+ln -sfn "$RUN/radio.json" "$PAGE/addon.json"
+# This link is the only way from the page to the program. Without it, the station takes no wish.
+ln -sfn "$RUN" "$PAGE/ask"
+install -m 644 "$HERE/$UNIT" /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable "$UNIT"
+systemctl restart "$UNIT"
+systemctl restart mesh-station-kiosk.service
+echo "Done. The page RADIO is in the bar at the bottom of the display."
