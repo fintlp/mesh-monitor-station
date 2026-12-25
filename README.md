@@ -140,6 +140,10 @@ With the menu, the page has a choice at the top as soon as there is more than on
 
 ![The choice at the top of MESSAGES: ALL, DIRECT and two channels, one with a new message](docs/images/messages-choice.png)
 
+The station keeps the messages for 24 hours, in memory only. After a restart, the page starts empty for a node that the station reads itself. Messages of channels through OpenClaw come back in about a minute.
+
+![MESSAGES without messages, right after a restart](docs/images/messages-empty.png)
+
 If the display gets darker at night, a new message can make it bright for half a minute: **Display**, **Brightness**, **Brighter for a new message**. This is off at first.
 
 ## How it works
