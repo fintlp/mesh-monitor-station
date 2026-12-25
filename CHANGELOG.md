@@ -36,6 +36,7 @@
 - The street map works for such a node, too: **What to show**, **Map**, **Street map**. The station loads about 10 MB once, only after you tap **LOAD IT**, and then needs no internet. The server of the map sees your internet address and the region. **This changes what the station loads from the internet:** until now only updates and firmware. The satellite picture still needs OpenClaw.
 - If your node does not know its position, show it on the street map: **Centre of the map**, then **THIS IS MY PLACE**.
 - The table "Three ways to get the numbers" in the README now has the map, and says why a way cannot do something.
+- The README and the page **Help and about** say in plain words that the software comes without warranty. The licence is the same as before: MIT.
 
 ## 2026.12.7
 
