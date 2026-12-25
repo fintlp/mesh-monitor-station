@@ -60,6 +60,7 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | [Direct messages](#direct-messages) | no: they never leave the gateway | yes, off at first | yes, off at first |
 | [Tools](#tools) | no: the station has no way to send through OpenClaw, on purpose | yes, sending off at first | yes, sending off at first |
 | [APRS stations](addons/aprs/README.md), an add-on in trial | no: OpenClaw does not read this radio | not yet: only the USB cable of the radio is tried | yes, with a radio of its own that speaks KISS |
+| [An amateur radio](addons/radio/README.md), an add-on in trial | no: OpenClaw does not read this radio | not yet: only the programming cable of the radio is tried | yes, with a radio of its own |
 | History | yes, if the station history of the plugin is on | yes, starts with the first full hour | yes, starts with the first full hour |
 
 **A node serves one connection at a time.** Over the network the station never changes a node. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports ([how to give it a node of its own](docs/OPENCLAW.md#a-node-of-its-own-for-one-mesh)), and it tries again only slowly when it loses a node.
@@ -234,6 +235,14 @@ Run `python3 scripts/make-manifest.py` after a change in `station/`. The start o
 ## Licence
 
 [MIT](LICENSE). The fonts, libraries and programs it uses keep their own licences, all listed in [docs/LICENCES.md](docs/LICENCES.md). The installer downloads the [Meshtastic library](https://pypi.org/project/meshtastic/), which is under GPL-3.0. That matters only if you pass on a finished station or a memory card. This is an independent project, not made or endorsed by Meshtastic or MeshCore.
+
+## No warranty
+
+You get this software for free and as it is, without any warranty or guarantee: not that it works without faults, not that its numbers are right, and not that it fits your purpose. To the maximum extent permitted by applicable law, the authors are not liable for any damage or loss from using it.
+
+Two pieces of advice, not conditions of the licence: do not rely on it where people or property could come to harm, for example for emergency calls. And check the rules for radio where you live, because you are responsible for what you send.
+
+This is a summary in plain words. What counts is the text of the [MIT licence](LICENSE).
 
 ## Support
 
