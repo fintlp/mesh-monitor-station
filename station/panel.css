@@ -287,6 +287,16 @@ svg text { font: 14px var(--mono); fill: var(--muted); }
 .place button.row { width: 100%; min-height: 48px; align-items: center; background: none; border-width: 1px 0 0; color: var(--ink); font-family: inherit; text-align: left; }
 .upright .over.credit { bottom: 56px; }
 .upright .over.place { left: 18px; width: auto; top: auto; bottom: 10px; max-height: 60%; }
+/* Settings: show on the map where the node is */
+.pick { position: relative; flex: 1; min-height: 0; margin: 0 -18px; }
+.pick .over.facts, .pick .over.range, .pick .over.place, .pick .zoom .word { display: none; }
+.pick .cross { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border: 3px solid var(--ink); border-radius: 50%; pointer-events: none; }
+.pick .cross::before, .pick .cross::after { content: ""; position: absolute; background: var(--ink); }
+.pick .cross::before { left: 12.5px; top: -14px; width: 3px; height: 56px; }
+.pick .cross::after { top: 12.5px; left: -14px; height: 3px; width: 56px; }
+.pickline { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.pickline .key { flex: none; height: 48px; padding: 0 22px; }
+.pickline { padding: 6px 0; }
 /* Upright displays, 480 wide */
 .upright .code { font-size: 38px; }
 .upright .photo .code { font-size: 48px; }

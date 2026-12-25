@@ -74,7 +74,8 @@ OpenClaw is not involved, and none of its settings change anything here.
 | [Direct messages](../README.md#direct-messages) | **What to show**, **Direct messages**, switch it on. This is not possible through OpenClaw either |
 | [Trace route, Who is around me](../README.md#tools) | **What to show**, **Tools**, **Send requests on the air**. The signal finder needs no switch. This is not possible through OpenClaw |
 | Page MAP with distance rings | **What to show**, **Map**, switch it on |
-| Streets, satellite picture, radio warnings, airtime of the bot | not possible, these come only through OpenClaw |
+| Streets behind the map | first the map, then **Map**, **Street map**, **LOAD IT**. The station needs the internet once for it |
+| Satellite picture, radio warnings, airtime of the bot | not possible, these come only through OpenClaw |
 
 ## Which switch is missing?
 

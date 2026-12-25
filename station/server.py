@@ -42,6 +42,7 @@ SENT = ("sent", "heard", "delivered", "unheard", "failed", "unsure")  # what is 
 KINDS = ("client", "router", "repeater", "room", "tracker", "sensor")
 MAP_KM = 1000
 GROUNDS = ("streets", "satellite")  # their files are beside the numbers, on the card: they are sent only once
+GROUND_FILES = (*GROUNDS, "streets-own")  # the last one is the street map that the station has loaded itself, for nodes that it reads itself
 GROUND_BYTES = 2 * 1024 * 1024
 PICTURE_PIXELS = 2048
 STREETS_LINES = ("water", "river", "motor", "road", "border")
@@ -317,6 +318,8 @@ def one_map(one, age):
         ground = one.get(kind)
         if isinstance(ground, list) and len(ground) == 3 and is_number(ground[1], -100, 100) and is_number(ground[2], -100, 100):
             found[kind] = [plain(ground[0], 40), *ground[1:]]
+    if one.get("byHand") is True:
+        found["byHand"] = True
     return found
 
 
@@ -333,6 +336,15 @@ def maps(own=False):
         return found
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return {}
+
+
+def streets_job():
+    """How far direct.py is with loading a street map."""
+    try:
+        told = json.loads((TICKER / "streets-state.json").read_text())
+        return {"state": told["state"], "message": plain(told["message"], 160)} if told["state"] in ("loading", "done", "failed") else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def all_maps(found):
@@ -583,6 +595,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                          "splash": not (ETC / "splash-off").exists(), "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
                          "reply": tidy(replies()), "private": tidy(private()), "tools": tools(), "wakes": wakes(),
                          "mapSent": bool(around), "stationsSent": bool(sent), **{kind: ground_sent(data_file.with_name(f"{kind}.json")) if shown["map"] else None for kind in GROUNDS},
+                         "streetsOwn": ground_sent(data_file.with_name("streets-own.json")), "streetsJob": streets_job(),
                          "health": HEALTH.view(), "network": NETWORK.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
             if path == "/tools.json":
@@ -590,7 +603,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 mesh, station = (chosen.get(name, [""])[0] for name in ("mesh", "station"))
                 found = workshop(mesh, station) if mesh in configured()["direct"] else {"stations": [], "samples": [], "asked": None}
                 return self.answer(200, "application/json", json.dumps(found).encode())
-            if path in [f"/{kind}.json" for kind in GROUNDS] and show()["map"]:
+            if path in [f"/{kind}.json" for kind in GROUND_FILES] and show()["map"]:
                 try:
                     return self.answer(200, "application/json", data_file.with_name(path[1:]).read_bytes())
                 except OSError:

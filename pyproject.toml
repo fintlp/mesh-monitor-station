@@ -3,8 +3,8 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 210
-# the skill runs with the Python of macOS, and that is 3.9
-per-file-target-version = { "skills/**" = "py39" }
+# the skill runs with the Python of macOS, and that is 3.9. street-map.py is the same file in both
+per-file-target-version = { "skills/**" = "py39", "station/street-map.py" = "py39" }
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "S", "UP"]

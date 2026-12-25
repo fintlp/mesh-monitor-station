@@ -603,6 +603,9 @@ def source_set(mesh, mode, host="", port=None, device=None):
     ticker_forget(mesh)  # another node has other channels
     reply_forget(mesh)
     save(ETC / "sources.json", json.dumps(stored), 0o644)
+    if not any(s["mode"] in ("direct", "usb") for s in stored.values()):  # nobody could see or delete them any more
+        own_map("forget-streets")
+        own_map("forget-place")
     run("systemctl", "restart", *DIRECT_SERVICES)
     return {"message": "Saved"}
 
@@ -702,6 +705,34 @@ def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=No
         now["quiet"] = quiet
     save(ETC / "show.json", json.dumps(now), 0o644)
     return {"message": "", "show": now}
+
+
+def own_map(do, **content):
+    """The map of a node that the station reads itself. direct.py knows the positions, so it does the work. Deleting always works."""
+    if do == "forget-streets":
+        for name in ("streets-own.json", "streets-own-place.json"):
+            DATA.with_name(name).unlink(missing_ok=True)
+        return {"message": "Deleted"}
+    if do == "forget-place":
+        DATA.with_name("map-place.json").unlink(missing_ok=True)
+        return {"message": "Deleted"}
+    if do == "place":
+        numbers = [content.get("east"), content.get("north")]
+        if not re.fullmatch(r"[0-9a-f]{8}", str(content.get("id"))) or not all(isinstance(km, (int, float)) and not isinstance(km, bool) and -100 <= km <= 100 for km in numbers):
+            raise Problem("Bad request")
+    elif do != "load":
+        raise Problem("Bad request")
+    if not TICKER.is_dir() or not any(source["mode"] in ("direct", "usb") for source in sources().values()):
+        raise Problem("Only for a node that this station reads itself.")
+    box = TICKER / "map-ask.json"
+    with exclusive():
+        save(box, json.dumps({"do": do, "at": time.time(), **{key: content.get(key) for key in ("id", "east", "north")}}), 0o644)
+        for _ in range(50):
+            time.sleep(0.1)
+            if not box.exists():
+                return {"message": "" if do == "load" else "Saved"}
+        box.unlink(missing_ok=True)
+    raise Problem("The station does not read a node now. Try again in a minute.")
 
 
 def ticker_forget(mesh):
@@ -1707,6 +1738,8 @@ def request(raw):
         return ticker_set(ask.get("mesh"), ask.get("channel"), ask.get("on"))
     if action == "show-set":
         return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"), ask.get("map"), ask.get("quiet"), ask.get("mesh"), ask.get("stations"))
+    if action == "own-map":
+        return own_map(ask.get("do"), id=ask.get("id"), east=ask.get("east"), north=ask.get("north"))
     if action == "reply-set":
         return reply_set(ask.get("on"), ask.get("pinEach"), ask.get("mesh"), ask.get("channel"), ask.get("allowed"), ask.get("quick"))
     if action == "private-set":
