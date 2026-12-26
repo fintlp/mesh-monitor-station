@@ -21,7 +21,7 @@ Three questions, and each has one place on the display:
 | What do I see? | The bar at the bottom. The key of the page you are on is dark, or light on the dark display. |
 | How do I get out? | The home symbol at the lower left. It always leads to the overview of all meshes. |
 
-- **A page in the bar answers one question.** Is everything fine? Home. What was said? Messages. Who is around me? Map. What went wrong? What happened. At most these four and the cog. Flash, or the page of an add-on, may join them while there is something to do. Then look at the bar upright, too.
+- **A page in the bar answers one question.** Is everything fine? Home. What was said? Messages. Who is around me? Map. What went wrong? What happened. At most these four and the cog. Flash, or the page of an add-on, may join them while there is something to do. Then look at the bar upright, too. With two add-ons or more, the bar has two lines there.
 - **The bar at the bottom never names a network.** Meshtastic and MeshCore are two sources of the same answers, not two places. They are at the top, and the choice there stays when the page changes.
 - **Both meshes together at first,** on every page.
 - **New messages have an envelope** at the top right, with their number. It counts all meshes, says never who wrote or what, and is there only while something is new. A tap opens Messages, which says it itself.

@@ -58,6 +58,7 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 | `/opt/mesh-station/setup/` | the installer and the system files of the same versions, for the way back | yes |
 | `/opt/mesh-station/venv` | the Python libraries | yes |
 | `/etc/mesh-station` | the settings, the hash of the PIN, the key of the gateway | yes |
+| `/etc/mesh-station/addon`, `/etc/mesh-station/addons/NAME` | the pages of [add-ons](ADDONS.md), only root can write there | yes |
 | `/var/lib/mesh-station` | the latest numbers, and an hourly history of 90 days for nodes read directly. The street map and the satellite picture, if you asked for them. No messages. The latest station names are in the file with the current numbers. `events.json` is the list of what happened, 30 days, with fingerprints of the known stations instead of names | yes |
 | `/run/mesh-station-direct` | messages for the display, at most 20 per mesh, or 20 per channel through OpenClaw, the list of stations, and the map | no |
 | `/var/lib/mesh-flash` | backups of nodes, with their private keys | yes |
