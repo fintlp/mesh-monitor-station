@@ -265,8 +265,22 @@
     paint();
   }, LOOK_MS);
 
+  /** For the map of the station: the APRS stations, and the channels whose place is stored in the radio. */
+  function layers({ ageS, data }) {
+    if (!data || !data.map || ageS > OLD_S) return [];
+    const { map: { blurKm, channels }, aprs: air, receivers: all, can, tune: may, message } = data;
+    const heard = ((air && air.stations) || []).filter((one) => one.at).map((one) => ({ id: one.name, name: one.name, east: one.at[0], north: one.at[1], ageS: one.ageS, blurKm,
+      lines: [["Kind", one.kind || "–"], ["Way", one.via], ...(one.speed ? [["Speed", `${one.speed} km/h`]] : []), ...(one.weather ? [["Weather", measured(one.weather)]] : []), ...(one.text ? [["Says", one.text]] : [])] }));
+    const placed = channels.map(([number, name, frequency, east, north]) => ({ id: number, name: name || mhz(frequency), note: mhz(frequency), east, north, blurKm,
+      lines: [["Frequency", mhz(frequency)], ["Channel", String(number + 1)], ...(message ? [["Radio", message]] : [])],
+      keys: may && can.channel ? all.map((s) => ({ label: `Tune ${s.label}`, on: s.channel === number, off: Boolean(s.locked) || s.sends, tap: () => ask({ do: "channel", receiver: s.number, channel: number }) })) : [] }));
+    return [...(air ? [{ id: "aprs", label: "APRS", word: "APRS", shape: "triangle", on: true, marks: heard }] : []),
+      ...(placed.length ? [{ id: "channels", label: "Repeaters", word: "repeater", shape: "square", on: false, marks: placed }] : [])];
+  }
+
   window.statusPanelAddon({
     label: "Radio",
+    layers,
     render(found, helpers) {
       tools = helpers;
       store = found;

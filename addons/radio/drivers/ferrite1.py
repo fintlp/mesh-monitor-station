@@ -16,7 +16,7 @@ HELLO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT, HEARD, LOG_READ, PHONE_P
 PROTOCOL = 1
 OK, INVALID = 0, 9
 NONE16, NONE32 = 0xFFFF, 0x7FFFFFFF
-CHANNELS, ZONES = 2, 3
+CHANNELS, ZONES, PLACES = 2, 3, 7  # PLACES: where a channel stands, if the owner has stored that
 MODES = {0: "FM", 1: "NFM", 2: "AM", 6: "WFM", 7: "NAM"}
 TO_VFO, FREQUENCY = 32, 1
 WATCH_STATE = 16
@@ -28,7 +28,7 @@ ANSWER_S = 2
 TRIES = 3
 HELLO_S = 3
 STAY_S = 4  # the radio forgets a listener after 10 seconds
-LISTS = {"zones": 512, "channels": 4000}
+LISTS = {ZONES: 512, CHANNELS: 4000, PLACES: 4000}
 SAID_S = 8
 HEARD_S = 20  # how often the list of the APRS stations is read
 HEARD_MOST = 100  # the radio keeps 50
@@ -53,7 +53,7 @@ CAN = {"step": True, "zone": True, "channel": True, "scan": True, "mute": True, 
 ALLOWED = {
     HELLO: lambda p: p[:9] == bytes([PROTOCOL]) + bytes(8) and p[9:].isalpha() and len(p) <= 24,
     STATUS: lambda p: p == b"\x02",
-    READ_MANY: lambda p: len(p) == 5 and p[0] in (CHANNELS, ZONES),
+    READ_MANY: lambda p: len(p) == 5 and p[0] in (CHANNELS, ZONES, PLACES),
     HEARD: lambda p: len(p) == 4 and p[0] < HEARD_MOST and p[1:] == DAY_WITH_PICTURES,
     LOG_READ: lambda p: len(p) == 5 and p[4] == 0,
     PHONE_POS: lambda p: len(p) == 14 and abs(int.from_bytes(p[:4], "little", signed=True)) <= 900_000_000 and abs(int.from_bytes(p[4:8], "little", signed=True)) <= 1_800_000_000,
@@ -211,7 +211,7 @@ def read_slot(part):
     flags, channel, zone, frequency, mode, _, signal = struct.unpack("<BHHIBBh", part[:13])
     heard, use = bool(flags & 4), "APRS" if flags & 16 else "Broadcast" if flags & 32 else ""
     return {"scans": bool(flags & 2), "open": heard, "sends": bool(flags & 8), "use": use, "locked": "The radio holds this receiver for APRS." if flags & 16 else "",
-            "muted": bool(flags & 64), "off": bool(flags & 128), "channel": None if channel == NONE16 else channel, "zone": zone if zone < LISTS["zones"] else None,
+            "muted": bool(flags & 64), "off": bool(flags & 128), "channel": None if channel == NONE16 else channel, "zone": zone if zone < LISTS[ZONES] else None,
             "frequency": frequency * STEP, "mode": MODES.get(mode, ""), "signal": signal if heard and -160 <= signal <= 20 else None, "name": text(part[13:29])}
 
 
@@ -233,7 +233,7 @@ def read_parts(payload):
 
 
 def read_list(what, payload):
-    """Where to go on, and the records: channels as (number, zone, frequency, name), zones as (number, name)."""
+    """Where to go on, and the records: channels as (number, zone, frequency, name), zones as (number, name), places as (number, place)."""
     following, at, found = struct.unpack("<H", payload[:2])[0], 2, []
     while at < len(payload):
         number, length = struct.unpack("<HB", payload[at:at + 3])
@@ -243,6 +243,8 @@ def read_list(what, payload):
         if what == CHANNELS:
             number, zone, frequency = struct.unpack("<HHI", record[:8])
             found.append((number, None if zone == NONE16 else zone, frequency * STEP, text(record[8:24])))
+        elif what == PLACES:
+            found.append((number, tuple(degrees / 1e7 for degrees in struct.unpack("<ii", record))))
         else:
             found.append((number, text(record[:16])))
     return following, found
@@ -310,11 +312,11 @@ class Driver:
     def __init__(self, send, changed, home=None):
         self.send, self.changed, self.can, self.home = send, changed, CAN, home
         self.state, self.about, self.radio, self.receivers = "silent", "", {}, {}
-        self.zones, self.channels, self.complete = {}, {}, False
+        self.zones, self.channels, self.places, self.complete = {}, {}, {}, False
         self.waiting, self.queue, self.frames, self.number = None, collections.deque(), Frames(), 0
         self.stations, self.place, self.tones, self.pages = None, home, {}, None
         self.paged = self.placed = -math.inf
-        self.fixed = False
+        self.fixed = self.rough = False
         self.asked = self.stayed = self.said = self.read = -math.inf
         self.message = ""
 
@@ -373,7 +375,7 @@ class Driver:
     def news(self, radio, slots, now):
         if radio:
             self.radio, place, self.fixed = radio
-            self.place = place or self.home
+            self.place, self.rough = place or self.home, not self.fixed and self.home is not None
             if self.radio["holds"] != "Pager":
                 self.pages = None
         for number, slot in slots.items():
@@ -402,9 +404,10 @@ class Driver:
             self.state, self.about = "ready", about["firmware"]
             self.queue.append((many(ZONES, 0), self.listed(ZONES, 0)))
             self.queue.append((many(CHANNELS, 0), self.listed(CHANNELS, 0)))
+            self.queue.append((many(PLACES, 0), self.listed(PLACES, 0)))
 
     def listed(self, what, first):
-        found, most = (self.channels, LISTS["channels"]) if what == CHANNELS else (self.zones, LISTS["zones"])
+        found, most = {CHANNELS: self.channels, ZONES: self.zones, PLACES: self.places}[what], LISTS[what]
 
         def then(status, payload, _now):
             following, records = read_list(what, payload) if status == OK else (NONE16, [])

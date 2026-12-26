@@ -7,7 +7,7 @@ How the parts work together is in [ARCHITECTURE.md](ARCHITECTURE.md).
 | `server.py serve` | `mesh-station` | serve the screen to this computer only (127.0.0.1) |
 | `server.py receive` | `mesh-station`, over SSH | store one checked JSON file |
 | `direct.py` | `mesh-station`, sandboxed by systemd | read a node, write numbers |
-| `addons/radio/radio.py`, only as an add-on | `mesh-station`, sandboxed by systemd, without a network | read and tune a radio on the USB port, read its APRS stations and its pages of the radio amateurs' network, and give it a place for itself. What may be written there is a list, and nothing on it transmits |
+| `addons/radio/radio.py`, only as an add-on | `mesh-station`, sandboxed by systemd, without a network | read and tune a radio on the USB port, read its APRS stations and its pages of the radio amateurs' network, where its channels stand, and give it a place for itself. What may be written there is a list, and nothing on it transmits |
 | `flash.py`, only with `--flash` | `mesh-flash`, sandboxed by systemd | read and write a node on the USB port |
 | Chromium | `mesh-kiosk` | open the station's own page, everything else is blocked |
 | `admin.py` | root, through one sudo rule | the settings, after it has checked the PIN itself |
