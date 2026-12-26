@@ -10,6 +10,7 @@ import pytest
 from conftest import ROOT, load
 
 PI = "console=serial0,115200 console=tty1 root=PARTUUID=abcd-02 rootfstype=ext4 fsck.repair=yes rootwait\n"
+PI_3, PI_4 = b"raspberrypi,3-model-b\0brcm,bcm2837\0", b"raspberrypi,4-model-b\0brcm,bcm2711\0"
 CONFIG = "arm_boost=1\n\n[cm4]\notg_mode=1\n\n[all]\n"
 
 
@@ -40,6 +41,32 @@ def test_unusual_start_options_are_left_alone(quiet, tmp_path, capsys, text):
     quiet.main(tmp_path)
     assert (tmp_path / "cmdline.txt").read_text() == text
     assert "stays as it is" in capsys.readouterr().out
+
+
+def test_a_raspberry_pi_3_gets_the_usb_option_once(quiet, tmp_path, capsys):
+    computer = tmp_path / "compatible"
+    computer.write_bytes(PI_3)
+    (tmp_path / "cmdline.txt").write_text(PI)
+    (tmp_path / "config.txt").write_text(CONFIG)
+    for _ in range(2):
+        quiet.main(tmp_path, computer=computer)
+        line = (tmp_path / "cmdline.txt").read_text()
+        assert line == PI.strip().replace("tty1", "tty3") + " quiet loglevel=3 logo.nologo vt.global_cursor_default=0 dwc_otg.fiq_fsm_enable=0\n"
+    assert capsys.readouterr().out.count("next restart") == 1
+    assert (tmp_path / "cmdline.txt.before-station").read_text() == PI
+    quiet.main(tmp_path, undo=True, computer=computer)  # that is only about the text
+    assert (tmp_path / "cmdline.txt").read_text() == PI.strip() + " dwc_otg.fiq_fsm_enable=0\n"
+
+
+def test_other_computers_and_your_own_choice_keep_their_usb_driver(quiet, tmp_path, capsys):
+    assert quiet.usb_option(PI, PI_4) == PI
+    mine = PI.strip() + " dwc_otg.fiq_fsm_enable=1\n"
+    assert quiet.usb_option(mine, PI_3) == mine
+    (tmp_path / "cmdline.txt").write_text(PI)
+    (tmp_path / "config.txt").write_text(CONFIG)
+    quiet.main(tmp_path, computer=tmp_path / "missing")
+    assert "dwc_otg" not in (tmp_path / "cmdline.txt").read_text()
+    assert "works without it" in capsys.readouterr().out
 
 
 def test_your_own_choice_stays(quiet):
