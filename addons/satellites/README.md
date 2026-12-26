@@ -23,11 +23,12 @@ With the page [Radio](../radio/README.md) installed and its radio connected, an 
 
 - **It only listens.** What you send, you still set by hand, and the station never transmits.
 - Nothing follows until somebody has tapped, and only for this one pass.
-- Tuning at the display or at the radio ends it, too.
+- Tuning at the display or at the radio ends it, too. Then the receiver stays where you have put it.
 - If the receiver is set to a tone, it can stay silent. The page tells you.
+- The receiver must be on FM for this band. If it is not, it goes back, and the page says so.
 - Not for SSB: the RT-950 Pro receives no SSB on these bands.
 
-**State:** tried with a pretend radio only.
+**State:** a calculated pass of the ISS was followed from the tap to the way back, with a pretend radio. Not tried with a real one.
 
 | Satellite | You listen, MHz | You send, MHz | Good to know |
 | --- | --- | --- | --- |

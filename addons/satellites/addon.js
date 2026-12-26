@@ -128,7 +128,7 @@
     }
     if (!radio || pass.rise - now() > EARLY_S) return box(quiet, pass.hint);
     if (!choosing) return line(radio.message || pass.hint, small("Tune radio", () => { choosing = true; paint(true); }));
-    return line("Which one?", ...receivers.map((r) => small(r.label, () => wish({ receiver: r.number, name: pass.name, steps: plan(pass) }), Boolean(r.locked) || r.sends)), small("×", () => { choosing = false; paint(true); }));
+    return line("Which one?", ...receivers.map((r) => small(r.label, () => wish({ receiver: r.number, name: pass.name, steps: plan(pass) }), Boolean(r.locked) || r.sends || r.off || r.scans)), small("×", () => { choosing = false; paint(true); }));
   }
 
   function chosen(pass, upright) {
