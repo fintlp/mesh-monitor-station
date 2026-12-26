@@ -494,6 +494,177 @@ def test_a_full_radio_stays_quick(program, talk):
     assert len(first) == program.PLACED and table.view["map"]["channels"] is first
 
 
+# Along with a satellite
+
+WALL = 1_800_000_000
+
+
+class Pass:
+    """The pretend radio does what it is told, and the clock on the wall runs with the one of the program."""
+
+    def __init__(self, table):
+        self.table, self.start, self.at = table, table.now, {A: slot(0), B: slot(11), C: slot(30)}
+        self.works, answer = True, table.pretend.answer
+
+        def told(kind, payload):
+            if self.works and kind == 0x16 and len(payload) > 1:
+                self.at[payload[0]] = slot(None, int.from_bytes(payload[2:6], "little"), mode=0)
+            if self.works and kind == 0x35:
+                self.at[payload[0]] = slot(int.from_bytes(payload[2:4], "little"))
+            return answer(kind, payload)
+        table.pretend.answer = told
+
+    def ask(self, steps, receiver=B, name="Example 1", **more):
+        self.table.radio.wish({"do": "follow", "receiver": receiver, "name": name, "steps": steps, **more}, self.table.now, WALL + self.table.now - self.start)
+
+    def run(self, seconds):
+        """What the radio was told, as receiver and frequency in Hz, or receiver and channel."""
+        before = len(self.table.pretend.heard)
+        for _ in range(seconds):
+            self.table.run(1)
+            self.table.tell({"radio": radio(), **self.at})
+        return [(p[0], int.from_bytes(p[2:6], "little") * 10) if kind == 0x16 else (p[0], int.from_bytes(p[2:4], "little"))
+                for kind, p in self.table.pretend.heard[before:] if kind in (0x16, 0x35) and len(p) > 1]
+
+
+STEPS = [[WALL + 10, 437_810_000], [WALL + 60, 437_800_000], [WALL + 120, 437_790_000], [WALL + 180, 0]]
+
+
+@pytest.fixture
+def flight(table):
+    return Pass(table)
+
+
+def test_it_follows_a_satellite_and_goes_back(table, flight):
+    assert table.view["can"]["follow"] is True and table.view["follows"] is None
+    flight.ask(STEPS)
+    assert table.view["follows"] == {"receiver": B, "name": "Example 1", "until": WALL + 180}
+    assert flight.run(8) == []
+    assert flight.run(170) == [(B, 437_810_000), (B, 437_800_000), (B, 437_790_000)]
+    assert table.view["receivers"][B]["frequency"] == 437_790_000
+    assert flight.run(20) == [(B, 11)] and table.view["follows"] is None and table.radio.follows == {}
+    assert flight.run(600) == [] and table.view["receivers"][B]["channel"] == 11
+
+
+def test_a_receiver_without_a_channel_goes_back_to_its_frequency(table, flight):
+    flight.at[A] = slot(None, 14500000, mode=0)
+    flight.run(1)
+    flight.ask(STEPS, A)
+    assert flight.run(200)[-1] == (A, 145_000_000)
+
+
+def test_stopping_goes_back_and_before_the_first_step_nothing_happens(table, flight):
+    flight.ask(STEPS)
+    flight.ask([])
+    assert table.view["follows"] is None and flight.run(30) == []
+    flight.ask([[WALL + 20, 437_810_000], [WALL + 300, 0]])
+    assert flight.run(5) == [(B, 437_810_000)]
+    flight.ask([])
+    assert table.view["follows"] is None and flight.run(10) == [(B, 11)]
+
+
+@pytest.mark.parametrize("steps", [None, 5, "x", {}, [[WALL + 10, 0]], [[WALL + 10, 437_800_000]], [[WALL + 10, 437_800_000], [WALL + 5, 0]], [[WALL + 10, 437_800_000], [WALL + 10, 0]],
+                                   [[WALL + 10, 437_800_000], [WALL + 20, 437_900_000], [WALL + 30, 0]], [[WALL + 10, 437_800_000], [WALL + 9000, 0]], [[WALL - 90, 437_800_000], [WALL - 5, 0]],
+                                   [[WALL + 10, 0], [WALL + 20, 0]], [[WALL + 10, 10_000], [WALL + 20, 0]], [[WALL + 10, True], [WALL + 20, 0]], [[WALL + 10.5, 437_800_000], [WALL + 20, 0]],
+                                   [[WALL + 10, 437_800_000, 1], [WALL + 20, 0]], [[WALL + 10 + i, 437_800_000] for i in range(40)] + [[WALL + 90, 0]]])
+def test_a_wrong_plan_is_dropped(table, flight, steps):
+    flight.ask(steps)
+    assert table.view["follows"] is None and flight.run(30) == []
+
+
+def test_names_and_receivers_are_checked(program, talk, table, flight):
+    for more in ({"name": ""}, {"name": 7}, {"name": None}, {"receiver": 5}, {"receiver": True}, {"receiver": "1"}, {"receiver": [1]}):
+        flight.ask(STEPS, **{"receiver": more.get("receiver", B), "name": more.get("name", "x")})
+        assert table.view["follows"] is None
+    flight.ask(STEPS, name="<b>\x1b[2J" + "x" * 90)
+    assert table.view["follows"]["name"].isprintable() and len(table.view["follows"]["name"]) <= 24
+    fixed = Table(program, talk, tune=False)
+    Pass(fixed).ask(STEPS)
+    assert fixed.view["follows"] is None and fixed.view["can"]["follow"] is False
+
+
+@pytest.mark.parametrize(("flags", "why"), [(2, "scan"), (128, "off")])
+def test_it_leaves_a_busy_receiver_alone(table, flight, flags, why):
+    flight.at[B] = slot(11, flags=flags)
+    flight.run(1)
+    flight.ask(STEPS)
+    assert table.view["follows"] is None and why in table.view["message"]
+
+
+def test_a_tap_wins_but_sound_does_not_count(table, flight):
+    flight.ask([[WALL, 437_810_000], [WALL + 600, 0]])
+    flight.run(4)
+    table.radio.wish({"do": "mute", "receiver": B, "on": True}, table.now)
+    table.radio.wish({"do": "step", "receiver": A, "by": 1}, table.now)
+    assert table.view["follows"]
+    flight.works = False
+    table.radio.wish({"do": "channel", "receiver": B, "channel": 10}, table.now)
+    assert table.view["follows"] is None and flight.run(30) == [(B, 10)]
+
+
+def test_somebody_at_the_radio_wins(table, flight):
+    flight.ask([[WALL, 437_810_000], [WALL + 60, 437_800_000], [WALL + 600, 0]])
+    flight.run(4)
+    flight.at[B] = slot(12)
+    assert flight.run(100) == [] and table.view["follows"] is None and table.radio.follows == {}
+
+
+def test_a_receiver_that_is_not_on_fm_goes_back(table, flight):
+    flight.ask([[WALL, 437_810_000], [WALL + 600, 0]])
+    flight.works = False
+    flight.run(1)
+    flight.at[B], flight.works = slot(None, 43781000, mode=2), True
+    assert flight.run(5)[-1] == (B, 11) and table.view["follows"] is None and "FM" in table.view["message"]
+
+
+def test_a_refused_step_is_sent_again(table, flight):
+    flight.ask([[WALL, 437_810_000], [WALL + 600, 0]])
+    table.pretend.status = table.pretend.status.replace("keyed=-", "keyed=B")
+    assert flight.run(12) == [] and table.view["follows"]
+    table.pretend.status = table.pretend.status.replace("keyed=B", "keyed=-")
+    assert flight.run(8) == [(B, 437_810_000)] and flight.run(30) == []
+
+
+def test_it_goes_on_after_a_short_loss(table, flight):
+    flight.ask([[WALL, 437_810_000], [WALL + 30, 437_805_000], [WALL + 60, 437_800_000], [WALL + 100, 0]])
+    flight.run(5)
+    table.radio.lost(table.now, "unplugged")
+    table.run(60)
+    assert table.view["follows"]["receiver"] == B
+    table.radio.connect()
+    table.run(3)
+    assert flight.run(5) == [(B, 437_800_000)]
+    assert flight.run(60) == [(B, 11)]
+
+
+def test_only_one_receiver_follows(table, flight):
+    flight.ask([[WALL, 437_810_000], [WALL + 600, 0]])
+    flight.run(4)
+    flight.ask([[WALL, 145_800_000], [WALL + 600, 0]], A, "Example 2")
+    assert table.view["follows"]["receiver"] == A and sorted(flight.run(8)) == [(A, 145_800_000), (B, 11)]
+    flight.ask([[WALL, 145_900_000], [WALL + 600, 0]], A, "Example 3")
+    assert flight.run(6) == [(A, 145_900_000)]
+    flight.ask([], A)
+    assert flight.run(6) == [(A, 0)]
+
+
+def test_letting_go_brings_it_back_first(table, flight):
+    """The transmit key works again after that, and must not be on the frequency of a satellite."""
+    flight.ask([[WALL, 437_810_000], [WALL + 600, 0]])
+    flight.run(4)
+    table.radio.wish({"do": "rest", "on": True}, table.now)
+    assert table.view["state"] == "ready" and flight.run(3) == [(B, 11)]
+    assert table.view["state"] == "resting" and flight.run(20) == []
+    table.radio.wish({"do": "rest", "on": False}, table.now)
+    table.run(3)
+    flight.ask([[WALL, 437_810_000], [WALL + 600, 0]])
+    flight.run(4)
+    flight.works = False
+    table.radio.wish({"do": "rest", "on": True}, table.now)
+    flight.run(6)
+    assert table.view["state"] == "resting" and table.radio.follows == {}
+
+
 # Other radios
 
 class Other:

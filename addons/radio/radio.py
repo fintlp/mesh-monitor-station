@@ -36,6 +36,17 @@ KEPT = 400  # times that somebody was heard
 KEEP_S = 24 * 3600
 SHORTEST_S = 0.3
 WEAKEST = -130  # dBm, for a receiver that is open and does not say how strong
+FOLLOW_S = 40 * 60  # the longest plan for a satellite
+FOLLOW_STEPS = 40
+FOLLOW_WIDTH = 50_000  # Hz between its lowest and highest frequency
+FOLLOW_MODES = ("FM", "NFM")
+SAME_HZ = 100  # closer than this is the same frequency
+ARRIVE_S = 3  # so long the state of the radio can still be the old one
+TRY_S = 5  # until a step that did not work is sent again
+BETWEEN_S = 1.5  # between two requests, because a driver keeps only the newest
+BACK_S = 300  # how long it tries to go back
+GO_S = 4  # how long letting go waits for that
+NOTE_S = 30
 PAUSE_S = 2  # a shorter gap belongs to the same call
 
 
@@ -114,6 +125,34 @@ class Minute:
         return [None] * (60 - len(values)) + values
 
 
+class Follow:
+    """One receiver goes along with a satellite: a list of times and frequencies, and the way back."""
+
+    def __init__(self, receiver, name, steps, until, last=None):
+        self.receiver, self.name, self.steps, self.until = receiver, name, steps, until  # steps on the clock of `now`
+        self.before = last.before if last else None  # where the receiver was, from the first step on
+        self.seen, self.asked = (last.seen, last.asked) if last else (None, None)
+        self.sent, self.back = -math.inf, None
+
+    def target(self, now):
+        """Where the receiver should be now, or None before the first step."""
+        if self.back is not None:
+            return self.before
+        due = [frequency for at, frequency in self.steps if at <= now]
+        return ("frequency", due[-1]) if due else None
+
+    def over(self, now):
+        return now >= self.steps[-1][0]
+
+
+def stands(one, place):
+    """Is the receiver at this channel or frequency?"""
+    if place is None:
+        return False
+    kind, value = place
+    return one["channel"] == value if kind == "channel" else one["channel"] is None and abs(one["frequency"] - value) < SAME_HZ
+
+
 class Refused(Exception):
     """This request is not on the list of the driver."""
 
@@ -126,6 +165,7 @@ class Desk:
         self.near = None, []
         self.activity, self.minute, self.resting, self.zone = Activity(), Minute(), False, None
         self.state, self.driver = "unplugged", None
+        self.follows, self.free, self.leaving, self.note = {}, -math.inf, None, ("", -math.inf)
 
     def send(self, kind, payload, number):
         """The one way to the radio, for every driver. What is not on its list does not get out."""
@@ -153,32 +193,136 @@ class Desk:
             if self.driver.state == "lost":
                 self.lost(now, "silent")
                 self.connect()
+            self.along(now)
+        if self.leaving is not None and (not self.follows or now >= self.leaving):
+            self.rest(True, now)
 
     def feed(self, data, now):
         if self.driver and not self.resting:
             self.driver.feed(data, now)
 
-    def wish(self, asked, now):
+    def wish(self, asked, now, wall=None):
         """What somebody has tapped. Every part of it is checked here, and once more by the list of the driver."""
         can, do, on = self.driver.can if self.driver else self.module.CAN, asked.get("do"), asked.get("on")
         if do == "rest" and isinstance(on, bool) and can.get("rest"):
-            if on != self.resting and self.driver:
-                self.lost(now, "silent")
-                self.connect()
-            self.resting = on
+            self.leaving = None
+            if on:
+                self.home_all()
+            if on and any(plan.back is not None for plan in self.follows.values()) and self.driver and self.driver.state == "ready":
+                self.leaving = now + GO_S  # first back to where the receiver was: the transmit key works again afterwards
+            else:
+                self.rest(on, now)
             return
         if do == "zone-list" and (asked.get("zone") is None or whole(asked["zone"], 0, 65535)):
             self.zone = asked.get("zone")
             return
         receiver = asked.get("receiver")
+        if do == "follow" and asked.get("steps") == [] and whole(receiver, 0, 7) and receiver in self.follows:
+            self.home_all()  # also while the radio is away for a moment
+            return
         if not self.may_tune or self.resting or not self.driver or self.driver.state != "ready" or not whole(receiver, 0, 7) or receiver not in self.driver.receivers:
+            return
+        if do == "follow":
+            self.follow(receiver, asked.get("name"), asked.get("steps"), now, time.time() if wall is None else wall)
             return
         if not isinstance(do, str) or not can.get(do):
             return
         value = {"step": asked.get("by"), "zone": asked.get("by"), "scan": on, "mute": on, "off": on, "channel": asked.get("channel"), "frequency": asked.get("frequency")}.get(do)
         if {"step": whole(value, -1, 1) and value != 0, "zone": whole(value, -1, 1) and value != 0, "scan": isinstance(value, bool), "mute": isinstance(value, bool), "off": isinstance(value, bool),
                 "channel": whole(value, 0, 65535) and value in self.driver.channels, "frequency": any(whole(value, *reach) for reach in can.get("frequency", []))}.get(do):
+            if do != "mute":  # whoever tunes it has it: no way back
+                self.follows.pop(receiver, None)
+            self.free = now + BETWEEN_S
             self.driver.do(do, receiver, value, now)
+
+    def rest(self, on, now):
+        if on != self.resting and self.driver:
+            self.lost(now, "silent")
+            self.connect()
+        if on:
+            self.follows.clear()
+        self.resting, self.leaving = on, None
+
+    def say(self, text, now):
+        self.note = text, now + NOTE_S
+
+    def home_all(self, but=None):
+        """Ends every plan. A receiver that has been tuned goes back, a plan that has not begun is just gone."""
+        for receiver, plan in list(self.follows.items()):
+            if receiver == but:
+                continue
+            if plan.before is None:
+                del self.follows[receiver]
+            elif plan.back is None:
+                plan.back = math.inf  # the time to give up, set with the first try
+
+    def follow(self, receiver, name, steps, now, wall):
+        """A plan for a satellite that passes. The page may be closed afterwards. Only listening: it is tuning, a few times."""
+        reaches = self.driver.can.get("frequency") or []
+        if not isinstance(name, str) or not plain(name, 24) or not isinstance(steps, list) or not 2 <= len(steps) <= FOLLOW_STEPS or self.leaving is not None:
+            return
+        if not all(isinstance(step, list) and len(step) == 2 and whole(step[0], wall - FOLLOW_S, wall + FOLLOW_S) and whole(step[1], 0, 10 ** 11) for step in steps):
+            return
+        times, frequencies = [step[0] for step in steps], [step[1] for step in steps[:-1]]
+        if steps[-1][1] != 0 or times[-1] <= wall or any(b <= a for a, b in zip(times, times[1:], strict=False)) or max(frequencies) - min(frequencies) > FOLLOW_WIDTH:
+            return
+        if not all(any(low <= frequency <= high for low, high in reaches) for frequency in frequencies):
+            return
+        if why := self.busy(self.driver.receivers[receiver]):
+            self.say(why, now)
+            return
+        self.home_all(but=receiver)
+        self.follows[receiver] = Follow(receiver, plain(name, 24), [(now + at - wall, frequency) for at, frequency in steps], times[-1], self.follows.get(receiver))
+        self.note = "", now
+
+    @staticmethod
+    def busy(one):
+        return "This receiver is used for something else." if one["locked"] else "This receiver is off." if one["off"] else "Stop the scan of this receiver first." if one["scans"] else ""
+
+    def along(self, now):
+        """Each plan: is its receiver where it should be? If not, one request, and again after some seconds."""
+        for receiver, plan in list(self.follows.items()):
+            if plan.back is None and plan.over(now):
+                if plan.before is None:
+                    del self.follows[receiver]
+                    continue
+                plan.back = math.inf
+            if plan.back is not None and now > plan.back:
+                del self.follows[receiver]
+                self.say("The receiver could not go back to where it was.", now)
+                continue
+            if self.driver.state == "ready" and receiver in self.driver.receivers:
+                self.guide(plan, self.driver.receivers[receiver], now)
+
+    def guide(self, plan, one, now):
+        target = plan.target(now)
+        if target is None:
+            return
+        if why := self.busy(one):
+            del self.follows[plan.receiver]
+            self.say(why, now)
+            return
+        if plan.before is None:
+            plan.before = plan.seen = ("frequency", one["frequency"]) if one["channel"] is None else ("channel", one["channel"])
+        if stands(one, target):
+            plan.seen = target
+            if plan.back is not None:
+                del self.follows[plan.receiver]
+            elif one["mode"] not in FOLLOW_MODES:  # only now it is sure: a radio can change the mode with the band
+                plan.back = math.inf
+                self.say("The receiver is not on FM there. Set FM on the radio for this band first.", now)
+            return
+        if now - plan.sent < ARRIVE_S:
+            return
+        if not stands(one, plan.seen) and not stands(one, plan.asked):
+            del self.follows[plan.receiver]
+            self.say("Somebody has tuned the radio, so it does not follow the satellite any more.", now)
+            return
+        if now >= self.free and (plan.asked != target or now - plan.sent >= TRY_S):
+            plan.asked, plan.sent, self.free = target, now, now + BETWEEN_S
+            if plan.back == math.inf:
+                plan.back = now + BACK_S
+            self.driver.do(*target[:1], plan.receiver, target[1], now)
 
     def repeaters(self):
         """The channels with a place, the nearest first. Worked out again only when the radio has moved 100 m or the list has grown."""
@@ -191,8 +335,11 @@ class Desk:
         return self.near[1]
 
     def view(self, now):
-        found = {"state": "resting" if self.resting else self.state, "tune": self.may_tune, "can": self.driver.can if self.driver else self.module.CAN, "heard": self.activity.view(now),
-                 "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None, "pages": None, "map": None}
+        can = self.driver.can if self.driver else self.module.CAN
+        plan = next((plan for plan in self.follows.values() if plan.back is None), None)
+        found = {"state": "resting" if self.resting else self.state, "tune": self.may_tune, "can": {**can, "follow": self.may_tune and bool(can.get("frequency"))}, "heard": self.activity.view(now),
+                 "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None, "pages": None, "map": None,
+                 "follows": {"receiver": plan.receiver, "name": plan.name, "until": plan.until} if plan else None}
         if self.resting or not self.driver:
             return found
         zones, channels = self.driver.zones, self.driver.channels
@@ -203,7 +350,8 @@ class Desk:
             found["map"] = {"blurKm": ROUGH_KM if self.driver.rough else 0, "channels": self.repeaters()}
         if self.driver.pages is not None:
             found["pages"] = [{"number": page["number"], "text": plain(page["text"], 240), "ageS": max(0, round(now - page["at"]))} for page in self.driver.pages if now - page["at"] < KEEP_S][:PAGES]
-        return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16), "radio": self.driver.radio, "complete": self.driver.complete, "message": plain(self.driver.message, 100),
+        message = self.driver.message or (self.note[0] if now < self.note[1] else "")
+        return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16), "radio": self.driver.radio, "complete": self.driver.complete, "message": plain(message, 100),
                 "receivers": [{**one, "number": number, "name": plain(one["name"], 16), "zoneName": plain(zones.get(one["zone"], ""), 16),
                                "minute": self.minute.view(number)} for number, one in sorted(self.driver.receivers.items())],
                 "zones": [[number, plain(name, 16), counts[number]] for number, name in sorted(zones.items()) if counts[number]] + ([[None, "No zone", counts[None]]] if counts[None] else []),
