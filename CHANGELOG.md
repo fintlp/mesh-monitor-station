@@ -3,6 +3,7 @@
 ## 2026.12.10
 
 - The page Live shows the newest message on top, like the page Messages. Until now it was at the bottom, like in a chat.
+- **Satellite picture on the bright display:** stations, names and the home sign are light with a dark edge, as on the dark display. Until now the marks were dark on a dark picture, and stations of the last hour were hard to see.
 - **A calmer start:** the name and one thin progress bar, white on black, from the first moment to the first page. It takes the place of the dots and of the start animation, so the numbers come about five seconds earlier. The switch **Start animation** is gone, because there is nothing left to switch off.
 
 ## 2026.12.9
