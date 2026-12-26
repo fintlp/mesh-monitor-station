@@ -243,7 +243,7 @@ def ended(ticker, folder):
     return bench(folder, ticker.mesh)["asked"]
 
 
-@pytest.mark.parametrize("tool", ["trace", "around", "refused"])
+@pytest.mark.parametrize("tool", ["trace", "around", "refused", "silent"])
 def test_requests_through_a_pretend_meshtastic_node(direct, tmp_path, tool):
     pytest.importorskip("meshtastic")
     from meshtastic.protobuf import config_pb2, mesh_pb2
@@ -270,13 +270,15 @@ def test_requests_through_a_pretend_meshtastic_node(direct, tmp_path, tool):
                 send(packet=mesh_pb2.MeshPacket(**{"from": 2}, to=0xFFFFFFFF, id=50, hop_start=3, hop_limit=3, rx_snr=2.5, rx_rssi=-91, decoded=mesh_pb2.Data(portnum="POSITION_APP")))
                 send(packet=mesh_pb2.MeshPacket(**{"from": 3}, to=0xFFFFFFFF, id=51, hop_start=3, hop_limit=1, rx_snr=9, rx_rssi=-70, decoded=mesh_pb2.Data(portnum="POSITION_APP")))
                 number = message.packet.id
-                if tool == "refused":
-                    routing = mesh_pb2.Routing(error_reason="DUTY_CYCLE_LIMIT").SerializeToString()
+                if tool in ("refused", "silent"):
+                    routing = mesh_pb2.Routing(error_reason="DUTY_CYCLE_LIMIT" if tool == "refused" else "NO_RESPONSE").SerializeToString()
                     send(packet=mesh_pb2.MeshPacket(**{"from": 1}, to=1, id=99, decoded=mesh_pb2.Data(portnum="ROUTING_APP", payload=routing, request_id=number)))
                 elif tool == "trace":
                     answer(2, {"route": [], "snr_towards": [4]}, number, rx_snr=1)  # another station can not answer for this one
                     answer(3, {"route": [2, 0xFFFFFFFF], "snr_towards": [26, -128, -56], "route_back": [2], "snr_back": [8, 23]}, number, rx_snr=5.75, hop_start=4, hop_limit=3)
-                else:
+                else:  # a real node also takes a request to everybody as one to itself, and says at once that it has no answer
+                    routing = mesh_pb2.Routing(error_reason="NO_RESPONSE").SerializeToString()
+                    send(packet=mesh_pb2.MeshPacket(**{"from": 1}, to=1, id=99, decoded=mesh_pb2.Data(portnum="ROUTING_APP", payload=routing, request_id=number)))
                     answer(2, {"route": [2], "snr_towards": [17]}, number, rx_snr=6.5)
                     answer(9, {"route": [9], "snr_towards": [-128]}, number, rx_snr=-7)
             if message.want_config_id:
@@ -303,8 +305,8 @@ def test_requests_through_a_pretend_meshtastic_node(direct, tmp_path, tool):
         assert (packet.to, packet.hop_limit, packet.channel) == (3, 5, 1)
     if tool == "trace":
         assert (asked["state"], asked["there"], asked["back"]) == ("done", [["Hill", 6.5], ["", None], ["Quarry", -14]], [["Hill", 2], ["Example node", 5.75]])
-    if tool == "refused":
-        assert asked["state"] == "failed"
+    if tool in ("refused", "silent"):
+        assert asked["state"] == {"refused": "failed"}.get(tool, tool)
 
 
 @pytest.mark.parametrize("case", ["client", "advert", "near", "unknown", "around", "old"])

@@ -719,8 +719,11 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
             reason = decoded.get("routing", {}).get("errorReason", "NONE")
             ticker.outbox.heard_back(decoded["requestId"], {"NONE": "heard", "MAX_RETRANSMIT": "unheard"}.get(reason, "failed"))
             confirmed = reason == "NONE" and packet.get("from") != link.myInfo.my_node_num  # by the receiver, not only repeated on the way
-            if reason != "NONE":
-                ticker.tools.failed(decoded["requestId"], "silent" if reason in ("MAX_RETRANSMIT", "NO_RESPONSE", "TIMEOUT") else "failed")
+            asked = ticker.tools.waits(decoded["requestId"])
+            if reason not in ("MAX_RETRANSMIT", "NO_RESPONSE", "TIMEOUT", "NONE"):
+                ticker.tools.failed(decoded["requestId"])
+            elif reason != "NONE" and asked and asked["tool"] == "trace":  # to a request to everybody the own node says at once that it has no answer, and those of the others come later
+                ticker.tools.failed(decoded["requestId"], "silent")
             ticker.private.heard_back(decoded["requestId"], "delivered" if confirmed else {"NONE": "heard", "MAX_RETRANSMIT": "unheard"}.get(reason, "failed"))
 
     def ask(request):
