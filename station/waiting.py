@@ -3,7 +3,7 @@
 Without this the display is black in that time. It speaks the few words of the Wayland protocol that it needs, so no
 further package is necessary. It ends as soon as the window of the browser is in front, and in any case after a while.
 
-The bar goes on where starting.sh stopped, and the page finishes it (#start in panel.css): the same places, sizes and
+The bar goes on where starting.py stopped, and the page finishes it (#start in panel.css): the same places, sizes and
 colours in all three. A browser does not tell how far it is. So this part takes the time that the last start of this
 station took, and the bar waits before its end until the browser is really there.
 """
@@ -20,7 +20,7 @@ import zlib
 from pathlib import Path
 
 INK, TRACK = 0xF5F3EE, 0x3B3835  # on black
-FROM, READY = 0.6, 0.9  # what starting.sh leaves, and what the page takes over
+FROM, READY = 0.6, 0.9  # what starting.py leaves, and what the page takes over
 BOOT_S, USUAL_S, STEP_S, LIMIT_S = 180, 12, 0.25, 90
 WIDE, HIGH, BELOW = 240, 4, 24  # the bar on a display of 800 x 480: size, and its distance from the middle. The name is as far above
 FINE = 3  # name.png has this many points for each point of such a display
@@ -153,7 +153,11 @@ class Bar:
             self.send(self.surface, 6)  # commit, the answer is the size
 
     def draw(self, width, height):
-        """Two frames, black at first. Later only the bar changes, always in the frame that is not on the display."""
+        """Two frames, black at first. Later only the bar changes, always in the frame that is not on the display.
+
+        Without a size, one black frame: the display program tells the size only when it has something to show."""
+        known = width > 0 and height > 0
+        width, height = (width, height) if known else (800, 480)
         frame = width * height * 4
         file = os.memfd_create("start")
         try:
@@ -167,11 +171,12 @@ class Bar:
         for number, buffer in enumerate(self.buffers):
             self.send(pool, 0, buffer, number * frame, width, height, width * 4, 1)  # create_buffer, XRGB
         self.send(pool, 1)  # destroy, the buffers keep the memory
-        self.picture = Picture(width, height, self.turned)
-        for at, row in self.picture.name(*read_name(Path(__file__).with_name("name.png"))):
-            for number in range(BUFFERS):
-                self.frames[number * frame + at:number * frame + at + len(row)] = row
-        self.fill()
+        if known:
+            self.picture = Picture(width, height, self.turned)
+            for at, row in self.picture.name(*read_name(Path(__file__).with_name("name.png"))):
+                for number in range(BUFFERS):
+                    self.frames[number * frame + at:number * frame + at + len(row)] = row
+            self.fill()
         self.show()
         for buffer in old:
             self.send(buffer, 0)
@@ -191,7 +196,7 @@ class Bar:
 
     def step(self, level):
         self.level = level
-        if self.buffers and self.picture.filled(level) != self.shown:
+        if self.picture and self.picture.filled(level) != self.shown:
             self.fill()
             self.show()
 
@@ -212,9 +217,8 @@ class Bar:
             self.done = True
         elif target == self.role and code == 0:
             self.send(self.role, 4, *struct.unpack("=I", body))  # ack_configure
-            size = self.wanted if min(self.wanted) > 0 else self.size or (800, 480)
-            if size != self.size:
-                self.draw(*size)
+            if not self.buffers or (min(self.wanted) > 0 and (not self.picture or self.wanted != self.size)):
+                self.draw(*self.wanted)
             else:
                 self.show()
 

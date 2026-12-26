@@ -371,7 +371,7 @@ progress { -webkit-appearance: none; appearance: none; display: block; width: 10
 progress::-webkit-progress-bar { background: none; }
 progress::-webkit-progress-value { background: var(--main); border-radius: 5px; }
 .stop { background: var(--alert); color: #231a00; font: 600 24px var(--sans); border-radius: 9px; text-align: center; padding: 12px; margin-top: 20px; }
-/* The end of the start. Before it, starting.sh and waiting.py draw the same name and the same bar. Always white on black, because the display is black before. */
+/* The end of the start. Before it, starting.py and waiting.py draw the same name and the same bar. Always white on black, because the display is black before. */
 #start { --one: min(100vw / 800, 100vh / 480); position: fixed; inset: 0; z-index: 9; background: #000; color: #f5f3ee; transition: opacity .3s; }
 @media (orientation: portrait) { #start { --one: calc(100vw / 480); } }
 .turned #start { transform: rotate(180deg); }
