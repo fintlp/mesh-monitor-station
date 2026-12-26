@@ -40,9 +40,9 @@ This page lists what the station can do. The way to each page on the display is 
 | Reply on a channel from the display, for a node that the station reads directly. A switch for it and one per channel, the PIN each time if you want, 1 message in 30 seconds and 20 in an hour | off | [Reply from the display](../README.md#reply-from-the-display) | `test_replies` |
 | Direct messages to a node that the station reads directly. The text is hidden until the PIN | off | [Direct messages](../README.md#direct-messages) | `test_private` |
 | Reply to a direct message, only when it stays encrypted for the receiver | off | [Direct messages](../README.md#direct-messages) | `test_private` |
-| New message on a channel (next): write without a message to answer, where replies are switched on | on, together with the replies | [New message](../README.md#new-message) | `test_replies` |
-| New message to a person (next): only with a known key, favourites first, a warning when a name is used twice, the PIN each time, at most 3 without an answer | off | [New message](../README.md#new-message) | `test_first` |
-| Chinese on the keyboard for messages (next), by pinyin and without internet | off | [Write Chinese](../README.md#write-chinese) | `test_chinese` |
+| New message on a channel: write without a message to answer, where replies are switched on | on, together with the replies | [New message](../README.md#new-message) | `test_replies` |
+| New message to a person: only with a known key, favourites first, a warning when a name is used twice, the PIN each time, at most 3 without an answer | off | [New message](../README.md#new-message) | `test_first` |
+| Chinese on the keyboard for messages, by pinyin and without internet | off | [Write Chinese](../README.md#write-chinese) | `test_chinese` |
 | Page Messages, a notice board for the family | off until a channel is on | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
 | Choice on the page Messages: all, the direct messages or one channel, with the number of new messages in the others | on, with more than one of them | [Notice board](../README.md#a-notice-board-at-home) | `test_panel` |
 | The notice board without a menu, with "Hide the menu on Messages" | off | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
@@ -63,7 +63,7 @@ This page lists what the station can do. The way to each page on the display is 
 | History of 24 hours and 30 days | on. Through OpenClaw only with the station history of the plugin | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_direct`, `test_gateway` |
 | Radio warnings. Only through OpenClaw, needs a later version of the plugins | off in the plugins | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_gateway` |
 | Low power and Too hot for the Raspberry Pi | on | [What you need](../README.md#what-you-need) | `test_health` |
-| Envelope with the number of new messages (next), at the top of every page with a status light | on, with messages | [Design rules](DESIGN.md#finding-your-way) | - |
+| Envelope with the number of new messages, at the top of every page with a status light | on, with messages | [Design rules](DESIGN.md#finding-your-way) | - |
 | Status light and clock on every screen | on | [Design rules](DESIGN.md#the-idea) | - |
 | Signs for cable and WiFi, a tap opens the page Network | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
 | WiFi sign next to the clock, and No WiFi as the cause | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
@@ -115,7 +115,7 @@ One node per network, and one way per network.
 | Address from the router (DHCP), or entered by hand | DHCP | [Settings](../README.md) | `test_address` |
 | Choose the source of each mesh, pair with OpenClaw or undo it | - | [OpenClaw](OPENCLAW.md) | `test_admin`, `test_bind` |
 | What to show: first page (numbers, messages or map), numbers of each mesh, channels, map, list of stations, menu | all numbers, no channel, no map, no list through OpenClaw, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
-| Appearance (next): bright, dark, or auto, which is bright by day and dark at night. Also a step of the setup assistant | auto | [Design rules](DESIGN.md#colour) | `test_admin`, `test_messages`, `test_panel` |
+| Appearance: bright, dark, or auto, which is bright by day and dark at night. Also a step of the setup assistant | auto | [Design rules](DESIGN.md#colour) | `test_admin`, `test_messages`, `test_panel` |
 | Brightness for day and night | - | [Design rules](DESIGN.md) | `test_admin` |
 | Brighter for a new message at night, half a minute | off | [Notice board](../README.md#a-notice-board-at-home) | `test_admin`, `test_server` |
 | Time zone and time server | from the system | [README](../README.md) | `test_admin` |
