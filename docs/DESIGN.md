@@ -21,7 +21,7 @@ Three questions, and each has one place on the display:
 | What do I see? | The bar at the bottom. The key of the page you are on is dark, or light on the dark display. |
 | How do I get out? | The home symbol at the lower left. It always leads to the overview of all meshes. |
 
-- **A page in the bar answers one question.** Is everything fine? Home. What was said? Messages. Who is around me? Map. What went wrong? Warnings. At most these four and the cog. Flash, or the page of an add-on, may join them while there is something to do. Then look at the bar upright, too.
+- **A page in the bar answers one question.** Is everything fine? Home. What was said? Messages. Who is around me? Map. What went wrong? What happened. At most these four and the cog. Flash, or the page of an add-on, may join them while there is something to do. Then look at the bar upright, too.
 - **The bar at the bottom never names a network.** Meshtastic and MeshCore are two sources of the same answers, not two places. They are at the top, and the choice there stays when the page changes.
 - **Both meshes together at first,** on every page.
 - **New messages have an envelope** at the top right, with their number. It counts all meshes, says never who wrote or what, and is there only while something is new. A tap opens Messages, which says it itself.
@@ -50,7 +50,7 @@ Messages                the newest one large, of all meshes or one mesh: All, Di
   New message           who gets it: channels, favourites, then all others, Find, then the keyboard and the PIN
 Map                     both meshes or one: 1 h, 24 h, 7 d, zoom, All or Near, Rings, Map or Sat
   a station             distance, direction, when and how it was heard
-Warnings                open and past ones, of both meshes or one
+What happened           what is wrong now, then everything before, the newest on top, of both meshes or one
 the cog                 settings with the PIN, Help without it
 ```
 
@@ -65,6 +65,19 @@ With Messages as the first page, the switch **Hide the menu on Messages** leaves
 - When the way to the messages is broken, a sentence says so and since when, if that is known. An empty board must never look like no news.
 
 ![The display without WiFi](images/no-wifi.png)
+
+### What happened
+
+One list for everything, so that nobody has to look in two places: what the station has seen itself, and the radio warnings of OpenClaw.
+
+- What is still wrong is on top under Now, with an orange line, and counts in the bar. All the rest is news and has no colour.
+- Only what lasts is in it. A node that is back within two minutes only restarted. The same trouble again within ten minutes is one entry that counts, and so are the new stations of a day.
+- It says what is known and not more. After a restart nobody knows when a trouble ended, so the entry says "then this computer started again". Without a set clock it says that the time is not known.
+- With one mesh chosen, only what belongs to that mesh is there.
+
+![The page What happened: two things are wrong now, and what was before](images/what-happened.png)
+
+![The same page on the dark display](images/what-happened-dark.png)
 
 ## Colour
 

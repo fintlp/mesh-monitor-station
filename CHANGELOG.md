@@ -2,6 +2,8 @@
 
 ## 2026.12.10
 
+- **New page What happened,** in place of Warnings: one list with the newest on top, and what is wrong now above it. It tells when a node or the WiFi was gone and came back, when the power was too low or the computer too hot, when it started again, which version was installed, and which stations are new. It works in all three ways, over the network, USB and OpenClaw, and there is nothing to switch on. The radio warnings of OpenClaw are in the same list.
+- The list goes back 30 days and survives a restart. The names of new stations are in memory only, so after a restart you see how many there were, but not who. For the first day the station only learns who is there. Through OpenClaw, new stations need the switch **List of stations**.
 - The page Live shows the newest message on top, like the page Messages. Until now it was at the bottom, like in a chat.
 - **Too much noise is orange in the chart, too.** While a warning about noise is open, the page Radio shows its limit as a dotted line, and only what is over it is orange. The word next to the number says "too high". All else in the charts stays black and white. The line needs the skill `mesh-station-connect` of this version, and the warnings of the plugins. Without them, the charts look as before.
 - **Satellite picture on the bright display:** stations, names and the home sign are light with a dark edge, as on the dark display. Until now the marks were dark on a dark picture, and stations of the last hour were hard to see.

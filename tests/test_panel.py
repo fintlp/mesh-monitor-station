@@ -140,6 +140,38 @@ def test_a_heading_never_takes_the_whole_page():
     assert not [name for name in names if re.search(rf"^\.{name} \{{[^}}]*\bflex: 1", css, re.M)]
 
 
+def test_the_words_of_what_happened():
+    """Every entry says since when or how often, and no entry says a time that nobody knows."""
+    setup = """
+      const said = (text) => text, MESHES = { meshtastic: "Meshtastic", meshcore: "MeshCore" };
+      const inZone = () => ({ timeZone: "Europe/Vienna" });
+      const at = (text) => Date.parse(text) / 1000;
+      const lost = { kind: "lost", mesh: "meshcore", text: "the node is not plugged in", times: 1 };
+      const list = [
+        { ...lost, open: true, since: at("2026-12-23T10:00Z"), until: null },
+        { ...lost, times: 3, since: at("2026-12-23T10:00Z"), until: at("2026-12-23T10:20Z") },
+        { ...lost, end: "removed", since: at("2026-12-23T22:50Z"), until: at("2026-12-23T23:10Z") },
+        { kind: "power", times: 2, end: "restart", since: at("2026-12-23T10:00Z"), until: at("2026-12-23T10:00Z") },
+        { kind: "start", times: 1, since: null, until: null },
+        { kind: "version", times: 1, text: "v2026.12.10", since: at("2026-12-23T10:00:05Z"), until: at("2026-12-23T10:00:05Z") },
+        { kind: "new", mesh: "meshtastic", times: 1, names: [], since: at("2026-12-23T10:00Z"), until: at("2026-12-23T10:00Z") },
+        { kind: "new", mesh: "meshtastic", times: 4, names: ["Harbour", "Quarry"], since: at("2026-12-22T10:00Z"), until: at("2026-12-23T10:00Z") }];
+    """
+    parts = ["function moment(", "const number", "function span(", "function eventText(", "function eventWhen("]
+    code = "\n".join([setup, *map(part, parts), "console.log(JSON.stringify([list.map((e) => [eventText(e).flat(9).join(''), eventWhen(e)]), eventText({ kind: 'later' })]))"])
+    seen, unknown = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert seen == [
+        ["No data from MeshCore: the node is not plugged in", "since 23 Dec, 11:00"],
+        ["No data from MeshCore: the node is not plugged in", "23 Dec, 11:00 to 11:20, 3 times"],
+        ["No data from MeshCore: the node is not plugged in", "23 Dec, 23:50 to 24 Dec, 00:10, then taken off this display"],
+        ["Low power: the power supply is too weak", "23 Dec, 11:00, 2 times, then this computer started again"],
+        ["This computer started again", "Time not known, the clock was not set"],
+        ["Version 2026.12.10 of the station was installed", "23 Dec, 11:00"],
+        ["New station on Meshtastic", "23 Dec, 11:00"],
+        ["4 new stations on Meshtastic: Harbour, Quarry and 2 more", "22 Dec, 11:00 to 23 Dec, 11:00"]]
+    assert unknown is None
+
+
 def test_orange_in_a_chart_is_only_over_the_limit_of_a_warning():
     setup = """
       const range = "hours", inZone = () => ({});

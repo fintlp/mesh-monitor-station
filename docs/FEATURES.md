@@ -11,7 +11,7 @@ This page lists what the station can do. The way to each page on the display is 
 ## The feature tree
 
 - [Setting up a new station](#setting-up-a-new-station): one file on the memory card, or by hand
-- [What the display shows](#what-the-display-shows): overview, live page, messages, map, list of stations, node pages, history, warnings, status light, power and heat
+- [What the display shows](#what-the-display-shows): overview, live page, messages, map, list of stations, node pages, history, what happened, status light, power and heat
 - [Where the numbers come from](#where-the-numbers-come-from): through OpenClaw, network, USB
 - [Connection to OpenClaw](#connection-to-openclaw): pairing by photo, check, allowed channels, list of stations, map, street map and satellite picture
 - [Settings on the display](#settings-on-the-display): PIN, WiFi, what to show, brightness, time, setup assistant
@@ -61,7 +61,8 @@ This page lists what the station can do. The way to each page on the display is 
 | Node pages: radio, traffic, node. Not through OpenClaw | on | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
 | Page Tools: trace route, who is around me, signal finder. Not through OpenClaw. 1 request in 35 seconds and 10 in an hour, the PIN each time if you want | the signal finder listens. Sending is off | [Tools](../README.md#tools) | `test_tools` |
 | History of 24 hours and 30 days | on. Through OpenClaw only with the station history of the plugin | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_direct`, `test_gateway` |
-| Radio warnings. Only through OpenClaw, needs a later version of the plugins | off in the plugins | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_gateway` |
+| Page What happened (next): a node or the WiFi gone and back, low power, heat, restart, another version of the station, new stations. 30 days, at most 200 entries, also after a restart | on. New stations through OpenClaw with the list of stations | [What happened](DESIGN.md#what-happened) | `test_events`, `test_panel` |
+| Radio warnings, on the page What happened. Only through OpenClaw, needs a later version of the plugins | off in the plugins | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_gateway` |
 | Low power and Too hot for the Raspberry Pi | on | [What you need](../README.md#what-you-need) | `test_health` |
 | Envelope with the number of new messages, at the top of every page with a status light | on, with messages | [Design rules](DESIGN.md#finding-your-way) | - |
 | Status light and clock on every screen | on | [Design rules](DESIGN.md#the-idea) | - |
