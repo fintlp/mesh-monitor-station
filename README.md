@@ -39,7 +39,7 @@ By day the display is bright, at night dark, or always one of them if you like t
 
 ## What it can do
 
-- **Easy to find your way:** at the top you choose the network, or both, and at the bottom what you see: a home symbol for the overview, Messages, Map, Warnings and the settings.
+- **Easy to find your way:** at the top you choose the network, or both, and at the bottom what you see: a home symbol for the overview, Messages, Map, What happened and the settings.
 - **Overview:** stations heard, noise floor, channel load and airtime of both networks.
 - **Live page:** a tap on a mesh shows its numbers and, if you want, the messages of the channels you choose.
 - **Messages page:** the newest message of a channel, large enough to read from across the room.
@@ -51,7 +51,7 @@ By day the display is bright, at night dark, or always one of them if you like t
 - **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic by kind of packet, and the node itself. For nodes that the station reads directly.
 - **Tools:** trace the route to a station, see who hears you directly, and find the best place for an antenna. For the same nodes. What sends is off at first.
 - **History:** the last 24 hours and 30 days, per network.
-- **Warnings:** open and past radio warnings, when the numbers come through OpenClaw. Low power and Too hot for the Raspberry Pi itself.
+- **What happened:** one list with the newest on top, also after a restart: a node or the WiFi that was gone and is back, low power, heat, a restart, an update, and stations that are new. When the numbers come through OpenClaw, the open and past radio warnings are in it, too.
 - **All languages and emojis**, also from right to left. Text from strangers is cleaned first.
 - **Settings behind a PIN:** WiFi, automatic (DHCP) or manual address, node addresses, pairing with OpenClaw, system updates, station updates, a security check, time zone and time server, a bright or dark display, brightness, restart, shut down.
 - **Status light and clock** on every screen: green all fine, orange some trouble, red no data, grey not set up.
@@ -136,7 +136,8 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | [Map with distance rings](docs/OPENCLAW.md#the-map) | yes, off at first | yes, off at first | yes, off at first |
 | [Street map](docs/OPENCLAW.md#a-street-map-behind-it) | yes, off at first, your gateway loads it once | yes, off at first, the station loads it once | yes, off at first, the station loads it once |
 | [Satellite picture](docs/OPENCLAW.md#a-satellite-picture) | yes, off at first, your gateway loads it once | not yet: making it needs too much memory for a small Raspberry Pi | not yet: making it needs too much memory for a small Raspberry Pi |
-| Warnings | yes, if [radio warnings](docs/OPENCLAW.md#history-and-warnings) are on | not yet: the plugin works them out | not yet: the plugin works them out |
+| [What happened](docs/DESIGN.md#what-happened) | yes, new stations once the [list of stations](docs/OPENCLAW.md#the-list-of-stations) is on | yes | yes |
+| Radio warnings, on the page What happened | yes, if [radio warnings](docs/OPENCLAW.md#history-and-warnings) are on | not yet: the plugin works them out | not yet: the plugin works them out |
 | Node pages | no: the plugin sends only the main numbers | yes | yes |
 | Messages on the display | yes, off at first, [allow a channel](docs/OPENCLAW.md#messages-of-a-channel) | yes, off at first | yes, off at first |
 | [Reply on a channel](#reply-from-the-display) | no: the station has no way to send through OpenClaw, on purpose | yes, off at first | yes, off at first |
