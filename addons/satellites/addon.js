@@ -1,0 +1,139 @@
+/* The page Satellites: which amateur radio satellite comes next, and its way across the sky.
+   satellites.py calculates everything. This page only shows it, and asks for nothing. */
+"use strict";
+{
+  const OLD_S = 1800; // the program writes every ten minutes
+  const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
+  const root = document.createElement("div");
+  root.style.display = "contents";
+  let tools = null;
+  let store = { ageS: null, data: null };
+  let picked = null; // the pass that somebody has tapped
+  let touching = false;
+
+  root.addEventListener("pointerdown", () => { touching = true; });
+  for (const end of ["pointerup", "pointercancel"]) window.addEventListener(end, () => setTimeout(() => { touching = false; }, 60));
+
+  const now = () => Date.now() / 1000;
+  const two = (number) => String(number).padStart(2, "0");
+  const styled = (node, style) => { Object.assign(node.style, style); return node; };
+  const box = (style, ...children) => styled(tools.el("div", "", ...children), style);
+  const inZone = () => (store.data.zone ? { timeZone: store.data.zone } : {});
+  const time = (at) => new Date(at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...inZone() });
+  const day = (at) => new Date(at * 1000).toLocaleDateString("en-GB", inZone());
+  const left = (seconds) => { const s = Math.max(0, Math.round(seconds)); return s < 3600 ? `${Math.floor(s / 60)}:${two(s % 60)}` : `${Math.floor(s / 3600)} h ${two(Math.floor((s % 3600) / 60))} min`; };
+  const side = (azimuth) => ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][Math.round(azimuth / 45) % 8];
+  const same = (a, b) => a && b && a.id === b.id && Math.abs(a.top - b.top) < 900; // calculated anew, a time may move by a second
+  const isUp = (pass) => pass.rise <= now() && now() < pass.set;
+
+  const svg = (tag, attributes, ...children) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+    node.append(...children);
+    return node;
+  };
+
+  /** Direction, height and shift at this moment, between two points of the way. */
+  function here(pass) {
+    const at = ((now() - pass.rise) / (pass.set - pass.rise)) * (pass.way.length - 1);
+    const first = Math.min(pass.way.length - 2, Math.max(0, Math.floor(at)));
+    const [a, b, part] = [pass.way[first], pass.way[first + 1], at - first];
+    const turn = ((b[0] - a[0] + 540) % 360) - 180; // the short way around, also across north
+    return [(a[0] + turn * part + 360) % 360, a[1] + (b[1] - a[1]) * part, a[2] + (b[2] - a[2]) * part];
+  }
+
+  /** The sky as you see it on a map: north above, the horizon is the circle, straight above you is the middle. */
+  function sky(pass) {
+    const spot = ([azimuth, height]) => { const r = 90 - height, a = (azimuth * Math.PI) / 180; return [r * Math.sin(a), -r * Math.cos(a)].map((n) => n.toFixed(1)); };
+    const word = (x, y, text) => svg("text", { x, y, "text-anchor": "middle", "dominant-baseline": "central", style: "font: 600 14px var(--sans); fill: var(--muted)" }, text);
+    const ring = (r) => svg("circle", { r, style: `fill: ${r === 90 ? "var(--panel)" : "none"}; stroke: var(--${r === 90 ? "border" : "line"}); stroke-width: ${r === 90 ? 1.4 : 1}` });
+    const [from, to] = [spot(pass.way[0]), spot(pass.way[pass.way.length - 1])];
+    const up = isUp(pass);
+    const picture = svg("svg", { viewBox: "-114 -112 228 226", role: "img", "aria-label": `From ${side(pass.way[0][0])} to ${side(pass.way[pass.way.length - 1][0])}` },
+      ring(90), ring(60), ring(30), svg("path", { d: "M-90 0H90M0-90V90", style: "stroke: var(--line); stroke-width: 1" }),
+      word(0, -102, "N"), word(104, 0, "E"), word(0, 105, "S"), word(-104, 0, "W"),
+      svg("polyline", { points: pass.way.map((p) => spot(p).join(",")).join(" "), style: "fill: none; stroke: var(--ink); stroke-width: 2.6; stroke-linejoin: round" }),
+      svg("circle", { cx: from[0], cy: from[1], r: 4, style: "fill: var(--panel); stroke: var(--ink); stroke-width: 2.2" }),
+      svg("circle", { cx: to[0], cy: to[1], r: 4, style: "fill: var(--ink)" }));
+    if (up) {
+      const [x, y] = spot(here(pass));
+      picture.append(svg("circle", { cx: x, cy: y, r: 7, style: "fill: var(--fine); stroke: var(--panel); stroke-width: 2" }));
+    }
+    return picture;
+  }
+
+  /** FM in steps of 5 kHz, with the shift while it is up. For SSB, the band it repeats into. */
+  function frequency(pass) {
+    if (pass.mode !== "FM") return `${pass.low.toFixed(3)} to ${pass.high.toFixed(3)} MHz ${pass.mode}`;
+    const tuned = isUp(pass) ? Math.round((pass.low * (1 + here(pass)[2] / 1e6)) / 0.005) * 0.005 : pass.low;
+    return `${tuned.toFixed(3)} MHz FM`;
+  }
+
+  function chosen(pass, upright) {
+    const up = isUp(pass);
+    const [azimuth, height] = up ? here(pass) : pass.way[0];
+    const line = (text, strong) => box({ fontSize: strong ? "18px" : "16px", lineHeight: "1.4", color: strong ? "var(--ink)" : "var(--muted)" }, text);
+    const words = box({ minWidth: "0" },
+      box({ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "10px", whiteSpace: "nowrap" }, box({ fontSize: "20px", fontWeight: "600" }, pass.name),
+        box({ fontSize: "20px", fontWeight: "600" }, up ? `${left(pass.set - now())} left` : `in ${left(pass.rise - now())}`)),
+      line(up ? `Now in the ${side(azimuth)}, ${Math.round(height)}° high` : `Comes up in the ${side(azimuth)}, up to ${pass.highest}° high`, true),
+      line(`Goes down in the ${side(pass.way[pass.way.length - 1][0])}, ${time(pass.set)}`),
+      line(frequency(pass)));
+    const picture = sky(pass);
+    styled(picture, { display: "block", width: "100%", height: "100%", minHeight: "0", minWidth: "0" });
+    return box({ display: "flex", flexDirection: "column", gap: "6px", minHeight: "0", minWidth: "0", height: upright ? "370px" : "auto", flex: "none" }, box({ flex: "1", minHeight: "0" }, picture), words);
+  }
+
+  function line(pass, on) {
+    const cell = (text, style) => styled(tools.el("span", "", text), { whiteSpace: "nowrap", ...style });
+    const up = isUp(pass);
+    const button = tools.el("button", `key wide${on ? " on" : ""}`, box({ display: "grid", gridTemplateColumns: "58px minmax(0, 1fr) 52px 58px", gap: "8px", width: "100%", alignItems: "baseline", textAlign: "left" },
+      cell(up ? "Now" : time(pass.rise), { fontWeight: "600" }), cell(pass.name, { overflow: "hidden", textOverflow: "ellipsis" }), cell(`${pass.highest}°`, { textAlign: "right" }), cell(`${Math.max(1, Math.round((pass.set - pass.rise) / 60))} min`, { textAlign: "right" })));
+    button.addEventListener("click", () => { picked = pass; paint(true); });
+    return styled(button, { height: "46px", marginBottom: "6px", fontSize: "17px" });
+  }
+
+  function trouble() {
+    const { ageS, data } = store;
+    if (!data) return ["No data", "The program of this page is not running yet."];
+    if (data.state === "clock") return ["No time", "Without the right time, nobody knows where a satellite is. The time comes from the network."];
+    if (!isNumber(ageS) || ageS > OLD_S) return ["No data", "The program of this page has stopped. It starts again by itself."];
+    if (data.state === "waiting") return ["No orbits yet", "The orbits come from CelesTrak on the internet, once a day. They are not here yet, or too old."];
+    return null;
+  }
+
+  function page() {
+    const wrong = trouble();
+    if (wrong) return [tools.head("Satellites", tools.el("span", "state off", wrong[0])), tools.el("p", "hint", wrong[1])];
+    const { data } = store;
+    const upright = root.parentElement && root.parentElement.clientWidth < 600;
+    const coming = data.passes.filter((p) => p.set > now());
+    const state = data.state === "old" ? tools.el("span", "state off", `Orbits ${data.days} days old`) : null;
+    if (!coming.length) return [tools.head("Satellites", state), tools.el("p", "hint", "None of the satellites comes higher than 10° in the next 24 hours.")];
+    const one = coming.find((p) => same(p, picked)) || coming[0];
+    const lines = coming.flatMap((p, i) => [i && day(p.rise) !== day(coming[i - 1].rise) ? tools.el("div", "k", "Tomorrow") : null, line(p, p === one)]);
+    return [tools.head("Satellites", state),
+      box({ display: "grid", gridTemplateColumns: upright ? "minmax(0, 1fr)" : "minmax(0, 1fr) 340px", gridTemplateRows: upright ? "auto minmax(0, 1fr)" : "minmax(0, 1fr)", gap: "10px 22px", flex: "1", minHeight: "0", margin: "10px 0" },
+        ...(upright ? [chosen(one, true), styled(tools.el("div", "list", lines), { padding: "2px" })] : [styled(tools.el("div", "list", lines), { padding: "2px" }), chosen(one, false)]))];
+  }
+
+  function paint(tapped = false) {
+    if (!tools || (touching && !tapped)) return;
+    const list = root.querySelector(".list");
+    const scrolled = list ? list.scrollTop : 0;
+    root.replaceChildren(...page().filter(Boolean));
+    if (root.querySelector(".list")) root.querySelector(".list").scrollTop = scrolled;
+  }
+
+  setInterval(() => { if (root.isConnected) paint(); else picked = null; }, 1000);
+
+  window.statusPanelAddon({
+    label: "Satellites",
+    render(found, helpers) {
+      tools = helpers;
+      store = found;
+      paint();
+      return [root];
+    },
+  });
+}

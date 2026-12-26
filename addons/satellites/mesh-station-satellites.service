@@ -1,0 +1,33 @@
+[Unit]
+Description=Mesh monitor station: when amateur radio satellites pass over
+After=network.target
+
+[Service]
+User=mesh-station
+ExecStart=/opt/mesh-station/addons/satellites/venv/bin/python -I /opt/mesh-station/addons/satellites/satellites.py
+Restart=always
+RestartSec=60
+# The place of the station. The program sees nothing else of the settings.
+LoadCredential=place:/etc/mesh-station/satellites.json
+InaccessiblePaths=/etc/mesh-station -/var/lib/mesh-station -/run/mesh-station-direct
+StateDirectory=mesh-station-satellites
+StateDirectoryMode=0700
+RuntimeDirectory=mesh-station-satellites
+RuntimeDirectoryMode=0700
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+Nice=10
+MemoryMax=100M
+
+[Install]
+WantedBy=multi-user.target

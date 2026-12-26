@@ -15,7 +15,7 @@ The station shows. It receives a few numbers or listens to a node, and by itself
 | 5 | `server.py serve` to Chromium | HTTP on this computer only (127.0.0.1:8137), every 10 seconds | text that `plain.py` has cleaned |
 | 6 | the settings page to `admin.py` | one sudo rule with one fixed command | a request with the PIN. `admin.py` checks the PIN itself, so the page and the server cannot do anything without it. Some requests work without the PIN: to try the known WiFi networks again, to make the display brighter for a new message when the owner has switched that on, and, once the owner has switched them on with the PIN and does not ask for it each time, a reply, a new message, a request of the page Tools, and the text of a direct message |
 | 7 | a job to `flash.py`, only with `--flash` | started by systemd as another user, for one task | backup, firmware or restore, for nodes on the list of root |
-| 8 | the internet to the station | HTTPS and signed packages | downloads only: station releases, firmware, system packages, and the street map of a region when somebody with the PIN asks for it. No mesh data leaves your network |
+| 8 | the internet to the station | HTTPS and signed packages | downloads only: station releases, firmware, system packages, the street map of a region when somebody with the PIN asks for it, and once a day the orbits of satellites with the [add-on Satellites](../addons/satellites/README.md). No mesh data leaves your network |
 | 9 | `admin.py` to `direct.py` | one file in memory (`/run/mesh-station-direct`), and one back | a message: the text, and the channel, the direct message that it answers, or a random id that stands for the receiver. Or a request: the tool, and a random id that stands for the station. `direct.py` deletes the file before it sends, so nothing goes out twice. It checks the switches in `/etc/mesh-station`, which only root can write, once more, and keeps the limits |
 
 Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serves one connection at a time, so `direct.py` stops when the gateway reports the same mesh. For a second node of its own, the owner leaves that mesh out on the gateway (`mesh-station.py mesh`).
@@ -70,6 +70,7 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 | --- | --- |
 | `mesh-station-server`, `-direct`, `-kiosk` | always |
 | `mesh-station-radio`, only with the [add-on Radio](../addons/radio/README.md) | always |
+| `mesh-station-satellites`, only with the [add-on Satellites](../addons/satellites/README.md) | always |
 | `mesh-station-firewall`, `-starting` | at the start |
 | `mesh-station-update.timer` | in the night to Sunday |
 | `mesh-station-brightness.timer` | after the start and at the two times of the night |

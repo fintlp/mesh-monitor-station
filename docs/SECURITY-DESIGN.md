@@ -8,6 +8,7 @@ How the parts work together is in [ARCHITECTURE.md](ARCHITECTURE.md).
 | `server.py receive` | `mesh-station`, over SSH | store one checked JSON file |
 | `direct.py` | `mesh-station`, sandboxed by systemd | read a node, write numbers |
 | `addons/radio/radio.py`, only as an add-on | `mesh-station`, sandboxed by systemd, without a network | read and tune a radio on the USB port. What may be written there is a list, and nothing on it transmits |
+| `addons/satellites/satellites.py`, only as an add-on | `mesh-station`, sandboxed by systemd, sees none of the settings but the locator | load the orbits of satellites from CelesTrak, once a day. The address never holds where the station is |
 | `flash.py`, only with `--flash` | `mesh-flash`, sandboxed by systemd | read and write a node on the USB port |
 | Chromium | `mesh-kiosk` | open the station's own page, everything else is blocked |
 | `admin.py` | root, through one sudo rule | the settings, after it has checked the PIN itself |
