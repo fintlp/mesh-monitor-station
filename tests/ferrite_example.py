@@ -26,6 +26,14 @@ def station(call, symbol="", minutes=0, times=1, place=None, speed=None, path=""
             + (struct.pack("<HHi", 90, speed, 120) if speed is not None else b"") + word(path) + word(comment))
 
 
+AMATEUR_PAGING = 43998750
+
+
+def record(number, text, age=60, source=1, address=1234567, frequency=AMATEUR_PAGING, flags=0, place=b""):
+    """One of the log of the radio: a page, or something that is not for the station."""
+    return (struct.pack("<IIBBBIIHH", number, age, source, 2, flags | 2 * bool(place), frequency, address, 1200, 3) + place + b"\0" + bytes([len(text)]) + text.encode())
+
+
 def name(text):
     return text.encode().ljust(16, b"\0")
 
@@ -46,9 +54,9 @@ def slot(channel=None, frequency=14550000, signal=None, flags=0, mode=1):
                        -32768 if signal is None else signal) + name(text)
 
 
-def radio(active=0, sends=False, percent=84, flags=0):
+def radio(active=0, sends=False, percent=84, flags=0, gps=2):
     """With a place in it, which must not come out."""
-    return struct.pack("<BBBBHBBii", 1, active, flags | sends, percent, 7900, 1, 9, round(PLACE[0] * 1e7), round(PLACE[1] * 1e7))
+    return struct.pack("<BBBBHBBii", 1, active, flags | sends, percent, 7900, gps, 9, *((round(PLACE[0] * 1e7), round(PLACE[1] * 1e7)) if gps == 2 else (0x7FFFFFFF, 0x7FFFFFFF)))
 
 
 def event(parts):
@@ -64,6 +72,7 @@ class Pretend:
         self.talk, self.frames = talk, talk.Frames()
         self.heard, self.wire = [], b""
         self.stations = [station(*one) for one in APRS]
+        self.log, self.place = [], None  # newest first
         self.status, self.tuned, self.silent, self.open, self.protocol = "st scr=Home act=A keyed=- remote=0 xb=0", (0, b""), False, 1, 1
 
     def pack(self, kind, number, payload):
@@ -94,6 +103,12 @@ class Pretend:
             return 0, payload + bytes(9) + struct.pack("<HHiB", *((885, 0), (0, 0), (0, 0x8000 | 0o23))[payload[0]], 0, 0)
         if kind in (0x16, 0x35):
             return self.tuned
+        if kind == 0x37 and len(payload) == 14:
+            self.place = struct.unpack("<ii", payload[:8])
+            return 0, b""
+        if kind == 0x40:
+            older = [one for one in self.log if int.from_bytes(one[:4], "little") < int.from_bytes(payload[:4], "little")][:2]
+            return 0, struct.pack("<IHB", 1000, len(self.log), len(older)) + b"".join(older)
         if kind == 0x52 and self.stations is not None:
             back = b""
             for one in self.stations[payload[0]:]:

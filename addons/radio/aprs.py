@@ -47,6 +47,12 @@ def away(home, place):
     return round(12742 * math.asin(math.sqrt(min(1, half)))), WINDS[round(angle % 360 / 45) % 8]
 
 
+def centre(locator):
+    """The middle of a square like IO91WM, about 5 km wide."""
+    a, b, c, d, e, f = locator
+    return ((ord(b) - 65) * 10 + int(d) + (ord(f) - 65 + 0.5) / 24 - 90, (ord(a) - 65) * 20 + int(c) * 2 + (ord(e) - 65 + 0.5) / 12 - 180)
+
+
 def way(path):
     """Heard from the station itself, or the last digipeater that has passed it on: the ones that did carry a star."""
     calls = path.split(",")

@@ -3,6 +3,7 @@
 # Usage: sudo bash addons/radio/install.sh                     lists the USB devices
 #        sudo bash addons/radio/install.sh usb-NAME            shows the radio, and tunes it
 #        sudo bash addons/radio/install.sh usb-NAME show       shows the radio only
+#        Behind them: locator IO91WM                          your square, for a radio whose GPS hears nothing
 #        sudo bash addons/radio/install.sh remove
 set -euo pipefail
 
@@ -39,10 +40,18 @@ if [ "${1:-}" = "remove" ]; then
 fi
 
 DEVICE="${1:-}"
+LOCATOR=""
+if [ "${2:-}" = "locator" ] || [ "${3:-}" = "locator" ]; then
+  LOCATOR="${!#}"
+  if ! [[ "$LOCATOR" =~ ^[A-R]{2}[0-9]{2}[A-X]{2}$ ]]; then
+    echo "The locator has six signs in capitals, like IO91WM."
+    exit 1
+  fi
+fi
 case "${2:-tune}" in
-  tune) TUNE=true ;;
+  tune|locator) TUNE=true ;;
   show) TUNE=false ;;
-  *) echo "After the name comes nothing, or the word show."; exit 1 ;;
+  *) echo "After the name comes nothing, the word show, or locator and your square."; exit 1 ;;
 esac
 if ! grep -q "def ask_addon" /opt/mesh-station/current/server.py; then
   echo "This station is too old for the page Radio. Update it first."
@@ -67,7 +76,7 @@ install -d -m 755 /opt/mesh-station/addons "$PLACE"
 install -m 644 "$HERE/radio.py" "$HERE/aprs.py" "$PLACE/"
 install -d -m 755 "$PLACE/drivers"
 install -m 644 "$HERE"/drivers/*.py "$PLACE/drivers/"
-printf '{"device": "%s", "driver": "%s", "tune": %s}\n' "$DEVICE" "$DRIVER" "$TUNE" > "$SETTINGS"
+printf '{"device": "%s", "driver": "%s", "tune": %s, "locator": "%s"}\n' "$DEVICE" "$DRIVER" "$TUNE" "$LOCATOR" > "$SETTINGS"
 chmod 644 "$SETTINGS"
 install -m 644 "$HERE/addon.js" "$PAGE/"
 ln -sfn "$RUN/radio.json" "$PAGE/addon.json"

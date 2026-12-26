@@ -12,7 +12,7 @@ import time
 
 import pytest
 from conftest import ROOT, load
-from ferrite_example import APRS, CHANNELS, Pretend, event, radio, slot, station
+from ferrite_example import APRS, CHANNELS, Pretend, event, radio, record, slot, station
 
 ADDON = ROOT / "addons" / "radio"
 KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD = 0x30, 0x31, 0x32, 0x36, 0x3B, 0x54, 0x55
@@ -35,10 +35,10 @@ def talk():
 class Table:
     """The program and a pretend radio, connected without a cable, with a clock of their own."""
 
-    def __init__(self, program, talk, tune=True, connect=True):
+    def __init__(self, program, talk, tune=True, connect=True, home=None):
         self.now, self.sent = 1000.0, []
         self.pretend = Pretend(talk)
-        self.radio = program.Desk(talk, self.sent.append, tune)
+        self.radio = program.Desk(talk, self.sent.append, tune, home)
         self.radio.connect()
         if connect:
             self.run(3)
@@ -90,7 +90,7 @@ def test_only_the_list_leaves_the_program(program, path):
 
 
 def test_ferrite_can_not_be_asked_to_transmit(program, talk):
-    assert set(talk.ALLOWED) == {0x01, 0x16, 0x17, 0x33, 0x35, 0x50, 0x52}
+    assert set(talk.ALLOWED) == {0x01, 0x16, 0x17, 0x33, 0x35, 0x37, 0x40, 0x50, 0x52}
     assert not set(talk.ALLOWED) & {KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD}
     sent = []
     desk = program.Desk(talk, sent.append)
@@ -101,6 +101,8 @@ def test_ferrite_can_not_be_asked_to_transmit(program, talk):
         (talk.SLOT, bytes([0, 0x21]) + bytes(4)), (talk.SLOT, bytes([0, 0x21]) + b"\xff" * 4), (talk.SLOT, b""), (talk.SLOT, b"\x03"), (talk.SLOT, bytes(2)),
         (talk.TUNE, bytes([0, 7, 1])), (talk.TUNE, bytes([0, 0, 1])), (talk.TUNE, bytes([0, 2, 100])), (talk.TUNE, bytes([0, 5, 2])), (talk.TUNE, bytes([0, 6, 3])), (talk.TUNE, bytes([3, 2, 1])),
         (talk.STATUS, b"\x00"), (talk.STATUS, b"\x02\x00"), (talk.HELLO, bytes([1]) + bytes(8) + b"KEY 1"), (talk.HELLO, bytes([1, 1]) + bytes(7) + b"station"), (talk.READ_MANY, struct.pack("<BHH", 5, 0, 9)),
+        (talk.PHONE_POS, bytes(15)), (talk.PHONE_POS, bytes(14) + b"\x01"), (talk.PHONE_POS, bytes(13)), (talk.PHONE_POS, struct.pack("<iihHH", 900_000_001, 0, 0, 0, 0)),  # byte 15 puts it on air
+        (talk.LOG_READ, b""), (talk.LOG_READ, bytes(6)), (talk.LOG_READ, bytes([255, 255, 255, 255, 1])),
         (talk.HEARD, b""), (talk.HEARD, b"\x00"), (talk.HEARD, bytes([192]) + talk.DAY_WITH_PICTURES), (talk.HEARD, bytes([0]) + talk.DAY_WITH_PICTURES + b"\x01"),
     ):
         with pytest.raises(program.Refused):
@@ -380,6 +382,80 @@ def test_strange_aprs_stations(table):
             json.dumps(table.view, allow_nan=False)
 
 
+# Pages of the radio amateurs' network
+
+def test_only_the_pages_of_the_radio_amateurs(table):
+    """Everything else that the radio has in its log stays out of the station."""
+    assert table.view["pages"] is None and 0x40 not in {kind for kind, _ in table.pretend.heard}  # not before the radio is a pager
+    table.pretend.log = [
+        record(9, "newest\x1b[2J", 5), record(8, "SECRET fire brigade", frequency=17000000), record(7, "SECRET of somebody", source=0), record(6, "SECRET without an age", age=0xFFFFFFFF),
+        record(5, "c", 100, address=8, flags=8 | 2 << 4), record(4, "bb", 100, address=8, flags=8 | 1 << 4), record(3, "aaa", 100, address=8, flags=4, place=bytes(8)),
+        record(2, "SECRET old", 25 * 3600), record(1, "first", 200)]
+    table.tell({"radio": radio(flags=16), C: slot(None, 43998750, flags=16)})
+    table.run(5)
+    assert [(p["number"], p["text"]) for p in table.view["pages"]] == [(1234567, "newest [2J"), (8, "aaabbc"), (1234567, "first")]
+    assert "SECRET" not in json.dumps(table.view) and "SECRET" not in str([p for p in table.radio.driver.pages if p["at"] > table.now - 86000])
+    table.tell({"radio": radio()})
+    assert table.view["pages"] is None
+
+
+def test_a_long_log_is_not_read_to_the_end(table):
+    table.pretend.log = [record(n, "x") for n in range(900, 0, -1)]
+    table.tell({"radio": radio(flags=16), C: slot(None, 43998750, flags=16)})
+    table.pretend.heard.clear()
+    table.run(9)
+    assert 5 < sum(kind == 0x40 for kind, _ in table.pretend.heard) <= table.radio.module.PAGES_LOOKS
+    assert len(table.view["pages"]) == 2 * table.radio.module.PAGES_LOOKS
+
+
+def test_a_strange_log(table):
+    dice, good = random.Random(8), struct.pack("<IHB", 9, 3, 3) + b"".join(record(n, "text") for n in (3, 2, 1))
+    table.tell({"radio": radio(flags=16)})
+    driver = table.radio.driver
+    for _ in range(3000):
+        raw = bytearray(good)
+        for _ in range(dice.randrange(1, 6)):
+            raw[dice.randrange(len(raw))] = dice.randrange(256)
+        driver.waiting = {"kind": 0x40, "number": 1, "then": driver.logged([], 1), "until": 0, "request": None, "tries": 1}
+        table.radio.feed(table.pretend.pack(0xC0, 1, b"\0" + bytes(raw)[:dice.randrange(1, len(raw) + 1)]), table.now)
+        driver.queue.clear()
+    json.dumps(table.view, allow_nan=False)
+
+
+# A place for a radio whose GPS hears nothing
+
+def test_a_place_for_the_radio(program, talk):
+    home = program.aprs.centre("IO91WM")
+    assert abs(home[0] - 51.52) < 0.02 and abs(home[1] + 0.125) < 0.05
+    table = Table(program, talk, home=home)
+    table.run(5)
+    assert table.pretend.place is None  # its GPS has one
+    table.tell({"radio": radio(gps=1)})
+    table.pretend.heard.clear()
+    table.run(65)
+    assert table.pretend.place == (round(home[0] * 1e7), round(home[1] * 1e7))
+    asked = [payload for kind, payload in table.pretend.heard if kind == 0x37]
+    assert 2 <= len(asked) <= 4 and {len(payload) for payload in asked} == {14}
+    assert table.view["aprs"]["place"] is True and "IO91" not in json.dumps(table.view) and not re.search(r"51\.[0-9]", json.dumps(table.view))
+
+
+def test_without_a_locator_the_radio_gets_no_place(table):
+    table.tell({"radio": radio(gps=1)})
+    table.run(65)
+    assert table.pretend.place is None and 0x37 not in {kind for kind, _ in table.pretend.heard}
+
+
+@pytest.mark.parametrize("locator, right", [("", True), ("IO91WM", True), ("io91wm", False), ("IO91", False), ("IO91WM\n", False), (7, False)])
+def test_the_settings(program, tmp_path, monkeypatch, locator, right):
+    monkeypatch.setattr(program, "SETTINGS", tmp_path / "radio.json")
+    program.SETTINGS.write_text(json.dumps({"device": "usb-Radio", "driver": "ferrite1", "tune": True, "locator": locator}))
+    if right:
+        assert program.settings()[:3] == ("usb-Radio", "ferrite1", True) and (program.settings()[3] is not None) == bool(locator)
+    else:
+        with pytest.raises(SystemExit):
+            program.settings()
+
+
 # Other radios
 
 class Other:
@@ -393,9 +469,9 @@ class Other:
         return f"{kind}{payload}\n".encode(), number
 
     class Driver:
-        def __init__(self, send, changed):
+        def __init__(self, send, changed, home=None):
             self.send, self.changed, self.state, self.about, self.message, self.complete = send, changed, "ready", "", "", True
-            self.can, self.stations, self.place = Other.CAN, None, None
+            self.can, self.stations, self.pages, self.place = Other.CAN, None, None, None
             self.radio, self.zones, self.channels = {"active": 0, "sends": False, "low": False, "percent": None}, {}, {}
             self.receivers = {0: {"label": "RX", "scans": False, "open": False, "sends": False, "use": "", "locked": "", "muted": False, "off": False, "channel": None, "zone": None,
                                   "frequency": 145500000, "mode": "FM", "signal": None, "name": ""}}
@@ -434,7 +510,7 @@ def test_every_driver_offers_what_the_page_needs(program, path):
     driver = load(path.relative_to(ROOT), path.stem)
     assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}") and set(driver.CAN) <= {"step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help"}
     one = driver.Driver(lambda *_: 0, lambda *_: None)
-    assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "place", "turn", "feed", "do"))
+    assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "pages", "place", "turn", "feed", "do"))
 
 
 # Strange bytes

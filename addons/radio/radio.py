@@ -24,9 +24,11 @@ SERIAL = Path(os.environ.get("MESH_STATION_SERIAL", "/dev/serial/by-id"))
 DRIVERS = ("ferrite1",)
 RUN = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/mesh-station-radio"))
 USB_NAME = re.compile(r"usb-[A-Za-z0-9_.:+-]{1,200}")
+LOCATOR = re.compile(r"[A-R]{2}[0-9]{2}[A-X]{2}")
 AGAIN_S = 5
 TELL_S = 0.4
 WISH_S = 5  # an older wish is not carried out any more
+PAGES = 50
 SHOWN = 256  # channels of one zone
 KEPT = 400  # times that somebody was heard
 KEEP_S = 24 * 3600
@@ -117,8 +119,8 @@ class Refused(Exception):
 class Desk:
     """Between the page and one driver. It knows no protocol: what a driver has to offer is written in DRIVERS.md."""
 
-    def __init__(self, driver, write, tune=True):
-        self.module, self.write, self.may_tune = driver, write, tune
+    def __init__(self, driver, write, tune=True, home=None):
+        self.module, self.write, self.may_tune, self.home = driver, write, tune, home
         self.activity, self.minute, self.resting, self.zone = Activity(), Minute(), False, None
         self.state, self.driver = "unplugged", None
 
@@ -132,7 +134,7 @@ class Desk:
         return number
 
     def connect(self):
-        self.state, self.driver = "silent", self.module.Driver(self.send, self.activity.look)
+        self.state, self.driver = "silent", self.module.Driver(self.send, self.activity.look, self.home)
 
     def lost(self, now, state):
         self.activity.finish(now)
@@ -177,13 +179,15 @@ class Desk:
 
     def view(self, now):
         found = {"state": "resting" if self.resting else self.state, "tune": self.may_tune, "can": self.driver.can if self.driver else self.module.CAN, "heard": self.activity.view(now),
-                 "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None}
+                 "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None, "pages": None}
         if self.resting or not self.driver:
             return found
         zones, channels = self.driver.zones, self.driver.channels
         counts = collections.Counter(zone for zone, *_ in channels.values())
         stations = self.driver.stations
         found["aprs"] = None if stations is None else aprs.rows(stations, self.driver.place, now, plain)
+        if self.driver.pages is not None:
+            found["pages"] = [{"number": page["number"], "text": plain(page["text"], 240), "ageS": max(0, round(now - page["at"]))} for page in self.driver.pages if now - page["at"] < KEEP_S][:PAGES]
         return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16), "radio": self.driver.radio, "complete": self.driver.complete, "message": plain(self.driver.message, 100),
                 "receivers": [{**one, "number": number, "name": plain(one["name"], 16), "zoneName": plain(zones.get(one["zone"], ""), 16),
                                "minute": self.minute.view(number)} for number, one in sorted(self.driver.receivers.items())],
@@ -221,7 +225,9 @@ def settings():
         stored = json.loads(SETTINGS.read_text())
         if USB_NAME.fullmatch(stored["device"]):
             if stored["driver"] in DRIVERS:
-                return stored["device"], stored["driver"], stored.get("tune") is True
+                locator = stored.get("locator") or ""
+                if not locator or LOCATOR.fullmatch(locator):
+                    return stored["device"], stored["driver"], stored.get("tune") is True, aprs.centre(locator) if locator else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     raise SystemExit("radio.json is missing or wrong. Run install.sh of the add-on again.")
@@ -247,7 +253,7 @@ def wished():
 
 
 def main():
-    device, driver, tune = settings()
+    device, driver, tune, home = settings()
     driver = part(driver)
     port = None
 
@@ -255,7 +261,7 @@ def main():
         with contextlib.suppress(OSError):  # the reading side notices a pulled cable
             os.write(port, data)
 
-    desk, opened, told = Desk(driver, write, tune), -math.inf, -math.inf
+    desk, opened, told = Desk(driver, write, tune, home), -math.inf, -math.inf
     while True:
         now = time.monotonic()
         if port is None and now - opened >= AGAIN_S:
