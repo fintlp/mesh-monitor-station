@@ -1,11 +1,11 @@
 @font-face { font-family: Inter; src: url(/inter.woff2) format("woff2"); font-weight: 100 900; }
 @font-face { font-family: "JetBrains Mono"; src: url(/jetbrains-mono.woff2) format("woff2"); font-weight: 100 800; }
 /* Bright by day, dark at night. panel.js sets the class. Green is fine, orange needs attention, yellow is the main action. */
-:root { --bg: #e8e6df; --panel: #f3f1eb; --line: #cdcac0; --ink: #1e1d1b; --muted: #605d56; --accent: #1e1d1b; --second: #a35a1f; --warn: #a83c08; --bad: #b3261e; --fine: #3c8c40; --alert: #ef6c1a; --water: #c3d3da; --road: #d3cfc4; --motorway: #b3ada0; --border: #8d897e;
+:root { --bg: #e8e6df; --panel: #f3f1eb; --line: #cdcac0; --ink: #1e1d1b; --muted: #605d56; --accent: #1e1d1b; --second: #a35a1f; --third: #2f5f7d; --warn: #a83c08; --bad: #b3261e; --fine: #3c8c40; --alert: #ef6c1a; --water: #c3d3da; --road: #d3cfc4; --motorway: #b3ada0; --border: #8d897e;
   --top: #fdfcf9; --edge: #cdcac0; --shade: rgb(60 55 45 / .28); --chosen: #2a2826; --chosen-ink: #f5f3ee; --main: #f2b705; --main-ink: #1e1d1b;
-  --photo-bg: #1a1917; --photo-ink: #ece8de; --photo-muted: #a09b90; --photo-second: #c9a27a; /* on a satellite picture, by day and at night */
+  --photo-bg: #1a1917; --photo-ink: #ece8de; --photo-muted: #a09b90; --photo-second: #c9a27a; --photo-third: #8fb8d0; /* on a satellite picture, by day and at night */
   --sans: Inter, "Noto Color Emoji", "DejaVu Sans", system-ui, sans-serif; --mono: "JetBrains Mono", "Noto Color Emoji", "DejaVu Sans Mono", ui-monospace, Menlo, monospace; }
-:root.dark { --bg: #1a1917; --panel: #282624; --line: #3b3835; --ink: #ece8de; --muted: #a09b90; --accent: #ece8de; --second: #c9a27a; --warn: #ff8a3d; --bad: #ff7a6b; --fine: #62b866; --alert: #ff8a3d; --water: #22323a; --road: #35322e; --motorway: #55504a; --border: #6d685f;
+:root.dark { --bg: #1a1917; --panel: #282624; --line: #3b3835; --ink: #ece8de; --muted: #a09b90; --accent: #ece8de; --second: #c9a27a; --third: #8fb8d0; --warn: #ff8a3d; --bad: #ff7a6b; --fine: #62b866; --alert: #ff8a3d; --water: #22323a; --road: #35322e; --motorway: #55504a; --border: #6d685f;
   --top: #33302d; --edge: #3b3835; --shade: rgb(0 0 0 / .6); --chosen: #ece8de; --chosen-ink: #1a1917; }
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--ink); font-family: var(--sans); font-feature-settings: "tnum"; -webkit-user-select: none; user-select: none; } /* tnum: digits of the same width, so that nothing jumps */
@@ -306,23 +306,29 @@ svg text { font: 14px var(--sans); fill: var(--muted); }
 .map canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .over { position: absolute; margin: 0; }
 .over.right { top: 10px; right: 18px; }
+.over.layers { top: 58px; right: 18px; }
 .over.zoom { left: 18px; top: 10px; display: grid; gap: 8px; grid-auto-rows: 52px; width: 52px; }
 .over.facts { left: 18px; bottom: 30px; display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; font: 14px var(--sans); background: var(--bg); padding: 2px 6px 2px 0; }
-.sat .facts, .sat .credit { --bg: var(--photo-bg); --ink: var(--photo-ink); --accent: var(--photo-ink); --muted: var(--photo-muted); --second: var(--photo-second); color: var(--muted); }
+.sat .facts, .sat .credit { --bg: var(--photo-bg); --ink: var(--photo-ink); --accent: var(--photo-ink); --muted: var(--photo-muted); --second: var(--photo-second); --third: var(--photo-third); color: var(--muted); }
 .over.zoom .word { padding: 0; font-size: 14px; }
 .over.below { bottom: 8px; }
-.over.credit { right: 0; bottom: 0; padding: 3px 18px 3px 6px; background: var(--bg); color: var(--muted); font: 12px var(--sans); }
+.over.credit { z-index: 2; right: 0; bottom: 0; padding: 3px 18px 3px 6px; background: var(--bg); color: var(--muted); font: 12px var(--sans); }
 .over.facts i { width: 12px; height: 12px; border: 2px solid var(--accent); border-radius: 50%; margin-left: 8px; }
 .over.facts i:first-child { margin-left: 0; }
 .over.facts .fresh { background: var(--accent); }
 .over.facts .second { border-color: var(--second); border-radius: 0; transform: rotate(45deg) scale(.85); }
+.over.facts .triangle { width: 14px; height: 13px; border: 0; border-radius: 0; background: var(--third); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.over.facts .square { width: 11px; height: 11px; border-color: var(--muted); border-radius: 0; }
 .over.facts .direct { border: 0; background: var(--accent); box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); margin: 0 4px 0 12px; }
-.over.place { top: 10px; right: 18px; bottom: 10px; width: 310px; padding: 14px; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; }
+.over.place { top: 10px; right: 18px; bottom: 10px; width: 310px; z-index: 1; padding: 14px; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; }
 .place h2 { font-size: 21px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .place .head { align-items: center; }
 .place .key.small { flex: none; margin: 0; }
+.place .taps { flex: none; }
+.place .taps button { flex: 1; padding: 0 6px; height: 48px; }
 .place .v { font-size: 18px; }
 .place button.row { width: 100%; min-height: 48px; align-items: center; background: none; border-width: 1px 0 0; color: var(--ink); font-family: inherit; text-align: left; }
+.over.facts.more { bottom: 54px; }
 .upright .over.credit { bottom: 56px; z-index: 2; }
 .upright .over.place { left: 18px; width: auto; top: auto; bottom: 10px; max-height: 60%; z-index: 1; }
 /* Settings: show on the map where the node is */
