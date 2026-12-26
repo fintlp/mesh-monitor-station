@@ -24,6 +24,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   let moved = false;
   let waiting = false;
   let colours = null;
+  let onPhoto = null; // the colours on a satellite picture, which is dark by day, too
   const cuts = { streets: null, "streets-own": null }; // { id, levels } as the gateway has cut it out, or the station itself for the nodes that it reads
   let satellite = null; // { id, pictures }, loaded only when somebody wants to see it
   const versions = {}; // of what is loaded
@@ -199,6 +200,8 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     pen.lineJoin = "round";
     const photo = name === "Sat" ? shift(satellite, "satellite") : null;
     if (photo) {
+      pen.fillStyle = onPhoto.bg; // around the picture
+      pen.fillRect(0, 0, wide, high);
       for (const { km, picture } of satellite.pictures) {
         pen.drawImage(picture, wide / 2 + (photo[0] - km - x) * scale, high / 2 - (photo[1] + km - y) * scale, 2 * km * scale, 2 * km * scale);
       }
@@ -226,7 +229,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     }
     for (const [kind, colour, width, dash] of [["river", "water", 1.5, []], ["road", "road", 1, []], ["motor", "motorway", 2, []], ["border", "border", 1, [6, 5]]].slice(photo ? 2 : 0)) {
       trace(level[kind]);
-      pen.strokeStyle = photo ? colours.muted : colours[colour];
+      pen.strokeStyle = photo ? onPhoto.muted : colours[colour];
       pen.lineWidth = photo ? 1 : width;
       pen.setLineDash(dash);
       pen.stroke();
@@ -271,6 +274,8 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     if (!colours) {
       const style = getComputedStyle(document.documentElement);
       colours = Object.fromEntries(["bg", "line", "ink", "muted", "accent", "water", "road", "motorway", "border", "second"].map((name) => [name, style.getPropertyValue(`--${name}`).trim()]));
+      onPhoto = { ...colours, ...Object.fromEntries(["bg", "ink", "muted", "second"].map((name) => [name, style.getPropertyValue(`--photo-${name}`).trim()])) };
+      onPhoto.accent = onPhoto.ink;
     }
     const pen = canvas.getContext("2d");
     pen.setTransform(sharp, 0, 0, sharp, 0, 0);
@@ -284,11 +289,12 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
 
     const ground = under(pen, W, H, sharp, now);
     const photo = ground && ground.photo;
+    const tone = photo ? onPhoto : colours;
     // On a satellite picture, every word gets a dark edge, because snow and towns are bright.
     const write = (text, tx, ty) => {
       if (photo) {
         const colour = pen.strokeStyle;
-        Object.assign(pen, { strokeStyle: colours.bg, lineWidth: 4, lineJoin: "round" });
+        Object.assign(pen, { strokeStyle: tone.bg, lineWidth: 4, lineJoin: "round" });
         pen.strokeText(text, tx, ty);
         Object.assign(pen, { strokeStyle: colour, lineWidth: 1 });
       }
@@ -299,8 +305,8 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const step = ringStep(scale);
     const corners = [[0, 0], [W, 0], [0, H], [W, H]].map(([cx, cy]) => Math.hypot(cx - hx, cy - hy));
     const inside = Math.hypot(hx - Math.max(0, Math.min(W, hx)), hy - Math.max(0, Math.min(H, hy)));
-    pen.strokeStyle = photo ? colours.muted : colours.line;
-    pen.fillStyle = colours.muted;
+    pen.strokeStyle = photo ? tone.muted : tone.line;
+    pen.fillStyle = tone.muted;
     pen.font = '14px Inter, "DejaVu Sans", sans-serif';
     pen.textAlign = "center";
     pen.textBaseline = "middle";
@@ -324,9 +330,9 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
         const [tx, ty] = [hx + r * Math.sin(turn * Math.PI), hy - r * Math.cos(turn * Math.PI)];
         const box = [tx - half, ty - 10, tx + half, ty + 10];
         if (!free(box)) continue;
-        pen.fillStyle = colours.bg;
+        pen.fillStyle = tone.bg;
         pen.fillRect(box[0], box[1], box[2] - box[0], 20);
-        pen.fillStyle = colours.muted;
+        pen.fillStyle = tone.muted;
         pen.fillText(text, tx, ty);
         taken.push(box);
         break;
@@ -345,7 +351,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const one = chosen && !Array.isArray(chosen) ? chosen : null;
     if (one && one.blurKm) {
       circle(...at(one), one.blurKm * scale);
-      pen.fillStyle = colours.accent;
+      pen.fillStyle = tone.accent;
       pen.globalAlpha = 0.14;
       pen.fill();
       pen.globalAlpha = 1;
@@ -356,9 +362,15 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       const size = members.length > 1 ? 15 : 7;
       const others = members.filter(second).length;
       const diamond = others === members.length;
-      const colour = diamond ? colours.second : colours.accent;
+      const colour = diamond ? tone.second : tone.accent;
+      const ring = members.some((s) => s.hops === 0) || (one && members.some((s) => same(s, one)));
+      if (photo) { // a dark edge, like the words
+        shape(gx, gy, size + (ring ? 4.5 : 0), diamond);
+        Object.assign(pen, { strokeStyle: tone.bg, lineWidth: 6 });
+        pen.stroke();
+      }
       shape(gx, gy, size, diamond);
-      pen.fillStyle = fresh ? colour : colours.bg;
+      pen.fillStyle = fresh ? colour : tone.bg;
       pen.fill();
       pen.lineWidth = 2;
       pen.strokeStyle = colour;
@@ -366,26 +378,26 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       if (others && !diamond) { // stations of both meshes: the right half has the other colour
         pen.beginPath();
         pen.arc(gx, gy, size, -Math.PI / 2, Math.PI / 2);
-        if (fresh) { pen.fillStyle = colours.second; pen.fill(); }
-        pen.strokeStyle = colours.second;
+        if (fresh) { pen.fillStyle = tone.second; pen.fill(); }
+        pen.strokeStyle = tone.second;
         pen.stroke();
       }
       if (members.length > 1) {
-        pen.fillStyle = fresh ? colours.bg : others && !diamond ? colours.ink : colour;
+        pen.fillStyle = fresh ? tone.bg : others && !diamond ? tone.ink : colour;
         pen.font = `600 ${members.length > 99 ? 12 : 15}px Inter, "DejaVu Sans", sans-serif`;
         pen.fillText(String(members.length), gx, gy + 1);
       }
-      if (members.some((s) => s.hops === 0) || (one && members.some((s) => same(s, one)))) {
+      if (ring) {
         shape(gx, gy, size + 4.5, diamond);
-        pen.strokeStyle = colours.ink;
+        pen.strokeStyle = tone.ink;
         pen.stroke();
       }
     }
 
     for (const [km, up] of homes().filter(([a, b], i) => !homes().slice(0, i).some(([c, d]) => Math.hypot(a - c, b - d) * scale < 14))) {
       const [hx, hy] = at({ east: km, north: up });
-      pen.fillStyle = colours.ink;
-      pen.strokeStyle = colours.bg;
+      pen.fillStyle = tone.ink;
+      pen.strokeStyle = tone.bg;
       pen.lineWidth = 3;
       pen.beginPath();
       for (const [dx, dy] of [[0, -11], [11, 0], [7, 0], [7, 9], [-7, 9], [-7, 0], [-11, 0]]) pen.lineTo(hx + dx, hy + dy);
@@ -396,7 +408,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     }
 
     // Names where there is room. Direct stations come first.
-    pen.fillStyle = colours.ink;
+    pen.fillStyle = tone.ink;
     pen.font = '500 15px Inter, "DejaVu Sans", sans-serif';
     pen.textAlign = "left";
     pen.direction = "ltr";
@@ -412,7 +424,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
 
     // Towns come last and only a few of them: they help to find the way, the stations are what counts.
     if (ground && ground.moved) {
-      pen.fillStyle = photo ? colours.ink : colours.muted;
+      pen.fillStyle = photo ? tone.ink : tone.muted;
       pen.font = '13px Inter, "DejaVu Sans", sans-serif';
       pen.textAlign = "center";
       let left = 14;
@@ -583,6 +595,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const after = looks()[(looks().indexOf(look()) + 1) % looks().length]; // the button names what the next tap shows
     const credit = look() === "Rings" ? [] : [shift(streets(), "streets") && "© OpenStreetMap", look() === "Sat" && "ESA WorldCover 2021"].filter(Boolean);
     allKey = key(whole < turns().length ? "All" : "Near", change(() => { const next = whole < turns().length ? whole + 1 : 0; reset(); whole = next; }), "word"); // names what the next tap shows
+    root.classList.toggle("sat", look() === "Sat");
     root.replaceChildren(canvas,
       ...[chosen ? card() : el("div", "over range right", SPANS.map(([h, label]) => choice(label, h === hours, change(() => { hours = h; }))))],
       el("div", "over zoom", key("+", () => zoom(1.6)), key("−", () => zoom(1 / 1.6)), allKey,

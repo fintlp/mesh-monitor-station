@@ -3,6 +3,7 @@
 ## 2026.12.10
 
 - The page Live shows the newest message on top, like the page Messages. Until now it was at the bottom, like in a chat.
+- **Satellite picture on the bright display:** stations, names and the home sign are light with a dark edge, as on the dark display. Until now the marks were dark on a dark picture, and stations of the last hour were hard to see.
 - **A calmer start:** the name and one thin progress bar, white on black, from the first moment to the first page. It takes the place of the dots and of the start animation, so the numbers come about five seconds earlier. The switch **Start animation** is gone, because there is nothing left to switch off.
 - In trial, as an add-on: the page [Radio](addons/radio/README.md) also lists the APRS stations that the radio has heard, with distance, direction, text and weather. It uses the same connection, so KISS stays off. The station can read this list and nothing else of APRS: it cannot send a beacon or a message. Showing and tuning are now tried with a real radio, the APRS list only with a pretend one.
 
