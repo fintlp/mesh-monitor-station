@@ -21,19 +21,20 @@ from pathlib import Path
 from sgp4 import omm
 from sgp4.api import Satrec
 
-# Number in the catalogue, name, what it sends down, MHz.
-# From amsat.org/live-fm-satellites (17 Dec 2026) and amsat.org/live-linear-satellites (31 Oct 2026).
+# Number in the catalogue, name, mode, what it sends down and what it listens to, both from and to in MHz, and what one has to know for the way up.
+# From amsat.org/live-fm-satellites (17 Dec 2026) and amsat.org/live-linear-satellites (31 Oct 2026). AO-7 has a second mode,
+# with its downlink on 29 MHz, which is not here. All the SSB ones turn the band around: the lowest place on the way up is the highest on the way down.
 SATELLITES = (
-    (25544, "ISS", "FM", 437.800, 437.800),
-    (27607, "SO-50", "FM", 436.795, 436.795),
-    (40931, "IO-86", "FM", 435.880, 435.880),
-    (43017, "AO-91", "FM", 145.960, 145.960),
-    (61781, "AO-123", "FM", 435.400, 435.400),
-    (7530, "AO-7", "SSB", 145.925, 145.975),
-    (24278, "FO-29", "SSB", 435.800, 435.900),
-    (39444, "AO-73", "SSB", 145.950, 145.970),
-    (43803, "JO-97", "SSB", 145.855, 145.875),
-    (44909, "RS-44", "SSB", 435.610, 435.670),
+    (25544, "ISS", "FM", (437.800, 437.800), (145.990, 145.990), "Tone 67 Hz"),
+    (27607, "SO-50", "FM", (436.795, 436.795), (145.850, 145.850), "Tone 67 Hz, start with 74.4"),
+    (40931, "IO-86", "FM", (435.880, 435.880), (145.880, 145.880), "Tone 88.5 Hz"),
+    (43017, "AO-91", "FM", (145.960, 145.960), (435.250, 435.250), "Only while it is in sunlight"),
+    (61781, "AO-123", "FM", (435.400, 435.400), (145.850, 145.850), "Tone 67 Hz"),
+    (7530, "AO-7", "SSB", (145.925, 145.975), (432.125, 432.175), ""),
+    (24278, "FO-29", "SSB", (435.800, 435.900), (145.900, 146.000), ""),
+    (39444, "AO-73", "SSB", (145.950, 145.970), (435.130, 435.150), ""),
+    (43803, "JO-97", "SSB", (145.855, 145.875), (435.100, 435.120), ""),
+    (44909, "RS-44", "SSB", (435.610, 435.670), (145.935, 145.995), ""),
 )
 ISS = 25544
 NUMBERS = {s[0] for s in SATELLITES}
@@ -52,6 +53,7 @@ AHEAD_S = DAY
 LOWEST = 10  # degrees. A pass below that is behind houses and hills
 STEP_S = 60
 POINTS = 24  # of the way across the sky
+SHIFTS = 72  # of the Doppler shift. It changes fast in the middle, and between two points the page draws a line
 AGAIN_S = 600  # the passes are calculated anew
 
 EARTH_KM, FLAT = 6378.137, 1 / 298.257223563
@@ -243,17 +245,17 @@ def passes(satellite, place, start, end):
 def table(satellites, place, now):
     """All passes of the next day for the page, the next one first."""
     found = []
-    for number, name, mode, low, high in SATELLITES:
+    for number, name, mode, down_mhz, up_mhz, hint in SATELLITES:
         if number not in satellites:
             continue
         satellite = Satrec()
         try:
             omm.initialize(satellite, satellites[number])
             for rise, top, down in passes(satellite, place, now, now + AHEAD_S):
-                moments = [rise + (down - rise) * k / POINTS for k in range(POINTS + 1)]
-                way = [[round(a, 1), round(max(0, h), 1), shift(satellite, place, m)] for m in moments for a, h, _ in [sky(satellite, place, m)]]
-                found.append({"id": number, "name": name, "mode": mode, "low": low, "high": high, "rise": round(rise), "top": round(top), "set": round(down),
-                              "highest": round(sky(satellite, place, top)[1]), "way": way})
+                way = [[round(a, 1), round(max(0, h), 1)] for k in range(POINTS + 1) for a, h, _ in [sky(satellite, place, rise + (down - rise) * k / POINTS)]]
+                shifts = [shift(satellite, place, rise + (down - rise) * k / SHIFTS) for k in range(SHIFTS + 1)]
+                found.append({"id": number, "name": name, "mode": mode, "down": down_mhz, "up": up_mhz, "hint": hint, "rise": round(rise), "top": round(top), "set": round(down),
+                              "highest": round(sky(satellite, place, top)[1]), "way": way, "shift": shifts})
         except (ValueError, ZeroDivisionError, OverflowError):
             continue
     return sorted(found, key=lambda p: (p["rise"], p["id"]))

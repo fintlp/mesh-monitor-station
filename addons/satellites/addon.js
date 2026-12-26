@@ -9,6 +9,7 @@
   let tools = null;
   let store = { ageS: null, data: null };
   let picked = null; // the pass that somebody has tapped
+  let inBand = 0.5; // the place in the band of an SSB satellite, from its lowest downlink to its highest
   let touching = false;
 
   root.addEventListener("pointerdown", () => { touching = true; });
@@ -33,13 +34,29 @@
     return node;
   };
 
-  /** Direction, height and shift at this moment, between two points of the way. */
+  /** Between which two of the points of a pass a moment is, and how far. Before and after the pass, it is the first or the last. */
+  function between(pass, points, at) {
+    const place = Math.min(1, Math.max(0, (at - pass.rise) / (pass.set - pass.rise))) * (points.length - 1);
+    const first = Math.min(points.length - 2, Math.floor(place));
+    return [points[first], points[first + 1], place - first];
+  }
+
+  /** Direction and height at this moment. */
   function here(pass) {
-    const at = ((now() - pass.rise) / (pass.set - pass.rise)) * (pass.way.length - 1);
-    const first = Math.min(pass.way.length - 2, Math.max(0, Math.floor(at)));
-    const [a, b, part] = [pass.way[first], pass.way[first + 1], at - first];
+    const [a, b, part] = between(pass, pass.way, now());
     const turn = ((b[0] - a[0] + 540) % 360) - 180; // the short way around, also across north
-    return [(a[0] + turn * part + 360) % 360, a[1] + (b[1] - a[1]) * part, a[2] + (b[2] - a[2]) * part];
+    return [(a[0] + turn * part + 360) % 360, a[1] + (b[1] - a[1]) * part];
+  }
+
+  /** What to set on the radio, in MHz. While the satellite comes closer, its signal arrives higher, and you send lower.
+      An SSB satellite turns the band around, so both places in it add up to the same number. */
+  function tuned(pass, at) {
+    const [a, b, part] = between(pass, pass.shift, at);
+    const shift = (a + (b - a) * part) / 1e6;
+    const down = pass.mode === "FM" ? pass.down[0] : pass.down[0] + (pass.down[1] - pass.down[0]) * inBand;
+    const up = pass.up[0] + pass.down[1] - down;
+    const step = pass.mode === "FM" ? 0.005 : 0.0001;
+    return [down * (1 + shift), up * (1 - shift)].map((mhz) => Math.round(mhz / step) * step);
   }
 
   /** The sky as you see it on a map: north above, the horizon is the circle, straight above you is the middle. */
@@ -62,26 +79,32 @@
     return picture;
   }
 
-  /** FM in steps of 5 kHz, with the shift while it is up. For SSB, the band it repeats into. */
-  function frequency(pass) {
-    if (pass.mode !== "FM") return `${pass.low.toFixed(3)} to ${pass.high.toFixed(3)} MHz ${pass.mode}`;
-    const tuned = isUp(pass) ? Math.round((pass.low * (1 + here(pass)[2] / 1e6)) / 0.005) * 0.005 : pass.low;
-    return `${tuned.toFixed(3)} MHz FM`;
+  /** What to set on the radio, large, and for SSB the place in the band. */
+  function frequencies(pass) {
+    const fm = pass.mode === "FM";
+    const [down, up] = tuned(pass, now()).map((mhz) => mhz.toFixed(fm ? 3 : 4));
+    const first = isUp(pass) ? "" : ", at first";
+    const cell = (word, mhz, mode) => box({ minWidth: "0", whiteSpace: "nowrap" }, box({ fontSize: "15px", color: "var(--muted)" }, `${word} ${mode}`), box({ fontSize: "24px", fontWeight: "600", lineHeight: "1.25" }, mhz));
+    const move = (label, by) => {
+      const button = tools.el("button", "key small", label);
+      button.addEventListener("click", () => { inBand = Math.min(1, Math.max(0, inBand + by)); paint(true); });
+      return styled(button, { height: "42px", minWidth: "50px", margin: "0", padding: "0", fontSize: "20px" });
+    };
+    const quiet = { fontSize: "15px", lineHeight: "42px", color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
+    return [box({ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginTop: "4px" }, cell("Listen", down, `${fm ? "FM" : "USB"}${first}`), cell("Send", up, `${fm ? "FM" : "LSB"}${first}`)),
+      fm ? box(quiet, pass.hint) : box({ display: "flex", justifyContent: "space-between", gap: "8px" }, move("–", -0.1), box(quiet, inBand === 0.5 ? "Middle of the band" : `${Math.round(inBand * 100)} % of the band`), move("+", 0.1))];
   }
 
   function chosen(pass, upright) {
     const up = isUp(pass);
-    const [azimuth, height] = up ? here(pass) : pass.way[0];
-    const line = (text, strong) => box({ fontSize: strong ? "18px" : "16px", lineHeight: "1.4", color: strong ? "var(--ink)" : "var(--muted)" }, text);
+    const [azimuth, height] = here(pass);
     const words = box({ minWidth: "0" },
-      box({ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "10px", whiteSpace: "nowrap" }, box({ fontSize: "20px", fontWeight: "600" }, pass.name),
-        box({ fontSize: "20px", fontWeight: "600" }, up ? `${left(pass.set - now())} left` : `in ${left(pass.rise - now())}`)),
-      line(up ? `Now in the ${side(azimuth)}, ${Math.round(height)}° high` : `Comes up in the ${side(azimuth)}, up to ${pass.highest}° high`, true),
-      line(`Goes down in the ${side(pass.way[pass.way.length - 1][0])}, ${time(pass.set)}`),
-      line(frequency(pass)));
+      box({ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "10px", whiteSpace: "nowrap", fontSize: "20px", fontWeight: "600" }, tools.el("span", "", pass.name), tools.el("span", "", up ? `${left(pass.set - now())} left` : `in ${left(pass.rise - now())}`)),
+      box({ fontSize: "16px", lineHeight: "1.4", whiteSpace: "nowrap" }, up ? `Now ${side(azimuth)}, ${Math.round(height)}° high, until ${time(pass.set)}` : `From the ${side(azimuth)}, up to ${pass.highest}° high`),
+      ...frequencies(pass));
     const picture = sky(pass);
     styled(picture, { display: "block", width: "100%", height: "100%", minHeight: "0", minWidth: "0" });
-    return box({ display: "flex", flexDirection: "column", gap: "6px", minHeight: "0", minWidth: "0", height: upright ? "370px" : "auto", flex: "none" }, box({ flex: "1", minHeight: "0" }, picture), words);
+    return box({ display: "flex", flexDirection: "column", gap: "6px", minHeight: "0", minWidth: "0", height: upright ? "400px" : "auto", flex: "none" }, box({ flex: "1", minHeight: "0" }, picture), words);
   }
 
   function line(pass, on) {
@@ -89,7 +112,7 @@
     const up = isUp(pass);
     const button = tools.el("button", `key wide${on ? " on" : ""}`, box({ display: "grid", gridTemplateColumns: "58px minmax(0, 1fr) 52px 58px", gap: "8px", width: "100%", alignItems: "baseline", textAlign: "left" },
       cell(up ? "Now" : time(pass.rise), { fontWeight: "600" }), cell(pass.name, { overflow: "hidden", textOverflow: "ellipsis" }), cell(`${pass.highest}°`, { textAlign: "right" }), cell(`${Math.max(1, Math.round((pass.set - pass.rise) / 60))} min`, { textAlign: "right" })));
-    button.addEventListener("click", () => { picked = pass; paint(true); });
+    button.addEventListener("click", () => { if (!same(pass, picked)) inBand = 0.5; picked = pass; paint(true); });
     return styled(button, { height: "46px", marginBottom: "6px", fontSize: "17px" });
   }
 
@@ -125,7 +148,7 @@
     if (root.querySelector(".list")) root.querySelector(".list").scrollTop = scrolled;
   }
 
-  setInterval(() => { if (root.isConnected) paint(); else picked = null; }, 1000);
+  setInterval(() => { if (root.isConnected) paint(); else { picked = null; inBand = 0.5; } }, 1000);
 
   window.statusPanelAddon({
     label: "Satellites",

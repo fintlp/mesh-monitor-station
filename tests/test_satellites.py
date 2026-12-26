@@ -1,6 +1,8 @@
 """The add-on Satellites: right times, polite requests, and no word about where the station is."""
 import json
 import re
+import shutil
+import subprocess
 import urllib.error
 
 import pytest
@@ -78,10 +80,10 @@ def test_each_pass_rises_culminates_and_sets(program):
     for p in found:
         assert p["rise"] < p["top"] < p["set"] < p["rise"] + HOUR / 2
         assert START < p["set"] and p["rise"] < START + DAY
-        heights = [h for _, h, _ in p["way"]]
+        heights = [h for _, h in p["way"]]
         assert heights[0] < 0.2 and heights[-1] < 0.2 and max(heights) <= p["highest"] + 1
         assert p["highest"] >= program.LOWEST
-        shifts = [s for _, _, s in p["way"]]
+        shifts = p["shift"]
         assert all(b < a + 0.1 for a, b in zip(shifts, shifts[1:])) and shifts[0] > 0 > shifts[-1]  # it comes, and it goes
 
 
@@ -178,7 +180,7 @@ def test_the_place_goes_neither_out_nor_to_the_page(program, tmp_path):
     kept.refresh(START)
     page = program.page(kept, PLACE, START, True)
     assert set(page) == {"state", "zone", "days", "count", "passes"}
-    assert {k for p in page["passes"] for k in p} == {"id", "name", "mode", "low", "high", "rise", "top", "set", "highest", "way"}
+    assert {k for p in page["passes"] for k in p} == {"id", "name", "mode", "down", "up", "hint", "rise", "top", "set", "highest", "way", "shift"}
     assert all(re.fullmatch(r"(GROUP=amateur|CATNR=25544)&FORMAT=csv", q) for q in source.asked)
     assert program.SOURCE.startswith("https://")
     installer, service = (ADDON / "install.sh").read_text(), (ADDON / "mesh-station-satellites.service").read_text()
@@ -199,3 +201,65 @@ def test_the_tests_use_the_same_library_as_the_add_on():
     assert wanted in (ROOT / "requirements-dev.in").read_text().splitlines()
     hashes = set(re.findall(r"sha256:[0-9a-f]{64}", (ADDON / "requirements.txt").read_text()))
     assert hashes and hashes <= set(re.findall(r"sha256:[0-9a-f]{64}", (ROOT / "requirements-dev.txt").read_text()))
+
+
+# As much of a browser as addon.js needs. `texts` is all that the page says.
+STAGE = """
+const node = (tag, name, ...children) => ({ tag, name, style: {}, on: {}, isConnected: true, children: children.flat(9).filter((c) => c !== null && c !== undefined),
+  addEventListener(kind, then) { this.on[kind] = then; }, append(...more) { this.children.push(...more); }, setAttribute() {}, querySelector: () => null, replaceChildren(...found) { this.children = found; } });
+const texts = (one) => (typeof one === "string" ? [one] : one.children.flatMap(texts));
+const find = (one, label) => (typeof one === "string" ? null : one.tag === "button" && texts(one)[0] === label ? one : one.children.map((c) => find(c, label)).find(Boolean));
+const document = { createElement: node, createElementNS: (_, tag) => node(tag, "") }, setInterval = () => {};
+let page;
+const window = { addEventListener() {}, statusPanelAddon: (given) => { page = given; } };
+Date.now = () => NOW * 1000;
+const show = (...passes) => page.render({ ageS: 1, data: { state: "ok", zone: "UTC", passes } }, { el: node, head: (title, state) => node("div", "", title, state) })[0];
+const pass = (more) => ({ id: 1, name: "One", mode: "FM", down: [437.8, 437.8], up: [145.99, 145.99], hint: "Tone 67 Hz", rise: 1000, top: 1300, set: 1600, highest: 40,
+  way: [[350, 0], [10, 40], [30, 0]], shift: [20, 20, 0, -20, -20], ...more });
+const LINEAR = { mode: "SSB", down: [435.61, 435.67], up: [145.935, 145.995], hint: "" };
+"""
+
+
+def page_says(now, expression):
+    code = STAGE.replace("NOW", str(now)) + (ADDON / "addon.js").read_text() + f"\nconsole.log(JSON.stringify({expression}))"
+    return json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+
+
+needs_node = pytest.mark.skipif(not shutil.which("node"), reason="needs Node.js")
+
+
+@needs_node
+def test_fm_is_corrected_both_ways_in_steps_of_5_khz():
+    for now, down, up in ((1000, "437.810", "145.985"), (1300, "437.800", "145.990"), (1599, "437.790", "145.995"), (1225, "437.805", "145.990")):
+        said = page_says(now, "texts(show(pass()))")
+        assert down in said and up in said and "Tone 67 Hz" in said
+    assert "Listen FM, at first" in page_says(500, "texts(show(pass()))") and "437.810" in page_says(500, "texts(show(pass()))")
+
+
+@needs_node
+def test_ssb_turns_the_band_around_and_is_corrected_both_ways():
+    said = page_says(1300, "texts(show(pass(LINEAR)))")
+    assert {"435.6400", "145.9650", "Listen USB", "Send LSB", "Middle of the band"} <= set(said)
+    said = page_says(1000, "texts(show(pass(LINEAR)))")
+    assert {"435.6487", "145.9621"} <= set(said)
+    # Higher on the way down is lower on the way up, and it ends at the edge of the band.
+    said = page_says(1300, "((root) => { for (let i = 0; i < 9; i += 1) find(root, '+').on.click(); return texts(root); })(show(pass(LINEAR)))")
+    assert {"435.6700", "145.9350", "100 % of the band"} <= set(said)
+
+
+@needs_node
+def test_the_way_across_north_takes_the_short_side():
+    assert any(text.startswith("Now north, 20° high") for text in page_says(1150, "texts(show(pass()))"))
+
+
+def test_the_shift_is_the_speed_along_the_line_of_sight(program):
+    """Over a tenth of the time, so that a coarse calculation would show."""
+    orbits = program.orbits(HEAD + STATION)
+    satellite = program.Satrec()
+    program.omm.initialize(satellite, orbits[25544])
+    for one in program.table(orbits, PLACE, START)[:3]:
+        for k in (0, 20, 36, 50, 72):
+            moment = one["rise"] + (one["set"] - one["rise"]) * k / 72
+            speed = (program.sky(satellite, PLACE, moment + 0.05)[2] - program.sky(satellite, PLACE, moment - 0.05)[2]) / 0.1
+            assert one["shift"][k] == pytest.approx(-speed / 299792.458 * 1e6, abs=0.15)
+        assert 15 < one["shift"][0] < 26  # at 437.8 MHz, that is 7 to 11 kHz
