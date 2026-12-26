@@ -24,20 +24,25 @@ SERIAL = Path(os.environ.get("MESH_STATION_SERIAL", "/dev/serial/by-id"))
 DRIVERS = ("ferrite1",)
 RUN = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/mesh-station-radio"))
 USB_NAME = re.compile(r"usb-[A-Za-z0-9_.:+-]{1,200}")
+LOCATOR = re.compile(r"[A-R]{2}[0-9]{2}[A-X]{2}")
 AGAIN_S = 5
 TELL_S = 0.4
 WISH_S = 5  # an older wish is not carried out any more
+PAGES = 50
+PLACED = 500  # channels on the map
+ROUGH_KM = 5  # how far off a place from a locator can be
 SHOWN = 256  # channels of one zone
 KEPT = 400  # times that somebody was heard
 KEEP_S = 24 * 3600
 SHORTEST_S = 0.3
+WEAKEST = -130  # dBm, for a receiver that is open and does not say how strong
 PAUSE_S = 2  # a shorter gap belongs to the same call
 
 
 def part(name):
-    """A driver, or a file of the station: on the Raspberry Pi, or in the repository."""
+    """A driver, a file beside this one, or a file of the station: on the Raspberry Pi, or in the repository."""
     top = HERE.parent.parent
-    file = next(p for p in (HERE / "drivers" / f"{name}.py", top / "current" / f"{name}.py", top / "station" / f"{name}.py") if p.exists())
+    file = next(p for p in (HERE / "drivers" / f"{name}.py", HERE / f"{name}.py", top / "current" / f"{name}.py", top / "station" / f"{name}.py") if p.exists())
     spec = importlib.util.spec_from_file_location(name, file)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -45,6 +50,7 @@ def part(name):
 
 
 plain = part("plain").plain
+aprs = part("aprs")
 
 
 class Activity:
@@ -89,6 +95,25 @@ class Activity:
                  "signal": c["signal"], "on": c.get("on", False)} for c in sorted(calls, key=lambda c: -c["end"])]
 
 
+class Minute:
+    """The signal of each receiver in the last minute, a value for each second: dBm, or None when it was quiet."""
+
+    def __init__(self):
+        self.past = {}
+
+    def look(self, number, slot, now):
+        second, past = int(now), self.past.setdefault(number, collections.deque(maxlen=60))
+        for _ in range(min(60, second - past[-1][0]) if past else 1):
+            past.append([second, None])
+        if slot["open"] and not slot["sends"]:
+            level = slot["signal"] if slot["signal"] is not None else WEAKEST
+            past[-1][1] = max(level, past[-1][1] if past[-1][1] is not None else WEAKEST)
+
+    def view(self, number):
+        values = [level for _, level in self.past.get(number, ())]
+        return [None] * (60 - len(values)) + values
+
+
 class Refused(Exception):
     """This request is not on the list of the driver."""
 
@@ -96,9 +121,10 @@ class Refused(Exception):
 class Desk:
     """Between the page and one driver. It knows no protocol: what a driver has to offer is written in DRIVERS.md."""
 
-    def __init__(self, driver, write, tune=True):
-        self.module, self.write, self.may_tune = driver, write, tune
-        self.activity, self.resting, self.zone = Activity(), False, None
+    def __init__(self, driver, write, tune=True, home=None, here=False):
+        self.module, self.write, self.may_tune, self.home, self.here = driver, write, tune, home, here
+        self.near = None, []
+        self.activity, self.minute, self.resting, self.zone = Activity(), Minute(), False, None
         self.state, self.driver = "unplugged", None
 
     def send(self, kind, payload, number):
@@ -111,16 +137,19 @@ class Desk:
         return number
 
     def connect(self):
-        self.state, self.driver = "silent", self.module.Driver(self.send, self.activity.look)
+        self.state, self.driver = "silent", self.module.Driver(self.send, self.activity.look, self.home)
 
     def lost(self, now, state):
         self.activity.finish(now)
+        self.minute = Minute()
         self.state, self.driver = state, None
 
     def turn(self, now):
         """A few times each second."""
         if self.driver and not self.resting:
             self.driver.turn(now)
+            for number, one in self.driver.receivers.items():
+                self.minute.look(number, one, now)
             if self.driver.state == "lost":
                 self.lost(now, "silent")
                 self.connect()
@@ -146,20 +175,37 @@ class Desk:
             return
         if not isinstance(do, str) or not can.get(do):
             return
-        value = {"step": asked.get("by"), "zone": asked.get("by"), "scan": on, "mute": on, "channel": asked.get("channel"), "frequency": asked.get("frequency")}.get(do)
-        if {"step": whole(value, -1, 1) and value != 0, "zone": whole(value, -1, 1) and value != 0, "scan": isinstance(value, bool), "mute": isinstance(value, bool),
+        value = {"step": asked.get("by"), "zone": asked.get("by"), "scan": on, "mute": on, "off": on, "channel": asked.get("channel"), "frequency": asked.get("frequency")}.get(do)
+        if {"step": whole(value, -1, 1) and value != 0, "zone": whole(value, -1, 1) and value != 0, "scan": isinstance(value, bool), "mute": isinstance(value, bool), "off": isinstance(value, bool),
                 "channel": whole(value, 0, 65535) and value in self.driver.channels, "frequency": any(whole(value, *reach) for reach in can.get("frequency", []))}.get(do):
             self.driver.do(do, receiver, value, now)
 
+    def repeaters(self):
+        """The channels with a place, the nearest first. Worked out again only when the radio has moved 100 m or the list has grown."""
+        home, places, channels = self.driver.place, self.driver.places, self.driver.channels
+        key = round(home[0], 3), round(home[1], 3), len(places), len(channels)
+        if self.near[0] != key:
+            found = [(number, aprs.steps(home, place)) for number, place in places.items() if number in channels and aprs.sound(place)]
+            near = sorted((math.hypot(*at), number, at) for number, at in found if at)[:PLACED]
+            self.near = key, [[number, plain(channels[number][2], 16), channels[number][1], *at] for _, number, at in near]
+        return self.near[1]
+
     def view(self, now):
         found = {"state": "resting" if self.resting else self.state, "tune": self.may_tune, "can": self.driver.can if self.driver else self.module.CAN, "heard": self.activity.view(now),
-                 "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": ""}
+                 "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None, "pages": None, "map": None}
         if self.resting or not self.driver:
             return found
         zones, channels = self.driver.zones, self.driver.channels
         counts = collections.Counter(zone for zone, *_ in channels.values())
+        stations = self.driver.stations
+        found["aprs"] = None if stations is None else aprs.rows(stations, self.driver.place, now, plain, self.here)
+        if self.here and aprs.sound(self.driver.place):
+            found["map"] = {"blurKm": ROUGH_KM if self.driver.rough else 0, "channels": self.repeaters()}
+        if self.driver.pages is not None:
+            found["pages"] = [{"number": page["number"], "text": plain(page["text"], 240), "ageS": max(0, round(now - page["at"]))} for page in self.driver.pages if now - page["at"] < KEEP_S][:PAGES]
         return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16), "radio": self.driver.radio, "complete": self.driver.complete, "message": plain(self.driver.message, 100),
-                "receivers": [{**one, "number": number, "name": plain(one["name"], 16), "zoneName": plain(zones.get(one["zone"], ""), 16)} for number, one in sorted(self.driver.receivers.items())],
+                "receivers": [{**one, "number": number, "name": plain(one["name"], 16), "zoneName": plain(zones.get(one["zone"], ""), 16),
+                               "minute": self.minute.view(number)} for number, one in sorted(self.driver.receivers.items())],
                 "zones": [[number, plain(name, 16), counts[number]] for number, name in sorted(zones.items()) if counts[number]] + ([[None, "No zone", counts[None]]] if counts[None] else []),
                 "channels": [[number, plain(name, 16), frequency] for number, (zone, frequency, name) in sorted(channels.items()) if zone == self.zone][:SHOWN]}
 
@@ -194,7 +240,9 @@ def settings():
         stored = json.loads(SETTINGS.read_text())
         if USB_NAME.fullmatch(stored["device"]):
             if stored["driver"] in DRIVERS:
-                return stored["device"], stored["driver"], stored.get("tune") is True
+                locator = stored.get("locator") or ""
+                if not locator or LOCATOR.fullmatch(locator):
+                    return stored["device"], stored["driver"], stored.get("tune") is True, aprs.centre(locator) if locator else None, stored.get("here") is True
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     raise SystemExit("radio.json is missing or wrong. Run install.sh of the add-on again.")
@@ -220,7 +268,7 @@ def wished():
 
 
 def main():
-    device, driver, tune = settings()
+    device, driver, tune, home, here = settings()
     driver = part(driver)
     port = None
 
@@ -228,7 +276,7 @@ def main():
         with contextlib.suppress(OSError):  # the reading side notices a pulled cable
             os.write(port, data)
 
-    desk, opened, told = Desk(driver, write, tune), -math.inf, -math.inf
+    desk, opened, told = Desk(driver, write, tune, home, here), -math.inf, -math.inf
     while True:
         now = time.monotonic()
         if port is None and now - opened >= AGAIN_S:

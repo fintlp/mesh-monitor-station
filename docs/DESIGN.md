@@ -26,7 +26,7 @@ Three questions, and each has one place on the display:
 - **Both meshes together at first,** on every page.
 - **New messages have an envelope** at the top right, with their number. It counts all meshes, says never who wrote or what, and is there only while something is new. A tap opens Messages, which says it itself.
 - **The choice never hides that something is new or wrong.** The light at the top and the counts in the bar speak for all meshes. The mesh that is not shown has a number for its new messages and an orange dot for its warnings. On Messages, a channel that is not shown has such a number, too.
-- **Each mesh has its colour and shape on the map:** a circle in the colour of the text and a brown diamond. A mark with both holds stations of both.
+- **Each mesh has its colour and shape on the map:** a circle in the colour of the text and a brown diamond. A mark with both holds stations of both. What an add-on puts on the map has shapes of its own: a blue triangle for others on the air, a hollow grey square for what stands there. Squares lie below and never join a group of stations.
 - **Nothing to choose, nothing to see.** With one mesh there is no line at the top, and Back leads from its pages to the overview. A page without content is not in the bar.
 - **After two minutes without a touch** the display is as it was at first: the first page, both meshes, the settings locked. Only the signal finder stays for 15 minutes, because somebody is at the antenna meanwhile.
 
@@ -88,6 +88,7 @@ One list for everything, so that nobody has to look in two places: what the stat
 | Red | no data at all |
 | Yellow | the one main action of the page |
 | Dark key, light on the dark display | chosen |
+| Quiet blue | marks of an add-on on the map |
 | Brown | MeshCore on the map, and the key that deletes a digit of the PIN |
 | Grey | explanation, or not set up |
 

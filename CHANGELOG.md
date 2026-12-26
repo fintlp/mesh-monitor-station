@@ -3,6 +3,7 @@
 ## 2026.12.10
 
 - **Several add-ons side by side,** each with its own tab. Until now there was room for one. An add-on that is already installed goes on as before. How to make a page of your own: [docs/ADDONS.md](docs/ADDONS.md).
+- **An add-on can put marks on the map,** for example repeaters or APRS stations. Each kind has a key that switches it on and off, and a tap on a mark tells more. Without such an add-on, the map is as before.
 - **Add-on Satellites, in trial:** when the ISS and nine other amateur radio satellites pass over, and their way across the sky. It is not part of the release: [addons/satellites](addons/satellites/README.md).
 - **New page What happened,** in place of Warnings: one list with the newest on top, and what is wrong now above it. It tells when a node or the WiFi was gone and came back, when the power was too low or the computer too hot, when it started again, which version was installed, and which stations are new. It works in all three ways, over the network, USB and OpenClaw, and there is nothing to switch on. The radio warnings of OpenClaw are in the same list.
 - The list goes back 30 days and survives a restart. The names of new stations are in memory only, so after a restart you see how many there were, but not who. For the first day the station only learns who is there. Through OpenClaw, new stations need the switch **List of stations**.
@@ -10,6 +11,10 @@
 - **Too much noise is orange in the chart, too.** While a warning about noise is open, the page Radio shows its limit as a dotted line, and only what is over it is orange. The word next to the number says "too high". All else in the charts stays black and white. The line needs the skill `mesh-station-connect` of this version, and the warnings of the plugins. Without them, the charts look as before.
 - **Satellite picture on the bright display:** stations, names and the home sign are light with a dark edge, as on the dark display. Until now the marks were dark on a dark picture, and stations of the last hour were hard to see.
 - **A calmer start:** the name and one thin progress bar, white on black, from the first moment to the first page. It takes the place of the dots and of the start animation, so the numbers come about five seconds earlier. The switch **Start animation** is gone, because there is nothing left to switch off.
+- In trial, as an add-on: the page [Radio](addons/radio/README.md) has a page for each receiver now, with bigger numbers, a scale for the signal, the tone, the last calls, and all receivers in the line at the top with their activity of the last minute. A receiver can be switched off, too.
+- In trial, as an add-on: the page [Radio](addons/radio/README.md) also lists the APRS stations that the radio has heard, with distance, direction, text and weather. It uses the same connection, so KISS stays off. The station can read this list and nothing else of APRS: it cannot send a beacon or a message. Showing and tuning are now tried with a real radio, the APRS list only with a pretend one.
+- The same add-on lists the messages of DAPNET, the paging network of the radio amateurs, while the radio decodes them. Pages of other networks never reach the display, and none is kept. And with your locator, a radio without GPS reception knows where it is, for the distances. It never sends this place.
+- The same add-on can show the APRS stations and the channels with a place on the map, and a tap on such a channel tunes the radio. Off until you install it with the word `beside`.
 
 ## 2026.12.9
 

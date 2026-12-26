@@ -8,8 +8,42 @@ CHANNELS = {0: (0, 14560000, "Hilltop"), 1: (0, 14572500, "Lakeside"), 2: (0, 43
             20: (2, 12150000, "Guard"), 21: (2, 11810000, "Tower"), 30: (4, 15680000, "Marine 16"), 40: (None, 14480000, "Data")}
 
 
+PLACE = (51.500729, -0.124625)
+# Minutes ago, times heard, position, km/h, path. Invented, with calls that nobody gets.
+APRS = [("N0CALL-9", "/>", 2, 6, (51.53, -0.09), 54, "", "On the road, 145.500"), ("N0CALL-3", "/#", 5, 31, (51.71, -0.12), None, "", "Digipeater on the hill"),
+        ("N0CALL-13", "/_", 9, 9, (51.35, -0.12), None, "N0CALL-3*,WIDE2-1", "090/000g005t072r000p000P000h65b10120Roof"), ("N0CALL-7", "/[", 12, 3, (51.50, -0.09), 4, "", "On foot"),
+        ("N0CALL-10", "I&", 21, 22, (51.50, 0.42), None, "WIDE2*", "Gateway, only listens"), ("N0CALL-8", "/s", 60, 4, (51.44, -0.02), 13, "N0CALL-3*,WIDE2-1", "River boat"),
+        ("N0CALL-5", "", 80, 1, None, None, "", "")]
+
+
+def station(call, symbol="", minutes=0, times=1, place=None, speed=None, path="", comment=""):
+    def word(value):
+        raw = value.encode()
+        return bytes([len(raw)]) + raw
+
+    flags = (place is not None) | 2 * (speed is not None) | 4 * (speed is not None) | 8 * bool(symbol)
+    return (bytes([flags]) + word(call) + b"\0" + symbol.encode() + struct.pack("<IH", minutes * 60, times) + (struct.pack("<ii", *(round(d * 1e7) for d in place)) if place else b"")
+            + (struct.pack("<HHi", 90, speed, 120) if speed is not None else b"") + word(path) + word(comment))
+
+
+AMATEUR_PAGING = 43998750
+
+
+def record(number, text, age=60, source=1, address=1234567, frequency=AMATEUR_PAGING, flags=0, place=b""):
+    """One of the log of the radio: a page, or something that is not for the station."""
+    return (struct.pack("<IIBBBIIHH", number, age, source, 2, flags | 2 * bool(place), frequency, address, 1200, 3) + place + b"\0" + bytes([len(text)]) + text.encode())
+
+
 def name(text):
     return text.encode().ljust(16, b"\0")
+
+
+# Where some of the channels stand. Invented, too. The last one has no channel.
+PLACES = {0: (51.56, -0.13), 1: (51.56, -0.13), 2: (51.60, -0.02), 3: (51.42, -0.30), 6: (0, 0), 7: (40.0, -70.0), 99: (51.5, -0.1)}
+
+
+def place_record(place):
+    return struct.pack("<ii", *(round(d * 1e7) for d in place))
 
 
 def zone_record(text):
@@ -28,9 +62,9 @@ def slot(channel=None, frequency=14550000, signal=None, flags=0, mode=1):
                        -32768 if signal is None else signal) + name(text)
 
 
-def radio(active=0, sends=False, percent=84, flags=0):
+def radio(active=0, sends=False, percent=84, flags=0, gps=2):
     """With a place in it, which must not come out."""
-    return struct.pack("<BBBBHBBii", 1, active, flags | sends, percent, 7900, 1, 9, 515007290, -1246250)
+    return struct.pack("<BBBBHBBii", 1, active, flags | sends, percent, 7900, gps, 9, *((round(PLACE[0] * 1e7), round(PLACE[1] * 1e7)) if gps == 2 else (0x7FFFFFFF, 0x7FFFFFFF)))
 
 
 def event(parts):
@@ -45,6 +79,8 @@ class Pretend:
     def __init__(self, talk):
         self.talk, self.frames = talk, talk.Frames()
         self.heard, self.wire = [], b""
+        self.stations = [station(*one) for one in APRS]
+        self.log, self.place = [], None  # newest first
         self.status, self.tuned, self.silent, self.open, self.protocol = "st scr=Home act=A keyed=- remote=0 xb=0", (0, b""), False, 1, 1
 
     def pack(self, kind, number, payload):
@@ -71,11 +107,26 @@ class Pretend:
             return 0, b"\x00" + self.status.encode()
         if kind == 0x50:
             return 0, payload[:1] + b"\x01"
+        if kind == 0x16 and len(payload) == 1:
+            return 0, payload + bytes(9) + struct.pack("<HHiB", *((885, 0), (0, 0), (0, 0x8000 | 0o23))[payload[0]], 0, 0)
         if kind in (0x16, 0x35):
             return self.tuned
+        if kind == 0x37 and len(payload) == 14:
+            self.place = struct.unpack("<ii", payload[:8])
+            return 0, b""
+        if kind == 0x40:
+            older = [one for one in self.log if int.from_bytes(one[:4], "little") < int.from_bytes(payload[:4], "little")][:2]
+            return 0, struct.pack("<IHB", 1000, len(self.log), len(older)) + b"".join(older)
+        if kind == 0x52 and self.stations is not None:
+            back = b""
+            for one in self.stations[payload[0]:]:
+                if len(back) + len(one) > 230:
+                    break
+                back += one
+            return 0, bytes([len(self.stations)]) + back
         if kind == 0x17:
             what, first, _ = struct.unpack("<BHH", payload)
-            table = {n: zone_record(text) for n, text in ZONES.items()} if what == 3 else {n: channel_record(n, *c) for n, c in CHANNELS.items()}
+            table = {3: {n: zone_record(text) for n, text in ZONES.items()}, 2: {n: channel_record(n, *c) for n, c in CHANNELS.items()}, 7: {n: place_record(at) for n, at in PLACES.items()}}[what]
             back, following = b"", EMPTY
             for number, record in sorted(table.items()):
                 if number < first:

@@ -34,6 +34,17 @@ statusPanelAddon({
 - `render` gives back a list of elements. The helpers are `el`, `head`, `row` and `value`, as in `station/panel.js`, and the addresses `data` and `ask` of this add-on, for a page that reads faster or has something to tap.
 - `isActive(store)` is optional. While it says true, the display stays on this page, for example while a program is doing something that must not be interrupted.
 
+- `layers(store)` is optional. It puts marks on the page Map, each layer with a key that switches it on and off:
+
+```js
+layers: ({ data }) => (data ? [{
+  id: "huts", label: "Huts", word: "hut", shape: "square", on: false,
+  marks: [{ id: 1, name: "North hut", east: 3.2, north: -1.4, note: "open", lines: [["State", "open"]], keys: [{ label: "Call", tap: () => {} }] }],
+}] : []),
+```
+
+`east` and `north` are km from the node of the first mesh, the house on the map. Give no coordinates, and round to 0.1 km. The marks appear only when this place is known, and only while the owner has the map switched on. `shape` is `triangle` or `square`. Squares are always hollow and never join a group of stations. `ageS` in seconds makes a mark follow the choice of 1 h, 24 h or 7 d, and `blurKm` says how far off the place can be. At most two layers of an add-on and 500 marks of a layer are shown.
+
 To hand your program a wish, send a JSON object of at most 4 KB to `ask`:
 
 ```js
