@@ -25,8 +25,8 @@ This page lists what the station can do. The way to each page on the display is 
 
 | Feature | Default | More | Tests |
 | --- | --- | --- | --- |
-| First setup with the file `vendor-data` on the memory card, without SSH: it checks the signature, shows the steps on the display, and goes on after a power cut **(next)** | - | [Install](../README.md#install) | `test_first_start` |
-| Choose the first PIN on the display **(next)** | on, only while there is no PIN | [Install](../README.md#install) | `test_admin` |
+| First setup with the file `vendor-data` on the memory card, without SSH: it checks the signature, shows the steps on the display, and goes on after a power cut | - | [Install](../README.md#install) | `test_first_start` |
+| Choose the first PIN on the display | on, only while there is no PIN | [Install](../README.md#install) | `test_admin` |
 | By hand with `install.sh`, on a system that is already running | - | [On a running system](../README.md#on-a-system-that-is-already-running) | `test_files` |
 
 ## What the display shows
@@ -43,22 +43,22 @@ This page lists what the station can do. The way to each page on the display is 
 | NEW MESSAGE on a channel (next): write without a message to answer, where replies are switched on | on, together with the replies | [New message](../README.md#new-message) | `test_replies` |
 | NEW MESSAGE to a person (next): only with a known key, favourites first, a warning when a name is used twice, the PIN each time, at most 3 without an answer | off | [New message](../README.md#new-message) | `test_first` |
 | Page MESSAGES, a notice board for the family | off until a channel is on | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
-| Choice on the page MESSAGES (next): all, the direct messages or one channel, with the number of new messages in the others | on, with more than one of them | [Notice board](../README.md#a-notice-board-at-home) | `test_panel` |
+| Choice on the page MESSAGES: all, the direct messages or one channel, with the number of new messages in the others | on, with more than one of them | [Notice board](../README.md#a-notice-board-at-home) | `test_panel` |
 | The notice board without a menu, with "Hide the menu" | off | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
 | Choice of the mesh at the top of every page, home symbol | on, with two meshes | [Design rules](DESIGN.md#finding-your-way) | - |
 | Both meshes on one map, ALL goes through them | on, with two maps | [The map](OPENCLAW.md#the-map) | `test_map` |
-| Signal in words (next): strong, good or weak next to the dB value, for stations heard directly | on, when the node tells its radio settings | [README](../README.md) | `test_panel` |
-| Page TRAFFIC, KINDS (next): what fills the channel, packets of 24 hours by kind | on. Through OpenClaw it needs a later version of the plugins | [README](../README.md) | `test_direct`, `test_gateway` |
-| Weather from the mesh (next): temperature, humidity and air pressure from sensors, 24 hours. Only Meshtastic | on when a sensor sends it. Through OpenClaw with the list of stations, and a later version of the plugin | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations`, `test_direct` |
-| The map says when a mesh is missing because nothing was heard (next) | on, with the map | [The map](OPENCLAW.md#the-map) | - |
+| Signal in words: strong, good or weak next to the dB value, for stations heard directly | on, when the node tells its radio settings | [README](../README.md) | `test_panel` |
+| Page TRAFFIC, KINDS: what fills the channel, packets of 24 hours by kind | on. Through OpenClaw it needs a later version of the plugins | [README](../README.md) | `test_direct`, `test_gateway` |
+| Weather from the mesh: temperature, humidity and air pressure from sensors, 24 hours. Only Meshtastic | on when a sensor sends it. Through OpenClaw with the list of stations, and a later version of the plugin | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations`, `test_direct` |
+| The map says when a mesh is missing because nothing was heard | on, with the map | [The map](OPENCLAW.md#the-map) | - |
 | Page MAP: stations with distance and direction | off. Through OpenClaw two locks | [The map](OPENCLAW.md#the-map) | `test_map` |
-| The map for a node that the station reads itself (next) | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_map`, `test_direct` |
-| Street map for a node that the station reads itself (next), and THIS IS MY PLACE for a node without a position | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_streets` |
+| The map for a node that the station reads itself | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_map`, `test_direct` |
+| Street map for a node that the station reads itself, and THIS IS MY PLACE for a node without a position | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_streets` |
 | Street map behind the stations | off | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets` |
 | Satellite picture behind the stations. Only through OpenClaw | off | [Satellite picture](OPENCLAW.md#a-satellite-picture) | `test_satellite` |
-| List of all stations (next): name, kind, signal, battery, way, last heard | on for a node that the station reads. Through OpenClaw off, two locks | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations`, `test_server` |
+| List of all stations: name, kind, signal, battery, way, last heard | on for a node that the station reads. Through OpenClaw off, two locks | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations`, `test_server` |
 | Node pages: radio, traffic, node. Not through OpenClaw | on | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
-| Page TOOLS (next): trace route, who is around me, signal finder. Not through OpenClaw. 1 request in 35 seconds and 10 in an hour, the PIN each time if you want | the signal finder listens. Sending is off | [Tools](../README.md#tools) | `test_tools` |
+| Page TOOLS: trace route, who is around me, signal finder. Not through OpenClaw. 1 request in 35 seconds and 10 in an hour, the PIN each time if you want | the signal finder listens. Sending is off | [Tools](../README.md#tools) | `test_tools` |
 | History of 24 hours and 30 days | on. Through OpenClaw only with the station history of the plugin | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_direct`, `test_gateway` |
 | Radio warnings. Only through OpenClaw, needs a later version of the plugins | off in the plugins | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_gateway` |
 | LOW POWER and TOO HOT for the Raspberry Pi | on | [What you need](../README.md#what-you-need) | `test_health` |
@@ -94,7 +94,7 @@ One node per network, and one way per network.
 | See what is sent, without sending it | `show` | [With a terminal](OPENCLAW.md#with-a-terminal) | `test_gateway` |
 | Allow a channel for the display | `channels` | [Messages of a channel](OPENCLAW.md#messages-of-a-channel) | `test_messages` |
 | Let the station choose the channels | `channels station-on` | [Choose the channels at the station](OPENCLAW.md#choose-the-channels-at-the-station) | `test_messages` |
-| Allow the list of stations (next) | `stations` | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations` |
+| Allow the list of stations | `stations` | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations` |
 | Allow the map | `map` | [The map](OPENCLAW.md#the-map) | `test_map` |
 | Load the street map or the satellite picture once for the station | `map streets`, `map satellite` | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets`, `test_satellite` |
 | Leave one mesh out, because the station reads a node of its own | `mesh` | [A node of its own for one mesh](OPENCLAW.md#a-node-of-its-own-for-one-mesh) | `test_one_mesh` |
@@ -114,18 +114,18 @@ One node per network, and one way per network.
 | Choose the source of each mesh, pair with OpenClaw or undo it | - | [OpenClaw](OPENCLAW.md) | `test_admin`, `test_bind` |
 | What to show: first page (numbers, messages or map), numbers of each mesh, channels, map, list of stations, menu | all numbers, no channel, no map, no list through OpenClaw, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
 | Brightness for day and night | - | [Design rules](DESIGN.md) | `test_admin` |
-| Brighter for a new message at night (next), half a minute | off | [Notice board](../README.md#a-notice-board-at-home) | `test_admin`, `test_server` |
+| Brighter for a new message at night, half a minute | off | [Notice board](../README.md#a-notice-board-at-home) | `test_admin`, `test_server` |
 | Time zone and time server | from the system | [README](../README.md) | `test_admin` |
 | Turn the picture, switch off the start animation | - | [Install](../README.md#install) | `test_admin` |
 | Restart | - | [README](../README.md) | `test_admin` |
-| Shut down (next) | - | [Before you unplug it](../README.md#before-you-unplug-it) | `test_admin` |
+| Shut down | - | [Before you unplug it](../README.md#before-you-unplug-it) | `test_admin` |
 
 ## Updates
 
 | Feature | Default | More | Tests |
 | --- | --- | --- | --- |
 | Station update, only with the signature of the maintainer | on your tap | [Updates](../README.md#updates) | `test_admin` |
-| Brings new system files and libraries, too. At night such a version waits for your tap **(next)** | on | [Updates](../README.md#updates) | `test_admin`, `test_audit` |
+| Brings new system files and libraries, too. At night such a version waits for your tap | on | [Updates](../README.md#updates) | `test_admin`, `test_audit` |
 | Goes back by itself if the new version does not start, or by hand | on | [Updates](../README.md#updates) | `test_admin` |
 | System update | on your tap, security updates every day | [Updates](../README.md#updates) | `test_admin`, `test_audit` |
 | Looks for updates every week, and installs them if you allow it | installs system updates only | [Updates](../README.md#updates) | `test_audit` |
