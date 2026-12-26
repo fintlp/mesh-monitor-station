@@ -31,6 +31,7 @@ SHOWN = 256  # channels of one zone
 KEPT = 400  # times that somebody was heard
 KEEP_S = 24 * 3600
 SHORTEST_S = 0.3
+WEAKEST = -130  # dBm, for a receiver that is open and does not say how strong
 PAUSE_S = 2  # a shorter gap belongs to the same call
 
 
@@ -90,6 +91,25 @@ class Activity:
                  "signal": c["signal"], "on": c.get("on", False)} for c in sorted(calls, key=lambda c: -c["end"])]
 
 
+class Minute:
+    """The signal of each receiver in the last minute, a value for each second: dBm, or None when it was quiet."""
+
+    def __init__(self):
+        self.past = {}
+
+    def look(self, number, slot, now):
+        second, past = int(now), self.past.setdefault(number, collections.deque(maxlen=60))
+        for _ in range(min(60, second - past[-1][0]) if past else 1):
+            past.append([second, None])
+        if slot["open"] and not slot["sends"]:
+            level = slot["signal"] if slot["signal"] is not None else WEAKEST
+            past[-1][1] = max(level, past[-1][1] if past[-1][1] is not None else WEAKEST)
+
+    def view(self, number):
+        values = [level for _, level in self.past.get(number, ())]
+        return [None] * (60 - len(values)) + values
+
+
 class Refused(Exception):
     """This request is not on the list of the driver."""
 
@@ -99,7 +119,7 @@ class Desk:
 
     def __init__(self, driver, write, tune=True):
         self.module, self.write, self.may_tune = driver, write, tune
-        self.activity, self.resting, self.zone = Activity(), False, None
+        self.activity, self.minute, self.resting, self.zone = Activity(), Minute(), False, None
         self.state, self.driver = "unplugged", None
 
     def send(self, kind, payload, number):
@@ -116,12 +136,15 @@ class Desk:
 
     def lost(self, now, state):
         self.activity.finish(now)
+        self.minute = Minute()
         self.state, self.driver = state, None
 
     def turn(self, now):
         """A few times each second."""
         if self.driver and not self.resting:
             self.driver.turn(now)
+            for number, one in self.driver.receivers.items():
+                self.minute.look(number, one, now)
             if self.driver.state == "lost":
                 self.lost(now, "silent")
                 self.connect()
@@ -147,8 +170,8 @@ class Desk:
             return
         if not isinstance(do, str) or not can.get(do):
             return
-        value = {"step": asked.get("by"), "zone": asked.get("by"), "scan": on, "mute": on, "channel": asked.get("channel"), "frequency": asked.get("frequency")}.get(do)
-        if {"step": whole(value, -1, 1) and value != 0, "zone": whole(value, -1, 1) and value != 0, "scan": isinstance(value, bool), "mute": isinstance(value, bool),
+        value = {"step": asked.get("by"), "zone": asked.get("by"), "scan": on, "mute": on, "off": on, "channel": asked.get("channel"), "frequency": asked.get("frequency")}.get(do)
+        if {"step": whole(value, -1, 1) and value != 0, "zone": whole(value, -1, 1) and value != 0, "scan": isinstance(value, bool), "mute": isinstance(value, bool), "off": isinstance(value, bool),
                 "channel": whole(value, 0, 65535) and value in self.driver.channels, "frequency": any(whole(value, *reach) for reach in can.get("frequency", []))}.get(do):
             self.driver.do(do, receiver, value, now)
 
@@ -162,7 +185,8 @@ class Desk:
         stations = self.driver.stations
         found["aprs"] = None if stations is None else aprs.rows(stations, self.driver.place, now, plain)
         return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16), "radio": self.driver.radio, "complete": self.driver.complete, "message": plain(self.driver.message, 100),
-                "receivers": [{**one, "number": number, "name": plain(one["name"], 16), "zoneName": plain(zones.get(one["zone"], ""), 16)} for number, one in sorted(self.driver.receivers.items())],
+                "receivers": [{**one, "number": number, "name": plain(one["name"], 16), "zoneName": plain(zones.get(one["zone"], ""), 16),
+                               "minute": self.minute.view(number)} for number, one in sorted(self.driver.receivers.items())],
                 "zones": [[number, plain(name, 16), counts[number]] for number, name in sorted(zones.items()) if counts[number]] + ([[None, "No zone", counts[None]]] if counts[None] else []),
                 "channels": [[number, plain(name, 16), frequency] for number, (zone, frequency, name) in sorted(channels.items()) if zone == self.zone][:SHOWN]}
 

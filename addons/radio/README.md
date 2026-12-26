@@ -1,20 +1,21 @@
 # The page Radio
 
-An add-on in trial. It shows the receivers of an amateur radio side by side on the display of the Mesh Monitor Station, tunes them, and remembers who was heard. It also lists the APRS stations. The radio is connected with its programming cable.
+An add-on in trial. It shows the receivers of an amateur radio on the display of the Mesh Monitor Station, tunes them, and remembers who was heard. It also lists the APRS stations. The radio is connected with its programming cable.
 
-![Three receivers, and who was heard in the last three hours. All names are invented](../../docs/images/radio.png)
+![The page of receiver A. All names are invented](../../docs/images/radio.png)
 
 **State:** showing and tuning are tried with a real RT-950 Pro on a computer, not on a Raspberry Pi yet. The APRS stations are tried only with a pretend radio and with the simulator of the Ferrite firmware. It is not part of a release.
 
 ## What it does
 
-- **All receivers at once:** frequency, name of the channel, mode, zone and signal. The green one receives right now.
-- **Who was heard:** a line for each receiver with the last three hours, and a list of the last 24 hours with name, signal and length. So you see what happened while nobody was in the room. No sound is recorded, and the list is gone after a restart.
-- **APRS:** the stations that the radio has heard in the last 24 hours, at most 50: name, kind, how far away and in which direction, over which digipeater, and its text or weather. The radio does the decoding, so switch on APRS there. The distance needs a position in the radio.
-- **Tuning:** tap a receiver, then a channel in its zone, one step up or down, another zone, scanning, muting, or type a frequency.
+- **A page for each receiver:** frequency, name of the channel, zone, mode, tone, signal, and the activity of the last minute. The line at the top always shows all of them, with a green light on the one that receives right now. A tap goes to another one.
+- **Who was heard:** the last three calls of this receiver, and behind a tap the last 24 hours of all, with name, signal and length. So you see what happened while nobody was in the room. No sound is recorded, and the list is gone after a restart.
+- **Tuning:** one channel or step up or down, another zone or band, scanning, muting, switching a receiver off, a channel from the list, or type a frequency.
+- **APRS:** while the radio uses a receiver for APRS, its page lists the stations that the radio has heard in the last 24 hours, at most 50: name, kind, how far away and in which direction, over which digipeater, and its text or weather. The radio does the decoding, so switch on APRS there. The distance needs a position in the radio.
+- **Not on the page:** the signal while the squelch is closed, the level of the squelch, and the noise. They are not in what the station reads.
 - **Let go:** while the station is connected, the radio itself refuses its own transmit key. **Let go** ends the connection, and 10 seconds later the key works again. It then sends where the radio is tuned, also when somebody has tuned it at the display. Look at the radio first.
 
-![One receiver with its channels](../../docs/images/radio-tune.png)
+![The channels of one zone](../../docs/images/radio-tune.png)
 
 ![The APRS stations. All of them are invented](../../docs/images/radio-aprs.png)
 

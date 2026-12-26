@@ -35,7 +35,7 @@ HEARD_MOST = 100  # the radio keeps 50
 DAY_WITH_PICTURES = struct.pack("<HB", 24 * 60, 1)  # no older than this, in minutes, and with the symbol of each station
 
 # What the page may offer with this radio.
-CAN = {"step": True, "zone": True, "channel": True, "scan": True, "mute": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
+CAN = {"step": True, "zone": True, "channel": True, "scan": True, "mute": True, "off": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
        "rest": "The transmit key on the radio works again after 10 seconds.", "help": "Switch the radio on. It needs the Ferrite firmware, and KISS must not be on the cable."}
 
 # What may be asked. Each line looks at the whole request, so that no byte more gets through.
@@ -47,9 +47,9 @@ ALLOWED = {
     READ_MANY: lambda p: len(p) == 5 and p[0] in (CHANNELS, ZONES),
     HEARD: lambda p: len(p) == 4 and p[0] < HEARD_MOST and p[1:] == DAY_WITH_PICTURES,
     SUBSCRIBE: lambda p: len(p) == 3 and p[0] == WATCH_STATE and p[2] in (0, 1),
-    SLOT: lambda p: len(p) == 6 and p[0] < 3 and p[1] == TO_VFO | FREQUENCY and LOWEST <= int.from_bytes(p[2:], "little") <= HIGHEST,
+    SLOT: lambda p: (len(p) == 1 and p[0] < 3) or len(p) == 6 and p[0] < 3 and p[1] == TO_VFO | FREQUENCY and LOWEST <= int.from_bytes(p[2:], "little") <= HIGHEST,
     TUNE: lambda p: (len(p) == 4 and p[0] < 3 and p[1] == BY_CHANNEL) or (len(p) == 3 and p[0] < 3 and (
-        (p[1] in (BY_STEP, BY_ZONE) and p[2] in (1, 255)) or (p[1] in (SCAN, SOUND) and p[2] in (0, 1)))),
+        (p[1] in (BY_STEP, BY_ZONE) and p[2] in (1, 255)) or (p[1] == SCAN and p[2] in (0, 1)) or (p[1] == SOUND and p[2] in (0, 1, 2)))),
 }
 
 
@@ -133,7 +133,13 @@ def watch(again=False):
 
 
 def tuned(slot, frequency):
+    """The VFO of a receiver on a frequency."""
     return SLOT, struct.pack("<BBI", slot, TO_VFO | FREQUENCY, frequency // STEP)
+
+
+def asked_tone(slot):
+    """Only a look: without a mask, nothing changes."""
+    return SLOT, bytes([slot])
 
 
 def to_channel(slot, number):
@@ -146,6 +152,15 @@ def turned(slot, op, value):
 
 def text(raw):
     return raw.split(b"\0")[0].decode("ascii", "ignore")
+
+
+def read_tone(payload):
+    """The tone that a station must send to be heard, or else the one that opens a repeater."""
+    heard, sent = struct.unpack("<HH", payload[10:14])
+    tone = heard or sent
+    if not tone:
+        return ""
+    return f"D{tone & 0x3FFF:03o}{'I' if tone & 0x4000 else 'N'}" if tone & 0x8000 else f"{tone / 10:.1f}"
 
 
 def read_hello(payload):
@@ -162,7 +177,8 @@ def read_status(payload):
 
 def read_radio(part):
     """The radio's part of the state. Its place is in there, too, and stays there."""
-    return {"active": part[1] if part[1] < 3 else None, "sends": bool(part[2] & 1), "low": bool(part[2] & 8), "percent": part[3] if part[3] <= 100 else None}
+    holds = "Pager" if part[2] & 16 else "KISS" if part[2] & 32 else "APRS"
+    return {"active": part[1] if part[1] < 3 else None, "sends": bool(part[2] & 1), "low": bool(part[2] & 8), "percent": part[3] if part[3] <= 100 else None, "holds": holds}
 
 
 def read_place(part):
@@ -248,7 +264,7 @@ class Driver:
         self.state, self.about, self.radio, self.receivers = "silent", "", {}, {}
         self.zones, self.channels, self.complete = {}, {}, False
         self.waiting, self.queue, self.frames, self.number = None, collections.deque(), Frames(), 0
-        self.stations, self.place = None, None
+        self.stations, self.place, self.tones = None, None, {}
         self.asked = self.stayed = self.said = self.read = -math.inf
         self.message = ""
 
@@ -266,7 +282,7 @@ class Driver:
             if self.state != "ready" or again["tries"] >= TRIES:
                 self.state = "lost"
                 return
-            if again["kind"] not in (SLOT, TUNE):
+            if again["kind"] not in (SLOT, TUNE) or len(again["request"][1]) == 1:
                 self.request(again["request"], again["then"], now, again["tries"] + 1)
                 return
             self.say("The radio did not answer. Try again.", now)  # it may have done it, and a second step would be another channel
@@ -302,8 +318,22 @@ class Driver:
         if radio:
             self.radio, self.place = radio
         for number, slot in slots.items():
-            self.receivers[number] = {"label": "ABC"[number], **slot}
+            if slot["use"] == "APRS":  # it is held, and the radio says for what
+                holder = self.radio.get("holds", "APRS")
+                slot = {**slot, "use": holder, "locked": f"The radio holds this receiver for {holder}."}
+            tuned_to = slot["channel"], slot["frequency"]
+            if self.tones.get(number, (None,))[0] != tuned_to and not slot["scans"]:
+                self.tones[number] = tuned_to, ""
+                self.queue.append((asked_tone(number), self.toned(number, tuned_to)))
+            self.receivers[number] = {"label": "ABC"[number], **slot, "tone": "" if slot["scans"] else self.tones[number][1]}
             self.changed(number, self.receivers[number], now)
+
+    def toned(self, number, tuned_to):
+        def then(status, payload, _now):
+            if status == OK and self.tones[number][0] == tuned_to:
+                self.tones[number] = tuned_to, read_tone(payload)
+                self.receivers[number]["tone"] = self.tones[number][1]
+        return then
 
     def welcome(self, status, payload, _now):
         about = read_hello(payload)
@@ -346,7 +376,7 @@ class Driver:
         """One wish that radio.py has checked. Before it, a look at what the radio is doing."""
         request = {"channel": lambda: to_channel(receiver, value), "frequency": lambda: tuned(receiver, value),
                    "step": lambda: turned(receiver, BY_STEP, value), "zone": lambda: turned(receiver, BY_ZONE, value),
-                   "scan": lambda: turned(receiver, SCAN, int(value)), "mute": lambda: turned(receiver, SOUND, int(value))}[wish]()
+                   "scan": lambda: turned(receiver, SCAN, int(value)), "mute": lambda: turned(receiver, SOUND, int(value)), "off": lambda: turned(receiver, SOUND, 2 if value else 0)}[wish]()
         self.queue = collections.deque(entry for entry in self.queue if entry[0][0] != STATUS)  # the newest tap counts
         self.queue.appendleft(((STATUS, b"\x02"), self.looked(request)))
 

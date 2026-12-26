@@ -59,7 +59,7 @@ class Table:
         before = len(self.pretend.heard)
         self.radio.wish(asked, self.now)
         self.run(1)
-        return [one for one in self.pretend.heard[before:] if one[0] in (0x16, 0x35)]
+        return [one for one in self.pretend.heard[before:] if one[0] in (0x16, 0x35) and len(one[1]) > 1]
 
     @property
     def view(self):
@@ -98,8 +98,8 @@ def test_ferrite_can_not_be_asked_to_transmit(program, talk):
     for kind, payload in (
         (talk.SUBSCRIBE, bytes([128, 3, 0])), (talk.SUBSCRIBE, bytes([16 | 128, 3, 0])), (talk.SUBSCRIBE, bytes([255, 3, 0])),  # 128 hands the APRS transmitter over
         (talk.SLOT, bytes([0, 0x3F]) + whole), (talk.SLOT, bytes([0, 0x29]) + whole), (talk.SLOT, bytes([0, 0x21]) + whole + b"\x01"), (talk.SLOT, bytes([3, 0x21]) + whole),
-        (talk.SLOT, bytes([0, 0x21]) + bytes(4)), (talk.SLOT, bytes([0, 0x21]) + b"\xff" * 4), (talk.SLOT, b"\x00"),
-        (talk.TUNE, bytes([0, 7, 1])), (talk.TUNE, bytes([0, 0, 1])), (talk.TUNE, bytes([0, 2, 100])), (talk.TUNE, bytes([0, 5, 2])), (talk.TUNE, bytes([0, 6, 2])), (talk.TUNE, bytes([3, 2, 1])),
+        (talk.SLOT, bytes([0, 0x21]) + bytes(4)), (talk.SLOT, bytes([0, 0x21]) + b"\xff" * 4), (talk.SLOT, b""), (talk.SLOT, b"\x03"), (talk.SLOT, bytes(2)),
+        (talk.TUNE, bytes([0, 7, 1])), (talk.TUNE, bytes([0, 0, 1])), (talk.TUNE, bytes([0, 2, 100])), (talk.TUNE, bytes([0, 5, 2])), (talk.TUNE, bytes([0, 6, 3])), (talk.TUNE, bytes([3, 2, 1])),
         (talk.STATUS, b"\x00"), (talk.STATUS, b"\x02\x00"), (talk.HELLO, bytes([1]) + bytes(8) + b"KEY 1"), (talk.HELLO, bytes([1, 1]) + bytes(7) + b"station"), (talk.READ_MANY, struct.pack("<BHH", 5, 0, 9)),
         (talk.HEARD, b""), (talk.HEARD, b"\x00"), (talk.HEARD, bytes([192]) + talk.DAY_WITH_PICTURES), (talk.HEARD, bytes([0]) + talk.DAY_WITH_PICTURES + b"\x01"),
     ):
@@ -148,7 +148,8 @@ def test_strange_wishes_do_nothing(table):
     for asked in ({}, {"do": "key", "receiver": 0, "on": True}, {"do": "help", "receiver": 0}, {"do": ["step"], "receiver": 0, "by": 1},
                   {**step, "by": 0}, {**step, "by": 5}, {**step, "by": True}, {**step, "by": [1]}, {**step, "receiver": 3}, {**step, "receiver": "0"}, {**step, "receiver": True},
                   {**mine, "channel": 8}, {**mine, "channel": [1]}, {**mine, "channel": {}}, {**mine, "channel": True}, {**whole, "frequency": 1.5}, {**whole, "frequency": 17_999_990},
-                  {**whole, "frequency": 1_000_000_000}, {**whole, "frequency": "KEY"}, {"do": "scan", "receiver": 0, "on": 1}, {"do": "mute", "receiver": 0}, {"do": "rest", "on": 1},
+                  {**whole, "frequency": 1_000_000_000}, {**whole, "frequency": "KEY"}, {"do": "scan", "receiver": 0, "on": 1}, {"do": "mute", "receiver": 0}, {"do": "off", "receiver": 0, "on": 2},
+                  {"do": "rest", "on": 1},
                   {"do": "zone-list", "zone": 70000}, {"do": "zone-list", "zone": {}}):
         assert table.wish(**asked) == [], asked
     assert table.view["state"] == "ready"
@@ -190,6 +191,8 @@ def test_it_tunes(table):
     assert table.wish(do="zone", receiver=1, by=1) == [(0x35, bytes([1, 3, 1]))]
     assert table.wish(do="channel", receiver=1, channel=21) == [(0x35, bytes([1, 1, 21, 0]))]
     assert table.wish(do="scan", receiver=0, on=True) == [(0x35, bytes([0, 5, 1]))]
+    assert table.wish(do="off", receiver=1, on=True) == [(0x35, bytes([1, 6, 2]))]
+    assert table.wish(do="off", receiver=1, on=False) == [(0x35, bytes([1, 6, 0]))]
     assert table.wish(do="mute", receiver=0, on=False) == [(0x35, bytes([0, 6, 0]))]
     assert table.wish(do="frequency", receiver=0, frequency=145500000) == [(0x16, bytes([0, 0x21]) + struct.pack("<I", 14550000))]
 
@@ -215,6 +218,44 @@ def test_letting_go_is_silent_until_somebody_connects_again(table):
     table.wish(do="rest", on=False)
     table.run(3)
     assert table.view["state"] == "ready"
+
+
+def test_the_tone_of_a_receiver(table):
+    """It is asked for once with each channel, and only looked at."""
+    table.run(1)
+    assert [r["tone"] for r in table.view["receivers"]] == ["88.5", "", "D023N"]
+    table.pretend.heard.clear()
+    table.run(30)
+    assert 0x16 not in {kind for kind, _ in table.pretend.heard}
+    table.tell({A: slot(1)})
+    assert table.view["receivers"][0]["tone"] == ""  # not the one of the channel before
+    table.run(1)
+    assert [one for one in table.pretend.heard if one[0] == 0x16] == [(0x16, b"\x00")] and table.view["receivers"][0]["tone"] == "88.5"
+    table.tell({A: slot(1, flags=2)})
+    assert table.view["receivers"][0]["tone"] == ""
+
+
+def test_the_last_minute(table):
+    table.run(60)
+    assert table.view["receivers"][0]["minute"] == [None] * 60
+    table.tell({A: slot(0, signal=-95)})
+    table.run(4)
+    table.tell({A: slot(0, signal=-80)})
+    table.run(4)
+    table.tell({A: slot(0)})
+    table.run(5)
+    minute = table.view["receivers"][0]["minute"]
+    assert len(minute) == 60 and 8 <= sum(level is not None for level in minute) <= 10 and minute[-4:] == [None] * 4
+    assert [level for level in minute if level is not None][0] == -95 and max(level for level in minute if level is not None) == -80
+    table.run(61)
+    assert table.view["receivers"][0]["minute"] == [None] * 60
+
+
+@pytest.mark.parametrize("flags, holder", [(0, "APRS"), (16, "Pager"), (32, "KISS")])
+def test_what_the_radio_holds_a_receiver_for(table, flags, holder):
+    table.tell({"radio": radio(flags=flags), C: slot(None, 14480000, flags=16)})
+    one = table.view["receivers"][2]
+    assert one["use"] == holder and holder in one["locked"]
 
 
 def test_a_silent_radio_is_asked_again(table):
@@ -391,7 +432,7 @@ def test_another_kind_of_radio_needs_only_a_driver(program):
 def test_every_driver_offers_what_the_page_needs(program, path):
     assert set(program.DRIVERS) == {p.stem for p in DRIVERS}
     driver = load(path.relative_to(ROOT), path.stem)
-    assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}") and set(driver.CAN) <= {"step", "zone", "channel", "scan", "mute", "frequency", "rest", "help"}
+    assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}") and set(driver.CAN) <= {"step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help"}
     one = driver.Driver(lambda *_: 0, lambda *_: None)
     assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "place", "turn", "feed", "do"))
 

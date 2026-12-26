@@ -90,6 +90,8 @@ class Pretend:
             return 0, b"\x00" + self.status.encode()
         if kind == 0x50:
             return 0, payload[:1] + b"\x01"
+        if kind == 0x16 and len(payload) == 1:
+            return 0, payload + bytes(9) + struct.pack("<HHiB", *((885, 0), (0, 0), (0, 0x8000 | 0o23))[payload[0]], 0, 0)
         if kind in (0x16, 0x35):
             return self.tuned
         if kind == 0x52 and self.stations is not None:

@@ -9,7 +9,7 @@ So far there is one: `ferrite1.py`, for the Radtel RT-950 Pro with the Ferrite f
 | Name | What it is |
 | --- | --- |
 | `NAME`, `BAUD` | a name, and the speed of the serial port |
-| `CAN` | what the page may offer: `step`, `zone`, `channel`, `scan`, `mute` (leave out what the radio cannot do), `frequency` as a list of ranges, lowest and highest in Hz, `help` as the sentence for a radio that does not answer, and `rest` as the sentence for letting go of the radio, or empty |
+| `CAN` | what the page may offer: `step`, `zone`, `channel`, `scan`, `mute`, `off` (leave out what the radio cannot do), `frequency` as a list of ranges, lowest and highest in Hz, `help` as the sentence for a radio that does not answer, and `rest` as the sentence for letting go of the radio, or empty |
 | `ALLOWED` | every request that may go to the radio, each with a check of its whole content |
 | `frame(kind, payload, number)` | makes the bytes of one request, returns them with the number that its answer will carry |
 | `Driver(send, changed)` | one connection, from the first word to the last |
@@ -21,7 +21,7 @@ A `Driver` has:
 - `feed(data, now)`: bytes from the radio. Broken bytes must not stop it.
 - `do(wish, receiver, value, now)`: one tap, already checked against `CAN`.
 - `state`: `silent`, `ready`, `other` (a version that it does not know) or `lost` (begin again).
-- `receivers`: a number for each, with `label`, `frequency` in Hz, `mode`, `name`, `channel`, `zone`, `signal` in dBm or None, `open`, `scans`, `muted`, `off`, `sends`, `use` (what else it is used for, for example APRS) and `locked` (why it cannot be tuned).
+- `receivers`: a number for each, with `label`, `frequency` in Hz, `mode`, `name`, `channel`, `zone`, `signal` in dBm or None, `open`, `scans`, `muted`, `off`, `sends`, `use` (what else it is used for, for example APRS) and `locked` (why it cannot be tuned) and `tone` (text, or empty). `radio.py` adds the last minute of the signal.
 - `zones`, `channels`, `complete`, `about` (the firmware), `message` (why something did not work), `radio` (`active`, `sends`, `percent`, `low`).
 
 - `stations`: the APRS stations of the last day, or None if the radio has no such list. Each has `name`, `symbol` (the two signs of APRS, or empty), `at` (when it was heard, on the clock of `now`), `times`, `place` (latitude and longitude in degrees, or None), `speed` in km/h or None, `path` (the ones that passed it on carry a star) and `text`. `aprs.py` cleans them for the page.
