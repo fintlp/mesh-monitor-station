@@ -72,6 +72,7 @@ OpenClaw is not involved, and none of its settings change anything here.
 | Messages of a channel | **What to show**, **Channels**, switch it on. For MeshCore, read [what this means for your app](../README.md#three-ways-to-get-the-numbers) first |
 | [Reply on a channel](../README.md#reply-from-the-display) | first the channel as above, then **What to show**, **Replies**: switch it on, and the channel to write on. This is not possible through OpenClaw |
 | [Direct messages](../README.md#direct-messages) | **What to show**, **Direct messages**, switch it on. This is not possible through OpenClaw either |
+| [New message](../README.md#new-message) | on a channel: as for a reply. To a person: **What to show**, **Direct messages**, switch on **Reply to direct messages**, then **Write to somebody first**. This is not possible through OpenClaw either |
 | [Trace route, Who is around me](../README.md#tools) | **What to show**, **Tools**, **Send requests on the air**. The signal finder needs no switch. This is not possible through OpenClaw |
 | Page MAP with distance rings | **What to show**, **Map**, switch it on |
 | Streets behind the map | first the map, then **Map**, **Street map**, **LOAD IT**. The station needs the internet once for it |

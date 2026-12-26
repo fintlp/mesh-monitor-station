@@ -224,11 +224,12 @@ def private():
                         found.append({"id": m["id"], "mesh": mesh, "name": m["name"], "at": m["at"], "weak": m["weak"] is True, "direct": True,
                                       **({"hidden": True} if hide else {"text": m["text"]}), **({"state": m["state"]} if m["state"] in SENT else {})})
                 send[mesh] = {"name": plain(kept["send"]["name"]), "limit": kept["send"]["limit"]}
-        pin, quick = hide, []
+        pin, each, quick = hide, rules.get("ask") is not False, []
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
             stored = json.loads((ETC / "reply.json").read_text())
-            pin, quick = hide or stored["pin"] is not False, stored["quick"]
-        return {"messages": found, "send": send if rules["reply"] is True else {}, "pin": pin, "quick": quick}
+            pin, each, quick = hide or stored["pin"] is not False, each or stored["pin"] is not False, stored["quick"]
+        first = rules["reply"] is True and rules.get("first") is True
+        return {"messages": found, "send": send if rules["reply"] is True else {}, "pin": pin, "quick": quick, "first": first, "ask": each}
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -256,6 +257,20 @@ def tools():
         return {"on": stored["on"] is True, "pin": stored["pin"] is not False}
     except (OSError, ValueError, KeyError, TypeError):
         return {"on": False, "pin": False}
+
+
+def people(mesh):
+    """For NEW MESSAGE: whom somebody at the display may write to first. direct.py writes this list only while that is switched on."""
+    try:
+        rules = json.loads((ETC / "private.json").read_text())
+        if not all(rules.get(what) is True for what in ("on", "reply", "first")):
+            return {"people": []}
+        file = {name: TICKER / f"people-{name}.json" for name in MESHES}[mesh]  # the name comes from the page, so it never becomes part of a path
+        now = time.time()
+        return tidy({"people": [{"id": key, "name": name, "hops": hops, "ageS": None if heard is None else max(0, round(now - heard)), "star": star, "twin": twin, "usable": usable}
+                                for key, name, hops, heard, star, twin, usable in json.loads(file.read_text())["people"]]})
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {"people": []}
 
 
 def workshop(mesh, station):
@@ -617,6 +632,9 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 mesh, station = (chosen.get(name, [""])[0] for name in ("mesh", "station"))
                 found = workshop(mesh, station) if mesh in configured()["direct"] else {"stations": [], "samples": [], "asked": None}
                 return self.answer(200, "application/json", json.dumps(found).encode())
+            if path == "/people.json":
+                mesh = urllib.parse.parse_qs(self.path.partition("?")[2]).get("mesh", [""])[0]
+                return self.answer(200, "application/json", json.dumps(people(mesh) if mesh in configured()["direct"] else {"people": []}).encode())
             if path in [f"/{kind}.json" for kind in GROUND_FILES] and show()["map"]:
                 try:
                     return self.answer(200, "application/json", data_file.with_name(path[1:]).read_bytes())

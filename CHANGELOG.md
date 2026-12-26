@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026.12.9
+
+- **NEW MESSAGE** on the page MESSAGES: write first, without a message to answer. Choose a channel that is switched on for replies, or a person that your node knows. Your favourites come first with a star, then the last ones heard, and **FIND** searches for a name. Only for a node that the station reads directly, not through OpenClaw.
+- To channels it works at once where replies are on. To a person it is off at first: **What to show**, **Direct messages**, **Write to somebody first**, with the PIN before each message unless you switch that off. **This changes the security behaviour:** until now a direct message from the station could only answer another one. A message goes only to a station whose key your node knows, at most 3 to one that has not answered, and it counts for the same limit as the replies. When a name is used twice, the station warns you before you write.
+
 ## 2026.12.8
 
 - Set up a new station without SSH and without a command line: write Raspberry Pi OS Lite to a card, copy the file `vendor-data` onto it, switch on. The display shows the installation, and it goes on after a power cut.
