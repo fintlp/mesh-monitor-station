@@ -9,7 +9,7 @@ So far there is one: `ferrite1.py`, for the Radtel RT-950 Pro with the Ferrite f
 | Name | What it is |
 | --- | --- |
 | `NAME`, `BAUD` | a name, and the speed of the serial port |
-| `CAN` | what the page may offer: `step`, `zone`, `channel`, `scan`, `mute`, `off` (leave out what the radio cannot do), `frequency` as a list of ranges, lowest and highest in Hz, `help` as the sentence for a radio that does not answer, and `rest` as the sentence for letting go of the radio, or empty |
+| `CAN` | what the page may offer: `step`, `zone`, `channel`, `scan`, `mute`, `off` (leave out what the radio cannot do), `frequency` as a list of ranges, lowest and highest in Hz, `pictures` as the sentence that says how to receive pictures by SSTV, `help` as the sentence for a radio that does not answer, and `rest` as the sentence for letting go of the radio, or empty |
 | `ALLOWED` | every request that may go to the radio, each with a check of its whole content |
 | `frame(kind, payload, number)` | makes the bytes of one request, returns them with the number that its answer will carry |
 | `Driver(send, changed, home)` | one connection, from the first word to the last. `home` is the place that the owner has given, or None |
@@ -26,6 +26,7 @@ A `Driver` has:
 
 - `stations`: the APRS stations of the last day, or None if the radio has no such list. Each has `name`, `symbol` (the two signs of APRS, or empty), `at` (when it was heard, on the clock of `now`), `times`, `place` (latitude and longitude in degrees, or None), `speed` in km/h or None, `path` (the ones that passed it on carry a star) and `text`. `aprs.py` cleans them for the page.
 - `pages`: the pages of the radio amateurs' network, newest first, or None while the radio is no pager. Each has `number`, `at` and `text`. A driver drops every page of another network at once.
+- Only with `pictures` in `CAN`: `receiving(now)` says whether a picture is coming in, and `pictures` is a deque with those that have been read completely, each as a pair. First what is known: `key` (a text that tells this picture from all others), `mode`, `lines` (1 to 256), `whole` (false if the signal was lost), `frequency` in Hz or 0, `at` (Unix seconds by the clock of the radio, or 0). Then its points: rows from the top, 320 points each, RGB565 with the low byte first. `radio.py` takes them away. It also sets `wants(key)`, which says whether a picture is still missing. Reading one is slow, so everything else goes first.
 - `place`: where the radio is, or None. Only for the distances, the page does not get it. `rough` is true when it comes from `home`.
 - `places`: where channels stand, as number and (latitude, longitude). Empty if the radio does not store that.
 
