@@ -9,6 +9,8 @@
 - **Too much noise is orange in the chart, too.** While a warning about noise is open, the page Radio shows its limit as a dotted line, and only what is over it is orange. The word next to the number says "too high". All else in the charts stays black and white. The line needs the skill `mesh-station-connect` of this version, and the warnings of the plugins. Without them, the charts look as before.
 - **Satellite picture on the bright display:** stations, names and the home sign are light with a dark edge, as on the dark display. Until now the marks were dark on a dark picture, and stations of the last hour were hard to see.
 - **A calmer start:** the name and one thin progress bar, white on black, from the first moment to the first page. It takes the place of the dots and of the start animation, so the numbers come about five seconds earlier. The switch **Start animation** is gone, because there is nothing left to switch off.
+- In trial, as an add-on: the page [Radio](addons/radio/README.md) has a page for each receiver now, with bigger numbers, a scale for the signal, the tone, the last calls, and all receivers in the line at the top with their activity of the last minute. A receiver can be switched off, too.
+- In trial, as an add-on: the page [Radio](addons/radio/README.md) also lists the APRS stations that the radio has heard, with distance, direction, text and weather. It uses the same connection, so KISS stays off. The station can read this list and nothing else of APRS: it cannot send a beacon or a message. Showing and tuning are now tried with a real radio, the APRS list only with a pretend one.
 
 ## 2026.12.9
 
