@@ -5,6 +5,7 @@ An add-on brings a page of its own to the display. It is not part of a release, 
 | Add-on | What it shows |
 | --- | --- |
 | [Radio](../addons/radio/README.md) | the receivers of an amateur radio, in trial |
+| [Satellites](../addons/satellites/README.md) | when amateur radio satellites pass over, in trial |
 
 ## What it consists of
 
