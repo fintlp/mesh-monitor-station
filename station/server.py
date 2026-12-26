@@ -628,7 +628,10 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
             path = self.path.split("?", 1)[0]
             if path in STATIC:
                 name, kind = STATIC[path]
-                return self.answer(200, kind, (HERE / name).read_bytes())
+                body = (HERE / name).read_bytes()
+                if path == "/" and (ETC / "display-turned").exists():
+                    body = body.replace(b'class="dark"', b'class="dark turned"', 1)  # panel.js turns the pages later, but the start is already there
+                return self.answer(200, kind, body)
             if path == "/data.json":
                 found = networks(self.json_file(data_file), self.json_file(data_file.with_name("direct.json")))
                 nodes = configured()
@@ -641,7 +644,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 lists = {n.get("id"): (everybody(n["id"]) if n.get("direct") else sent if shown["stations"] else {}).get(n.get("id")) for n in found}
                 found = [{**{k: v for k, v in n.items() if k != "stations"}, **({"stations": lists[n.get("id")]} if lists[n.get("id")] else {})} for n in found]
                 state = {"networks": tidy(found), "settings": settings, "pinSet": (ETC / "pin.json").exists(), "version": version(), "turned": (ETC / "display-turned").exists(),
-                         "splash": not (ETC / "splash-off").exists(), "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
+                         "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
                          "reply": tidy(replies()), "private": tidy(private()), "tools": tools(), "wakes": wakes(), "night": night(),
                          "mapSent": bool(around), "stationsSent": bool(sent), **{kind: ground_sent(data_file.with_name(f"{kind}.json")) if shown["map"] else None for kind in GROUNDS},
                          "streetsOwn": ground_sent(data_file.with_name("streets-own.json")), "streetsJob": streets_job(),
