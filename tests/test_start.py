@@ -1,4 +1,6 @@
+import contextlib
 import os
+import shutil
 import socket
 import struct
 import subprocess
@@ -45,25 +47,35 @@ def test_your_own_choice_stays(quiet):
 
 
 @pytest.mark.parametrize("turned", [True, False])
-def test_the_line_during_the_start(tmp_path, turned):
-    (tmp_path / "systemctl").write_text(f'#!/bin/sh\necho x >> {tmp_path}/asked\n[ "$(wc -l < {tmp_path}/asked)" -gt 2 ]\n')
-    (tmp_path / "sleep").write_text("#!/bin/sh\n")
+def test_the_start_ends_the_picture_and_says_when_nothing_comes(tmp_path, turned):
+    (tmp_path / "systemctl").write_text(f"#!/bin/sh\necho x >> {tmp_path}/asked\n[ \"$(wc -l < {tmp_path}/asked)\" -gt 3 ]\n")
+    (tmp_path / "sleep").write_text(f"#!/bin/sh\necho $1 >> {tmp_path}/slept\n{shutil.which('sleep')} 0.3\n")
     for tool in ("systemctl", "sleep"):
         (tmp_path / tool).chmod(0o755)
+    (tmp_path / "painter").write_text(f"import os, time\nopen({str(tmp_path / 'id')!r}, 'w').write(str(os.getpid()))\ntime.sleep(60)\n")
     (tmp_path / "rotate").write_text("0\n")
     if turned:
         (tmp_path / "turned").touch()
     env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "SCREEN": str(tmp_path / "screen"), "TURNED": str(tmp_path / "turned"), "CONSOLE": str(tmp_path)}
 
-    def start(**more):
-        done = subprocess.run(["sh", ROOT / "station/starting.sh"], env={**env, **more}, capture_output=True, timeout=20)
+    def start(painter="painter", **more):
+        (tmp_path / "asked").unlink(missing_ok=True)
+        done = subprocess.run(["sh", ROOT / "station/starting.sh"], env={**env, "PAINTER": str(tmp_path / painter), **more}, capture_output=True, timeout=20)
         assert done.returncode == 0
         return (tmp_path / "screen").read_text()
 
-    assert start().endswith("Mesh Monitor Station is starting ..")
+    def painting():
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(int((tmp_path / "id").read_text()), 0)
+            return "Z" not in subprocess.run(["ps", "-o", "stat=", "-p", (tmp_path / "id").read_text()], capture_output=True, text=True).stdout
+        return False
+
+    assert "Mesh" not in start()  # no name in the letters of the text screen
+    assert (tmp_path / "slept").read_text().split() == ["1", "1", "1", "10"]  # the picture stays until the display program has its own
+    assert not painting()
     assert (tmp_path / "rotate_all").exists() is turned
-    (tmp_path / "asked").unlink()
-    assert "Log in with SSH" in start(SECONDS_MAX="1")
+    assert "Log in with SSH" in start(SECONDS_MAX="1") and not painting()
+    assert "Log in with SSH" not in start(painter="none")  # without the picture the display is black, and all else goes on
 
 
 def test_an_earlier_quiet_start_gets_the_other_screen(quiet):
@@ -82,7 +94,7 @@ def test_the_display_starts_without_a_mouse_or_a_touch_display():
 
 
 class Screen:
-    """Plays the display program and reads what the dots send, like the real one it wants the numbers in order."""
+    """Plays the display program and reads what the bar sends, like the real one it wants the numbers in order."""
 
     def __init__(self, link):
         self.link, self.data, self.files, self.last = link, b"", [], 1
@@ -93,7 +105,7 @@ class Screen:
     def next(self):
         while len(self.data) < 8 or len(self.data) < struct.unpack_from("=II", self.data)[1] >> 16:
             more, files, _, _ = socket.recv_fds(self.link, 65536, 4)
-            assert more, "the dots have ended"
+            assert more, "the bar has ended"
             self.data, self.files = self.data + more, self.files + files
         target, word = struct.unpack_from("=II", self.data)
         body, self.data = self.data[8:word >> 16], self.data[word >> 16:]
@@ -109,19 +121,19 @@ def screen(tmp_path):
     with socket.socket(socket.AF_UNIX) as door:
         door.bind(str(tmp_path / "way"))
         door.listen()
-        env = {**os.environ, "XDG_RUNTIME_DIR": str(tmp_path), "WAYLAND_DISPLAY": "way"}
-        dots = subprocess.Popen([sys.executable, "-I", ROOT / "station/waiting.py"], env=env, stderr=subprocess.PIPE, text=True)
+        env = {**os.environ, "XDG_RUNTIME_DIR": str(tmp_path), "WAYLAND_DISPLAY": "way", "HOME": str(tmp_path), "TURNED": str(tmp_path / "turned")}
+        bar = subprocess.Popen([sys.executable, "-I", ROOT / "station/waiting.py"], env=env, stderr=subprocess.PIPE, text=True)
         door.settimeout(10)
         link = door.accept()[0]
         link.settimeout(10)
         with link:
-            yield Screen(link), dots
-        dots.kill()
-        dots.communicate()
+            yield Screen(link), bar
+        bar.kill()
+        bar.communicate()
 
 
-def test_the_dots_wait_for_the_browser(screen):
-    screen, dots = screen
+def test_the_bar_waits_for_the_browser(screen, tmp_path):
+    screen, bar = screen
     assert screen.next() == (1, 1, struct.pack("=I", 2))
     screen.new(2)
     ids = {}
@@ -139,33 +151,179 @@ def test_the_dots_wait_for_the_browser(screen):
 
     screen.event(ids[9], 0, struct.pack("=I", 77))
     assert screen.next() == (ids[9], 3, struct.pack("=I", 77))
+    screen.event(window, 0, struct.pack("=iiI", 0, 0, 0))  # no size yet: one black frame, and no picture in a wrong place
+    screen.event(role, 0, struct.pack("=I", 4))
+    sent = [screen.next() for _ in range(8)]
+    assert [(target, code) for target, code, _ in sent[:2]] == [(role, 4), (ids[7], 0)]
+    pool, size = struct.unpack("=II", sent[1][2])
+    first = [struct.unpack_from("=I", body)[0] for _, _, body in sent[2:4]]
+    for number in (pool, *first):
+        screen.new(number)
+    assert not any(os.pread(screen.files.pop(), size, 0))
+
     screen.event(window, 0, struct.pack("=iiII", 200, 100, 4, 4))
     screen.event(role, 0, struct.pack("=I", 5))
     assert screen.next() == (role, 4, struct.pack("=I", 5))
     target, code, body = screen.next()
     pool, size = struct.unpack("=II", body)
     screen.new(pool)
-    assert (target, code, size) == (ids[7], 0, 200 * 100 * 4 * 3)
-    with open(screen.files[0], "rb") as file:
-        file.seek(0)
-        frames = file.read()
-    assert len(frames) == size and frames[:4] == bytes((0x14, 0x11, 0x0D, 0))
-    for frame in range(3):
-        colours = [frames[(frame * 100 + 50) * 200 * 4 + (100 + dot * 44) * 4:][:3] for dot in (-1, 0, 1)]
-        assert [colour == bytes((0xBF, 0xD4, 0x2D)) for colour in colours] == [dot == frame for dot in range(3)]
-    buffers = [struct.unpack_from("=I", screen.next()[2])[0] for _ in range(3)]
+    assert (target, code, size) == (ids[7], 0, 200 * 100 * 4 * 2)
+    buffers = [struct.unpack_from("=I", screen.next()[2])[0] for _ in range(2)]
     for number in buffers:
         screen.new(number)
     assert screen.next()[:2] == (pool, 1)
-    shown = [struct.unpack_from("=I", [screen.next() for _ in range(3)][0][2])[0] for _ in range(4)]
-    assert shown == [*buffers, buffers[0]]
+    shown = [struct.unpack_from("=I", [screen.next() for _ in range(3)][0][2])[0]]
+    assert [screen.next()[:2] for _ in first] == [(number, 0) for number in first]
+    shown += [struct.unpack_from("=I", [screen.next() for _ in range(3)][0][2])[0] for _ in range(3)]
+    assert shown == [buffers[1], buffers[0]] * 2  # never into the frame that is on the display
 
     screen.event(window, 0, struct.pack("=iiI", 200, 100, 0))  # the browser is in front
-    assert dots.wait(10) == 0
+    assert bar.wait(10) == 0
+    [kept] = (tmp_path / ".cache").iterdir()
+    assert 0.5 < float(kept.read_text()) < 10
 
 
-def test_the_dots_say_why_they_do_not_work(screen):
-    screen, dots = screen
+@pytest.fixture
+def waiting():
+    return load("station/waiting.py", "waiting")
+
+
+@pytest.mark.parametrize(("width", "height"), [(800, 480), (480, 800), (1920, 1080), (320, 240)])
+@pytest.mark.parametrize("turned", [False, True])
+def test_the_picture_of_the_start(waiting, width, height, turned):
+    name = waiting.read_name(ROOT / "station/name.png")
+    lit = []
+    for level in (0, 0.5, 1):
+        picture, frame = waiting.Picture(width, height, turned), bytearray(width * height * 4)
+        for at, row in [*picture.name(*name), *picture.bar(level)]:
+            assert 0 <= at and at // 4 % width + len(row) // 4 <= width
+            frame[at:at + len(row)] = row
+        y = round(height / 2 + (-1 if turned else 1) * 24 * picture.scale - 0.5)
+        line = [frame[(y * width + x) * 4] for x in range(width)]
+        lit.append(sum(value > 200 for value in line))
+        used = [x for x in range(width) if line[x]]
+        assert abs(used[0] + used[-1] + 1 - width) <= 1  # in the middle
+        above = sum(frame[:width * height * 2]) > sum(frame[width * height * 2:])
+        assert above is not turned  # the name is over the bar
+    wide = 240 * picture.scale
+    assert lit[0] < wide / 20 and abs(lit[1] - wide / 2) <= 3 and abs(lit[2] - wide) <= 3
+
+
+@pytest.fixture
+def starting():
+    return load("station/starting.py", "starting")
+
+
+MEMORIES = {  # bits, and place and length of red, green and blue
+    "16 bits": (16, ((11, 5), (5, 6), (0, 5))),
+    "32 bits": (32, ((16, 8), (8, 8), (0, 8))),
+    "32 bits, red first": (32, ((0, 8), (8, 8), (16, 8))),
+}
+
+
+@pytest.mark.parametrize("memory", MEMORIES)
+@pytest.mark.parametrize("turned", [False, True])
+def test_the_first_picture_is_the_one_of_the_browser_part(starting, monkeypatch, memory, turned):
+    bits, colours = MEMORIES[memory]
+    width, height, line = 800, 480, 1700 * bits // 16
+    shape = [width, height, width, height, 0, 0, bits, 0] + [n for place, length in colours for n in (place, length, 0)]
+
+    def ioctl(_, code, room):
+        if code == starting.GET_SIZE:
+            return struct.pack("=20I", *shape, *[0] * (20 - len(shape))) + bytes(len(room) - 80)
+        return struct.pack("@16sL4I3HI", b"vc4drmfb", 0, 0, 0, 0, 0, 0, 0, 0, line).ljust(len(room), b"\0")
+
+    monkeypatch.setattr(starting.fcntl, "ioctl", ioctl)
+    assert starting.layout(0) == (width, height, 0, line, bits, colours)
+    name = starting.waiting.read_name(ROOT / "station/name.png")
+    wanted, frame = bytearray(width * height * 4), bytearray(line * height)
+    picture = starting.waiting.Picture(width, height, turned)
+    rows = [*picture.name(*name), *picture.bar(0.3)]
+    starting.draw(frame, rows, (width, height), line, bits, colours)
+    assert len(frame) == line * height
+    for at, row in rows:
+        wanted[at:at + len(row)] = row
+    lit = 0
+    for y in range(height):
+        for x in range(width):
+            blue, green, red = wanted[(y * width + x) * 4:][:3] if any(wanted[y * width * 4:(y + 1) * width * 4]) else (0, 0, 0)
+            at = y * line + x * bits // 8
+            pixel = int.from_bytes(frame[at:at + bits // 8], sys.byteorder)
+            for value, (place, length) in zip((red, green, blue), colours, strict=True):
+                most = (1 << length) - 1
+                assert abs((pixel >> place & most) * 255 / most - value) <= 255 / most / 2 + 0.01
+            lit += pixel > 0
+    assert lit > 1000
+
+
+def test_a_shifted_or_unknown_display_memory(starting, monkeypatch):
+    def memory(bits, left=0, top=0):
+        size = struct.pack("=20I", 800, 480, 800, 960, left, top, bits, 0, 11, 5, 0, 5, 6, 0, 0, 5, 0, 0, 0, 0)
+        monkeypatch.setattr(starting.fcntl, "ioctl", lambda _, code, room: size.ljust(160, b"\0") if code == starting.GET_SIZE
+                            else struct.pack("@16sL4I3HI", b"", 0, 0, 0, 0, 0, 0, 0, 0, 1600).ljust(128, b"\0"))
+        return starting.layout(0)
+
+    assert memory(16, left=2, top=480)[2] == 480 * 1600 + 4
+    with pytest.raises(OSError, match="8 bits"):
+        memory(8)
+
+
+def test_the_corner_that_a_monitor_shows(starting, tmp_path, monkeypatch):
+    monkeypatch.setattr(starting, "MONITORS", tmp_path)
+    assert starting.visible(1920, 1080) == (1920, 1080)
+    for name, state, modes in (("card0-DSI-1", "disconnected", ""), ("card0-HDMI-A-1", "connected", "1024x768\n800x600\n")):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "status").write_text(state + "\n")
+        (tmp_path / name / "modes").write_text(modes)
+    assert starting.visible(1920, 1080) == (1024, 768)
+    assert starting.visible(800, 480) == (800, 480)
+    (tmp_path / "card0-HDMI-A-1" / "modes").write_text("3840x2160\n")
+    assert starting.visible(1920, 1080) == (1920, 1080)
+
+
+def test_the_first_bar_never_goes_back_and_goes_on_without_a_display(starting, tmp_path, monkeypatch, capsys):
+    class End(Exception):
+        pass
+
+    shares, levels, clock = iter((0.1, 0.5, 0.4, 1)), [], iter(range(100))
+    monkeypatch.setattr(starting, "progress", lambda: next(shares, 1))
+    monkeypatch.setattr(starting.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(starting, "layout", lambda _: (800, 480, 5, 1600, 16, MEMORIES["16 bits"][1]))
+    monkeypatch.setattr(starting.waiting.Picture, "bar", lambda _, level: levels.append(level) or iter(()))
+    monkeypatch.setattr(starting, "SCREEN", tmp_path / "fb0")
+    rounds = []
+
+    def sleep(_):
+        rounds.append(1)
+        if len(rounds) == 2:
+            (tmp_path / "fb0").write_bytes(b"old")  # the driver comes later
+        if len(rounds) == 6:
+            raise End
+
+    monkeypatch.setattr(starting.time, "sleep", sleep)
+    with pytest.raises(End):
+        starting.main()
+    assert levels == [0.3, 0.6]
+    assert len((tmp_path / "fb0").read_bytes()) == 5 + 1600 * 480 and (tmp_path / "fb0").read_bytes().startswith(b"old\0\0")
+    assert capsys.readouterr().err.count("No picture yet") == 1
+
+
+@pytest.mark.parametrize(("answer", "share"), [("5e-05", 5e-05), ("0.735", 0.735), ("1", 1), ("", 0), ("x", 0), ("nan", 0), ("7", 1)])
+def test_what_the_system_says_about_its_start(starting, monkeypatch, answer, share):
+    monkeypatch.setattr(starting.subprocess, "run", lambda *_, **__: subprocess.CompletedProcess([], 0, answer + "\n", ""))
+    assert starting.progress() == share
+
+
+def test_the_bar_waits_before_its_end(waiting, tmp_path):
+    assert [round(waiting.reached(waited, 10, 0.6), 2) for waited in (0, 5, 10, 60)] == [0.6, 0.75, 0.9, 0.9]
+    assert waiting.usual_time(tmp_path / "none") == waiting.USUAL_S
+    for text, usual in (("7.5\n", 7.5), ("0", 1), ("-3", 1), ("9999", waiting.LIMIT_S), ("x", waiting.USUAL_S), ("nan", 1)):
+        (tmp_path / "last").write_text(text)
+        assert waiting.usual_time(tmp_path / "last") == usual
+
+
+def test_the_bar_says_why_it_does_not_work(screen):
+    screen, bar = screen
     screen.event(1, 0, struct.pack("=III", 2, 0, 4) + b"bad\0")
-    assert "refused it: bad" in dots.communicate(timeout=10)[1]
-    assert dots.returncode == 1
+    assert "refused it: bad" in bar.communicate(timeout=10)[1]
+    assert bar.returncode == 1

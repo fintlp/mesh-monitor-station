@@ -1893,12 +1893,6 @@
     draw();
   }
 
-  async function setSplash(on) {
-    const answer = await ask("splash-set", { on });
-    if (answer.ok) store.splash = answer.splash;
-    draw();
-  }
-
   const setBrightness = (change) => setLight("brightness-set", change);
   const setNight = (change) => setLight("night-set", change);
 
@@ -2106,10 +2100,9 @@
   function displayScreen(s, back, message) {
     return [head("Display and restart", back("menu")), message, el("div", "list", wideKey(s, "Appearance", { bright: "bright", dark: "dark" }[s.info.show.look] || "auto", () => { Object.assign(s, { view: "look", message: "" }); draw(); }), turnKey(s),
       s.info.brightness ? wideKey(s, "Brightness", s.info.brightness.on ? "day and night" : `${s.info.brightness.day} %`, () => { Object.assign(s, { view: "brightness", message: "" }); draw(); }) : null,
-      switchKey(s, "Start animation", store.splash, () => setSplash(!store.splash)),
       wideKey(s, "Restart", "takes about a minute", confirmFirst("Restart this computer now?", "restart")),
       wideKey(s, "Shut down", "before you unplug it", confirmFirst("Shut down this computer now?", "shut-down", {}, "menu", `${UNPLUG} To start the station again, unplug the power and plug it in.`)),
-      el("p", "text", "Touch follows the picture. The lines of text during a start stay as they are."))];
+      el("p", "text", "Touch follows the picture."))];
   }
 
   async function openSecurity() {
@@ -2631,46 +2624,23 @@
     setInterval(refreshAddon, 2000);
   };
 
-  /* The start: nodes appear, find each other and carry one message through the mesh. A tap ends it. */
+  /* The start: the page is there, so the bar gets full and gives way to the numbers. */
+  const START_LIMIT_MS = 15_000; // whatever happens, it must not hide the numbers
 
-  const SPLASH_HOLD_MS = 1200;
-  const SPLASH_LIMIT_MS = 15_000; // whatever happens, it must not hide the numbers
-  const SPLASH_NODES = [[400, 170], [300, 120], [500, 110], [330, 235], [480, 230], [200, 185], [600, 180], [235, 75], [570, 60], [250, 290], [560, 290]];
-  const SPLASH_LINKS = [[0, 1], [0, 2], [0, 3], [0, 4], [1, 5], [2, 6], [1, 7], [2, 8], [3, 9], [4, 10], [1, 2], [3, 4], [3, 5], [4, 6], [5, 7], [6, 8], [5, 9], [6, 10]];
-
-  async function splash() {
-    const after = (node, ms) => { node.style.animationDelay = `${ms}ms`; return node; };
-    const hops = SPLASH_NODES.map(() => 9);
-    hops[0] = 0;
-    for (let i = 0; i < 3; i++) for (const [a, b] of SPLASH_LINKS) { hops[a] = Math.min(hops[a], hops[b] + 1); hops[b] = Math.min(hops[b], hops[a] + 1); }
-    const picture = svg("svg", { viewBox: "150 30 500 300" });
-    for (const [a, b] of SPLASH_LINKS) {
-      const [from, to] = hops[a] <= hops[b] ? [a, b] : [b, a];
-      const [[x1, y1], [x2, y2]] = [SPLASH_NODES[from], SPLASH_NODES[to]];
-      picture.append(after(svg("line", { x1, y1, x2, y2, pathLength: 1 }), 800 + hops[from] * 600));
-    }
-    SPLASH_NODES.forEach(([cx, cy], i) => {
-      picture.append(after(svg("circle", { class: "wave", cx, cy, r: 26 }), 2700 + hops[i] * 500), after(svg("circle", { class: "node", cx, cy, r: i ? 7 : 11 }), 200 + hops[i] * 600));
-    });
-    const cover = el("div", "", picture, el("div", "name", "Mesh Monitor Station"), el("div", "k", store.version || "starting"));
-    cover.id = "splash";
-    $("stage").append(cover);
-    const end = () => { cover.classList.add("gone"); setTimeout(() => cover.remove(), 300); };
-    cover.addEventListener("click", end);
-    setTimeout(end, SPLASH_LIMIT_MS);
-    // A slow computer is still busy when the page opens. So wait for the fonts and a drawn frame, and count from the end of the animation.
-    await document.fonts.ready;
-    await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
-    cover.classList.add("play");
-    await Promise.allSettled(cover.getAnimations({ subtree: true }).map((a) => a.finished));
-    setTimeout(end, SPLASH_HOLD_MS);
+  function started() {
+    const cover = $("start");
+    if (!cover || cover.className) return;
+    cover.className = "full";
+    setTimeout(() => { cover.className = "full gone"; }, 350);
+    setTimeout(() => cover.remove(), 700);
   }
 
   addEventListener("pointerdown", () => { lastTouch = Date.now(); });
   addEventListener("contextmenu", (event) => event.preventDefault());
   addEventListener("resize", fit);
   fit();
-  refresh().then(() => { current = firstPage(); draw(); if (store.splash) splash(); });
+  setTimeout(started, START_LIMIT_MS);
+  refresh().then(() => { current = firstPage(); draw(); requestAnimationFrame(() => requestAnimationFrame(started)); }); // after the first page is drawn
   setInterval(refresh, 10_000);
   setInterval(async () => {
     if (current !== "overview" || !tool || tool.step !== "work" || tool.waiting) return;
