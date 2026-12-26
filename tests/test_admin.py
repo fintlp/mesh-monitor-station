@@ -599,15 +599,6 @@ def test_time_server(admin, monkeypatch, tmp_path):
     assert not file.exists()
 
 
-def test_start_animation_can_be_switched_off(admin):
-    flag = admin.ETC / "splash-off"
-    for on in (False, False, True, True):
-        assert ask(admin, "splash-set", on=on)["splash"] is on
-        assert flag.exists() is not on
-    with pytest.raises(admin.Problem):
-        ask(admin, "splash-set", on="no")
-
-
 # ---- WiFi: networks that are known
 
 def known_nmcli(admin, monkeypatch, connected="", works=()):

@@ -68,7 +68,7 @@ This page lists what the station can do. The way to each page on the display is 
 | Signs for cable and WiFi, a tap opens the page Network | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
 | WiFi sign next to the clock, and No WiFi as the cause | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
 | All languages and emojis, also from right to left | on | [Security design](SECURITY-DESIGN.md) | `test_plain` |
-| Quiet start with an animation | on | [Development](../README.md#development) | `test_start`, `test_admin` |
+| Quiet start with a progress bar (next) | on | [Development](../README.md#development) | `test_start`, `test_admin` |
 | Help and licences on the display | on | [Licences](LICENCES.md) | `test_files` |
 
 ## Where the numbers come from
@@ -119,7 +119,7 @@ One node per network, and one way per network.
 | Brightness for day and night | - | [Design rules](DESIGN.md) | `test_admin` |
 | Brighter for a new message at night, half a minute | off | [Notice board](../README.md#a-notice-board-at-home) | `test_admin`, `test_server` |
 | Time zone and time server | from the system | [README](../README.md) | `test_admin` |
-| Turn the picture, switch off the start animation | - | [Install](../README.md#install) | `test_admin` |
+| Turn the picture | - | [Install](../README.md#install) | `test_admin` |
 | Restart | - | [README](../README.md) | `test_admin` |
 | Shut down | - | [Before you unplug it](../README.md#before-you-unplug-it) | `test_admin` |
 

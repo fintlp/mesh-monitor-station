@@ -82,7 +82,7 @@ Everything else has no colour: warm grey, black and white. A page has at most on
 
 **Charts are black and white.** Orange is only what is over a limit, and only while a warning about it is open. The limit is a dotted line with its name. The present value gets no colour of its own: an orange that is always there says nothing.
 
-**Bright, dark or auto.** The display is bright by day and dark at night, so that it is easy to read in daylight and does not light up a room at night. The owner chooses on the page Appearance, in the settings or in the setup assistant. Auto uses the same two times as the page Brightness, and stays dark while the clock is not set. Every colour is a variable at the top of `panel.css`, once for bright and once for dark. Look at a new screen in both.
+**Bright, dark or auto.** The display is bright by day and dark at night, so that it is easy to read in daylight and does not light up a room at night. The owner chooses on the page Appearance, in the settings or in the setup assistant. Auto uses the same two times as the page Brightness, and stays dark while the clock is not set. Every colour is a variable at the top of `panel.css`, once for bright and once for dark. Look at a new screen in both. Only what lies on a satellite picture has the same light colours by day and at night, because the picture stays dark.
 
 ![The page Appearance](images/appearance.png)
 
@@ -132,4 +132,13 @@ Everything else has no colour: warm grey, black and white. A page has at most on
 
 ## Sizes
 
-Screens are designed for 800 x 480 and must also work upright. Nothing runs over the edge, and a page scrolls only inside its list. Animation is short, has a purpose and can be switched off.
+Screens are designed for 800 x 480 and must also work upright. Nothing runs over the edge, and a page scrolls only inside its list. Animation is short and has a purpose.
+
+## The start
+
+From the first moment to the first page there is one picture: the name and a thin bar, white on black, by day and at night. The display is black before the computer can draw, so no other colour comes without a jump.
+
+- The bar never goes back, and it gets full only when the numbers are there. Nobody waits for the end of an animation.
+- Up to 60 % it is what the system counts itself: the share of its tasks that are done (`starting.py`). It paints straight into the memory of the display, so the name never comes in the letters of the text screen. When it fails, the display stays black in that time, and nothing else changes.
+- Up to 90 % the browser loads, and a browser does not tell how far it is. So the bar takes the time of the last start of this station, and waits at 90 % when it takes longer (`waiting.py`).
+- The page does the rest (`#start` in `panel.css`). The three draw the same name and bar in the same place. Change them together.
