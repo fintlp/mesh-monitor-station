@@ -19,7 +19,7 @@ SNAPSHOT = {"accounts": [{
     "warnings": {"enabled": True, "checkedAt": "2026-01-10T12:20:00.000Z", "checks": {"noise": "warning"},
                  "nodes": [{"id": "!secret", "name": "Hilltop", "silentHours": 2, "quietHours": 24}],
                  "open": [{"id": "SECRET", "kind": "quiet", "since": "2026-01-10T12:00:00.000Z", "node": {"id": "!secret", "name": "Hilltop"},
-                           "text": "Hilltop not heard for 24 h"}], "past": "odd"},
+                           "text": "Hilltop not heard for 24 h", "value": 31, "limit": 24, "unit": "h"}], "past": "odd"},
 }]}
 
 
@@ -46,7 +46,7 @@ def test_only_allowed_fields_leave_the_gateway(gateway, openclaw):
     assert network["battery"] == {"usb": True}
     assert network["history"] == {"hours": [["2026-01-10T12:00:00.000Z", -90, 7]], "days": [["2026-01-09", -101, 30]]}
     assert network["warnings"]["open"] == [
-        {"kind": "quiet", "since": "2026-01-10T12:00:00.000Z", "text": "Hilltop not heard for 24 h", "node": True}]
+        {"kind": "quiet", "since": "2026-01-10T12:00:00.000Z", "text": "Hilltop not heard for 24 h", "node": True, "limit": 24}]
     assert network["warnings"]["past"] == []
 
 

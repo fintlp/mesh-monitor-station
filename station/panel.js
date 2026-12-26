@@ -1,5 +1,5 @@
 /* Mesh monitor station. Reads /data.json from this computer and draws it. All text goes
-   in through textContent, because warnings can hold names. */
+   in through textContent, because warnings and events can hold names. */
 "use strict";
 (() => {
   const STALE_S = 5 * 60;
@@ -70,7 +70,11 @@
   const openWarnings = (network) => (network.warnings && network.warnings.enabled ? network.warnings.open || [] : []);
   // Warnings about other nodes must not colour the values of the own radio.
   const warned = (network, kind) => openWarnings(network).some((w) => w.kind === kind && !w.node);
-  const hasWarnings = () => networks().some((n) => n.warnings);
+  const events = () => store.events || [];
+  /** What is wrong now, of all meshes: radio warnings, and what the station has seen itself. */
+  const openCount = () => networks().reduce((sum, n) => sum + openWarnings(n).length, 0) + events().filter((e) => e.open).length;
+  /** The limit that an open warning is about. Without a warning, or from an older skill, there is none. */
+  const limitOf = (network, kind) => (openWarnings(network).find((w) => w.kind === kind && !w.node && isNumber(w.limit)) || {}).limit;
 
   /** What is wrong with a node in two words, or nothing. */
   function trouble(network) {
@@ -191,7 +195,7 @@
 
   /** The choice at the top. While one mesh is shown, the others say here what is new or wrong there. */
   function meshTabs() {
-    if (!several() || !["overview", "messages", "map", "warnings"].includes(current) || onlyBoard()) return null;
+    if (!several() || !["overview", "messages", "map", "happened"].includes(current) || onlyBoard()) return null;
     const tab = (id, label, ...marks) => {
       const button = el("button", id === mesh ? "on" : "", label, ...marks);
       button.addEventListener("click", () => { mesh = id; reply = tool = null; draw(); });
@@ -230,6 +234,12 @@
     return el("div", "tile", el("div", "k", label), content);
   }
 
+  /** The word next to the orange number. The warning is about the middle of 24 hours, so the noise can be lower again. */
+  function noiseWord(network) {
+    if (!warned(network, "noise")) return null;
+    return el("b", "warn", network.noiseDbm < limitOf(network, "noise") ? "was too high" : "too high");
+  }
+
   function batteryValue(network) {
     const battery = network.battery;
     const warn = warned(network, "battery");
@@ -264,7 +274,7 @@
     return [1, 2, 5, 10].map((m) => m * power).find((s) => s >= raw);
   }
 
-  function chart(rows, index, kind, { span = range, limits = null, height: H = 172 } = {}) {
+  function chart(rows, index, kind, { span = range, limits = null, warnAt = null, height: H = 172 } = {}) {
     const W = 368, left = 46, bottom = 22, top = 9;
     const values = rows.map((r) => r[index]);
     const known = values.filter(isNumber);
@@ -273,6 +283,7 @@
       node.append(svg("text", { x: left, y: H / 2 }, "no readings yet"));
       return node;
     }
+    if (isNumber(warnAt)) known.push(warnAt); // the limit is always in the picture
     let low = 0;
     let step = Math.max(1, niceStep(Math.max(...known)));
     if (kind === "line" && Math.min(...known) < 0) {
@@ -295,13 +306,20 @@
       });
     } else {
       let points = [];
+      const over = isNumber(warnAt) ? svg("svg", { width: W, height: y(warnAt) }) : null; // shows only what is above the limit
       const flush = () => {
-        if (points.length === 1) node.append(svg("circle", { class: "dot", cx: points[0][0], cy: points[0][1], r: 3 }));
-        if (points.length > 1) node.append(svg("polyline", { class: "line", points: points.map((p) => p.join(",")).join(" ") }));
+        for (const [part, more] of over ? [[node, ""], [over, " over"]] : [[node, ""]]) {
+          if (points.length === 1) part.append(svg("circle", { class: `dot${more}`, cx: points[0][0], cy: points[0][1], r: 3 }));
+          if (points.length > 1) part.append(svg("polyline", { class: `line${more}`, points: points.map((p) => p.join(",")).join(" ") }));
+        }
         points = [];
       };
       values.forEach((v, i) => (isNumber(v) ? points.push([left + (i + 0.5) * slot, y(v)]) : flush()));
       flush();
+      if (over) {
+        const at = y(warnAt);
+        node.append(over, svg("line", { class: "limit", x1: left, x2: W, y1: at, y2: at }), svg("text", { x: left + 4, y: at < 26 ? at + 16 : at - 5 }, "limit"));
+      }
     }
     const first = new Date(rows[0][0]);
     const label = Number.isNaN(first.getTime())
@@ -379,7 +397,7 @@
     const latest = lastHeard(network).slice(0, 4);
     if (!hours && latest.length === 0) return null;
     return el("section", "charts beside",
-      hours ? [el("div", "k", "Noise floor, dBm, 24 h"), chart(hours, 1, "line", { span: "hours", height: 128 })] : null,
+      hours ? [el("div", "k", "Noise floor, dBm, 24 h"), chart(hours, 1, "line", { span: "hours", height: 128, warnAt: limitOf(network, "noise") })] : null,
       latest.length > 0 ? [el("div", "k", "Last heard"), latest.map(stationRow(network))]
         : [el("div", "k", "Stations heard per hour"), chart(hours, 2, "bars", { span: "hours", height: 128 })]);
   }
@@ -831,7 +849,7 @@
     const tiles = traffic ? trafficTiles(network)
       : el("div", "tiles",
         tile("Heard 1 h", value(network.heard1h)),
-        tile("Noise", value(network.noiseDbm, "dBm", warned(network, "noise"))),
+        tile(["Noise ", noiseWord(network)], value(network.noiseDbm, "dBm", warned(network, "noise"))),
         tile("Channel busy", value(network.channelPercent, "%")),
         tile("Battery", batteryValue(network)));
     const views = { hours: hourly(network), days: daily(network), kinds: traffic && network.kinds };
@@ -853,7 +871,7 @@
     const rows = views[shown];
     const before = range;
     range = shown;
-    const graph = (title, index, kind) => el("div", "", el("div", "k", title), chart(rows, index, kind, { height: switches ? 160 : 172 }));
+    const graph = (title, index, kind) => el("div", "", el("div", "k", title), chart(rows, index, kind, { height: switches ? 160 : 172, warnAt: index === 1 ? limitOf(network, "noise") : null }));
     if (!switches) parts.push(el("div", "range", buttons));
     parts.push(el("div", "cols charts", ...(traffic
       ? [graph("Packets received per hour", 4, "bars"), graph("Channel busy, %", 3, "line")]
@@ -1105,32 +1123,57 @@
         isNumber(n.battery) ? `battery ${n.battery} ${n.unit}` : null].filter(Boolean).join(", "))))];
   }
 
-  function warningsScreen() {
-    const list = networks().filter((n) => n.warnings && inView(n.id));
-    if (list.length === 0) return [head("Warnings", null), el("p", "hint", `${chosenMesh().label} sends no warnings.`)];
-    const count = list.reduce((sum, n) => sum + openWarnings(n).length, 0);
-    const allOff = list.every((n) => !n.warnings.enabled);
-    const state = list.some(isStale) ? el("span", "state off", "Old data")
-      : allOff ? null : count > 0 ? el("span", "state off", `${count} open`) : el("span", "state", "All clear");
-    const parts = [head("Warnings", state)];
-    if (allOff) {
-      parts.push(el("p", "hint", "Radio warnings are off. They tell you when noise rises, reception drops, or a node on your list goes quiet or runs low on battery. To switch them on, ask your agent: ", el("b", "", "“Set up radio warnings.”")));
-      return parts;
-    }
-    const on = list.filter((n) => n.warnings.enabled);
-    const gather = (key) => on.flatMap((n) => (n.warnings[key] || []).map((w) => ({ ...w, label: n.label })))
-      .sort((a, b) => (Date.parse(b.until || b.since) || 0) - (Date.parse(a.until || a.since) || 0));
-    const item = (w, open) => el("div", open ? "item open" : "item", `${w.label}: `, said(w.text || w.kind),
-      el("span", "when", open ? `since ${moment(w.since)}` : `${moment(w.since)} to ${moment(w.until)}`));
-    const open = gather("open");
-    const past = gather("past");
-    const box = el("div", "list",
-      el("div", "k", "Open now"), open.length ? open.map((w) => item(w, true)) : el("div", "item", "Nothing"),
-      el("div", "k", "Earlier"), past.length ? past.map((w) => item(w, false)) : el("div", "item", "Nothing yet"),
+  /** From when to when, without saying the day twice. Before the clock is set, nobody knows. */
+  function span(since, until, open) {
+    const parts = (at) => { const text = moment(at); const cut = text.lastIndexOf(", "); return [text.slice(0, cut), text.slice(cut + 2), text]; };
+    if (!since) return "Time not known, the clock was not set";
+    const [day, , from] = parts(since);
+    if (open) return `since ${from}`;
+    const [last, time, to] = parts(until || since);
+    return from === to ? from : `${from} to ${day === last ? time : to}`;
+  }
+
+  /** An event of the station in words. Names and errors come from others. */
+  function eventText(e) {
+    const label = MESHES[e.mesh] || "";
+    const was = e.open ? "is" : "was";
+    if (e.kind === "lost") return [`No data from ${label}: `, said(e.text)];
+    if (e.kind === "power") return ["Low power: the power supply is too weak"];
+    if (e.kind === "heat") return [`This computer ${was} too hot`];
+    if (e.kind === "network") return [`The ${e.text} ${was} gone`];
+    if (e.kind === "start") return ["This computer started again"];
+    if (e.kind === "version") return [`Version ${number(e.text)} of the station was installed`];
+    if (e.kind !== "new") return null;
+    const more = e.times - e.names.length;
+    const names = e.names.map((name, i) => [i ? ", " : ": ", said(name)]);
+    return [`${e.times === 1 ? "New station" : `${e.times} new stations`} on ${label}`, names, names.length > 0 && more > 0 ? ` and ${more} more` : ""];
+  }
+
+  function eventWhen(e) {
+    const end = { restart: ", then this computer started again", removed: ", then taken off this display" }[e.end] || "";
+    const times = e.times > 1 && e.kind !== "new" ? `, ${e.times} times` : "";
+    return `${span(e.since && e.since * 1000, e.until && e.until * 1000, e.open)}${times}${end}`;
+  }
+
+  /** One list of everything, newest on top: the events of the station, and the radio warnings of OpenClaw. */
+  function happenedPage() {
+    const list = networks().filter((n) => inView(n.id));
+    const on = list.filter((n) => n.warnings && n.warnings.enabled);
+    const off = list.filter((n) => n.warnings && !n.warnings.enabled);
+    const warning = (n, open) => (w) => ({ open, at: Date.parse((!open && w.until) || w.since) || 0, text: [`${n.label}: `, said(w.text || w.kind)], when: span(w.since, w.until, open) });
+    const own = events().filter((e) => (e.mesh ? inView(e.mesh) : !several() || !mesh)).map((e) => ({ open: e.open, at: (e.open ? e.since : e.until) * 1000, text: eventText(e), when: eventWhen(e) })).filter((e) => e.text);
+    // An event without a time stays where the station has put it, next to the one before.
+    own.forEach((e, i) => { if (!e.at) e.at = i ? own[i - 1].at : Date.now(); });
+    const all = [...own, ...on.flatMap((n) => [...openWarnings(n).map(warning(n, true)), ...(n.warnings.past || []).map(warning(n, false))])].sort((a, b) => b.at - a.at);
+    const open = all.filter((e) => e.open);
+    const past = all.filter((e) => !e.open);
+    const item = (e) => el("div", e.open ? "item open" : "item", e.text, el("span", "when", e.when));
+    const state = open.length > 0 ? el("span", "state off", `${open.length} open`) : list.some(trouble) ? el("span", "state off", "Old data") : el("span", "state", "All clear");
+    return [head("What happened", state), el("div", "list",
+      open.length > 0 ? [el("div", "k", "Now"), open.map(item), el("div", "k", "Earlier")] : null,
+      past.length > 0 ? past.map(item) : el("div", "item", "Nothing yet"),
       on.map(watching),
-      list.filter((n) => !n.warnings.enabled).map((n) => el("div", "item", `${n.label}: warnings are off`)));
-    parts.push(box);
-    return parts;
+      off.length > 0 ? el("p", "hint", `${off.map((n) => n.label).join(" and ")}: radio warnings are off. They tell you when noise rises, reception drops, or a node on your list goes quiet or runs low on battery. To switch them on, ask your agent: `, el("b", "", "“Set up radio warnings.”")) : null)];
   }
 
   /* Settings: every request carries the PIN, and admin.py checks it. The
@@ -2228,8 +2271,11 @@
       "Sat shows a satellite picture, also only after you ask your agent for it. One pixel is about 25 m, so you see woods, fields and towns, but no houses. © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0.",
       "A number is a group of stations close together. Tap it to zoom in. If they are all at one place, you get a list.",
       "Many stations send no position or a rough one. ± tells how rough. Such stations often seem to stand at the same place."]],
+    ["What happened", [
+      "One list, the newest on top: a node or the WiFi that was gone, low power, heat, a restart, an update, and new stations. It keeps 30 days, also after a restart.",
+      "New stations: for the first day the station only learns who is there. It keeps the names in memory only, so after a restart you still see how many there were, but not their names."]],
     ["No history or warnings", [
-      "Over the network or USB: the history starts with the first full hour. Warnings need OpenClaw.",
+      "Over the network or USB: the history starts with the first full hour. Radio warnings need OpenClaw.",
       "Through OpenClaw: ask your agent to turn on the station history and to set up radio warnings."]],
     ["Flash a node", [
       "Settings, Flash nodes. Only over a USB cable, and only nodes that you put on the list with SSH.",
@@ -2473,9 +2519,9 @@
       list.push({ id: "messages", label: count ? `Messages ${count}` : "Messages", render: messagesPage });
     }
     if (mapped().length > 0) list.push({ id: "map", label: "Map", render: mapPage });
-    if (hasWarnings()) {
-      const count = networks().reduce((sum, n) => sum + openWarnings(n).length, 0);
-      list.push({ id: "warnings", label: count ? `Warnings ${count}` : "Warnings", alert: count > 0, render: warningsScreen });
+    if (events().length > 0 || networks().some((n) => n.warnings)) {
+      const count = openCount();
+      list.push({ id: "happened", label: count ? `What happened\u00a0${count}` : "What happened", alert: count > 0, render: happenedPage });
     }
     if (flashShown && flash.data) list.push({ id: "flash", label: "Flash", alert: true, render: flashProgress });
     if (jobShown && job.data) list.push({ id: "job", label: "Update", alert: true, render: jobProgress });
