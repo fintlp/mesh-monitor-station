@@ -65,7 +65,7 @@ The complete list, with defaults and tests, is in [docs/FEATURES.md](docs/FEATUR
 
 - Raspberry Pi 3B or newer with a display. The layout is made for the official 7 inch touch display (800 x 480) and scales to others, also upright. A normal monitor with a USB mouse works, too.
 - Raspberry Pi OS Lite, 64-bit, based on Debian 13 (Trixie) or newer.
-- A power supply that is strong enough. A Raspberry Pi 3B with display needs 5.1 V and 2.5 A. Nodes on USB need more, or a USB hub with its own supply. The display warns with Low power. If the station restarts again and again after you connected a node on USB, unplug the node. One possible cause is a supply that is too weak for both.
+- A power supply that is strong enough. A Raspberry Pi 3B with display needs 5.1 V and 2.5 A. Nodes on USB need more, or a USB hub with its own supply. The display warns with Low power. If the station hangs or restarts again and again with a node on USB, unplug the node, wait until the display is up, and plug it in again. The supply can be too weak for both. On a Raspberry Pi 3 it can also be [its USB driver](docs/ARCHITECTURE.md#when-something-fails).
 - Optional: SSH access for yourself. Use a key, not a password, see [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md#your-own-login).
 - Optional: a case, bought or printed, see [Cases](#cases).
 

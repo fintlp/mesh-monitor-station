@@ -80,6 +80,7 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 
 - **No new numbers for five minutes:** the display says Old data. It never shows old numbers as new.
 - **A node is gone:** `direct.py` tries again after 30 seconds, then more and more slowly, up to 10 minutes. The other mesh goes on. A node on USB that is not plugged in is read a few seconds after somebody plugs it in, `direct.py` looks for its device every 2 seconds. A node that only restarts does not count as plugged in again, so that opening it cannot restart it over and over.
+- **USB on a Raspberry Pi 3 or Zero 2 W:** their USB driver can lose track of a transfer, and others report that the computer then hangs or starts again and again. The installer adds `dwc_otg.fiq_fsm_enable=0` to `/boot/firmware/cmdline.txt`, only on these computers. It works from the next restart on. In a test with a node on USB, the warnings of the driver went from 58 in 15 hours to none in 23 hours. That it prevents every hang is not proven. To keep the driver as it was, write `=1` there, the installer leaves that alone.
 - **A program stops:** systemd starts it again.
 - **An update does not start:** the station goes back to the version before.
 - **The station is off:** nothing else notices. OpenClaw and the nodes do not depend on it.
