@@ -8,6 +8,7 @@
 - **Too much noise is orange in the chart, too.** While a warning about noise is open, the page Radio shows its limit as a dotted line, and only what is over it is orange. The word next to the number says "too high". All else in the charts stays black and white. The line needs the skill `mesh-station-connect` of this version, and the warnings of the plugins. Without them, the charts look as before.
 - **Satellite picture on the bright display:** stations, names and the home sign are light with a dark edge, as on the dark display. Until now the marks were dark on a dark picture, and stations of the last hour were hard to see.
 - **A calmer start:** the name and one thin progress bar, white on black, from the first moment to the first page. It takes the place of the dots and of the start animation, so the numbers come about five seconds earlier. The switch **Start animation** is gone, because there is nothing left to switch off.
+- **The satellite picture reaches as far as the map,** 1000 km to each side instead of 130, and ends softly. It is finer the nearer you look: 1 km, 250 m and 25 m per pixel. The gateway still loads about 100 MB once, now also from the Sentinel-2 mosaic of Sentinel Hub, and the station keeps a bit more than 1 MB. To get it, run `mesh-station.py map satellite on` again, or ask your agent. This needs version 1.5.0 of the skill `mesh-station-connect`.
 
 ## 2026.12.9
 

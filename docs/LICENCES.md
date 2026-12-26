@@ -21,9 +21,10 @@ Nothing of them is in this repository, except in the example pictures of the gui
 | --- | --- |
 | OpenStreetMap (map data) | ODbL 1.0, © OpenStreetMap contributors, openstreetmap.org/copyright |
 | ESA WorldCover (satellite picture) | CC BY 4.0, © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium |
+| Sentinel-2 L2A 120m Mosaic (satellite picture) | CC BY 4.0, contains modified Copernicus data 2020 processed by Sentinel Hub |
 | Protomaps (form of the map data) | ODbL 1.0 |
 
-The page Map shows "© OpenStreetMap" as long as the street map is visible, and "ESA WorldCover 2021" with the satellite picture. If you publish a picture of the page, keep this line. The tiles of openstreetmap.org are not used, because their rules forbid to store them for use without a connection.
+The page Map shows "© OpenStreetMap" as long as the street map is visible, and "ESA WorldCover, Sentinel Hub" with the satellite picture. If you publish a picture of the page, keep this line. The tiles of openstreetmap.org are not used, because their rules forbid to store them for use without a connection.
 
 ## Python libraries, installed from PyPI
 

@@ -77,8 +77,59 @@ def test_north_is_up_and_the_middle_is_in_the_middle(satellite):
     assert far[16][2][0] == 100 and far[16][2][-1] == 0
 
 
+def mosaic(zone_colour, pixel=6000):
+    """The files of the mosaic for red, green and blue: 100 x 160 pixels, one block, in metres of the grid."""
+    def reader(source, most):
+        zone, band = source.split("/")[-2][:2], source.split("/")[-2][2:]
+        if band != "T" or zone not in zone_colour:
+            def read(*_):
+                raise FileNotFoundError
+            return read
+        value = zone_colour[zone]
+        colour = value["B04 B03 B02".split().index(source[-7:-4])]
+        # The first 100 km in the west are empty, as in the real files.
+        raw = zlib.compress(array.array("H", [colour if 16 <= x < 100 and y < 160 else 0 for y in range(256) for x in range(256)]).tobytes())
+        head = bytearray(10240)
+        struct.pack_into("<4sI", head, 0, b"II*\0", 8)
+        struct.pack_into("<3d", head, 600, pixel, pixel, 0)
+        struct.pack_into("<6d", head, 700, 0, 0, 0, 200000, 5301000, 0)
+        tags = [(256, 3, 1, 100), (257, 3, 1, 160), (258, 3, 1, 16), (259, 3, 1, 8), (277, 3, 1, 1), (317, 3, 1, 1), (322, 3, 1, 256), (323, 3, 1, 256),
+                (324, 4, 1, 10240), (325, 4, 1, len(raw)), (33550, 12, 3, 600), (33922, 12, 6, 700)]
+        struct.pack_into("<H", head, 8, len(tags))
+        for i, tag in enumerate(tags):
+            struct.pack_into("<HHII", head, 10 + 12 * i, *tag)
+        return lambda start, length: (bytes(head) + raw)[start:start + length]
+    return reader
+
+
+def test_the_grid_of_the_mosaic(satellite):
+    """Known places: the middle of a zone, the equator, a place in the south, and one in the west."""
+    for spot, zone, wanted in (((0, 15), 33, (500000, 0)), ((48, 15), 33, (500000, 5316300.5)), ((-33.8568, 151.2153), 56, (334900.6, 6252265.1)), ((40, 12), 33, (243900.4, 4432069.1))):
+        assert satellite.grid(*spot, zone) == pytest.approx(wanted, abs=60)
+
+
+def test_zones_of_the_mosaic_fill_the_gaps_of_each_other(satellite):
+    """At 12 degrees east zone 33 begins, but its file is empty there. The one of zone 32 goes further."""
+    found = mosaic({"32": (4000, 100, 100), "33": (100, 4000, 100)})
+    rows = satellite.wide_picture(found, 44, 12, 150, 64, 0)
+    red, green, _ = rows[32]
+    assert 0 not in red and list(red).count(4000) + list(green).count(4000) == 64
+    assert red[0] == 4000 and red[33] == 4000 and green[-1] == 4000
+    alone = satellite.wide_picture(mosaic({"33": (100, 4000, 100)}), 44, 12, 150, 64, 0)
+    assert alone[32][1][0] == 0 and alone[32][1][-1] == 4000
+
+
+def test_the_far_picture_has_a_sea_and_a_soft_end(satellite):
+    rows = [[array.array("H", [0 if x < 20 else 5000 for x in range(100)]) for _ in range(3)] for _ in range(100)]
+    satellite.soften(rows, 0.1)
+    assert [line[10] for line in rows[50]] == list(satellite.SEA) and [line[20] for line in rows[50]] == list(satellite.SEA)
+    assert [line[50] for line in rows[50]] == [5000] * 3
+    assert all(abs(line[50] - page) < 600 for line, page in zip(rows[0], satellite.EMPTY)) and rows[0][0][50] < rows[2][0][50] < 5000
+
+
 def test_only_the_sea_is_no_picture(satellite, monkeypatch):
     monkeypatch.setattr(satellite, "PICTURES", ((15, 32, 0),))
+    monkeypatch.setattr(satellite, "WIDE", ())
     with pytest.raises(ValueError, match="no satellite picture"):
         satellite.pictures(*HOME, files({}))
     with pytest.raises(ValueError):
