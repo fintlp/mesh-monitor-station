@@ -669,10 +669,10 @@
   const matching = (r) => { const wanted = r.find.trim().toLowerCase(); return (r.people || []).filter((p) => p.name.toLowerCase().includes(wanted)); };
 
   function whomPage(r) {
-    const go = (step, change = {}) => () => { Object.assign(r, { step, layer: "lower", message: "", ...change }); draw(); };
+    const go = (step, change = {}) => () => { Object.assign(r, { step, layer: "lower", hanzi: false, spelt: "", message: "", ...change }); draw(); };
     const cancel = key("Cancel", () => { reply = null; draw(); }, "small");
     const found = matching(r);
-    if (r.step === "find") return [head("Find a name", cancel), el("div", "entry tail", el("span", "", r.find || " ")), el("p", "message", `${found.length} ${found.length === 1 ? "station" : "stations"}`), keyboard(r, "find", 40, "Show", go("whom"), WORDS)];
+    if (r.step === "find") return [head("Find a name", cancel), entry(r, "find"), el("p", "message", r.message || `${found.length} ${found.length === 1 ? "station" : "stations"}`), keyboard(r, "find", 40, "Show", go("whom"), WORDS)];
     if (r.step === "twin") {
       return [head(["New message to ", said(r.to.name)], cancel), el("div", "list", el("p", "text warn", "More than one station uses this name. Anybody can choose any name, so this may not be the one you mean."),
         el("p", "text", `You chose the one that was ${isNumber(r.to.ageS) ? `heard ${ago(r.to.ageS)}` : "not heard lately"}${isNumber(r.to.hops) ? `, ${way(r.to)}` : ""}. To be sure, mark the right one as a favourite in the app of your node. It then comes first and has a star.`)),
@@ -786,7 +786,7 @@
     }
     const size = bytes(r.text);
     const seconds = airtime(network, send.name, r.text, r.to.direct);
-    return [title, el("div", "entry tail", el("span", "", r.text || " ")),
+    return [title, entry(r, "text"),
       r.waiting || r.message ? message : el("div", "meter", el("span", size > send.limit ? "warn" : "", `${size} of ${send.limit} bytes`), r.to.first ? el("span", "cut", r.to.direct ? "only this one can read it" : "everybody on it can read it") : seconds ? el("span", "", `${seconds.toFixed(1)} s on air`) : null, el("span", "", "as “", said(send.name), "”")),
       keyboard(r, "text", 240, "Send", () => {
         if (r.waiting || !r.text.trim()) return;
@@ -1146,6 +1146,8 @@
     lower: ["1234567890", "qwertzuiopü", "asdfghjklöä", "yxcvbnmß,.?"],
     upper: ["1234567890", "QWERTZUIOPÜ", "ASDFGHJKLÖÄ", "YXCVBNMß,.!"],
     signs: ["!\"#$%&'()*+", ",-./:;<=>?@", "[\\]^_`{|}~€°"],
+    // The row of the numbers has the suggestions here. Digits come back with the globe.
+    chinese: ["qwertyuiop", "asdfghjkl？", "zxcvbnm，。！"],
     // Each one is a single character, so that Delete takes away all of it.
     emojis: ["😀😂😊😉😍😎🤔😢😡😴", "👍👎👋🙏👏💪👌🤝💚🎉", "🌞⛅🌂💡⛄🌙🌈🔥💧🌲", "🏠🚗🚲🗻📡🔋📍⏰✅❌"],
   };
@@ -1407,6 +1409,7 @@
       on.length > 1 || plan.channel ? wideKey(s, "Channel on the page Messages", large ? said(large.name) : plan.channel ? "is off" : "all", go("board")) : null,
       readHere(s).length ? wideKey(s, "Replies", !s.info.reply.on ? "off" : `on ${writeOn(s).length} channel${writeOn(s).length === 1 ? "" : "s"}`, go("reply")) : null,
       readHere(s).length ? wideKey(s, "Direct messages", !s.info.private.on ? "off" : s.info.private.hide ? "on, text hidden" : "on", go("private")) : null,
+      s.info.reply.on || s.info.private.reply ? switchKey(s, "Chinese on the keyboard", plan.chinese === true, () => setShow({ chinese: plan.chinese !== true })) : null,
       readHere(s).length ? wideKey(s, "Tools", s.info.tools.on ? "requests on the air" : "only listening", go("tools")) : null,
       hide,
       el("p", "text", "After two minutes without a touch, the display goes back to the first page. Messages shows the newest message large, for example as a notice board for the family. Without the menu, only Read and Menu are left there. That is no lock: Menu opens the other pages."),
@@ -1572,10 +1575,10 @@
     const { quick } = s.info.reply;
     if (s.view === "quick") {
       return [head("Quick answers", back(s.from)), s.message ? message : null, el("div", "list gap",
-        quick.map((text, i) => wideKey(s, text ? said(text) : "Empty", "tap to change", () => { Object.assign(s, { view: "quick-edit", at: i, quick: text, layer: "lower", message: "" }); draw(); })),
+        quick.map((text, i) => wideKey(s, text ? said(text) : "Empty", "tap to change", () => { Object.assign(s, { view: "quick-edit", at: i, quick: text, layer: "lower", hanzi: false, spelt: "", message: "" }); draw(); })),
         el("p", "text", "An empty one does not appear."))];
     }
-    return [head("Quick answer", back("quick")), el("div", "entry tail", el("span", "", s.quick || " ")), message,
+    return [head("Quick answer", back("quick")), entry(s, "quick"), message,
       keyboard(s, "quick", 40, "Save", async () => {
         if (!s.waiting && await setReply({ quick: quick.map((text, i) => (i === s.at ? s.quick : text)) })) { s.view = "quick"; draw(); }
       }, WORDS)];
@@ -1995,14 +1998,78 @@
   }
 
   /** Keys for one text field of the settings. */
+  let suggest = null; // letters to Chinese characters, see chinese.js
+  let words = ""; // of the file with the words: "loading" or "failed"
+
+  /** The words are 0.8 MB, so they come only when somebody opens these keys. */
+  async function loadChinese() {
+    if (suggest || words === "loading") return;
+    words = "loading";
+    try {
+      const response = await fetch("/chinese.txt");
+      if (!response.ok) throw new Error();
+      suggest = chinese(await response.text());
+      words = "";
+    } catch {
+      words = "failed";
+    }
+    draw();
+  }
+
+  /** The line above the keyboard: the text, and the letters that are not characters yet. */
+  const entry = (s, field) => el("div", "entry tail", el("span", "", s[field] || (s.spelt ? "" : " "), s.spelt ? el("u", "", s.spelt) : null));
+
+  /** As many suggestions as fit in one row, from the given place on. */
+  function offersFrom(found, at) {
+    let room = $("main").clientWidth - 36 - 56;
+    const shown = [];
+    for (const one of found.slice(at)) {
+      room -= Math.max(56, one[0].length * 25 + 26) + 6;
+      if (room < 0 && shown.length) break;
+      shown.push(one);
+    }
+    return shown;
+  }
+
+  function globeSign() {
+    const node = svg("svg", { viewBox: "0 0 24 24", width: 26, height: 26, fill: "none", stroke: "currentColor", "stroke-width": 1.7 });
+    node.append(svg("circle", { cx: 12, cy: 12, r: 9.5 }), svg("ellipse", { cx: 12, cy: 12, rx: 4.3, ry: 9.5 }), svg("path", { d: "M2.5 12h19M4 7h16M4 17h16" }));
+    return node;
+  }
+
+  /** s.spelt holds the letters that are not characters yet, s.hanzi that the other keys lead back to the Chinese ones. */
   function keyboard(s, field, limit, label, done, layers = LAYERS) {
-    const type = (c) => () => { if (s[field].length < limit) s[field] += c; if (s.layer === "upper") s.layer = "lower"; draw(); };
-    const layer = (name) => () => { s.layer = s.layer === name ? "lower" : name; draw(); };
+    const base = s.hanzi ? "chinese" : "lower";
+    const hanzi = s.layer === "chinese";
+    const spelt = s.spelt || "";
+    const found = hanzi && spelt && suggest ? suggest(spelt) : [];
+    const write = (text) => { if (s[field].length + text.length <= limit) s[field] += text; };
+    const spell = (letters) => { Object.assign(s, { spelt: letters, offer: 0, message: "" }); };
+    // Another key than a letter ends the word: the first suggestion counts, or the letters as they are, so that nothing gets lost.
+    const settle = () => { if (spelt) { write(found.length && found[0][1] === spelt.length ? found[0][0] : spelt); spell(""); } };
+    const take = ([text, used]) => { write(text); spell(spelt.slice(used)); draw(); };
+    const type = (c) => () => {
+      if (hanzi && c >= "a" && c <= "z") { if (spelt.length < 40) spell(spelt + c); } else { settle(); write(c); }
+      if (s.layer === "upper") s.layer = base;
+      draw();
+    };
+    const layer = (name) => () => { settle(); s.layer = s.layer === name ? base : name; draw(); };
     const emojis = layers.emojis ? key("😀", layer("emojis"), `word picture${s.layer === "emojis" ? " on" : ""}`) : null;
     if (emojis) emojis.setAttribute("aria-label", "Emojis");
-    return el("div", "keyboard", layers[s.layer].map((line) => el("div", s.layer === "emojis" ? "keys pictures" : "keys", [...line].map((c) => key(c, type(c))))),
-      el("div", "keys", key("Shift", layer("upper"), `word${s.layer === "upper" ? " on" : ""}`), key("#+=", layer("signs"), `word${s.layer === "signs" ? " on" : ""}`), emojis,
-        key("Space", type(" "), "word"), key("Delete", () => { s[field] = [...s[field]].slice(0, -1).join(""); draw(); }, "word"), key(label, done, "word main")));
+    const globe = layers.chinese && (store.show || {}).chinese === true ? key(globeSign(), () => { settle(); s.hanzi = !s.hanzi; s.layer = s.hanzi ? "chinese" : "lower"; if (s.hanzi) loadChinese(); draw(); }, `word globe${s.hanzi ? " on" : ""}`) : null;
+    if (globe) globe.setAttribute("aria-label", "Chinese");
+    const at = s.offer || 0;
+    const shown = offersFrom(found, at);
+    const next = at + shown.length < found.length ? at + shown.length : 0;
+    const more = next || at ? key("›", () => { s.offer = next; draw(); }, "next") : null;
+    if (more) more.setAttribute("aria-label", "More characters");
+    const hint = words === "loading" ? "Loading the characters" : words === "failed" ? "The characters did not load. Tap the globe twice to try again." : spelt ? "Nothing fits. Delete takes away a letter." : "Type how it sounds, for example nihao";
+    const offers = hanzi ? el("div", "keys offers", shown.length ? shown.map((one, i) => key(one[0], () => take(one), at + i === 0 ? "taken" : "")) : el("span", "", hint), more) : null;
+    return el("div", "keyboard", offers, layers[s.layer].map((line) => el("div", s.layer === "emojis" ? "keys pictures" : "keys", [...line].map((c) => key(c, type(c))))),
+      el("div", "keys", key("Shift", layer("upper"), `word${s.layer === "upper" ? " on" : ""}`), key("#+=", layer("signs"), `word${s.layer === "signs" ? " on" : ""}`), emojis, globe,
+        key("Space", () => { if (!spelt) type(" ")(); else if (found.length) take(found[0]); }, "word"),
+        key("Delete", () => { if (spelt) spell(spelt.slice(0, -1)); else s[field] = [...s[field]].slice(0, -1).join(""); draw(); }, "word"),
+        key(label, () => { if (!spelt) return done(); s.message = "Choose the characters first, or take the letters away with Delete."; draw(); }, "word main")));
   }
 
   const turnKey = (s) => wideKey(s, "Turn the picture", "if it is upside down", turnDisplay);

@@ -268,6 +268,13 @@ svg text { font: 14px var(--sans); fill: var(--muted); }
 .keys .key { flex: 1; height: 44px; padding: 0; font-size: 20px; font-weight: 400; }
 .keys .key.word { font-size: 15px; font-weight: 500; }
 .pictures .key, .keys .key.picture { font-size: 24px; }
+/* The Chinese keys: the suggestions have the place of the numbers */
+.offers { height: 44px; align-items: center; color: var(--muted); }
+.offers .key { flex: none; min-width: 56px; padding: 0 12px; font-size: 24px; }
+.offers .key.taken { box-shadow: 0 1px 2px var(--shade), 0 0 0 2px var(--ink); } /* the one that Space takes */
+.offers .key.next { margin-left: auto; }
+.keys .globe { display: flex; align-items: center; justify-content: center; }
+.entry u { color: var(--second); text-underline-offset: 6px; text-decoration-thickness: 2px; }
 .question { margin: 44px 0 30px; font-size: 24px; line-height: 1.4; }
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; grid-auto-rows: 84px; }
 .code { font: 600 44px var(--mono); letter-spacing: .04em; color: var(--accent); margin: 14px 0 10px; }

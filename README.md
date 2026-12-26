@@ -91,6 +91,18 @@ Then the page Messages has the button Reply to. A tap on an earlier message answ
 - **MeshCore** does not confirm messages on a channel. The station can only say that the node has taken it.
 - When the connection breaks in this moment, the display says Not sure. The station never sends a message a second time by itself.
 
+#### Write Chinese
+
+![The Chinese keys: the letters jintiantianqi, and the characters for them in the row above the keys](docs/images/chinese.png)
+
+Switch on **What to show**, **Chinese on the keyboard**. The keyboard for messages then has a globe key.
+
+- Type how it sounds in Latin letters (pinyin), without tones: `nihao` for 你好. For ü type `v`.
+- **Space** takes the first suggestion. A tap takes another one, and **›** shows more. The first letters of a word are often enough: `nh`.
+- The globe leads back to the Latin letters and the numbers.
+- A Chinese character counts 3 bytes, so a message has room for a third of the characters.
+- Simplified characters only. The 40,000 words are on the station, and nothing you type goes to the internet.
+
 ### Direct messages
 
 ![A direct message after the PIN, with Reply to](docs/images/direct-message.png)

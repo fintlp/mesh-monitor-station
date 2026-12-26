@@ -58,6 +58,9 @@ STATIC = {
     "/": ("panel.html", "text/html; charset=utf-8"),
     "/panel.js": ("panel.js", "text/javascript; charset=utf-8"),
     "/map.js": ("map.js", "text/javascript; charset=utf-8"),
+    "/chinese.js": ("chinese.js", "text/javascript; charset=utf-8"),
+    "/chinese.txt": ("chinese.txt", "text/plain; charset=utf-8"),
+    "/chinese-licence.txt": ("chinese-licence.txt", "text/plain; charset=utf-8"),
     "/panel.css": ("panel.css", "text/css; charset=utf-8"),
     "/inter.woff2": ("inter.woff2", "font/woff2"),
     "/licences.json": ("licences.json", "application/json"),
@@ -293,9 +296,9 @@ def show():
     """What the display shows, from the settings. admin.py has checked it."""
     try:
         stored = json.loads((ETC / "show.json").read_text())
-        now = {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], **{part: stored.get(part) is True for part in ("map", "stations", "quiet")}}
+        now = {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], **{part: stored.get(part) is True for part in ("map", "stations", "quiet", "chinese")}}
     except (OSError, ValueError, KeyError, TypeError):
-        stored, now = {}, {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "quiet": False}
+        stored, now = {}, {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "quiet": False, "chinese": False}
     # Before 2026.12.6 there was one list for both meshes.
     now["look"] = stored["look"] if stored.get("look") in ("bright", "dark") else "auto"
     return {**now, "numbers": stored.get("numbers") or {mesh: [part for part in now["overview"] if part != "message"] for mesh in MESHES}}
