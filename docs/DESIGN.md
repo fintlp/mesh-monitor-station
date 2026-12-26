@@ -80,6 +80,8 @@ With Messages as the first page, the switch **Hide the menu on Messages** leaves
 
 Everything else has no colour: warm grey, black and white. A page has at most one yellow key. Colour never stands alone. A word is always next to it, because not everybody sees the difference.
 
+**Charts are black and white.** Orange is only what is over a limit, and only while a warning about it is open. The limit is a dotted line with its name. The present value gets no colour of its own: an orange that is always there says nothing.
+
 **Bright, dark or auto.** The display is bright by day and dark at night, so that it is easy to read in daylight and does not light up a room at night. The owner chooses on the page Appearance, in the settings or in the setup assistant. Auto uses the same two times as the page Brightness, and stays dark while the clock is not set. Every colour is a variable at the top of `panel.css`, once for bright and once for dark. Look at a new screen in both.
 
 ![The page Appearance](images/appearance.png)

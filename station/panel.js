@@ -70,6 +70,8 @@
   const openWarnings = (network) => (network.warnings && network.warnings.enabled ? network.warnings.open || [] : []);
   // Warnings about other nodes must not colour the values of the own radio.
   const warned = (network, kind) => openWarnings(network).some((w) => w.kind === kind && !w.node);
+  /** The limit that an open warning is about. Without a warning, or from an older skill, there is none. */
+  const limitOf = (network, kind) => (openWarnings(network).find((w) => w.kind === kind && !w.node && isNumber(w.limit)) || {}).limit;
   const hasWarnings = () => networks().some((n) => n.warnings);
 
   /** What is wrong with a node in two words, or nothing. */
@@ -230,6 +232,12 @@
     return el("div", "tile", el("div", "k", label), content);
   }
 
+  /** The word next to the orange number. The warning is about the middle of 24 hours, so the noise can be lower again. */
+  function noiseWord(network) {
+    if (!warned(network, "noise")) return null;
+    return el("b", "warn", network.noiseDbm < limitOf(network, "noise") ? "was too high" : "too high");
+  }
+
   function batteryValue(network) {
     const battery = network.battery;
     const warn = warned(network, "battery");
@@ -264,7 +272,7 @@
     return [1, 2, 5, 10].map((m) => m * power).find((s) => s >= raw);
   }
 
-  function chart(rows, index, kind, { span = range, limits = null, height: H = 172 } = {}) {
+  function chart(rows, index, kind, { span = range, limits = null, warnAt = null, height: H = 172 } = {}) {
     const W = 368, left = 46, bottom = 22, top = 9;
     const values = rows.map((r) => r[index]);
     const known = values.filter(isNumber);
@@ -273,6 +281,7 @@
       node.append(svg("text", { x: left, y: H / 2 }, "no readings yet"));
       return node;
     }
+    if (isNumber(warnAt)) known.push(warnAt); // the limit is always in the picture
     let low = 0;
     let step = Math.max(1, niceStep(Math.max(...known)));
     if (kind === "line" && Math.min(...known) < 0) {
@@ -295,13 +304,20 @@
       });
     } else {
       let points = [];
+      const over = isNumber(warnAt) ? svg("svg", { width: W, height: y(warnAt) }) : null; // shows only what is above the limit
       const flush = () => {
-        if (points.length === 1) node.append(svg("circle", { class: "dot", cx: points[0][0], cy: points[0][1], r: 3 }));
-        if (points.length > 1) node.append(svg("polyline", { class: "line", points: points.map((p) => p.join(",")).join(" ") }));
+        for (const [part, more] of over ? [[node, ""], [over, " over"]] : [[node, ""]]) {
+          if (points.length === 1) part.append(svg("circle", { class: `dot${more}`, cx: points[0][0], cy: points[0][1], r: 3 }));
+          if (points.length > 1) part.append(svg("polyline", { class: `line${more}`, points: points.map((p) => p.join(",")).join(" ") }));
+        }
         points = [];
       };
       values.forEach((v, i) => (isNumber(v) ? points.push([left + (i + 0.5) * slot, y(v)]) : flush()));
       flush();
+      if (over) {
+        const at = y(warnAt);
+        node.append(over, svg("line", { class: "limit", x1: left, x2: W, y1: at, y2: at }), svg("text", { x: left + 4, y: at < 26 ? at + 16 : at - 5 }, "limit"));
+      }
     }
     const first = new Date(rows[0][0]);
     const label = Number.isNaN(first.getTime())
@@ -379,7 +395,7 @@
     const latest = lastHeard(network).slice(0, 4);
     if (!hours && latest.length === 0) return null;
     return el("section", "charts beside",
-      hours ? [el("div", "k", "Noise floor, dBm, 24 h"), chart(hours, 1, "line", { span: "hours", height: 128 })] : null,
+      hours ? [el("div", "k", "Noise floor, dBm, 24 h"), chart(hours, 1, "line", { span: "hours", height: 128, warnAt: limitOf(network, "noise") })] : null,
       latest.length > 0 ? [el("div", "k", "Last heard"), latest.map(stationRow(network))]
         : [el("div", "k", "Stations heard per hour"), chart(hours, 2, "bars", { span: "hours", height: 128 })]);
   }
@@ -831,7 +847,7 @@
     const tiles = traffic ? trafficTiles(network)
       : el("div", "tiles",
         tile("Heard 1 h", value(network.heard1h)),
-        tile("Noise", value(network.noiseDbm, "dBm", warned(network, "noise"))),
+        tile(["Noise ", noiseWord(network)], value(network.noiseDbm, "dBm", warned(network, "noise"))),
         tile("Channel busy", value(network.channelPercent, "%")),
         tile("Battery", batteryValue(network)));
     const views = { hours: hourly(network), days: daily(network), kinds: traffic && network.kinds };
@@ -853,7 +869,7 @@
     const rows = views[shown];
     const before = range;
     range = shown;
-    const graph = (title, index, kind) => el("div", "", el("div", "k", title), chart(rows, index, kind, { height: switches ? 160 : 172 }));
+    const graph = (title, index, kind) => el("div", "", el("div", "k", title), chart(rows, index, kind, { height: switches ? 160 : 172, warnAt: index === 1 ? limitOf(network, "noise") : null }));
     if (!switches) parts.push(el("div", "range", buttons));
     parts.push(el("div", "cols charts", ...(traffic
       ? [graph("Packets received per hour", 4, "bars"), graph("Channel busy, %", 3, "line")]

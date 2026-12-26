@@ -214,7 +214,10 @@ svg text { font: 14px var(--sans); fill: var(--muted); }
 .bar { fill: var(--accent); }
 .line { fill: none; stroke: var(--accent); stroke-width: 2; }
 .dot { fill: var(--accent); }
+.line.over { stroke: var(--alert); stroke-width: 4; }
+.dot.over { fill: var(--alert); }
 .grid { stroke: var(--line); }
+.limit { stroke: var(--muted); stroke-dasharray: 3 4; }
 #tabs button.icon { flex: 0 0 56px; padding: 0; display: grid; place-items: center; }
 #tabs button.icon:last-child:not(:first-child) { margin-left: auto; } /* the cog stays at the lower right */
 .key { font: 500 21px var(--sans); min-width: 0; }
