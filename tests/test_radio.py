@@ -12,7 +12,7 @@ import time
 
 import pytest
 from conftest import ROOT, load
-from ferrite_example import CHANNELS, Pretend, event, radio, slot
+from ferrite_example import APRS, CHANNELS, Pretend, event, radio, record, slot, station
 
 ADDON = ROOT / "addons" / "radio"
 KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD = 0x30, 0x31, 0x32, 0x36, 0x3B, 0x54, 0x55
@@ -35,10 +35,10 @@ def talk():
 class Table:
     """The program and a pretend radio, connected without a cable, with a clock of their own."""
 
-    def __init__(self, program, talk, tune=True, connect=True):
+    def __init__(self, program, talk, tune=True, connect=True, home=None, here=False):
         self.now, self.sent = 1000.0, []
         self.pretend = Pretend(talk)
-        self.radio = program.Desk(talk, self.sent.append, tune)
+        self.radio = program.Desk(talk, self.sent.append, tune, home, here)
         self.radio.connect()
         if connect:
             self.run(3)
@@ -59,7 +59,7 @@ class Table:
         before = len(self.pretend.heard)
         self.radio.wish(asked, self.now)
         self.run(1)
-        return [one for one in self.pretend.heard[before:] if one[0] in (0x16, 0x35)]
+        return [one for one in self.pretend.heard[before:] if one[0] in (0x16, 0x35) and len(one[1]) > 1]
 
     @property
     def view(self):
@@ -90,7 +90,7 @@ def test_only_the_list_leaves_the_program(program, path):
 
 
 def test_ferrite_can_not_be_asked_to_transmit(program, talk):
-    assert set(talk.ALLOWED) == {0x01, 0x16, 0x17, 0x33, 0x35, 0x50}
+    assert set(talk.ALLOWED) == {0x01, 0x16, 0x17, 0x33, 0x35, 0x37, 0x40, 0x50, 0x52}
     assert not set(talk.ALLOWED) & {KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD}
     sent = []
     desk = program.Desk(talk, sent.append)
@@ -98,9 +98,12 @@ def test_ferrite_can_not_be_asked_to_transmit(program, talk):
     for kind, payload in (
         (talk.SUBSCRIBE, bytes([128, 3, 0])), (talk.SUBSCRIBE, bytes([16 | 128, 3, 0])), (talk.SUBSCRIBE, bytes([255, 3, 0])),  # 128 hands the APRS transmitter over
         (talk.SLOT, bytes([0, 0x3F]) + whole), (talk.SLOT, bytes([0, 0x29]) + whole), (talk.SLOT, bytes([0, 0x21]) + whole + b"\x01"), (talk.SLOT, bytes([3, 0x21]) + whole),
-        (talk.SLOT, bytes([0, 0x21]) + bytes(4)), (talk.SLOT, bytes([0, 0x21]) + b"\xff" * 4), (talk.SLOT, b"\x00"),
-        (talk.TUNE, bytes([0, 7, 1])), (talk.TUNE, bytes([0, 0, 1])), (talk.TUNE, bytes([0, 2, 100])), (talk.TUNE, bytes([0, 5, 2])), (talk.TUNE, bytes([0, 6, 2])), (talk.TUNE, bytes([3, 2, 1])),
+        (talk.SLOT, bytes([0, 0x21]) + bytes(4)), (talk.SLOT, bytes([0, 0x21]) + b"\xff" * 4), (talk.SLOT, b""), (talk.SLOT, b"\x03"), (talk.SLOT, bytes(2)),
+        (talk.TUNE, bytes([0, 7, 1])), (talk.TUNE, bytes([0, 0, 1])), (talk.TUNE, bytes([0, 2, 100])), (talk.TUNE, bytes([0, 5, 2])), (talk.TUNE, bytes([0, 6, 3])), (talk.TUNE, bytes([3, 2, 1])),
         (talk.STATUS, b"\x00"), (talk.STATUS, b"\x02\x00"), (talk.HELLO, bytes([1]) + bytes(8) + b"KEY 1"), (talk.HELLO, bytes([1, 1]) + bytes(7) + b"station"), (talk.READ_MANY, struct.pack("<BHH", 5, 0, 9)),
+        (talk.PHONE_POS, bytes(15)), (talk.PHONE_POS, bytes(14) + b"\x01"), (talk.PHONE_POS, bytes(13)), (talk.PHONE_POS, struct.pack("<iihHH", 900_000_001, 0, 0, 0, 0)),  # byte 15 puts it on air
+        (talk.LOG_READ, b""), (talk.LOG_READ, bytes(6)), (talk.LOG_READ, bytes([255, 255, 255, 255, 1])),
+        (talk.HEARD, b""), (talk.HEARD, b"\x00"), (talk.HEARD, bytes([192]) + talk.DAY_WITH_PICTURES), (talk.HEARD, bytes([0]) + talk.DAY_WITH_PICTURES + b"\x01"),
     ):
         with pytest.raises(program.Refused):
             desk.send(kind, payload, 1)
@@ -124,7 +127,7 @@ def test_one_place_writes_to_the_port():
 def test_a_radio_in_kiss_mode_gets_nothing_that_it_could_send(program, talk):
     """What stands between two bytes C0 goes on air there. Before the radio has answered, there is no such byte at all."""
     for number in range(256):
-        for request in (talk.hello(), talk.watch(), talk.watch(again=True), (talk.STATUS, b"\x02"), talk.turned(0, talk.BY_STEP, -1)):
+        for request in (talk.hello(), talk.watch(), talk.watch(again=True), talk.stations(0), talk.stations(talk.HEARD_MOST - 1), (talk.STATUS, b"\x02"), talk.turned(0, talk.BY_STEP, -1)):
             assert b"\xc0" not in talk.frame(*request, number)[0]
     table = Table(program, talk, connect=False)
     table.pretend.silent = True
@@ -147,7 +150,8 @@ def test_strange_wishes_do_nothing(table):
     for asked in ({}, {"do": "key", "receiver": 0, "on": True}, {"do": "help", "receiver": 0}, {"do": ["step"], "receiver": 0, "by": 1},
                   {**step, "by": 0}, {**step, "by": 5}, {**step, "by": True}, {**step, "by": [1]}, {**step, "receiver": 3}, {**step, "receiver": "0"}, {**step, "receiver": True},
                   {**mine, "channel": 8}, {**mine, "channel": [1]}, {**mine, "channel": {}}, {**mine, "channel": True}, {**whole, "frequency": 1.5}, {**whole, "frequency": 17_999_990},
-                  {**whole, "frequency": 1_000_000_000}, {**whole, "frequency": "KEY"}, {"do": "scan", "receiver": 0, "on": 1}, {"do": "mute", "receiver": 0}, {"do": "rest", "on": 1},
+                  {**whole, "frequency": 1_000_000_000}, {**whole, "frequency": "KEY"}, {"do": "scan", "receiver": 0, "on": 1}, {"do": "mute", "receiver": 0}, {"do": "off", "receiver": 0, "on": 2},
+                  {"do": "rest", "on": 1},
                   {"do": "zone-list", "zone": 70000}, {"do": "zone-list", "zone": {}}):
         assert table.wish(**asked) == [], asked
     assert table.view["state"] == "ready"
@@ -189,6 +193,8 @@ def test_it_tunes(table):
     assert table.wish(do="zone", receiver=1, by=1) == [(0x35, bytes([1, 3, 1]))]
     assert table.wish(do="channel", receiver=1, channel=21) == [(0x35, bytes([1, 1, 21, 0]))]
     assert table.wish(do="scan", receiver=0, on=True) == [(0x35, bytes([0, 5, 1]))]
+    assert table.wish(do="off", receiver=1, on=True) == [(0x35, bytes([1, 6, 2]))]
+    assert table.wish(do="off", receiver=1, on=False) == [(0x35, bytes([1, 6, 0]))]
     assert table.wish(do="mute", receiver=0, on=False) == [(0x35, bytes([0, 6, 0]))]
     assert table.wish(do="frequency", receiver=0, frequency=145500000) == [(0x16, bytes([0, 0x21]) + struct.pack("<I", 14550000))]
 
@@ -214,6 +220,44 @@ def test_letting_go_is_silent_until_somebody_connects_again(table):
     table.wish(do="rest", on=False)
     table.run(3)
     assert table.view["state"] == "ready"
+
+
+def test_the_tone_of_a_receiver(table):
+    """It is asked for once with each channel, and only looked at."""
+    table.run(1)
+    assert [r["tone"] for r in table.view["receivers"]] == ["88.5", "", "D023N"]
+    table.pretend.heard.clear()
+    table.run(30)
+    assert 0x16 not in {kind for kind, _ in table.pretend.heard}
+    table.tell({A: slot(1)})
+    assert table.view["receivers"][0]["tone"] == ""  # not the one of the channel before
+    table.run(1)
+    assert [one for one in table.pretend.heard if one[0] == 0x16] == [(0x16, b"\x00")] and table.view["receivers"][0]["tone"] == "88.5"
+    table.tell({A: slot(1, flags=2)})
+    assert table.view["receivers"][0]["tone"] == ""
+
+
+def test_the_last_minute(table):
+    table.run(60)
+    assert table.view["receivers"][0]["minute"] == [None] * 60
+    table.tell({A: slot(0, signal=-95)})
+    table.run(4)
+    table.tell({A: slot(0, signal=-80)})
+    table.run(4)
+    table.tell({A: slot(0)})
+    table.run(5)
+    minute = table.view["receivers"][0]["minute"]
+    assert len(minute) == 60 and 8 <= sum(level is not None for level in minute) <= 10 and minute[-4:] == [None] * 4
+    assert [level for level in minute if level is not None][0] == -95 and max(level for level in minute if level is not None) == -80
+    table.run(61)
+    assert table.view["receivers"][0]["minute"] == [None] * 60
+
+
+@pytest.mark.parametrize("flags, holder", [(0, "APRS"), (16, "Pager"), (32, "KISS")])
+def test_what_the_radio_holds_a_receiver_for(table, flags, holder):
+    table.tell({"radio": radio(flags=flags), C: slot(None, 14480000, flags=16)})
+    one = table.view["receivers"][2]
+    assert one["use"] == holder and holder in one["locked"]
 
 
 def test_a_silent_radio_is_asked_again(table):
@@ -278,6 +322,178 @@ def test_the_list_never_grows_too_long(program, talk):
     assert len(activity.view(10_000)) <= program.KEPT + 1
 
 
+# APRS
+
+def test_the_aprs_stations(table):
+    found = table.view["aprs"]
+    assert found["place"] is True and [s["name"] for s in found["stations"]] == [one[0] for one in APRS]
+    shown = {s["name"]: s for s in found["stations"]}
+    assert [shown[n]["kind"] for n in ("N0CALL-9", "N0CALL-3", "N0CALL-7", "N0CALL-10", "N0CALL-5")] == ["car", "digipeater", "on foot", "gateway", None]
+    assert [shown[n]["via"] for n in ("N0CALL-9", "N0CALL-13", "N0CALL-10")] == ["direct", "N0CALL-3", "relayed"]
+    assert (shown["N0CALL-3"]["km"], shown["N0CALL-3"]["wind"], shown["N0CALL-10"]["wind"], shown["N0CALL-5"]["km"]) == (23, "N", "E", None)
+    assert shown["N0CALL-13"]["weather"] == {"warmth": 22, "humidity": 65, "pressure": 1012} and shown["N0CALL-13"]["text"] == "Roof"
+    assert shown["N0CALL-9"]["speed"] == 54 and 120 <= shown["N0CALL-9"]["ageS"] < 130
+
+
+def test_the_places_of_the_aprs_stations_stay_inside(table):
+    assert not re.search(r"51\.[0-9]|-0\.|515[0-9]{5}", json.dumps(table.view["aprs"]))
+
+
+def test_a_long_list_comes_in_parts_and_is_read_again(table):
+    table.pretend.stations = [station(f"N0CALL-{i}", "/>", i, 1, (51.6, -0.1), 50, "WIDE1*", "x" * 40) for i in range(50)]
+    table.pretend.heard.clear()
+    table.run(30)
+    assert len(table.view["aprs"]["stations"]) == 50
+    asked = [payload[0] for kind, payload in table.pretend.heard if kind == 0x52]
+    assert asked[0] == 0 and len(asked) > 5 and asked == sorted(asked)
+    table.pretend.stations = []
+    table.run(25)
+    assert table.view["aprs"]["stations"] == []
+
+
+def test_without_a_place_there_is_no_distance(table):
+    table.tell({"radio": radio()[:8] + struct.pack("<ii", 0x7FFFFFFF, 0x7FFFFFFF)})
+    assert table.view["aprs"]["place"] is False and all(s["km"] is None for s in table.view["aprs"]["stations"])
+
+
+def test_an_older_firmware_without_the_list(program, talk):
+    table = Table(program, talk, connect=False)
+    table.pretend.stations = None
+    table.run(60)
+    assert table.view["state"] == "ready" and table.view["aprs"] is None
+    assert [kind for kind, _ in table.pretend.heard].count(0x52) == 1
+
+
+def test_strange_aprs_stations(table):
+    dice, good = random.Random(4), b"".join(station(*one) for one in APRS[:4])
+    table.pretend.stations = [station("<b>\x1b[2J\u202e", "/_", 1, 1, (200.0, 10.0), 9, "*,,*", "t\x07" + "\u0301" * 15)]
+    table.run(25)
+    one, = table.view["aprs"]["stations"]
+    assert one["name"].isprintable() and one["text"].isprintable() and one["km"] is None
+    driver = table.radio.driver
+    for i in range(3000):
+        raw = bytearray(good)
+        for _ in range(dice.randrange(1, 6)):
+            raw[dice.randrange(len(raw))] = dice.randrange(256)
+        driver.waiting = {"kind": 0x52, "number": 1, "then": driver.heard([]), "until": 0, "request": None, "tries": 1}
+        table.radio.feed(table.pretend.pack(0xD2, 1, b"\0" + bytes([dice.randrange(9)]) + bytes(raw)[:dice.randrange(230)]), table.now)
+        driver.queue.clear()
+        if i % 100 == 0:
+            json.dumps(table.view, allow_nan=False)
+
+
+# Pages of the radio amateurs' network
+
+def test_only_the_pages_of_the_radio_amateurs(table):
+    """Everything else that the radio has in its log stays out of the station."""
+    assert table.view["pages"] is None and 0x40 not in {kind for kind, _ in table.pretend.heard}  # not before the radio is a pager
+    table.pretend.log = [
+        record(9, "newest\x1b[2J", 5), record(8, "SECRET fire brigade", frequency=17000000), record(7, "SECRET of somebody", source=0), record(6, "SECRET without an age", age=0xFFFFFFFF),
+        record(5, "c", 100, address=8, flags=8 | 2 << 4), record(4, "bb", 100, address=8, flags=8 | 1 << 4), record(3, "aaa", 100, address=8, flags=4, place=bytes(8)),
+        record(2, "SECRET old", 25 * 3600), record(1, "first", 200)]
+    table.tell({"radio": radio(flags=16), C: slot(None, 43998750, flags=16)})
+    table.run(5)
+    assert [(p["number"], p["text"]) for p in table.view["pages"]] == [(1234567, "newest [2J"), (8, "aaabbc"), (1234567, "first")]
+    assert "SECRET" not in json.dumps(table.view) and "SECRET" not in str([p for p in table.radio.driver.pages if p["at"] > table.now - 86000])
+    table.tell({"radio": radio()})
+    assert table.view["pages"] is None
+
+
+def test_a_long_log_is_not_read_to_the_end(table):
+    table.pretend.log = [record(n, "x") for n in range(900, 0, -1)]
+    table.tell({"radio": radio(flags=16), C: slot(None, 43998750, flags=16)})
+    table.pretend.heard.clear()
+    table.run(9)
+    assert 5 < sum(kind == 0x40 for kind, _ in table.pretend.heard) <= table.radio.module.PAGES_LOOKS
+    assert len(table.view["pages"]) == 2 * table.radio.module.PAGES_LOOKS
+
+
+def test_a_strange_log(table):
+    dice, good = random.Random(8), struct.pack("<IHB", 9, 3, 3) + b"".join(record(n, "text") for n in (3, 2, 1))
+    table.tell({"radio": radio(flags=16)})
+    driver = table.radio.driver
+    for _ in range(3000):
+        raw = bytearray(good)
+        for _ in range(dice.randrange(1, 6)):
+            raw[dice.randrange(len(raw))] = dice.randrange(256)
+        driver.waiting = {"kind": 0x40, "number": 1, "then": driver.logged([], 1), "until": 0, "request": None, "tries": 1}
+        table.radio.feed(table.pretend.pack(0xC0, 1, b"\0" + bytes(raw)[:dice.randrange(1, len(raw) + 1)]), table.now)
+        driver.queue.clear()
+    json.dumps(table.view, allow_nan=False)
+
+
+# A place for a radio whose GPS hears nothing
+
+def test_a_place_for_the_radio(program, talk):
+    home = program.aprs.centre("IO91WM")
+    assert abs(home[0] - 51.52) < 0.02 and abs(home[1] + 0.125) < 0.05
+    table = Table(program, talk, home=home)
+    table.run(5)
+    assert table.pretend.place is None  # its GPS has one
+    table.tell({"radio": radio(gps=1)})
+    table.pretend.heard.clear()
+    table.run(65)
+    assert table.pretend.place == (round(home[0] * 1e7), round(home[1] * 1e7))
+    asked = [payload for kind, payload in table.pretend.heard if kind == 0x37]
+    assert 2 <= len(asked) <= 4 and {len(payload) for payload in asked} == {14}
+    assert table.view["aprs"]["place"] is True and "IO91" not in json.dumps(table.view) and not re.search(r"51\.[0-9]", json.dumps(table.view))
+
+
+def test_without_a_locator_the_radio_gets_no_place(table):
+    table.tell({"radio": radio(gps=1)})
+    table.run(65)
+    assert table.pretend.place is None and 0x37 not in {kind for kind, _ in table.pretend.heard}
+
+
+@pytest.mark.parametrize("locator, right", [("", True), ("IO91WM", True), ("io91wm", False), ("IO91", False), ("IO91WM\n", False), (7, False)])
+def test_the_settings(program, tmp_path, monkeypatch, locator, right):
+    monkeypatch.setattr(program, "SETTINGS", tmp_path / "radio.json")
+    program.SETTINGS.write_text(json.dumps({"device": "usb-Radio", "driver": "ferrite1", "tune": True, "locator": locator}))
+    if right:
+        assert program.settings()[:3] == ("usb-Radio", "ferrite1", True) and (program.settings()[3] is not None) == bool(locator)
+    else:
+        with pytest.raises(SystemExit):
+            program.settings()
+
+
+# The map
+
+def test_nothing_goes_on_the_map_before_the_owner_says_where_the_radio_stands(table):
+    table.run(5)
+    assert table.view["map"] is None and "at" not in table.view["aprs"]["stations"][0]
+
+
+def test_aprs_and_channels_for_the_map(program, talk):
+    table = Table(program, talk, here=True)
+    table.run(5)
+    seen = table.view["map"]
+    assert seen["blurKm"] == 0
+    assert [(number, name) for number, name, *_ in seen["channels"]] == [(0, "Hilltop"), (1, "Lakeside"), (2, "North Ridge"), (3, "Old Tower")]  # not 0/0, not beyond the sea, not without a channel
+    assert seen["channels"][0][2:] == [145600000, -0.4, 6.6]
+    stations = {s["name"]: s["at"] for s in table.view["aprs"]["stations"]}
+    assert stations["N0CALL-9"] == (2.4, 3.2) and stations["N0CALL-5"] is None
+    assert not re.search(r"51\.[0-9]|515[0-9]{5}", json.dumps([seen, stations]))
+    table.tell({"radio": radio(gps=1)})
+    assert table.view["map"] is None  # no place, no marks
+
+
+def test_a_place_from_a_locator_is_rough(program, talk):
+    table = Table(program, talk, home=program.aprs.centre("IO91WM"), here=True)
+    table.tell({"radio": radio(gps=1)})
+    assert table.view["map"]["blurKm"] == 5
+    table.tell({"radio": radio()})
+    assert table.view["map"]["blurKm"] == 0
+
+
+def test_a_full_radio_stays_quick(program, talk):
+    table = Table(program, talk, here=True)
+    driver = table.radio.driver
+    driver.channels.update({n: (0, 14500000, f"Repeater {n}") for n in range(4000)})
+    driver.places.update({n: (51 + n / 4000, n / 4000) for n in range(4000)})
+    first = table.view["map"]["channels"]
+    assert len(first) == program.PLACED and table.view["map"]["channels"] is first
+
+
 # Other radios
 
 class Other:
@@ -291,9 +507,9 @@ class Other:
         return f"{kind}{payload}\n".encode(), number
 
     class Driver:
-        def __init__(self, send, changed):
+        def __init__(self, send, changed, home=None):
             self.send, self.changed, self.state, self.about, self.message, self.complete = send, changed, "ready", "", "", True
-            self.can = Other.CAN
+            self.can, self.stations, self.pages, self.place, self.places, self.rough = Other.CAN, None, None, None, {}, False
             self.radio, self.zones, self.channels = {"active": 0, "sends": False, "low": False, "percent": None}, {}, {}
             self.receivers = {0: {"label": "RX", "scans": False, "open": False, "sends": False, "use": "", "locked": "", "muted": False, "off": False, "channel": None, "zone": None,
                                   "frequency": 145500000, "mode": "FM", "signal": None, "name": ""}}
@@ -330,9 +546,9 @@ def test_another_kind_of_radio_needs_only_a_driver(program):
 def test_every_driver_offers_what_the_page_needs(program, path):
     assert set(program.DRIVERS) == {p.stem for p in DRIVERS}
     driver = load(path.relative_to(ROOT), path.stem)
-    assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}") and set(driver.CAN) <= {"step", "zone", "channel", "scan", "mute", "frequency", "rest", "help"}
+    assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}") and set(driver.CAN) <= {"step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help"}
     one = driver.Driver(lambda *_: 0, lambda *_: None)
-    assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "turn", "feed", "do"))
+    assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "pages", "place", "places", "rough", "turn", "feed", "do"))
 
 
 # Strange bytes
