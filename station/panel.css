@@ -3,6 +3,7 @@
 /* Bright by day, dark at night. panel.js sets the class. Green is fine, orange needs attention, yellow is the main action. */
 :root { --bg: #e8e6df; --panel: #f3f1eb; --line: #cdcac0; --ink: #1e1d1b; --muted: #605d56; --accent: #1e1d1b; --second: #a35a1f; --warn: #a83c08; --bad: #b3261e; --fine: #3c8c40; --alert: #ef6c1a; --water: #c3d3da; --road: #d3cfc4; --motorway: #b3ada0; --border: #8d897e;
   --top: #fdfcf9; --edge: #cdcac0; --shade: rgb(60 55 45 / .28); --chosen: #2a2826; --chosen-ink: #f5f3ee; --main: #f2b705; --main-ink: #1e1d1b;
+  --photo-bg: #1a1917; --photo-ink: #ece8de; --photo-muted: #a09b90; --photo-second: #c9a27a; /* on a satellite picture, by day and at night */
   --sans: Inter, "Noto Color Emoji", "DejaVu Sans", system-ui, sans-serif; --mono: "JetBrains Mono", "Noto Color Emoji", "DejaVu Sans Mono", ui-monospace, Menlo, monospace; }
 :root.dark { --bg: #1a1917; --panel: #282624; --line: #3b3835; --ink: #ece8de; --muted: #a09b90; --accent: #ece8de; --second: #c9a27a; --warn: #ff8a3d; --bad: #ff7a6b; --fine: #62b866; --alert: #ff8a3d; --water: #22323a; --road: #35322e; --motorway: #55504a; --border: #6d685f;
   --top: #33302d; --edge: #3b3835; --shade: rgb(0 0 0 / .6); --chosen: #ece8de; --chosen-ink: #1a1917; }
@@ -304,6 +305,7 @@ svg text { font: 14px var(--sans); fill: var(--muted); }
 .over.right { top: 10px; right: 18px; }
 .over.zoom { left: 18px; top: 10px; display: grid; gap: 8px; grid-auto-rows: 52px; width: 52px; }
 .over.facts { left: 18px; bottom: 30px; display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; font: 14px var(--sans); background: var(--bg); padding: 2px 6px 2px 0; }
+.sat .facts, .sat .credit { --bg: var(--photo-bg); --ink: var(--photo-ink); --accent: var(--photo-ink); --muted: var(--photo-muted); --second: var(--photo-second); color: var(--muted); }
 .over.zoom .word { padding: 0; font-size: 14px; }
 .over.below { bottom: 8px; }
 .over.credit { right: 0; bottom: 0; padding: 3px 18px 3px 6px; background: var(--bg); color: var(--muted); font: 12px var(--sans); }
