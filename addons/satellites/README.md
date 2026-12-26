@@ -15,7 +15,19 @@ An add-on in trial. It shows when amateur radio satellites pass over your statio
   - **FM:** in steps of 5 kHz, with the tone that the satellite wants to hear.
   - **SSB:** to 100 Hz. The satellite turns the band around, so when you go up on one side, you go down on the other. **–** and **+** choose the place in the band, and the page keeps both sides together. You begin in the middle.
 
-You tune by hand. The page has no way to a radio.
+You tune by hand, or let a receiver follow the pass.
+
+## A receiver that follows
+
+With the page [Radio](../radio/README.md) installed and its radio connected, an FM satellite has the key **Tune radio**, from ten minutes before the pass until its end. Tap it and choose a receiver. It then follows the Doppler shift by itself, also while the display shows another page, and goes back to its channel after the pass. **Stop** ends it at once.
+
+- **It only listens.** What you send, you still set by hand, and the station never transmits.
+- Nothing follows until somebody has tapped, and only for this one pass.
+- Tuning at the display or at the radio ends it, too.
+- If the receiver is set to a tone, it can stay silent. The page tells you.
+- Not for SSB: the RT-950 Pro receives no SSB on these bands.
+
+**State:** tried with a pretend radio only.
 
 | Satellite | You listen, MHz | You send, MHz | Good to know |
 | --- | --- | --- | --- |
@@ -41,7 +53,7 @@ The frequencies are from the lists of AMSAT for [FM](https://www.amsat.org/live-
 - **Once a day** it loads the orbits of all amateur radio satellites from [CelesTrak](https://celestrak.org). The request is the same for everybody. If the server refuses, the add-on asks later and later, because CelesTrak blocks who asks too often.
 - **Where the station is stays on the Raspberry Pi.** You give the installer a Maidenhead locator, which is a square of a few kilometres. Only root and the program can read it, and the display does not show it. From the times on the display, somebody could work out the region.
 - **Without the internet** it goes on with the orbits it has. After 14 days the page says how old they are, and after 30 days it shows no times any more.
-- It has no way to a radio, and nothing goes on air.
+- Nothing goes on air. The one thing that the page can ask for is that a receiver of the page Radio follows a pass.
 
 ## Install
 
