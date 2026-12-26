@@ -37,7 +37,7 @@ What the display can show, and the way to it:
 ```
 home                    both meshes side by side, or one with more numbers
   a mesh                its pages, from its card or the line at the top
-    Live                numbers, and the messages of this mesh or the latest stations
+    Live                numbers, and the messages of this mesh or the latest stations, the newest on top
     Radio               noise and stations heard, 24 hours or 30 days
     Traffic             packets and their Kinds. Through OpenClaw only the kinds
     Stations            all stations: All, 1 h, Direct, Repeaters or Weather, latest first

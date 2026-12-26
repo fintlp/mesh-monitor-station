@@ -446,15 +446,15 @@
   const messagesOf = (network) => (store.messages || []).filter((m) => m.mesh === network.id);
   let channel = ""; // on the page LIVE, empty for all
 
-  /** The numbers on the left, the messages on the right like in a chat. Without messages the stations that were heard last. */
+  /** The numbers on the left, the messages on the right, the newest on top as everywhere. Without messages the stations that were heard last. */
   function livePage(network) {
     const all = messagesOf(network);
     const names = [...new Set(all.map((m) => m.channelName))].sort();
     const chosen = names.includes(channel) ? channel : "";
-    const shown = all.filter((m) => !chosen || m.channelName === chosen).slice(0, 20).reverse();
+    const shown = all.filter((m) => !chosen || m.channelName === chosen).slice(0, 20);
     const choose = (name, label) => {
       const button = el("button", name === chosen ? "on" : "", label);
-      button.addEventListener("click", () => { channel = name; draw(); });
+      button.addEventListener("click", () => { channel = name; document.querySelector(".list").scrollTop = 0; draw(); });
       return button;
     };
     const who = (m) => (m.state ? "You" : said(m.name));
@@ -2496,19 +2496,19 @@
     if (!list.some((s) => s.id === current)) current = firstPage();
     const screen = list.find((s) => s.id === current);
     const scroll = document.querySelector(".list");
-    // A chat stays at its newest message, unless you have scrolled up.
+    // A new message comes in on top. Whoever has scrolled down to read an older one keeps it in view.
     const aside = (document.querySelector(".threads") || {}).scrollLeft || 0;
-    const atEnd = !scroll || !scroll.classList.contains("chat") || scroll.scrollTop + scroll.clientHeight > scroll.scrollHeight - 30;
-    const page = [current, current === "settings" ? settings.view : "", reply ? reply.step : "", thread, tool ? [tool.kind, tool.step, tool.id] : ""].join();
-    const at = scroll && page === lastPage ? scroll.scrollTop : 0; // another page starts at its top
-    lastPage = page;
+    const below = scroll && scroll.classList.contains("chat") ? scroll.scrollHeight - scroll.scrollTop : 0;
+    const here = [current, mesh, page, current === "settings" ? settings.view : "", reply ? reply.step : "", thread, tool ? [tool.kind, tool.step, tool.id] : ""].join();
+    const at = scroll && here === lastPage ? scroll.scrollTop : 0; // another page starts at its top
+    lastPage = here;
     applyLook();
     drawBar();
     $("main").replaceChildren(...screen.render().filter(Boolean));
     const again = document.querySelector(".list");
     const choice = document.querySelector(".threads");
     if (choice) choice.scrollLeft = aside; // many channels are wider than the display
-    if (again) again.scrollTop = again.classList.contains("chat") && atEnd ? again.scrollHeight : at;
+    if (again) again.scrollTop = at && below && again.classList.contains("chat") ? again.scrollHeight - below : at;
     $("tabs").className = onlyBoard() ? "quiet" : "";
     if (onlyBoard()) {
       $("tabs").replaceChildren(unreadHere() && !reply ? readAll("") : el("span"), key("Menu", () => { menuOpen = true; draw(); }, "word"));

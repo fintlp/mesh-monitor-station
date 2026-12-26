@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.10
+
+- The page Live shows the newest message on top, like the page Messages. Until now it was at the bottom, like in a chat.
+
 ## 2026.12.9
 
 - **A new look.** Calmer keys, fewer colours, one typeface for buttons and numbers, and words in normal letters instead of capitals. Green is fine, orange needs your attention, yellow is the main action, and a dark key is what you have chosen. On the map, MeshCore stations are brown diamonds now.
