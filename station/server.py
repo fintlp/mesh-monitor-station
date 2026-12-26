@@ -641,6 +641,18 @@ def remember(events, data_file):
         time.sleep(10)
 
 
+ADDON = re.compile(r"/addons/([a-z][a-z0-9-]{0,19})/(addon\.js|addon\.json|ask)")
+ADDONS = 3  # more pages have no room in the bar
+
+
+def addons(folder):
+    """The add-ons with a folder of their own, by name. Only root can put one there. The one in `addon` itself has no name and goes on as before."""
+    if not folder:
+        return {}
+    found = sorted(place.parent for place in folder.with_name("addons").glob("*/addon.js") if ADDON.fullmatch(f"/addons/{place.parent.name}/ask"))
+    return {place.name: place for place in found[:ADDONS]}
+
+
 def ask_addon(folder, raw):
     """Hands a wish of the add-on's page to its own program, as one file. Root has made the link `ask`, or there is no way."""
     try:
@@ -696,7 +708,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                          "reply": tidy(replies()), "private": tidy(private()), "tools": tools(), "wakes": wakes(), "night": night(),
                          "mapSent": bool(around), "stationsSent": bool(sent), **{kind: ground_sent(data_file.with_name(f"{kind}.json")) if shown["map"] else None for kind in GROUNDS},
                          "streetsOwn": ground_sent(data_file.with_name("streets-own.json")), "streetsJob": streets_job(),
-                         "events": tidy(events.view(ways(found, shown))) if events else [],
+                         "addons": list(addons(addon_dir)), "events": tidy(events.view(ways(found, shown))) if events else [],
                          "health": HEALTH.view(), "network": NETWORK.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
             if path == "/tools.json":
@@ -721,20 +733,28 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 return self.answer(200, "text/javascript; charset=utf-8", file.read_bytes() if file and file.is_file() else b"")
             if path == "/addon.json" and addon_dir:
                 return self.answer(200, "application/json", json.dumps(json_file(addon_dir / "addon.json")).encode())
+            wanted = ADDON.fullmatch(path)
+            place = addons(addon_dir).get(wanted[1]) if wanted else None
+            if place and wanted[2] == "addon.js":
+                return self.answer(200, "text/javascript; charset=utf-8", (place / "addon.js").read_bytes())
+            if place and wanted[2] == "addon.json":
+                return self.answer(200, "application/json", json.dumps(json_file(place / "addon.json")).encode())
             return self.answer(404, "text/plain", b"not found")
 
         def do_POST(self):
             host = self.headers.get("Host")
+            wanted = ADDON.fullmatch(self.path)
+            place = addon_dir if self.path == "/addon" else addons(addon_dir).get(wanted[1]) if wanted and wanted[2] == "ask" else None
             # Only the panel's own page may ask. A foreign page would send another Origin.
-            if (not settings or host not in allowed_hosts or self.path not in ("/admin", "/addon")
+            if (not settings or host not in allowed_hosts or not (self.path in ("/admin", "/addon") or place)
                     or self.headers.get("Origin") != f"http://{host}"
                     or self.headers.get("Content-Type") != "application/json"):
                 return self.answer(403, "text/plain", b"forbidden")
             length = self.headers.get("Content-Length", "")
             if not length.isdigit() or int(length) > 4096:
                 return self.answer(413, "text/plain", b"too big")
-            if self.path == "/addon":
-                return self.answer(200, "application/json", json.dumps({"ok": ask_addon(addon_dir, self.rfile.read(int(length)))}).encode())
+            if self.path != "/admin":
+                return self.answer(200, "application/json", json.dumps({"ok": ask_addon(place, self.rfile.read(int(length)))}).encode())
             NETWORK.touched = time.monotonic()
             return self.answer(200, "application/json", ask_admin(self.rfile.read(int(length))))
 

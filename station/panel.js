@@ -18,9 +18,7 @@
   let lastPage = "";
   let menuOpen = false; // for a notice board without a menu: somebody has tapped Menu
   let store = { networks: [], settings: false };
-  let addon = null;
-  let addonStore = { ageS: null, data: null };
-  let addonWasActive = false;
+  const addons = new Map(); // the pages of the add-ons, by id: { page, store, wasActive, data, ask }
   let lastTouch = Date.now();
   const unread = new Set(); // ids of messages that nobody has confirmed with a tap
   let before = { ids: new Set(), channels: new Set() }; // messages and channels of the last look
@@ -2525,7 +2523,7 @@
     }
     if (flashShown && flash.data) list.push({ id: "flash", label: "Flash", alert: true, render: flashProgress });
     if (jobShown && job.data) list.push({ id: "job", label: "Update", alert: true, render: jobProgress });
-    if (addon) list.push({ id: "addon", label: addon.label, render: () => addon.render(addonStore, { el, head, row, value }) });
+    for (const [id, one] of [...addons].sort(([a], [b]) => (a < b ? -1 : 1))) list.push({ id, label: one.page.label, render: () => addonPage(one) });
     if (store.settings) list.push({ id: "settings", label: "Settings", icon: cog, render: settingsScreen });
     return list;
   }
@@ -2548,7 +2546,7 @@
     const choice = document.querySelector(".threads");
     if (choice) choice.scrollLeft = aside; // many channels are wider than the display
     if (again) again.scrollTop = at && below && again.classList.contains("chat") ? again.scrollHeight - below : at;
-    $("tabs").className = onlyBoard() ? "quiet" : "";
+    $("tabs").className = onlyBoard() ? "quiet" : list.length > 6 ? "many" : "";
     if (onlyBoard()) {
       $("tabs").replaceChildren(unreadHere() && !reply ? readAll("") : el("span"), key("Menu", () => { menuOpen = true; draw(); }, "word"));
       return;
@@ -2601,10 +2599,11 @@
 
   async function refresh() {
     store = await loadNetworks();
+    loadAddons();
     lookForNew();
     fit();
     const finding = current === "overview" && tool && tool.kind === "signal" && tool.station;
-    if (Date.now() - lastTouch > (finding ? FINDER_MS : HOME_AFTER_MS) && current !== "addon" && !flashAlive() && !jobAlive()) {
+    if (Date.now() - lastTouch > (finding ? FINDER_MS : HOME_AFTER_MS) && !addons.has(current) && !flashAlive() && !jobAlive()) {
       if (current === "settings") leaveSettings();
       if (current === "map") map.reset();
       current = firstPage();
@@ -2623,22 +2622,58 @@
     if (current !== "settings" || settings.guide === "check" || waitsForStreets) draw(); // a redraw must not swallow a tap on the keyboard
   }
 
-  async function refreshAddon() {
-    addonStore = await load("/addon.json", addonStore);
-    const active = Boolean(addon.isActive && addon.isActive(addonStore));
-    if (active && !addonWasActive) { leaveSettings(); current = "addon"; }
-    if (!active && Date.now() - lastTouch > HOME_AFTER_MS && current === "addon" && !addonWasActive) current = "overview";
-    if (active !== addonWasActive) lastTouch = Date.now();
-    addonWasActive = active;
-    if (current === "addon") draw();
+  /** A mistake in one add-on must not take the rest of the display with it. */
+  function addonPage(one) {
+    try {
+      return one.page.render(one.store, { el, head, row, value, data: one.data, ask: one.ask });
+    } catch (error) {
+      console.error(error);
+      return [head(one.page.label, null), el("p", "hint", "This page does not work. The other pages are not affected.")];
+    }
   }
 
-  /** For addon.js: { label, render(store, helpers) => nodes, isActive?(store) }. */
-  window.statusPanelAddon = (definition) => {
-    addon = definition;
-    refreshAddon().then(draw);
-    setInterval(refreshAddon, 2000);
+  async function refreshAddon(id) {
+    const one = addons.get(id);
+    if (!one) return;
+    one.store = await load(one.data, one.store);
+    let active = false;
+    try { active = Boolean(one.page.isActive && one.page.isActive(one.store)); } catch (error) { console.error(error); }
+    if (active && !one.wasActive) { leaveSettings(); current = id; }
+    if (!active && Date.now() - lastTouch > HOME_AFTER_MS && current === id && !one.wasActive) current = "overview";
+    if (active !== one.wasActive) lastTouch = Date.now();
+    one.wasActive = active;
+    if (current === id) draw();
+  }
+
+  /** For addon.js: { label, render(store, helpers) => nodes, isActive?(store) }. helpers has el, head, row and value, and the
+      addresses of this add-on: data to read its numbers, ask to hand its program what somebody has tapped. */
+  window.statusPanelAddon = (page) => {
+    const name = ((document.currentScript && document.currentScript.src) || "").match(/\/addons\/([a-z0-9-]+)\/addon\.js$/);
+    const id = name ? `addon ${name[1]}` : "addon";
+    const place = name ? `/addons/${name[1]}` : "";
+    if (addons.has(id)) clearInterval(addons.get(id).timer);
+    addons.set(id, { page, store: { ageS: null, data: null }, wasActive: false, timer: setInterval(refreshAddon, 2000, id), data: `${place}/addon.json`, ask: name ? `${place}/ask` : "/addon" });
+    refreshAddon(id).then(draw);
   };
+
+  /** Each add-on with a folder of its own is loaded once, also when it is installed later. One that is removed goes at once. */
+  const loaded = new Set();
+  function loadAddons() {
+    const names = store.addons || [];
+    for (const [id, one] of addons) {
+      if (id === "addon" || names.includes(id.slice(6))) continue;
+      clearInterval(one.timer);
+      addons.delete(id);
+      loaded.delete(id.slice(6));
+    }
+    for (const name of names.filter((n) => !loaded.has(n))) {
+      loaded.add(name);
+      const script = el("script", "");
+      script.src = `/addons/${name}/addon.js`;
+      script.addEventListener("error", () => loaded.delete(name)); // the next look tries again
+      document.head.append(script);
+    }
+  }
 
   /* The start: the page is there, so the bar gets full and gives way to the numbers. */
   const START_LIMIT_MS = 15_000; // whatever happens, it must not hide the numbers

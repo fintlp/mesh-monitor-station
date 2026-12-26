@@ -342,6 +342,9 @@ svg text { font: 14px var(--sans); fill: var(--muted); }
 .upright #tabs { gap: 6px; padding: 8px 10px 12px; }
 .upright #tabs button { font-size: 14px; padding: 0 2px; }
 .upright #tabs button.icon { flex-basis: 50px; }
+.upright #tabs.many { display: grid; grid-template-columns: repeat(4, 1fr); } /* two lines, or the words do not fit */
+.upright #tabs.many button { min-height: 48px; }
+.upright #tabs.many button.icon:last-child { grid-column: 4; margin-left: 0; }
 .upright #bar.tabbed { height: 76px; flex-wrap: wrap; gap: 0; padding: 0; }
 .upright #bar.tabbed .light, .upright #bar.tabbed .waiting { padding-left: 18px; }
 .upright #bar.tabbed .end { padding-right: 18px; }
