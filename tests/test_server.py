@@ -127,6 +127,63 @@ def test_a_wish_for_the_add_on_only_from_the_own_page(site):
     assert site.asked == []
 
 
+@pytest.fixture
+def two_add_ons(server, tmp_path):
+    """The one without a name as before, and others with a folder of their own."""
+    for name in ("addon", "addons/satellites", "addons/weather"):
+        place = tmp_path / name
+        place.mkdir(parents=True)
+        (place / "addon.js").write_text(f"// {name}")
+        (place / "addon.json").write_text(json.dumps({"from": name}))
+        (tmp_path / "run" / name).mkdir(parents=True)
+        (place / "ask").symlink_to(tmp_path / "run" / name)
+    httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), None)
+    port = httpd.server_address[1]
+    httpd.RequestHandlerClass = server.handler(tmp_path / "data.json", tmp_path / "addon", port, True)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+    def call(method, path, body=None, **headers):
+        link = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        link.request(method, path, body, {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}", **headers} if method == "POST" else {})
+        answer = link.getresponse()
+        return answer.status, answer.read()
+
+    yield SimpleNamespace(call=call, folder=tmp_path)
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def test_several_add_ons_side_by_side(two_add_ons, server):
+    call, folder = two_add_ons.call, two_add_ons.folder
+    assert json.loads(call("GET", "/data.json")[1])["addons"] == ["satellites", "weather"]
+    for path, name in (("/addon", "addon"), ("/addons/satellites/addon", "addons/satellites"), ("/addons/weather/addon", "addons/weather")):
+        assert call("GET", f"{path}.js") == (200, f"// {name}".encode())
+        assert json.loads(call("GET", f"{path}.json")[1])["data"] == {"from": name}
+    # A tap reaches the add-on that it is for, and no other one.
+    assert json.loads(call("POST", "/addons/weather/ask", '{"do": 1}')[1]) == {"ok": True}
+    assert [str(file.relative_to(folder / "run")) for file in (folder / "run").rglob("ask.json")] == ["addons/weather/ask.json"]
+    assert json.loads(call("POST", "/addon", '{"do": 2}')[1]) == {"ok": True}
+    assert (folder / "run/addon/ask.json").read_text() == '{"do": 2}' and (folder / "run/addons/weather/ask.json").read_text() == '{"do": 1}'
+    assert call("POST", "/addons/weather/ask", "{}", Origin="http://evil.example")[0] == 403
+
+
+def test_nothing_else_in_the_folders_of_add_ons_is_served(two_add_ons):
+    call, folder = two_add_ons.call, two_add_ons.folder
+    (folder / "addons/weather/secret.txt").write_text("x")
+    (folder / "addons/Odd Name").mkdir()
+    (folder / "addons/Odd Name/addon.js").write_text("x")
+    (folder / "addons/empty").mkdir()
+    for path in ("/addons/weather/secret.txt", "/addons/weather/ask", "/addons/other/addon.js", "/addons/empty/addon.json",
+                 "/addons/../addon/addon.js", "/addons/weather/../../data.json", "/addons/Odd%20Name/addon.js"):
+        assert call("GET", path)[0] == 404, path
+    for path in ("/addons/other/ask", "/addons/weather/addon.js", "/addons/ask"):
+        assert call("POST", path, "{}")[0] == 403, path
+    for name in ("a", "b", "c"):
+        (folder / "addons" / name).mkdir()
+        (folder / "addons" / name / "addon.js").write_text("")
+    assert json.loads(call("GET", "/data.json")[1])["addons"] == ["a", "b", "c"]
+
+
 def test_direct_readings_fill_the_gaps(site):
     now = time.time()
     (site.folder / "data.json").write_text(json.dumps({"version": 1, "networks": [{"id": "meshcore", "heard1h": 1}]}))

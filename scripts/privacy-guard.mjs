@@ -271,6 +271,15 @@ function commitMessageSources(range) {
   return shas.map((sha) => ({ label: `commit ${sha.slice(0, 7)} message`, text: git(["log", "-1", "--format=%B", sha]) }));
 }
 
+function hasCommit(sha) {
+  try {
+    execFileSync("git", ["cat-file", "-e", `${sha}^{commit}`], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const APPROVAL_LABEL = "privacy-approved";
 
 async function githubGet(path) {
@@ -334,14 +343,21 @@ async function runCi() {
       .map((l) => (/^_Requested by \*\*[^*]+\*\* · \[project thread\]/.test(l) ? "" : l))
       .join("\n");
     texts.push({ label: "pull request body", text: body });
-    texts.push(...commitMessageSources(`${pr.base.sha}..${pr.head.sha}`));
+    // The text of a closed pull request can still change when its branch is gone. Its commits cannot be
+    // merged any more, or were checked on main. An open one without its commits still fails.
+    if (pr.state === "closed" && !hasCommit(pr.head.sha)) {
+      console.log("::notice::privacy-guard: the pull request is closed and its branch is gone, so only its title and text were checked.");
+      range = null;
+    } else {
+      texts.push(...commitMessageSources(`${pr.base.sha}..${pr.head.sha}`));
+    }
   } else if (event.before && event.after && !/^0+$/.test(event.before)) {
     range = `${event.before}...${event.after}`;
     texts.push(...commitMessageSources(`${event.before}..${event.after}`));
   } else {
     range = "HEAD~1...HEAD";
   }
-  const diff = git(["diff", "-U0", "--no-color", "--no-ext-diff", range]);
+  const diff = range ? git(["diff", "-U0", "--no-color", "--no-ext-diff", range]) : "";
   const findings = [...checkDiff(diff, denylist), ...checkTexts(texts, denylist)];
   const code = report(findings, denylist.length, true);
   if (code === 0) return 0;
