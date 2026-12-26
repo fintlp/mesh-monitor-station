@@ -3,7 +3,9 @@
 # Usage: sudo bash addons/radio/install.sh                     lists the USB devices
 #        sudo bash addons/radio/install.sh usb-NAME            shows the radio, and tunes it
 #        sudo bash addons/radio/install.sh usb-NAME show       shows the radio only
-#        Behind them: locator IO91WM                          your square, for a radio whose GPS hears nothing
+#        More words behind the name, in any order:
+#          locator IO91WM     your square, for a radio whose GPS hears nothing
+#          beside             the radio stands beside the node of the first mesh, so its stations can go on the map
 #        sudo bash addons/radio/install.sh remove
 set -euo pipefail
 
@@ -25,7 +27,7 @@ if [ ! -f /opt/mesh-station/current/plain.py ]; then
   exit 1
 fi
 if [ -e "$PAGE/addon.js" ] && ! grep -qi "The page Radio" "$PAGE/addon.js"; then
-  echo "The station has another add-on, and there is room for one."
+  echo "The station has another add-on without a name, and there is room for one of these."
   exit 1
 fi
 
@@ -40,19 +42,25 @@ if [ "${1:-}" = "remove" ]; then
 fi
 
 DEVICE="${1:-}"
+TUNE=true
 LOCATOR=""
-if [ "${2:-}" = "locator" ] || [ "${3:-}" = "locator" ]; then
-  LOCATOR="${!#}"
-  if ! [[ "$LOCATOR" =~ ^[A-R]{2}[0-9]{2}[A-X]{2}$ ]]; then
-    echo "The locator has six signs in capitals, like IO91WM."
-    exit 1
-  fi
-fi
-case "${2:-tune}" in
-  tune|locator) TUNE=true ;;
-  show) TUNE=false ;;
-  *) echo "After the name comes nothing, the word show, or locator and your square."; exit 1 ;;
-esac
+BESIDE=false
+shift || true
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    show) TUNE=false ;;
+    beside) BESIDE=true ;;
+    locator)
+      LOCATOR="${2:-}"
+      if ! [[ "$LOCATOR" =~ ^[A-R]{2}[0-9]{2}[A-X]{2}$ ]]; then
+        echo "The locator has six signs in capitals, like IO91WM."
+        exit 1
+      fi
+      shift ;;
+    *) echo "After the name come only the words show, beside, or locator with your square."; exit 1 ;;
+  esac
+  shift
+done
 if ! grep -q "def ask_addon" /opt/mesh-station/current/server.py; then
   echo "This station is too old for the page Radio. Update it first."
   exit 1
@@ -76,7 +84,7 @@ install -d -m 755 /opt/mesh-station/addons "$PLACE"
 install -m 644 "$HERE/radio.py" "$HERE/aprs.py" "$PLACE/"
 install -d -m 755 "$PLACE/drivers"
 install -m 644 "$HERE"/drivers/*.py "$PLACE/drivers/"
-printf '{"device": "%s", "driver": "%s", "tune": %s, "locator": "%s"}\n' "$DEVICE" "$DRIVER" "$TUNE" "$LOCATOR" > "$SETTINGS"
+printf '{"device": "%s", "driver": "%s", "tune": %s, "locator": "%s", "here": %s}\n' "$DEVICE" "$DRIVER" "$TUNE" "$LOCATOR" "$BESIDE" > "$SETTINGS"
 chmod 644 "$SETTINGS"
 install -m 644 "$HERE/addon.js" "$PAGE/"
 ln -sfn "$RUN/radio.json" "$PAGE/addon.json"

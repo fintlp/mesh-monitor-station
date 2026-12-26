@@ -26,7 +26,8 @@ A `Driver` has:
 
 - `stations`: the APRS stations of the last day, or None if the radio has no such list. Each has `name`, `symbol` (the two signs of APRS, or empty), `at` (when it was heard, on the clock of `now`), `times`, `place` (latitude and longitude in degrees, or None), `speed` in km/h or None, `path` (the ones that passed it on carry a star) and `text`. `aprs.py` cleans them for the page.
 - `pages`: the pages of the radio amateurs' network, newest first, or None while the radio is no pager. Each has `number`, `at` and `text`. A driver drops every page of another network at once.
-- `place`: where the radio is, or None. Only for the distances, the page does not get it.
+- `place`: where the radio is, or None. Only for the distances, the page does not get it. `rough` is true when it comes from `home`.
+- `places`: where channels stand, as number and (latitude, longitude). Empty if the radio does not store that.
 
 There can be one receiver or several. What the radio does not tell is None or empty, never an old value. If a radio does not confirm a tuning, the driver takes it as done only when the state says so.
 

@@ -35,10 +35,10 @@ def talk():
 class Table:
     """The program and a pretend radio, connected without a cable, with a clock of their own."""
 
-    def __init__(self, program, talk, tune=True, connect=True, home=None):
+    def __init__(self, program, talk, tune=True, connect=True, home=None, here=False):
         self.now, self.sent = 1000.0, []
         self.pretend = Pretend(talk)
-        self.radio = program.Desk(talk, self.sent.append, tune, home)
+        self.radio = program.Desk(talk, self.sent.append, tune, home, here)
         self.radio.connect()
         if connect:
             self.run(3)
@@ -456,6 +456,44 @@ def test_the_settings(program, tmp_path, monkeypatch, locator, right):
             program.settings()
 
 
+# The map
+
+def test_nothing_goes_on_the_map_before_the_owner_says_where_the_radio_stands(table):
+    table.run(5)
+    assert table.view["map"] is None and "at" not in table.view["aprs"]["stations"][0]
+
+
+def test_aprs_and_channels_for_the_map(program, talk):
+    table = Table(program, talk, here=True)
+    table.run(5)
+    seen = table.view["map"]
+    assert seen["blurKm"] == 0
+    assert [(number, name) for number, name, *_ in seen["channels"]] == [(0, "Hilltop"), (1, "Lakeside"), (2, "North Ridge"), (3, "Old Tower")]  # not 0/0, not beyond the sea, not without a channel
+    assert seen["channels"][0][2:] == [145600000, -0.4, 6.6]
+    stations = {s["name"]: s["at"] for s in table.view["aprs"]["stations"]}
+    assert stations["N0CALL-9"] == (2.4, 3.2) and stations["N0CALL-5"] is None
+    assert not re.search(r"51\.[0-9]|515[0-9]{5}", json.dumps([seen, stations]))
+    table.tell({"radio": radio(gps=1)})
+    assert table.view["map"] is None  # no place, no marks
+
+
+def test_a_place_from_a_locator_is_rough(program, talk):
+    table = Table(program, talk, home=program.aprs.centre("IO91WM"), here=True)
+    table.tell({"radio": radio(gps=1)})
+    assert table.view["map"]["blurKm"] == 5
+    table.tell({"radio": radio()})
+    assert table.view["map"]["blurKm"] == 0
+
+
+def test_a_full_radio_stays_quick(program, talk):
+    table = Table(program, talk, here=True)
+    driver = table.radio.driver
+    driver.channels.update({n: (0, 14500000, f"Repeater {n}") for n in range(4000)})
+    driver.places.update({n: (51 + n / 4000, n / 4000) for n in range(4000)})
+    first = table.view["map"]["channels"]
+    assert len(first) == program.PLACED and table.view["map"]["channels"] is first
+
+
 # Other radios
 
 class Other:
@@ -471,7 +509,7 @@ class Other:
     class Driver:
         def __init__(self, send, changed, home=None):
             self.send, self.changed, self.state, self.about, self.message, self.complete = send, changed, "ready", "", "", True
-            self.can, self.stations, self.pages, self.place = Other.CAN, None, None, None
+            self.can, self.stations, self.pages, self.place, self.places, self.rough = Other.CAN, None, None, None, {}, False
             self.radio, self.zones, self.channels = {"active": 0, "sends": False, "low": False, "percent": None}, {}, {}
             self.receivers = {0: {"label": "RX", "scans": False, "open": False, "sends": False, "use": "", "locked": "", "muted": False, "off": False, "channel": None, "zone": None,
                                   "frequency": 145500000, "mode": "FM", "signal": None, "name": ""}}
@@ -510,7 +548,7 @@ def test_every_driver_offers_what_the_page_needs(program, path):
     driver = load(path.relative_to(ROOT), path.stem)
     assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}") and set(driver.CAN) <= {"step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help"}
     one = driver.Driver(lambda *_: 0, lambda *_: None)
-    assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "pages", "place", "turn", "feed", "do"))
+    assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "pages", "place", "places", "rough", "turn", "feed", "do"))
 
 
 # Strange bytes

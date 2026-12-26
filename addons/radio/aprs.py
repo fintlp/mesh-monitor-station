@@ -8,6 +8,7 @@ import re
 
 KEEP_S = 24 * 3600
 MOST = 200  # stations
+FARTHEST_KM = 1000
 WINDS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 PICTURES = {"/>": "car", "/k": "truck", "/u": "truck", "/v": "car", "/j": "car", "/<": "motorbike", "/b": "bicycle", "/[": "on foot", "/-": "house", "/y": "house",
             "/Y": "boat", "/s": "boat", "/'": "aircraft", "/^": "aircraft", "/X": "aircraft", "/g": "aircraft", "/O": "balloon"}
@@ -47,6 +48,12 @@ def away(home, place):
     return round(12742 * math.asin(math.sqrt(min(1, half)))), WINDS[round(angle % 360 / 45) % 8]
 
 
+def steps(home, place):
+    """Km to the east and to the north in steps of 100 m, on a flat map like the one of the station. None when it is too far for that."""
+    east, north = ((place[1] - home[1] + 540) % 360 - 180) * 111.32 * math.cos(math.radians(home[0])), (place[0] - home[0]) * 110.574
+    return (round(east, 1), round(north, 1)) if math.hypot(east, north) <= FARTHEST_KM else None
+
+
 def centre(locator):
     """The middle of a square like IO91WM, about 5 km wide."""
     a, b, c, d, e, f = locator
@@ -62,8 +69,8 @@ def way(path):
     return next((call.rstrip("*") for call in reversed(calls[:used[-1] + 1]) if not ALIAS.fullmatch(call.rstrip("*"))), "relayed")
 
 
-def rows(stations, home, now, plain):
-    """For the page. The places stay here, the page gets only how far away."""
+def rows(stations, home, now, plain, on_map=False):
+    """For the page. The places stay here, the page gets only how far away, and the map how many km to the east and to the north."""
     home, found = home if sound(home) else None, []
     for s in stations:
         name, age = plain(s["name"], 12), max(0, round(now - s["at"]))
@@ -73,5 +80,6 @@ def rows(stations, home, now, plain):
         kind = ANY_TABLE.get(picture[1:]) or PICTURES.get(picture)
         measured, text = weather(s["text"]) if kind == "weather" else (None, s["text"])
         km, wind = away(home, s["place"]) if home and sound(s["place"]) else (None, None)
-        found.append({"name": name, "kind": kind, "ageS": age, "times": s["times"], "via": plain(way(s["path"]), 12), "km": km, "wind": wind, "speed": s["speed"], "text": plain(text, 60), "weather": measured})
+        found.append({"name": name, "kind": kind, "ageS": age, "times": s["times"], "via": plain(way(s["path"]), 12), "km": km, "wind": wind, "speed": s["speed"], "text": plain(text, 60), "weather": measured,
+                      **({"at": steps(home, s["place"]) if home and sound(s["place"]) else None} if on_map else {})})
     return {"place": home is not None, "stations": sorted(found, key=lambda s: s["ageS"])[:MOST]}

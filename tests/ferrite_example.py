@@ -38,6 +38,14 @@ def name(text):
     return text.encode().ljust(16, b"\0")
 
 
+# Where some of the channels stand. Invented, too. The last one has no channel.
+PLACES = {0: (51.56, -0.13), 1: (51.56, -0.13), 2: (51.60, -0.02), 3: (51.42, -0.30), 6: (0, 0), 7: (40.0, -70.0), 99: (51.5, -0.1)}
+
+
+def place_record(place):
+    return struct.pack("<ii", *(round(d * 1e7) for d in place))
+
+
 def zone_record(text):
     return name(text) + bytes(12)
 
@@ -118,7 +126,7 @@ class Pretend:
             return 0, bytes([len(self.stations)]) + back
         if kind == 0x17:
             what, first, _ = struct.unpack("<BHH", payload)
-            table = {n: zone_record(text) for n, text in ZONES.items()} if what == 3 else {n: channel_record(n, *c) for n, c in CHANNELS.items()}
+            table = {3: {n: zone_record(text) for n, text in ZONES.items()}, 2: {n: channel_record(n, *c) for n, c in CHANNELS.items()}, 7: {n: place_record(at) for n, at in PLACES.items()}}[what]
             back, following = b"", EMPTY
             for number, record in sorted(table.items()):
                 if number < first:
