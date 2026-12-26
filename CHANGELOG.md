@@ -3,6 +3,7 @@
 ## 2026.12.10
 
 - The page Live shows the newest message on top, like the page Messages. Until now it was at the bottom, like in a chat.
+- **A calmer start:** the name and one thin progress bar, white on black, from the first moment to the first page. It takes the place of the dots and of the start animation, so the numbers come about five seconds earlier. The switch **Start animation** is gone, because there is nothing left to switch off.
 
 ## 2026.12.9
 

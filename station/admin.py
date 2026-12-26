@@ -1559,16 +1559,6 @@ def display_set(turned):
     return {"turned": turned, "message": "Picture turned"}
 
 
-def splash_set(on):
-    if not isinstance(on, bool):
-        raise Problem("Bad request")
-    if on:
-        (ETC / "splash-off").unlink(missing_ok=True)
-    else:
-        save(ETC / "splash-off", "", 0o644)
-    return {"splash": on, "message": ""}
-
-
 def backlight():
     """The brightness file of the display and its highest value. HDMI displays have none."""
     for folder in sorted(BACKLIGHT.glob("*")):
@@ -1757,8 +1747,6 @@ def request(raw):
         return zone_set(ask.get("zone"))
     if action == "time-server-set":
         return time_server_set(ask.get("host"))
-    if action == "splash-set":
-        return splash_set(ask.get("on"))
     if action == "display-set":
         return display_set(ask.get("turned"))
     if action in JOBS and action not in ("flash", "auto-update"):

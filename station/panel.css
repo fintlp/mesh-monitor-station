@@ -371,19 +371,15 @@ progress { -webkit-appearance: none; appearance: none; display: block; width: 10
 progress::-webkit-progress-bar { background: none; }
 progress::-webkit-progress-value { background: var(--main); border-radius: 5px; }
 .stop { background: var(--alert); color: #231a00; font: 600 24px var(--sans); border-radius: 9px; text-align: center; padding: 12px; margin-top: 20px; }
-/* Start animation. Only opacity and transform where many things move, a small computer draws it. */
-#splash { position: absolute; inset: 0; z-index: 1; text-align: center; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; }
-#splash.gone { opacity: 0; transition: opacity .3s; }
-#splash svg { width: 500px; max-width: 94%; }
-#splash line { stroke: var(--accent); stroke-width: 2; opacity: .55; stroke-dasharray: 1; stroke-dashoffset: 1; }
-#splash circle { transform-box: fill-box; transform-origin: center; }
-#splash .node { fill: var(--accent); transform: scale(0); }
-#splash .wave { fill: none; stroke: var(--ink); stroke-width: 3; opacity: 0; }
-#splash .name { font-size: 34px; font-weight: 700; margin: 14px 0 8px; opacity: 0; }
-#splash.play line { animation: link .6s ease-out forwards; }
-#splash.play .node { animation: node .5s ease-out forwards; }
-#splash.play .wave { animation: wave 1.1s ease-out; }
-#splash.play .name { animation: name 1s ease-out 1.5s forwards; }
+/* The end of the start. Before it, starting.py and waiting.py draw the same name and the same bar. Always white on black, because the display is black before. */
+#start { --one: min(100vw / 800, 100vh / 480); position: fixed; inset: 0; z-index: 9; background: #000; color: #f5f3ee; transition: opacity .3s; }
+@media (orientation: portrait) { #start { --one: calc(100vw / 480); } }
+.turned #start { transform: rotate(180deg); }
+#start b { position: absolute; inset: calc(50% - 34 * var(--one)) 0 auto; text-align: center; font: 500 calc(22 * var(--one))/calc(20 * var(--one)) var(--sans); }
+#start i { position: absolute; left: calc(50% - 120 * var(--one)); top: calc(50% + 22 * var(--one)); width: calc(240 * var(--one)); height: calc(4 * var(--one)); border-radius: calc(2 * var(--one)); background: #3b3835; overflow: hidden; }
+#start i::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: #f5f3ee; transform: translateX(-10%); transition: transform .3s ease-out; }
+#start.full i::before { transform: none; }
+#start.gone { opacity: 0; pointer-events: none; }
 @keyframes link { to { stroke-dashoffset: 0; } }
 @keyframes node { 70% { transform: scale(1.3); } to { transform: scale(1); } }
 @keyframes wave { from { opacity: .9; transform: scale(.3); } to { opacity: 0; transform: scale(1); } }
