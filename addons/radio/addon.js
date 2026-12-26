@@ -1,4 +1,4 @@
-/* The page Radio: three receivers side by side, what was heard on them, and tuning. It cannot transmit: radio.py has no way to.
+/* The page Radio: three receivers side by side, what was heard on them, the APRS stations, and tuning. It cannot transmit: radio.py has no way to.
    radio.py talks to the radio and cleans every text. This page only shows it, and hands over what somebody taps. */
 "use strict";
 {
@@ -11,7 +11,7 @@
   root.style.display = "contents";
   let tools = null;
   let store = { ageS: null, data: null };
-  let view = "slots"; // or "tune", "type", "log"
+  let view = "slots"; // or "tune", "type", "log", "aprs"
   let receiver = 0;
   let typed = "";
   let touching = false;
@@ -119,7 +119,8 @@
     const lanes = times();
     lanes.addEventListener("click", go("log"));
     const last = store.data.heard[0];
-    return [title("Radio", styled(tools.el("span", "state", radio.sends ? "Transmits" : "Listening"), { marginRight: "14px" }), store.data.can.rest ? key("Let go", () => ask({ do: "rest", on: true }), "small") : ""),
+    return [title("Radio", styled(tools.el("span", "state", radio.sends ? "Transmits" : "Listening"), { marginRight: "14px" }),
+      store.data.aprs ? styled(key("APRS", go("aprs"), "small"), { marginRight: "10px" }) : "", store.data.can.rest ? key("Let go", () => ask({ do: "rest", on: true }), "small") : ""),
       box({ display: "grid", gridTemplateColumns: upright ? "minmax(0, 1fr)" : `repeat(${receivers().length}, minmax(0, 1fr))`, gap: "10px", marginTop: "12px" }, ...receivers().map((s) => card(s, upright))),
       lanes,
       tools.el("p", "note", last ? [last.on ? "Now: " : `${ago(last.ageS)}: `, said(last.name || `${mhz(last.frequency)} MHz`), ` on ${last.label}, ${long(last.lastS)}`] : "Nothing heard yet",
@@ -132,6 +133,25 @@
       tools.el("span", "", long(c.lastS)), styled(tools.el("span", "", c.on ? "now" : ago(c.ageS)), { flexBasis: "96px" }));
     return [title("Heard", key("Back", go("slots"), "small")),
       store.data.heard.length ? tools.el("div", "list", store.data.heard.slice(0, 100).map(line)) : tools.el("p", "hint", "Nothing heard yet. The list holds the last 24 hours, without sound.")];
+  }
+
+  const measured = ({ warmth, humidity, pressure }) =>
+    [[warmth, "°C"], [humidity, "%"], [pressure, "hPa"]].filter(([value]) => isNumber(value)).map(([value, unit]) => `${value} ${unit}`).join(", ");
+
+  /** The APRS stations that the radio has heard, newest first. */
+  function aprs() {
+    if (!store.data.aprs) return overview();
+    const { place, stations } = store.data.aprs;
+    const listens = receivers().some((s) => s.use === "APRS");
+    const about = (s) => [s.weather ? measured(s.weather) : "", s.text, s.speed ? `${s.speed} km/h` : ""].filter(Boolean).join(", ") || "–";
+    const line = (s) => tools.el("div", "row who",
+      tools.el("span", "name", tools.el("span", "", tools.el("b", "", said(s.name)), tools.el("br"), tools.el("small", "", said(about(s))))),
+      tools.el("span", "kind", s.kind || "–"), place ? tools.el("span", "", isNumber(s.km) ? `${s.km} km ${s.wind}` : "–") : null,
+      tools.el("span", "kind", said(s.via)), styled(tools.el("span", "", ago(s.ageS)), { flexBasis: "96px" }));
+    return [title("APRS", styled(tools.el("span", listens ? "state" : "state off", listens ? "Listening" : "Not listening"), { marginRight: "14px" }), key("Back", go("slots"), "small")),
+      stations.length ? tools.el("div", "who titles", tools.el("span", "name", "Station"), tools.el("span", "kind", "Kind"), place ? tools.el("span", "", "Away") : null, tools.el("span", "kind", "Via"), styled(tools.el("span", "", "Last"), { flexBasis: "96px" })) : null,
+      stations.length ? tools.el("div", "list", stations.map(line)) : tools.el("p", "hint", listens ? "Nothing heard yet." : "No receiver of the radio listens for APRS. Switch on APRS on the radio."),
+      stations.length ? tools.el("p", "note", `${stations.length} station${stations.length === 1 ? "" : "s"} heard in 24 hours`) : null];
   }
 
   function tune() {
@@ -187,7 +207,7 @@
     const scrolled = [".list", ".threads"].map((name) => [name, root.querySelector(name)]).map(([name, node]) => [name, node ? [node.scrollTop, node.scrollLeft] : null]);
     const nodes = wrong ? [tools.head("Radio", tools.el("span", "state off", wrong[0])), tools.el("p", "hint", wrong[1]),
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null]
-      : { slots: overview, tune, type, log }[view]();
+      : { slots: overview, tune, type, log, aprs }[view]();
     const page = `${view}${receiver}${store.data && store.data.zone}`;
     root.replaceChildren(...nodes.filter(Boolean));
     if (page === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;

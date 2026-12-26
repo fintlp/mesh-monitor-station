@@ -64,7 +64,7 @@ if grep -qF "\"$DEVICE\"" /etc/mesh-station/sources.json 2> /dev/null; then
 fi
 
 install -d -m 755 /opt/mesh-station/addons "$PLACE"
-install -m 644 "$HERE/radio.py" "$PLACE/"
+install -m 644 "$HERE/radio.py" "$HERE/aprs.py" "$PLACE/"
 install -d -m 755 "$PLACE/drivers"
 install -m 644 "$HERE"/drivers/*.py "$PLACE/drivers/"
 printf '{"device": "%s", "driver": "%s", "tune": %s}\n' "$DEVICE" "$DRIVER" "$TUNE" > "$SETTINGS"

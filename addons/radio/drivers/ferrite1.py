@@ -12,7 +12,7 @@ import struct
 NAME = "Ferrite, link protocol 1"
 BAUD = 115200
 
-HELLO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT = 0x01, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51
+HELLO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT, HEARD = 0x01, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51, 0x52
 PROTOCOL = 1
 OK, INVALID = 0, 9
 NONE16, NONE32 = 0xFFFF, 0x7FFFFFFF
@@ -30,6 +30,9 @@ HELLO_S = 3
 STAY_S = 4  # the radio forgets a listener after 10 seconds
 LISTS = {"zones": 512, "channels": 4000}
 SAID_S = 8
+HEARD_S = 20  # how often the list of the APRS stations is read
+HEARD_MOST = 100  # the radio keeps 50
+DAY_WITH_PICTURES = struct.pack("<HB", 24 * 60, 1)  # no older than this, in minutes, and with the symbol of each station
 
 # What the page may offer with this radio.
 CAN = {"step": True, "zone": True, "channel": True, "scan": True, "mute": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
@@ -42,6 +45,7 @@ ALLOWED = {
     HELLO: lambda p: p[:9] == bytes([PROTOCOL]) + bytes(8) and p[9:].isalpha() and len(p) <= 24,
     STATUS: lambda p: p == b"\x02",
     READ_MANY: lambda p: len(p) == 5 and p[0] in (CHANNELS, ZONES),
+    HEARD: lambda p: len(p) == 4 and p[0] < HEARD_MOST and p[1:] == DAY_WITH_PICTURES,
     SUBSCRIBE: lambda p: len(p) == 3 and p[0] == WATCH_STATE and p[2] in (0, 1),
     SLOT: lambda p: len(p) == 6 and p[0] < 3 and p[1] == TO_VFO | FREQUENCY and LOWEST <= int.from_bytes(p[2:], "little") <= HIGHEST,
     TUNE: lambda p: (len(p) == 4 and p[0] < 3 and p[1] == BY_CHANNEL) or (len(p) == 3 and p[0] < 3 and (
@@ -120,6 +124,10 @@ def many(what, first):
     return READ_MANY, struct.pack("<BHH", what, first, 0xFFFF - first)
 
 
+def stations(first):
+    return HEARD, bytes([first]) + DAY_WITH_PICTURES
+
+
 def watch(again=False):
     return SUBSCRIBE, bytes([WATCH_STATE, 3, 1 if again else 0])
 
@@ -157,6 +165,12 @@ def read_radio(part):
     return {"active": part[1] if part[1] < 3 else None, "sends": bool(part[2] & 1), "low": bool(part[2] & 8), "percent": part[3] if part[3] <= 100 else None}
 
 
+def read_place(part):
+    """Only for the distance to the APRS stations. radio.py does not hand it on."""
+    north, east = struct.unpack("<ii", part[8:16])
+    return None if NONE32 in (north, east) else (north / 1e7, east / 1e7)
+
+
 def read_slot(part):
     flags, channel, zone, frequency, mode, _, signal = struct.unpack("<BHHIBBh", part[:13])
     heard, use = bool(flags & 4), "APRS" if flags & 16 else "Broadcast" if flags & 32 else ""
@@ -169,10 +183,11 @@ RADIO_PART, SLOT_PART = 16, 29
 
 
 def read_parts(payload):
-    """An event with the state: which parts, then the parts. Returns (radio or None, {slot: ...})."""
+    """An event with the state: which parts, then the parts. Returns ((radio, its place) or None, {slot: ...})."""
     mask, at, radio, slots = payload[0], 1, None, {}
     if mask & 1:
-        radio, at = read_radio(payload[at:at + RADIO_PART]), at + RADIO_PART
+        part = payload[at:at + RADIO_PART]
+        radio, at = (read_radio(part), read_place(part)), at + RADIO_PART
     for slot in range(3):
         if mask & 2 << slot:
             slots[slot], at = read_slot(payload[at:at + SLOT_PART]), at + SLOT_PART
@@ -197,6 +212,34 @@ def read_list(what, payload):
     return following, found
 
 
+def read_stations(payload, now):
+    """How many there are, and the APRS stations of this answer, newest first."""
+    at, found = 1, []
+
+    def take(form):
+        nonlocal at
+        values = struct.unpack_from(form, payload, at)
+        at += struct.calcsize(form)
+        return values
+
+    def word():
+        length, = take("<B")
+        raw, = take(f"<{length}s")
+        return raw.decode("utf-8", "ignore")
+
+    while at < len(payload):
+        flags, = take("<B")
+        name, _ = word(), take("<B")
+        symbol = take("<2s")[0].decode("ascii", "ignore") if flags & 8 else ""
+        age, times = take("<IH")
+        north, east = take("<ii") if flags & 1 else (None, None)
+        _, speed = take("<HH") if flags & 2 else (None, None)
+        if flags & 4:
+            take("<i")
+        found.append({"name": name, "symbol": symbol, "at": now - age, "times": times, "place": None if north is None else (north / 1e7, east / 1e7), "speed": speed, "path": word(), "text": word()})
+    return payload[0], found
+
+
 class Driver:
     """One conversation: a request, its answer, the next request. The radio tells on its own when something changes."""
 
@@ -205,7 +248,8 @@ class Driver:
         self.state, self.about, self.radio, self.receivers = "silent", "", {}, {}
         self.zones, self.channels, self.complete = {}, {}, False
         self.waiting, self.queue, self.frames, self.number = None, collections.deque(), Frames(), 0
-        self.asked = self.stayed = self.said = -math.inf
+        self.stations, self.place = None, None
+        self.asked = self.stayed = self.said = self.read = -math.inf
         self.message = ""
 
     def request(self, request, then, now, tries=1):
@@ -236,6 +280,9 @@ class Driver:
         elif self.queue:
             request, then = self.queue.popleft()
             self.request(request, then, now)
+        elif now - self.read >= HEARD_S:
+            self.read = now
+            self.request(stations(0), self.heard([]), now)
 
     def say(self, message, now):
         self.message, self.said = message, now
@@ -252,7 +299,8 @@ class Driver:
                         then(payload[0], payload[1:], now)
 
     def news(self, radio, slots, now):
-        self.radio = radio or self.radio
+        if radio:
+            self.radio, self.place = radio
         for number, slot in slots.items():
             self.receivers[number] = {"label": "ABC"[number], **slot}
             self.changed(number, self.receivers[number], now)
@@ -278,6 +326,20 @@ class Driver:
                 self.queue.append((many(what, following), self.listed(what, following)))
             elif what == CHANNELS:
                 self.complete = True
+        return then
+
+    def heard(self, before):
+        """One look at the whole list, in a few answers. The page gets it when it is complete."""
+        def then(status, payload, now):
+            if status != OK:
+                self.read = math.inf  # an older firmware does not know this
+                return
+            count, more = read_stations(payload, now)
+            every = before + more
+            if more and len(every) < min(count, HEARD_MOST):
+                self.queue.append((stations(len(every)), self.heard(every)))
+            else:
+                self.stations = list({s["name"]: s for s in reversed(every)}.values())  # somebody heard meanwhile moves the others down
         return then
 
     def do(self, wish, receiver, value, now):

@@ -24,6 +24,9 @@ A `Driver` has:
 - `receivers`: a number for each, with `label`, `frequency` in Hz, `mode`, `name`, `channel`, `zone`, `signal` in dBm or None, `open`, `scans`, `muted`, `off`, `sends`, `use` (what else it is used for, for example APRS) and `locked` (why it cannot be tuned).
 - `zones`, `channels`, `complete`, `about` (the firmware), `message` (why something did not work), `radio` (`active`, `sends`, `percent`, `low`).
 
+- `stations`: the APRS stations of the last day, or None if the radio has no such list. Each has `name`, `symbol` (the two signs of APRS, or empty), `at` (when it was heard, on the clock of `now`), `times`, `place` (latitude and longitude in degrees, or None), `speed` in km/h or None, `path` (the ones that passed it on carry a star) and `text`. `aprs.py` cleans them for the page.
+- `place`: where the radio is, or None. Only for the distances, the page does not get it.
+
 There can be one receiver or several. What the radio does not tell is None or empty, never an old value. If a radio does not confirm a tuning, the driver takes it as done only when the state says so.
 
 It calls `changed(number, receiver, now)` for each change. The list of who was heard comes from that.

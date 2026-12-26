@@ -81,7 +81,7 @@ One node per network, and one way per network.
 | Directly over the network. It changes nothing on the node | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
 | Directly over a USB cable | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct`, `test_admin` |
 | Never disturbs a node that OpenClaw uses | on | [System architecture](ARCHITECTURE.md#the-ways) | `test_direct`, `test_admin` |
-| The receivers of an amateur radio: show, tune, and who was heard. It never transmits. An add-on in trial, not tried with a real radio | off, not installed | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_server` |
+| The receivers of an amateur radio: show, tune, who was heard, and the APRS stations. It never transmits. An add-on in trial, not tried on a Raspberry Pi | off, not installed | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_server` |
 | Marks old numbers, and tries a lost node again more and more slowly. A USB node connects when you plug it in | on | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_direct` |
 
 ## Connection to OpenClaw

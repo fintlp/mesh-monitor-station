@@ -1,27 +1,28 @@
 # The page Radio
 
-An add-on in trial. It shows the receivers of an amateur radio side by side on the display of the Mesh Monitor Station, tunes them, and remembers who was heard. The radio is connected with its programming cable.
+An add-on in trial. It shows the receivers of an amateur radio side by side on the display of the Mesh Monitor Station, tunes them, and remembers who was heard. It also lists the APRS stations. The radio is connected with its programming cable.
 
 ![Three receivers, and who was heard in the last three hours. All names are invented](../../docs/images/radio.png)
 
-**State:** tested with a pretend radio, and with the simulator of the Ferrite firmware on a computer. Not with a real radio yet. It is not part of a release.
+**State:** showing and tuning are tried with a real RT-950 Pro on a computer, not on a Raspberry Pi yet. The APRS stations are tried only with a pretend radio and with the simulator of the Ferrite firmware. It is not part of a release.
 
 ## What it does
 
 - **All receivers at once:** frequency, name of the channel, mode, zone and signal. The green one receives right now.
 - **Who was heard:** a line for each receiver with the last three hours, and a list of the last 24 hours with name, signal and length. So you see what happened while nobody was in the room. No sound is recorded, and the list is gone after a restart.
+- **APRS:** the stations that the radio has heard in the last 24 hours, at most 50: name, kind, how far away and in which direction, over which digipeater, and its text or weather. The radio does the decoding, so switch on APRS there. The distance needs a position in the radio.
 - **Tuning:** tap a receiver, then a channel in its zone, one step up or down, another zone, scanning, muting, or type a frequency.
 - **Let go:** while the station is connected, the radio itself refuses its own transmit key. **Let go** ends the connection, and 10 seconds later the key works again. It then sends where the radio is tuned, also when somebody has tuned it at the display. Look at the radio first.
 
 ![One receiver with its channels](../../docs/images/radio-tune.png)
+
+![The APRS stations. All of them are invented](../../docs/images/radio-aprs.png)
 
 ## What you need
 
 - An installed Mesh Monitor Station, 2026.12.8 or newer.
 - A Radtel RT-950 Pro with the [Ferrite](https://github.com/FerriteFW/ferrite) firmware, and its cable with a serial chip. KISS must be off, or not on the cable. The add-on is written from the published description of the protocol, and nothing of that firmware is in this repository.
 - Other radios need [a driver of their own](DRIVERS.md).
-
-The page [APRS](https://github.com/fintlp/mesh-monitor-station/pull/76) is another add-on. The station has room for one, and the two need different settings of the radio.
 
 ## It never transmits
 
@@ -31,6 +32,8 @@ Over the same cable, a program could also press the transmit key. So this add-on
 - Before each tuning, the station looks at the radio. It does not tune while the radio transmits, works as a repeater, or somebody is in its menu.
 - The firmware says about these requests that they never press the transmit key.
 - If the cable is set to KISS, a radio puts on air what it gets between two certain bytes. Until the radio has answered in the right language, nothing that the station sends has such a byte.
+- For APRS it asks for one thing: the list of the stations. It does not take over the APRS of the radio and cannot send a beacon or a message. What the radio sends on its own, for example a beacon, is a setting of the radio.
+- The place of the radio and the places of the APRS stations do not go to the page, only the distances.
 - The program runs without a network and without the rights to anything but USB serial devices.
 
 **Two things to know:**
@@ -65,6 +68,6 @@ sudo bash addons/radio/install.sh remove
 
 ## Later
 
-- The APRS stations that the radio hears, over the same connection.
+- The APRS stations on the map.
 - Settings on the display instead of the command.
 - Transmitting is another decision, with rules of its own, and is not planned here.

@@ -35,9 +35,9 @@ PAUSE_S = 2  # a shorter gap belongs to the same call
 
 
 def part(name):
-    """A driver, or a file of the station: on the Raspberry Pi, or in the repository."""
+    """A driver, a file beside this one, or a file of the station: on the Raspberry Pi, or in the repository."""
     top = HERE.parent.parent
-    file = next(p for p in (HERE / "drivers" / f"{name}.py", top / "current" / f"{name}.py", top / "station" / f"{name}.py") if p.exists())
+    file = next(p for p in (HERE / "drivers" / f"{name}.py", HERE / f"{name}.py", top / "current" / f"{name}.py", top / "station" / f"{name}.py") if p.exists())
     spec = importlib.util.spec_from_file_location(name, file)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -45,6 +45,7 @@ def part(name):
 
 
 plain = part("plain").plain
+aprs = part("aprs")
 
 
 class Activity:
@@ -153,11 +154,13 @@ class Desk:
 
     def view(self, now):
         found = {"state": "resting" if self.resting else self.state, "tune": self.may_tune, "can": self.driver.can if self.driver else self.module.CAN, "heard": self.activity.view(now),
-                 "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": ""}
+                 "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None}
         if self.resting or not self.driver:
             return found
         zones, channels = self.driver.zones, self.driver.channels
         counts = collections.Counter(zone for zone, *_ in channels.values())
+        stations = self.driver.stations
+        found["aprs"] = None if stations is None else aprs.rows(stations, self.driver.place, now, plain)
         return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16), "radio": self.driver.radio, "complete": self.driver.complete, "message": plain(self.driver.message, 100),
                 "receivers": [{**one, "number": number, "name": plain(one["name"], 16), "zoneName": plain(zones.get(one["zone"], ""), 16)} for number, one in sorted(self.driver.receivers.items())],
                 "zones": [[number, plain(name, 16), counts[number]] for number, name in sorted(zones.items()) if counts[number]] + ([[None, "No zone", counts[None]]] if counts[None] else []),
