@@ -1,5 +1,5 @@
 /* The page Satellites: which amateur radio satellite comes next, and its way across the sky.
-   satellites.py calculates everything. This page only shows it, and asks for nothing. */
+   satellites.py calculates everything. This page shows it. If the page Radio is installed, a tap hands it the frequencies of one pass, and its program follows them. */
 "use strict";
 {
   const OLD_S = 1800; // the program writes every ten minutes
@@ -10,11 +10,15 @@
   let store = { ageS: null, data: null };
   let picked = null; // the pass that somebody has tapped
   let inBand = 0.5; // the place in the band of an SSB satellite, from its lowest downlink to its highest
+  let radio = null; // what the page Radio knows, if there is one
+  let choosing = false; // which receiver shall follow
   let touching = false;
 
   root.addEventListener("pointerdown", () => { touching = true; });
   for (const end of ["pointerup", "pointercancel"]) window.addEventListener(end, () => setTimeout(() => { touching = false; }, 60));
 
+  const RADIO = "/addon"; // the program of the page Radio, and with .json what it knows
+  const EARLY_S = 600; // so long before a pass a receiver can begin to wait for it
   const now = () => Date.now() / 1000;
   const two = (number) => String(number).padStart(2, "0");
   const styled = (node, style) => { Object.assign(node.style, style); return node; };
@@ -92,7 +96,39 @@
     };
     const quiet = { fontSize: "15px", lineHeight: "42px", color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
     return [box({ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginTop: "4px" }, cell("Listen", down, `${fm ? "FM" : "USB"}${first}`), cell("Send", up, `${fm ? "FM" : "LSB"}${first}`)),
-      fm ? box(quiet, pass.hint) : box({ display: "flex", justifyContent: "space-between", gap: "8px" }, move("–", -0.1), box(quiet, inBand === 0.5 ? "Middle of the band" : `${Math.round(inBand * 100)} % of the band`), move("+", 0.1))];
+      fm ? follow(pass, quiet) : box({ display: "flex", justifyContent: "space-between", gap: "8px" }, move("–", -0.1), box(quiet, inBand === 0.5 ? "Middle of the band" : `${Math.round(inBand * 100)} % of the band`), move("+", 0.1))];
+  }
+
+  /** The frequencies of the rest of a pass, each with the second when it begins. The last one is the end. */
+  function plan(pass) {
+    const steps = [];
+    for (let at = Math.floor(now()); at < pass.set; at += 5) {
+      const hertz = Math.round(tuned(pass, at)[0] * 1e6);
+      if (!steps.length || steps[steps.length - 1][1] !== hertz) steps.push([at, hertz]);
+    }
+    return [...steps, [Math.floor(pass.set), 0]];
+  }
+
+  const wish = (what) => { choosing = false; fetch(RADIO, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ do: "follow", ...what }) }).catch(() => {}); paint(true); };
+
+  /** The line below an FM satellite: its tone, and the receivers of the radio, if there is one that can listen. */
+  function follow(pass, quiet) {
+    const small = (label, action, off = false) => {
+      const button = tools.el("button", "key small", label);
+      button.disabled = off;
+      button.addEventListener("click", action);
+      return styled(button, { height: "42px", minWidth: "50px", margin: "0", padding: "0 12px", fontSize: "16px", flex: "none" });
+    };
+    const line = (text, ...keys) => box({ display: "flex", justifyContent: "space-between", gap: "8px" }, box({ ...quiet, minWidth: "0" }, text), ...keys);
+    const { follows, receivers } = radio || {};
+    if (follows) {
+      const one = receivers.find((r) => r.number === follows.receiver) || {};
+      const words = follows.name !== pass.name ? `Receiver ${one.label} follows ${follows.name}` : one.tone ? `${one.label} follows, silent without tone ${one.tone}` : `Receiver ${one.label} follows`;
+      return line(words, small("Stop", () => wish({ receiver: follows.receiver, steps: [] })));
+    }
+    if (!radio || pass.rise - now() > EARLY_S) return box(quiet, pass.hint);
+    if (!choosing) return line(radio.message || pass.hint, small("Tune radio", () => { choosing = true; paint(true); }));
+    return line("Which one?", ...receivers.map((r) => small(r.label, () => wish({ receiver: r.number, name: pass.name, steps: plan(pass) }), Boolean(r.locked) || r.sends || r.off || r.scans)), small("×", () => { choosing = false; paint(true); }));
   }
 
   function chosen(pass, upright) {
@@ -112,7 +148,7 @@
     const up = isUp(pass);
     const button = tools.el("button", `key wide${on ? " on" : ""}`, box({ display: "grid", gridTemplateColumns: "58px minmax(0, 1fr) 52px 58px", gap: "8px", width: "100%", alignItems: "baseline", textAlign: "left" },
       cell(up ? "Now" : time(pass.rise), { fontWeight: "600" }), cell(pass.name, { overflow: "hidden", textOverflow: "ellipsis" }), cell(`${pass.highest}°`, { textAlign: "right" }), cell(`${Math.max(1, Math.round((pass.set - pass.rise) / 60))} min`, { textAlign: "right" })));
-    button.addEventListener("click", () => { if (!same(pass, picked)) inBand = 0.5; picked = pass; paint(true); });
+    button.addEventListener("click", () => { if (!same(pass, picked)) inBand = 0.5; picked = pass; choosing = false; paint(true); });
     return styled(button, { height: "46px", marginBottom: "6px", fontSize: "17px" });
   }
 
@@ -148,7 +184,21 @@
     if (root.querySelector(".list")) root.querySelector(".list").scrollTop = scrolled;
   }
 
-  setInterval(() => { if (root.isConnected) paint(); else { picked = null; inBand = 0.5; } }, 1000);
+  setInterval(() => { if (root.isConnected) paint(); else { picked = null; inBand = 0.5; choosing = false; } }, 1000);
+
+  /** Only a radio that is connected, may be tuned and knows how to follow is offered. */
+  setInterval(async () => {
+    if (!root.isConnected) return;
+    let found = null;
+    try {
+      const response = await fetch(`${RADIO}.json`, { cache: "no-store" });
+      const { ageS, data } = response.ok ? await response.json() : {};
+      if (data && ageS < 30 && data.state === "ready" && data.tune && data.can.follow && data.receivers.length) found = data;
+    } catch {
+      // no page Radio
+    }
+    radio = found;
+  }, 1500);
 
   window.statusPanelAddon({
     label: "Satellites",

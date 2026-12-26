@@ -190,9 +190,10 @@ def test_the_place_goes_neither_out_nor_to_the_page(program, tmp_path):
     assert "/etc/mesh-station" in hidden and "/var/lib/mesh-station" in hidden
 
 
-def test_the_page_asks_for_nothing_and_has_no_way_to_be_asked():
+def test_the_page_talks_to_nobody_but_the_page_radio():
     page = (ADDON / "addon.js").read_text()
-    assert "fetch" not in page and "innerHTML" not in page and not re.search(r"#[0-9a-fA-F]{6}\b", page)
+    assert page.count("fetch(") == 2 and "fetch(RADIO," in page and "fetch(`${RADIO}.json`" in page and 'RADIO = "/addon";' in page
+    assert page.count("do:") == 1 and 'do: "follow"' in page and "innerHTML" not in page and not re.search(r"#[0-9a-fA-F]{6}\b", page)
     assert '"$PAGE/ask"' not in (ADDON / "install.sh").read_text()
 
 
@@ -209,7 +210,9 @@ const node = (tag, name, ...children) => ({ tag, name, style: {}, on: {}, isConn
   addEventListener(kind, then) { this.on[kind] = then; }, append(...more) { this.children.push(...more); }, setAttribute() {}, querySelector: () => null, replaceChildren(...found) { this.children = found; } });
 const texts = (one) => (typeof one === "string" ? [one] : one.children.flatMap(texts));
 const find = (one, label) => (typeof one === "string" ? null : one.tag === "button" && texts(one)[0] === label ? one : one.children.map((c) => find(c, label)).find(Boolean));
-const document = { createElement: node, createElementNS: (_, tag) => node(tag, "") }, setInterval = () => {};
+const document = { createElement: node, createElementNS: (_, tag) => node(tag, "") }, timers = [], setInterval = (then) => timers.push(then), sent = [];
+let radio = null;
+const fetch = async (address, asked) => { if (asked.method) sent.push([address, JSON.parse(asked.body)]); return { ok: Boolean(radio), json: async () => ({ ageS: 0, data: radio }) }; };
 let page;
 const window = { addEventListener() {}, statusPanelAddon: (given) => { page = given; } };
 Date.now = () => NOW * 1000;
@@ -221,7 +224,7 @@ const LINEAR = { mode: "SSB", down: [435.61, 435.67], up: [145.935, 145.995], hi
 
 
 def page_says(now, expression):
-    code = STAGE.replace("NOW", str(now)) + (ADDON / "addon.js").read_text() + f"\nconsole.log(JSON.stringify({expression}))"
+    code = STAGE.replace("NOW", str(now)) + (ADDON / "addon.js").read_text() + f"\n(async () => console.log(JSON.stringify({expression})))()"
     return json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
 
 
@@ -263,3 +266,43 @@ def test_the_shift_is_the_speed_along_the_line_of_sight(program):
             speed = (program.sky(satellite, PLACE, moment + 0.05)[2] - program.sky(satellite, PLACE, moment - 0.05)[2]) / 0.1
             assert one["shift"][k] == pytest.approx(-speed / 299792.458 * 1e6, abs=0.15)
         assert 15 < one["shift"][0] < 26  # at 437.8 MHz, that is 7 to 11 kHz
+
+
+RECEIVERS = [{"number": 0, "label": "A", "locked": "", "sends": False, "tone": ""}, {"number": 1, "label": "B", "locked": "The radio holds this receiver for APRS.", "sends": False, "tone": ""}]
+READY = {"state": "ready", "tune": True, "can": {"follow": True}, "receivers": RECEIVERS, "follows": None, "message": ""}
+
+
+def with_radio(now, radio, then, given="pass()"):
+    """The page once it has looked for the radio."""
+    return page_says(now, f"await (async () => {{ radio = {json.dumps(radio)}; let root = show({given}); for (const one of timers) await one(); root = show({given}); {then} }})()")
+
+
+@needs_node
+def test_a_tap_hands_one_pass_to_the_radio():
+    sent = with_radio(900, READY, "find(root, 'Tune radio').on.click(); const off = find(root, 'B').disabled; find(root, 'A').on.click(); return [off, ...sent];")
+    assert sent[0] is True and len(sent) == 2 and sent[1][0] == "/addon"
+    wish = sent[1][1]
+    assert (wish["do"], wish["receiver"], wish["name"]) == ("follow", 0, "One")
+    times, hertz = zip(*wish["steps"])
+    assert list(times) == sorted(set(times)) and times[0] == 900 and times[-1] == 1600
+    assert hertz == (437_810_000, 437_805_000, 437_800_000, 437_795_000, 437_790_000, 0)
+    assert len(json.dumps(wish)) < 4096
+
+
+@needs_node
+def test_only_a_radio_that_can_listen_is_offered():
+    offered = "return texts(root).includes('Tune radio');"
+    assert with_radio(1100, READY, offered) is True
+    for other in (None, {**READY, "state": "resting"}, {**READY, "tune": False}, {**READY, "can": {}}, {**READY, "receivers": []}):
+        assert with_radio(1100, other, offered) is False
+    assert with_radio(300, READY, offered) is False  # more than ten minutes before
+    assert with_radio(1100, READY, offered, "pass(LINEAR)") is False  # it has no SSB there
+
+
+@needs_node
+def test_a_receiver_that_follows_can_be_stopped():
+    follows = {**READY, "follows": {"receiver": 0, "name": "One", "until": 1600}}
+    said, sent = with_radio(1100, follows, "find(root, 'Stop').on.click(); return [texts(root), sent];")
+    assert "Receiver A follows" in said and sent == [["/addon", {"do": "follow", "receiver": 0, "steps": []}]]
+    toned = {**follows, "receivers": [{**RECEIVERS[0], "tone": "88.5"}]}
+    assert "A follows, silent without tone 88.5" in with_radio(1100, toned, "return texts(root);")
