@@ -29,9 +29,11 @@ Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serv
 | `station/direct.py` | Raspberry Pi | reads a node without OpenClaw |
 | `station/around.py` | Raspberry Pi | turns the positions that a node tells into distance and direction, for the map |
 | `station/street-map.py` | Raspberry Pi | cuts the street map of a region, when somebody asks for it. The same file as in the skill |
+| `station/events.py` | Raspberry Pi | keeps the list for the page What happened. A part of `server.py` |
 | `station/plain.py` | Raspberry Pi | makes text from strangers safe to show, in every language |
 | `station/panel.html`, `panel.js`, `panel.css` | Chromium | the whole display. Plain JavaScript, no framework, no build step |
 | `station/map.js` | Chromium | the page Map: distance and direction, and the street map or satellite picture if there is one, drawn on this computer. It loads nothing from the internet |
+| `station/chinese.js`, `station/chinese.txt` | Chromium | the Chinese keys: letters to characters, on this computer. The words load when somebody opens these keys |
 | `station/admin.py` | Raspberry Pi, root | settings, pairing, updates, restart, shut down |
 | `station/audit.py` | Raspberry Pi, root | the security check |
 | `station/flash.py` | Raspberry Pi, optional | works on a node on USB, with `esptool` as a separate program |
@@ -56,7 +58,7 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 | `/opt/mesh-station/setup/` | the installer and the system files of the same versions, for the way back | yes |
 | `/opt/mesh-station/venv` | the Python libraries | yes |
 | `/etc/mesh-station` | the settings, the hash of the PIN, the key of the gateway | yes |
-| `/var/lib/mesh-station` | the latest numbers, and an hourly history of 90 days for nodes read directly. The street map and the satellite picture, if you asked for them. No messages. The latest station names are in the file with the current numbers | yes |
+| `/var/lib/mesh-station` | the latest numbers, and an hourly history of 90 days for nodes read directly. The street map and the satellite picture, if you asked for them. No messages. The latest station names are in the file with the current numbers. `events.json` is the list of what happened, 30 days, with fingerprints of the known stations instead of names | yes |
 | `/run/mesh-station-direct` | messages for the display, at most 20 per mesh, or 20 per channel through OpenClaw, the list of stations, and the map | no |
 | `/var/lib/mesh-flash` | backups of nodes, with their private keys | yes |
 | `~/.config/mesh-station` on the computer with OpenClaw | the key and the address of the station, the channels that you allowed or that the station chose, with their names, whether the list of stations and the map are on, and the middle of the street map and the satellite picture | yes |

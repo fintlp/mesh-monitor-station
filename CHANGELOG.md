@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026.12.10
+
+- **New page What happened,** in place of Warnings: one list with the newest on top, and what is wrong now above it. It tells when a node or the WiFi was gone and came back, when the power was too low or the computer too hot, when it started again, which version was installed, and which stations are new. It works in all three ways, over the network, USB and OpenClaw, and there is nothing to switch on. The radio warnings of OpenClaw are in the same list.
+- The list goes back 30 days and survives a restart. The names of new stations are in memory only, so after a restart you see how many there were, but not who. For the first day the station only learns who is there. Through OpenClaw, new stations need the switch **List of stations**.
+- The page Live shows the newest message on top, like the page Messages. Until now it was at the bottom, like in a chat.
+- **Too much noise is orange in the chart, too.** While a warning about noise is open, the page Radio shows its limit as a dotted line, and only what is over it is orange. The word next to the number says "too high". All else in the charts stays black and white. The line needs the skill `mesh-station-connect` of this version, and the warnings of the plugins. Without them, the charts look as before.
+- **Satellite picture on the bright display:** stations, names and the home sign are light with a dark edge, as on the dark display. Until now the marks were dark on a dark picture, and stations of the last hour were hard to see.
+- **A calmer start:** the name and one thin progress bar, white on black, from the first moment to the first page. It takes the place of the dots and of the start animation, so the numbers come about five seconds earlier. The switch **Start animation** is gone, because there is nothing left to switch off.
+
 ## 2026.12.9
 
 - **A new look.** Calmer keys, fewer colours, one typeface for buttons and numbers, and words in normal letters instead of capitals. Green is fine, orange needs your attention, yellow is the main action, and a dark key is what you have chosen. On the map, MeshCore stations are brown diamonds now.
@@ -8,6 +17,7 @@
 - **What to show** is tidier: the choice of the first page says that the display returns to it after two minutes, and no line moves when you change it. **Hide the menu on Messages** is now further down, with the other settings of that page.
 - **New message** on the page Messages: write first, without a message to answer. Choose a channel that is switched on for replies, or a person that your node knows. Your favourites come first with a star, then the last ones heard, and **Find** searches for a name. Only for a node that the station reads directly, not through OpenClaw.
 - To channels it works at once where replies are on. To a person it is off at first: **What to show**, **Direct messages**, **Write to somebody first**, with the PIN before each message unless you switch that off. **This changes the security behaviour:** until now a direct message from the station could only answer another one. A message goes only to a station whose key your node knows, at most 3 to one that has not answered, and it counts for the same limit as the replies. When a name is used twice, the station warns you before you write.
+- Write Chinese on the display: a globe key on the keyboard for messages. Type how it sounds in Latin letters (pinyin), and choose the characters in the row above. Works without internet. Off at first: **What to show**, **Chinese on the keyboard**. The switch is there once you can write messages.
 
 ## 2026.12.8
 

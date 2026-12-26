@@ -1,5 +1,5 @@
 /* Mesh monitor station. Reads /data.json from this computer and draws it. All text goes
-   in through textContent, because warnings can hold names. */
+   in through textContent, because warnings and events can hold names. */
 "use strict";
 (() => {
   const STALE_S = 5 * 60;
@@ -70,7 +70,11 @@
   const openWarnings = (network) => (network.warnings && network.warnings.enabled ? network.warnings.open || [] : []);
   // Warnings about other nodes must not colour the values of the own radio.
   const warned = (network, kind) => openWarnings(network).some((w) => w.kind === kind && !w.node);
-  const hasWarnings = () => networks().some((n) => n.warnings);
+  const events = () => store.events || [];
+  /** What is wrong now, of all meshes: radio warnings, and what the station has seen itself. */
+  const openCount = () => networks().reduce((sum, n) => sum + openWarnings(n).length, 0) + events().filter((e) => e.open).length;
+  /** The limit that an open warning is about. Without a warning, or from an older skill, there is none. */
+  const limitOf = (network, kind) => (openWarnings(network).find((w) => w.kind === kind && !w.node && isNumber(w.limit)) || {}).limit;
 
   /** What is wrong with a node in two words, or nothing. */
   function trouble(network) {
@@ -191,7 +195,7 @@
 
   /** The choice at the top. While one mesh is shown, the others say here what is new or wrong there. */
   function meshTabs() {
-    if (!several() || !["overview", "messages", "map", "warnings"].includes(current) || onlyBoard()) return null;
+    if (!several() || !["overview", "messages", "map", "happened"].includes(current) || onlyBoard()) return null;
     const tab = (id, label, ...marks) => {
       const button = el("button", id === mesh ? "on" : "", label, ...marks);
       button.addEventListener("click", () => { mesh = id; reply = tool = null; draw(); });
@@ -230,6 +234,12 @@
     return el("div", "tile", el("div", "k", label), content);
   }
 
+  /** The word next to the orange number. The warning is about the middle of 24 hours, so the noise can be lower again. */
+  function noiseWord(network) {
+    if (!warned(network, "noise")) return null;
+    return el("b", "warn", network.noiseDbm < limitOf(network, "noise") ? "was too high" : "too high");
+  }
+
   function batteryValue(network) {
     const battery = network.battery;
     const warn = warned(network, "battery");
@@ -264,7 +274,7 @@
     return [1, 2, 5, 10].map((m) => m * power).find((s) => s >= raw);
   }
 
-  function chart(rows, index, kind, { span = range, limits = null, height: H = 172 } = {}) {
+  function chart(rows, index, kind, { span = range, limits = null, warnAt = null, height: H = 172 } = {}) {
     const W = 368, left = 46, bottom = 22, top = 9;
     const values = rows.map((r) => r[index]);
     const known = values.filter(isNumber);
@@ -273,6 +283,7 @@
       node.append(svg("text", { x: left, y: H / 2 }, "no readings yet"));
       return node;
     }
+    if (isNumber(warnAt)) known.push(warnAt); // the limit is always in the picture
     let low = 0;
     let step = Math.max(1, niceStep(Math.max(...known)));
     if (kind === "line" && Math.min(...known) < 0) {
@@ -295,13 +306,20 @@
       });
     } else {
       let points = [];
+      const over = isNumber(warnAt) ? svg("svg", { width: W, height: y(warnAt) }) : null; // shows only what is above the limit
       const flush = () => {
-        if (points.length === 1) node.append(svg("circle", { class: "dot", cx: points[0][0], cy: points[0][1], r: 3 }));
-        if (points.length > 1) node.append(svg("polyline", { class: "line", points: points.map((p) => p.join(",")).join(" ") }));
+        for (const [part, more] of over ? [[node, ""], [over, " over"]] : [[node, ""]]) {
+          if (points.length === 1) part.append(svg("circle", { class: `dot${more}`, cx: points[0][0], cy: points[0][1], r: 3 }));
+          if (points.length > 1) part.append(svg("polyline", { class: `line${more}`, points: points.map((p) => p.join(",")).join(" ") }));
+        }
         points = [];
       };
       values.forEach((v, i) => (isNumber(v) ? points.push([left + (i + 0.5) * slot, y(v)]) : flush()));
       flush();
+      if (over) {
+        const at = y(warnAt);
+        node.append(over, svg("line", { class: "limit", x1: left, x2: W, y1: at, y2: at }), svg("text", { x: left + 4, y: at < 26 ? at + 16 : at - 5 }, "limit"));
+      }
     }
     const first = new Date(rows[0][0]);
     const label = Number.isNaN(first.getTime())
@@ -379,7 +397,7 @@
     const latest = lastHeard(network).slice(0, 4);
     if (!hours && latest.length === 0) return null;
     return el("section", "charts beside",
-      hours ? [el("div", "k", "Noise floor, dBm, 24 h"), chart(hours, 1, "line", { span: "hours", height: 128 })] : null,
+      hours ? [el("div", "k", "Noise floor, dBm, 24 h"), chart(hours, 1, "line", { span: "hours", height: 128, warnAt: limitOf(network, "noise") })] : null,
       latest.length > 0 ? [el("div", "k", "Last heard"), latest.map(stationRow(network))]
         : [el("div", "k", "Stations heard per hour"), chart(hours, 2, "bars", { span: "hours", height: 128 })]);
   }
@@ -446,15 +464,15 @@
   const messagesOf = (network) => (store.messages || []).filter((m) => m.mesh === network.id);
   let channel = ""; // on the page LIVE, empty for all
 
-  /** The numbers on the left, the messages on the right like in a chat. Without messages the stations that were heard last. */
+  /** The numbers on the left, the messages on the right, the newest on top as everywhere. Without messages the stations that were heard last. */
   function livePage(network) {
     const all = messagesOf(network);
     const names = [...new Set(all.map((m) => m.channelName))].sort();
     const chosen = names.includes(channel) ? channel : "";
-    const shown = all.filter((m) => !chosen || m.channelName === chosen).slice(0, 20).reverse();
+    const shown = all.filter((m) => !chosen || m.channelName === chosen).slice(0, 20);
     const choose = (name, label) => {
       const button = el("button", name === chosen ? "on" : "", label);
-      button.addEventListener("click", () => { channel = name; draw(); });
+      button.addEventListener("click", () => { channel = name; document.querySelector(".list").scrollTop = 0; draw(); });
       return button;
     };
     const who = (m) => (m.state ? "You" : said(m.name));
@@ -669,10 +687,10 @@
   const matching = (r) => { const wanted = r.find.trim().toLowerCase(); return (r.people || []).filter((p) => p.name.toLowerCase().includes(wanted)); };
 
   function whomPage(r) {
-    const go = (step, change = {}) => () => { Object.assign(r, { step, layer: "lower", message: "", ...change }); draw(); };
+    const go = (step, change = {}) => () => { Object.assign(r, { step, layer: "lower", hanzi: false, spelt: "", message: "", ...change }); draw(); };
     const cancel = key("Cancel", () => { reply = null; draw(); }, "small");
     const found = matching(r);
-    if (r.step === "find") return [head("Find a name", cancel), el("div", "entry tail", el("span", "", r.find || " ")), el("p", "message", `${found.length} ${found.length === 1 ? "station" : "stations"}`), keyboard(r, "find", 40, "Show", go("whom"), WORDS)];
+    if (r.step === "find") return [head("Find a name", cancel), entry(r, "find"), el("p", "message", r.message || `${found.length} ${found.length === 1 ? "station" : "stations"}`), keyboard(r, "find", 40, "Show", go("whom"), WORDS)];
     if (r.step === "twin") {
       return [head(["New message to ", said(r.to.name)], cancel), el("div", "list", el("p", "text warn", "More than one station uses this name. Anybody can choose any name, so this may not be the one you mean."),
         el("p", "text", `You chose the one that was ${isNumber(r.to.ageS) ? `heard ${ago(r.to.ageS)}` : "not heard lately"}${isNumber(r.to.hops) ? `, ${way(r.to)}` : ""}. To be sure, mark the right one as a favourite in the app of your node. It then comes first and has a star.`)),
@@ -786,7 +804,7 @@
     }
     const size = bytes(r.text);
     const seconds = airtime(network, send.name, r.text, r.to.direct);
-    return [title, el("div", "entry tail", el("span", "", r.text || " ")),
+    return [title, entry(r, "text"),
       r.waiting || r.message ? message : el("div", "meter", el("span", size > send.limit ? "warn" : "", `${size} of ${send.limit} bytes`), r.to.first ? el("span", "cut", r.to.direct ? "only this one can read it" : "everybody on it can read it") : seconds ? el("span", "", `${seconds.toFixed(1)} s on air`) : null, el("span", "", "as “", said(send.name), "”")),
       keyboard(r, "text", 240, "Send", () => {
         if (r.waiting || !r.text.trim()) return;
@@ -831,7 +849,7 @@
     const tiles = traffic ? trafficTiles(network)
       : el("div", "tiles",
         tile("Heard 1 h", value(network.heard1h)),
-        tile("Noise", value(network.noiseDbm, "dBm", warned(network, "noise"))),
+        tile(["Noise ", noiseWord(network)], value(network.noiseDbm, "dBm", warned(network, "noise"))),
         tile("Channel busy", value(network.channelPercent, "%")),
         tile("Battery", batteryValue(network)));
     const views = { hours: hourly(network), days: daily(network), kinds: traffic && network.kinds };
@@ -853,7 +871,7 @@
     const rows = views[shown];
     const before = range;
     range = shown;
-    const graph = (title, index, kind) => el("div", "", el("div", "k", title), chart(rows, index, kind, { height: switches ? 160 : 172 }));
+    const graph = (title, index, kind) => el("div", "", el("div", "k", title), chart(rows, index, kind, { height: switches ? 160 : 172, warnAt: index === 1 ? limitOf(network, "noise") : null }));
     if (!switches) parts.push(el("div", "range", buttons));
     parts.push(el("div", "cols charts", ...(traffic
       ? [graph("Packets received per hour", 4, "bars"), graph("Channel busy, %", 3, "line")]
@@ -1105,32 +1123,57 @@
         isNumber(n.battery) ? `battery ${n.battery} ${n.unit}` : null].filter(Boolean).join(", "))))];
   }
 
-  function warningsScreen() {
-    const list = networks().filter((n) => n.warnings && inView(n.id));
-    if (list.length === 0) return [head("Warnings", null), el("p", "hint", `${chosenMesh().label} sends no warnings.`)];
-    const count = list.reduce((sum, n) => sum + openWarnings(n).length, 0);
-    const allOff = list.every((n) => !n.warnings.enabled);
-    const state = list.some(isStale) ? el("span", "state off", "Old data")
-      : allOff ? null : count > 0 ? el("span", "state off", `${count} open`) : el("span", "state", "All clear");
-    const parts = [head("Warnings", state)];
-    if (allOff) {
-      parts.push(el("p", "hint", "Radio warnings are off. They tell you when noise rises, reception drops, or a node on your list goes quiet or runs low on battery. To switch them on, ask your agent: ", el("b", "", "“Set up radio warnings.”")));
-      return parts;
-    }
-    const on = list.filter((n) => n.warnings.enabled);
-    const gather = (key) => on.flatMap((n) => (n.warnings[key] || []).map((w) => ({ ...w, label: n.label })))
-      .sort((a, b) => (Date.parse(b.until || b.since) || 0) - (Date.parse(a.until || a.since) || 0));
-    const item = (w, open) => el("div", open ? "item open" : "item", `${w.label}: `, said(w.text || w.kind),
-      el("span", "when", open ? `since ${moment(w.since)}` : `${moment(w.since)} to ${moment(w.until)}`));
-    const open = gather("open");
-    const past = gather("past");
-    const box = el("div", "list",
-      el("div", "k", "Open now"), open.length ? open.map((w) => item(w, true)) : el("div", "item", "Nothing"),
-      el("div", "k", "Earlier"), past.length ? past.map((w) => item(w, false)) : el("div", "item", "Nothing yet"),
+  /** From when to when, without saying the day twice. Before the clock is set, nobody knows. */
+  function span(since, until, open) {
+    const parts = (at) => { const text = moment(at); const cut = text.lastIndexOf(", "); return [text.slice(0, cut), text.slice(cut + 2), text]; };
+    if (!since) return "Time not known, the clock was not set";
+    const [day, , from] = parts(since);
+    if (open) return `since ${from}`;
+    const [last, time, to] = parts(until || since);
+    return from === to ? from : `${from} to ${day === last ? time : to}`;
+  }
+
+  /** An event of the station in words. Names and errors come from others. */
+  function eventText(e) {
+    const label = MESHES[e.mesh] || "";
+    const was = e.open ? "is" : "was";
+    if (e.kind === "lost") return [`No data from ${label}: `, said(e.text)];
+    if (e.kind === "power") return ["Low power: the power supply is too weak"];
+    if (e.kind === "heat") return [`This computer ${was} too hot`];
+    if (e.kind === "network") return [`The ${e.text} ${was} gone`];
+    if (e.kind === "start") return ["This computer started again"];
+    if (e.kind === "version") return [`Version ${number(e.text)} of the station was installed`];
+    if (e.kind !== "new") return null;
+    const more = e.times - e.names.length;
+    const names = e.names.map((name, i) => [i ? ", " : ": ", said(name)]);
+    return [`${e.times === 1 ? "New station" : `${e.times} new stations`} on ${label}`, names, names.length > 0 && more > 0 ? ` and ${more} more` : ""];
+  }
+
+  function eventWhen(e) {
+    const end = { restart: ", then this computer started again", removed: ", then taken off this display" }[e.end] || "";
+    const times = e.times > 1 && e.kind !== "new" ? `, ${e.times} times` : "";
+    return `${span(e.since && e.since * 1000, e.until && e.until * 1000, e.open)}${times}${end}`;
+  }
+
+  /** One list of everything, newest on top: the events of the station, and the radio warnings of OpenClaw. */
+  function happenedPage() {
+    const list = networks().filter((n) => inView(n.id));
+    const on = list.filter((n) => n.warnings && n.warnings.enabled);
+    const off = list.filter((n) => n.warnings && !n.warnings.enabled);
+    const warning = (n, open) => (w) => ({ open, at: Date.parse((!open && w.until) || w.since) || 0, text: [`${n.label}: `, said(w.text || w.kind)], when: span(w.since, w.until, open) });
+    const own = events().filter((e) => (e.mesh ? inView(e.mesh) : !several() || !mesh)).map((e) => ({ open: e.open, at: (e.open ? e.since : e.until) * 1000, text: eventText(e), when: eventWhen(e) })).filter((e) => e.text);
+    // An event without a time stays where the station has put it, next to the one before.
+    own.forEach((e, i) => { if (!e.at) e.at = i ? own[i - 1].at : Date.now(); });
+    const all = [...own, ...on.flatMap((n) => [...openWarnings(n).map(warning(n, true)), ...(n.warnings.past || []).map(warning(n, false))])].sort((a, b) => b.at - a.at);
+    const open = all.filter((e) => e.open);
+    const past = all.filter((e) => !e.open);
+    const item = (e) => el("div", e.open ? "item open" : "item", e.text, el("span", "when", e.when));
+    const state = open.length > 0 ? el("span", "state off", `${open.length} open`) : list.some(trouble) ? el("span", "state off", "Old data") : el("span", "state", "All clear");
+    return [head("What happened", state), el("div", "list",
+      open.length > 0 ? [el("div", "k", "Now"), open.map(item), el("div", "k", "Earlier")] : null,
+      past.length > 0 ? past.map(item) : el("div", "item", "Nothing yet"),
       on.map(watching),
-      list.filter((n) => !n.warnings.enabled).map((n) => el("div", "item", `${n.label}: warnings are off`)));
-    parts.push(box);
-    return parts;
+      off.length > 0 ? el("p", "hint", `${off.map((n) => n.label).join(" and ")}: radio warnings are off. They tell you when noise rises, reception drops, or a node on your list goes quiet or runs low on battery. To switch them on, ask your agent: `, el("b", "", "“Set up radio warnings.”")) : null)];
   }
 
   /* Settings: every request carries the PIN, and admin.py checks it. The
@@ -1146,6 +1189,8 @@
     lower: ["1234567890", "qwertzuiopü", "asdfghjklöä", "yxcvbnmß,.?"],
     upper: ["1234567890", "QWERTZUIOPÜ", "ASDFGHJKLÖÄ", "YXCVBNMß,.!"],
     signs: ["!\"#$%&'()*+", ",-./:;<=>?@", "[\\]^_`{|}~€°"],
+    // The row of the numbers has the suggestions here. Digits come back with the globe.
+    chinese: ["qwertyuiop", "asdfghjkl？", "zxcvbnm，。！"],
     // Each one is a single character, so that Delete takes away all of it.
     emojis: ["😀😂😊😉😍😎🤔😢😡😴", "👍👎👋🙏👏💪👌🤝💚🎉", "🌞⛅🌂💡⛄🌙🌈🔥💧🌲", "🏠🚗🚲🗻📡🔋📍⏰✅❌"],
   };
@@ -1407,6 +1452,7 @@
       on.length > 1 || plan.channel ? wideKey(s, "Channel on the page Messages", large ? said(large.name) : plan.channel ? "is off" : "all", go("board")) : null,
       readHere(s).length ? wideKey(s, "Replies", !s.info.reply.on ? "off" : `on ${writeOn(s).length} channel${writeOn(s).length === 1 ? "" : "s"}`, go("reply")) : null,
       readHere(s).length ? wideKey(s, "Direct messages", !s.info.private.on ? "off" : s.info.private.hide ? "on, text hidden" : "on", go("private")) : null,
+      s.info.reply.on || s.info.private.reply ? switchKey(s, "Chinese on the keyboard", plan.chinese === true, () => setShow({ chinese: plan.chinese !== true })) : null,
       readHere(s).length ? wideKey(s, "Tools", s.info.tools.on ? "requests on the air" : "only listening", go("tools")) : null,
       hide,
       el("p", "text", "After two minutes without a touch, the display goes back to the first page. Messages shows the newest message large, for example as a notice board for the family. Without the menu, only Read and Menu are left there. That is no lock: Menu opens the other pages."),
@@ -1572,10 +1618,10 @@
     const { quick } = s.info.reply;
     if (s.view === "quick") {
       return [head("Quick answers", back(s.from)), s.message ? message : null, el("div", "list gap",
-        quick.map((text, i) => wideKey(s, text ? said(text) : "Empty", "tap to change", () => { Object.assign(s, { view: "quick-edit", at: i, quick: text, layer: "lower", message: "" }); draw(); })),
+        quick.map((text, i) => wideKey(s, text ? said(text) : "Empty", "tap to change", () => { Object.assign(s, { view: "quick-edit", at: i, quick: text, layer: "lower", hanzi: false, spelt: "", message: "" }); draw(); })),
         el("p", "text", "An empty one does not appear."))];
     }
-    return [head("Quick answer", back("quick")), el("div", "entry tail", el("span", "", s.quick || " ")), message,
+    return [head("Quick answer", back("quick")), entry(s, "quick"), message,
       keyboard(s, "quick", 40, "Save", async () => {
         if (!s.waiting && await setReply({ quick: quick.map((text, i) => (i === s.at ? s.quick : text)) })) { s.view = "quick"; draw(); }
       }, WORDS)];
@@ -1863,12 +1909,6 @@
     draw();
   }
 
-  async function setSplash(on) {
-    const answer = await ask("splash-set", { on });
-    if (answer.ok) store.splash = answer.splash;
-    draw();
-  }
-
   const setBrightness = (change) => setLight("brightness-set", change);
   const setNight = (change) => setLight("night-set", change);
 
@@ -1995,14 +2035,78 @@
   }
 
   /** Keys for one text field of the settings. */
+  let suggest = null; // letters to Chinese characters, see chinese.js
+  let words = ""; // of the file with the words: "loading" or "failed"
+
+  /** The words are 0.8 MB, so they come only when somebody opens these keys. */
+  async function loadChinese() {
+    if (suggest || words === "loading") return;
+    words = "loading";
+    try {
+      const response = await fetch("/chinese.txt");
+      if (!response.ok) throw new Error();
+      suggest = chinese(await response.text());
+      words = "";
+    } catch {
+      words = "failed";
+    }
+    draw();
+  }
+
+  /** The line above the keyboard: the text, and the letters that are not characters yet. */
+  const entry = (s, field) => el("div", "entry tail", el("span", "", s[field] || (s.spelt ? "" : " "), s.spelt ? el("u", "", s.spelt) : null));
+
+  /** As many suggestions as fit in one row, from the given place on. */
+  function offersFrom(found, at) {
+    let room = $("main").clientWidth - 36 - 56;
+    const shown = [];
+    for (const one of found.slice(at)) {
+      room -= Math.max(56, one[0].length * 25 + 26) + 6;
+      if (room < 0 && shown.length) break;
+      shown.push(one);
+    }
+    return shown;
+  }
+
+  function globeSign() {
+    const node = svg("svg", { viewBox: "0 0 24 24", width: 26, height: 26, fill: "none", stroke: "currentColor", "stroke-width": 1.7 });
+    node.append(svg("circle", { cx: 12, cy: 12, r: 9.5 }), svg("ellipse", { cx: 12, cy: 12, rx: 4.3, ry: 9.5 }), svg("path", { d: "M2.5 12h19M4 7h16M4 17h16" }));
+    return node;
+  }
+
+  /** s.spelt holds the letters that are not characters yet, s.hanzi that the other keys lead back to the Chinese ones. */
   function keyboard(s, field, limit, label, done, layers = LAYERS) {
-    const type = (c) => () => { if (s[field].length < limit) s[field] += c; if (s.layer === "upper") s.layer = "lower"; draw(); };
-    const layer = (name) => () => { s.layer = s.layer === name ? "lower" : name; draw(); };
+    const base = s.hanzi ? "chinese" : "lower";
+    const hanzi = s.layer === "chinese";
+    const spelt = s.spelt || "";
+    const found = hanzi && spelt && suggest ? suggest(spelt) : [];
+    const write = (text) => { if (s[field].length + text.length <= limit) s[field] += text; };
+    const spell = (letters) => { Object.assign(s, { spelt: letters, offer: 0, message: "" }); };
+    // Another key than a letter ends the word: the first suggestion counts, or the letters as they are, so that nothing gets lost.
+    const settle = () => { if (spelt) { write(found.length && found[0][1] === spelt.length ? found[0][0] : spelt); spell(""); } };
+    const take = ([text, used]) => { write(text); spell(spelt.slice(used)); draw(); };
+    const type = (c) => () => {
+      if (hanzi && c >= "a" && c <= "z") { if (spelt.length < 40) spell(spelt + c); } else { settle(); write(c); }
+      if (s.layer === "upper") s.layer = base;
+      draw();
+    };
+    const layer = (name) => () => { settle(); s.layer = s.layer === name ? base : name; draw(); };
     const emojis = layers.emojis ? key("😀", layer("emojis"), `word picture${s.layer === "emojis" ? " on" : ""}`) : null;
     if (emojis) emojis.setAttribute("aria-label", "Emojis");
-    return el("div", "keyboard", layers[s.layer].map((line) => el("div", s.layer === "emojis" ? "keys pictures" : "keys", [...line].map((c) => key(c, type(c))))),
-      el("div", "keys", key("Shift", layer("upper"), `word${s.layer === "upper" ? " on" : ""}`), key("#+=", layer("signs"), `word${s.layer === "signs" ? " on" : ""}`), emojis,
-        key("Space", type(" "), "word"), key("Delete", () => { s[field] = [...s[field]].slice(0, -1).join(""); draw(); }, "word"), key(label, done, "word main")));
+    const globe = layers.chinese && (store.show || {}).chinese === true ? key(globeSign(), () => { settle(); s.hanzi = !s.hanzi; s.layer = s.hanzi ? "chinese" : "lower"; if (s.hanzi) loadChinese(); draw(); }, `word globe${s.hanzi ? " on" : ""}`) : null;
+    if (globe) globe.setAttribute("aria-label", "Chinese");
+    const at = s.offer || 0;
+    const shown = offersFrom(found, at);
+    const next = at + shown.length < found.length ? at + shown.length : 0;
+    const more = next || at ? key("›", () => { s.offer = next; draw(); }, "next") : null;
+    if (more) more.setAttribute("aria-label", "More characters");
+    const hint = words === "loading" ? "Loading the characters" : words === "failed" ? "The characters did not load. Tap the globe twice to try again." : spelt ? "Nothing fits. Delete takes away a letter." : "Type how it sounds, for example nihao";
+    const offers = hanzi ? el("div", "keys offers", shown.length ? shown.map((one, i) => key(one[0], () => take(one), at + i === 0 ? "taken" : "")) : el("span", "", hint), more) : null;
+    return el("div", "keyboard", offers, layers[s.layer].map((line) => el("div", s.layer === "emojis" ? "keys pictures" : "keys", [...line].map((c) => key(c, type(c))))),
+      el("div", "keys", key("Shift", layer("upper"), `word${s.layer === "upper" ? " on" : ""}`), key("#+=", layer("signs"), `word${s.layer === "signs" ? " on" : ""}`), emojis, globe,
+        key("Space", () => { if (!spelt) type(" ")(); else if (found.length) take(found[0]); }, "word"),
+        key("Delete", () => { if (spelt) spell(spelt.slice(0, -1)); else s[field] = [...s[field]].slice(0, -1).join(""); draw(); }, "word"),
+        key(label, () => { if (!spelt) return done(); s.message = "Choose the characters first, or take the letters away with Delete."; draw(); }, "word main")));
   }
 
   const turnKey = (s) => wideKey(s, "Turn the picture", "if it is upside down", turnDisplay);
@@ -2012,10 +2116,9 @@
   function displayScreen(s, back, message) {
     return [head("Display and restart", back("menu")), message, el("div", "list", wideKey(s, "Appearance", { bright: "bright", dark: "dark" }[s.info.show.look] || "auto", () => { Object.assign(s, { view: "look", message: "" }); draw(); }), turnKey(s),
       s.info.brightness ? wideKey(s, "Brightness", s.info.brightness.on ? "day and night" : `${s.info.brightness.day} %`, () => { Object.assign(s, { view: "brightness", message: "" }); draw(); }) : null,
-      switchKey(s, "Start animation", store.splash, () => setSplash(!store.splash)),
       wideKey(s, "Restart", "takes about a minute", confirmFirst("Restart this computer now?", "restart")),
       wideKey(s, "Shut down", "before you unplug it", confirmFirst("Shut down this computer now?", "shut-down", {}, "menu", `${UNPLUG} To start the station again, unplug the power and plug it in.`)),
-      el("p", "text", "Touch follows the picture. The lines of text during a start stay as they are."))];
+      el("p", "text", "Touch follows the picture."))];
   }
 
   async function openSecurity() {
@@ -2168,8 +2271,11 @@
       "Sat shows a satellite picture, also only after you ask your agent for it. One pixel is about 25 m, so you see woods, fields and towns, but no houses. © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0.",
       "A number is a group of stations close together. Tap it to zoom in. If they are all at one place, you get a list.",
       "Many stations send no position or a rough one. ± tells how rough. Such stations often seem to stand at the same place."]],
+    ["What happened", [
+      "One list, the newest on top: a node or the WiFi that was gone, low power, heat, a restart, an update, and new stations. It keeps 30 days, also after a restart.",
+      "New stations: for the first day the station only learns who is there. It keeps the names in memory only, so after a restart you still see how many there were, but not their names."]],
     ["No history or warnings", [
-      "Over the network or USB: the history starts with the first full hour. Warnings need OpenClaw.",
+      "Over the network or USB: the history starts with the first full hour. Radio warnings need OpenClaw.",
       "Through OpenClaw: ask your agent to turn on the station history and to set up radio warnings."]],
     ["Flash a node", [
       "Settings, Flash nodes. Only over a USB cable, and only nodes that you put on the list with SSH.",
@@ -2413,9 +2519,9 @@
       list.push({ id: "messages", label: count ? `Messages ${count}` : "Messages", render: messagesPage });
     }
     if (mapped().length > 0) list.push({ id: "map", label: "Map", render: mapPage });
-    if (hasWarnings()) {
-      const count = networks().reduce((sum, n) => sum + openWarnings(n).length, 0);
-      list.push({ id: "warnings", label: count ? `Warnings ${count}` : "Warnings", alert: count > 0, render: warningsScreen });
+    if (events().length > 0 || networks().some((n) => n.warnings)) {
+      const count = openCount();
+      list.push({ id: "happened", label: count ? `What happened\u00a0${count}` : "What happened", alert: count > 0, render: happenedPage });
     }
     if (flashShown && flash.data) list.push({ id: "flash", label: "Flash", alert: true, render: flashProgress });
     if (jobShown && job.data) list.push({ id: "job", label: "Update", alert: true, render: jobProgress });
@@ -2429,19 +2535,19 @@
     if (!list.some((s) => s.id === current)) current = firstPage();
     const screen = list.find((s) => s.id === current);
     const scroll = document.querySelector(".list");
-    // A chat stays at its newest message, unless you have scrolled up.
+    // A new message comes in on top. Whoever has scrolled down to read an older one keeps it in view.
     const aside = (document.querySelector(".threads") || {}).scrollLeft || 0;
-    const atEnd = !scroll || !scroll.classList.contains("chat") || scroll.scrollTop + scroll.clientHeight > scroll.scrollHeight - 30;
-    const page = [current, current === "settings" ? settings.view : "", reply ? reply.step : "", thread, tool ? [tool.kind, tool.step, tool.id] : ""].join();
-    const at = scroll && page === lastPage ? scroll.scrollTop : 0; // another page starts at its top
-    lastPage = page;
+    const below = scroll && scroll.classList.contains("chat") ? scroll.scrollHeight - scroll.scrollTop : 0;
+    const here = [current, mesh, page, current === "settings" ? settings.view : "", reply ? reply.step : "", thread, tool ? [tool.kind, tool.step, tool.id] : ""].join();
+    const at = scroll && here === lastPage ? scroll.scrollTop : 0; // another page starts at its top
+    lastPage = here;
     applyLook();
     drawBar();
     $("main").replaceChildren(...screen.render().filter(Boolean));
     const again = document.querySelector(".list");
     const choice = document.querySelector(".threads");
     if (choice) choice.scrollLeft = aside; // many channels are wider than the display
-    if (again) again.scrollTop = again.classList.contains("chat") && atEnd ? again.scrollHeight : at;
+    if (again) again.scrollTop = at && below && again.classList.contains("chat") ? again.scrollHeight - below : at;
     $("tabs").className = onlyBoard() ? "quiet" : "";
     if (onlyBoard()) {
       $("tabs").replaceChildren(unreadHere() && !reply ? readAll("") : el("span"), key("Menu", () => { menuOpen = true; draw(); }, "word"));
@@ -2534,46 +2640,23 @@
     setInterval(refreshAddon, 2000);
   };
 
-  /* The start: nodes appear, find each other and carry one message through the mesh. A tap ends it. */
+  /* The start: the page is there, so the bar gets full and gives way to the numbers. */
+  const START_LIMIT_MS = 15_000; // whatever happens, it must not hide the numbers
 
-  const SPLASH_HOLD_MS = 1200;
-  const SPLASH_LIMIT_MS = 15_000; // whatever happens, it must not hide the numbers
-  const SPLASH_NODES = [[400, 170], [300, 120], [500, 110], [330, 235], [480, 230], [200, 185], [600, 180], [235, 75], [570, 60], [250, 290], [560, 290]];
-  const SPLASH_LINKS = [[0, 1], [0, 2], [0, 3], [0, 4], [1, 5], [2, 6], [1, 7], [2, 8], [3, 9], [4, 10], [1, 2], [3, 4], [3, 5], [4, 6], [5, 7], [6, 8], [5, 9], [6, 10]];
-
-  async function splash() {
-    const after = (node, ms) => { node.style.animationDelay = `${ms}ms`; return node; };
-    const hops = SPLASH_NODES.map(() => 9);
-    hops[0] = 0;
-    for (let i = 0; i < 3; i++) for (const [a, b] of SPLASH_LINKS) { hops[a] = Math.min(hops[a], hops[b] + 1); hops[b] = Math.min(hops[b], hops[a] + 1); }
-    const picture = svg("svg", { viewBox: "150 30 500 300" });
-    for (const [a, b] of SPLASH_LINKS) {
-      const [from, to] = hops[a] <= hops[b] ? [a, b] : [b, a];
-      const [[x1, y1], [x2, y2]] = [SPLASH_NODES[from], SPLASH_NODES[to]];
-      picture.append(after(svg("line", { x1, y1, x2, y2, pathLength: 1 }), 800 + hops[from] * 600));
-    }
-    SPLASH_NODES.forEach(([cx, cy], i) => {
-      picture.append(after(svg("circle", { class: "wave", cx, cy, r: 26 }), 2700 + hops[i] * 500), after(svg("circle", { class: "node", cx, cy, r: i ? 7 : 11 }), 200 + hops[i] * 600));
-    });
-    const cover = el("div", "", picture, el("div", "name", "Mesh Monitor Station"), el("div", "k", store.version || "starting"));
-    cover.id = "splash";
-    $("stage").append(cover);
-    const end = () => { cover.classList.add("gone"); setTimeout(() => cover.remove(), 300); };
-    cover.addEventListener("click", end);
-    setTimeout(end, SPLASH_LIMIT_MS);
-    // A slow computer is still busy when the page opens. So wait for the fonts and a drawn frame, and count from the end of the animation.
-    await document.fonts.ready;
-    await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
-    cover.classList.add("play");
-    await Promise.allSettled(cover.getAnimations({ subtree: true }).map((a) => a.finished));
-    setTimeout(end, SPLASH_HOLD_MS);
+  function started() {
+    const cover = $("start");
+    if (!cover || cover.className) return;
+    cover.className = "full";
+    setTimeout(() => { cover.className = "full gone"; }, 350);
+    setTimeout(() => cover.remove(), 700);
   }
 
   addEventListener("pointerdown", () => { lastTouch = Date.now(); });
   addEventListener("contextmenu", (event) => event.preventDefault());
   addEventListener("resize", fit);
   fit();
-  refresh().then(() => { current = firstPage(); draw(); if (store.splash) splash(); });
+  setTimeout(started, START_LIMIT_MS);
+  refresh().then(() => { current = firstPage(); draw(); requestAnimationFrame(() => requestAnimationFrame(started)); }); // after the first page is drawn
   setInterval(refresh, 10_000);
   setInterval(async () => {
     if (current !== "overview" || !tool || tool.step !== "work" || tool.waiting) return;

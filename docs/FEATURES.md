@@ -11,7 +11,7 @@ This page lists what the station can do. The way to each page on the display is 
 ## The feature tree
 
 - [Setting up a new station](#setting-up-a-new-station): one file on the memory card, or by hand
-- [What the display shows](#what-the-display-shows): overview, live page, messages, map, list of stations, node pages, history, warnings, status light, power and heat
+- [What the display shows](#what-the-display-shows): overview, live page, messages, map, list of stations, node pages, history, what happened, status light, power and heat
 - [Where the numbers come from](#where-the-numbers-come-from): through OpenClaw, network, USB
 - [Connection to OpenClaw](#connection-to-openclaw): pairing by photo, check, allowed channels, list of stations, map, street map and satellite picture
 - [Settings on the display](#settings-on-the-display): PIN, WiFi, what to show, brightness, time, setup assistant
@@ -40,8 +40,9 @@ This page lists what the station can do. The way to each page on the display is 
 | Reply on a channel from the display, for a node that the station reads directly. A switch for it and one per channel, the PIN each time if you want, 1 message in 30 seconds and 20 in an hour | off | [Reply from the display](../README.md#reply-from-the-display) | `test_replies` |
 | Direct messages to a node that the station reads directly. The text is hidden until the PIN | off | [Direct messages](../README.md#direct-messages) | `test_private` |
 | Reply to a direct message, only when it stays encrypted for the receiver | off | [Direct messages](../README.md#direct-messages) | `test_private` |
-| New message on a channel (next): write without a message to answer, where replies are switched on | on, together with the replies | [New message](../README.md#new-message) | `test_replies` |
-| New message to a person (next): only with a known key, favourites first, a warning when a name is used twice, the PIN each time, at most 3 without an answer | off | [New message](../README.md#new-message) | `test_first` |
+| New message on a channel: write without a message to answer, where replies are switched on | on, together with the replies | [New message](../README.md#new-message) | `test_replies` |
+| New message to a person: only with a known key, favourites first, a warning when a name is used twice, the PIN each time, at most 3 without an answer | off | [New message](../README.md#new-message) | `test_first` |
+| Chinese on the keyboard for messages, by pinyin and without internet | off | [Write Chinese](../README.md#write-chinese) | `test_chinese` |
 | Page Messages, a notice board for the family | off until a channel is on | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
 | Choice on the page Messages: all, the direct messages or one channel, with the number of new messages in the others | on, with more than one of them | [Notice board](../README.md#a-notice-board-at-home) | `test_panel` |
 | The notice board without a menu, with "Hide the menu on Messages" | off | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
@@ -60,14 +61,15 @@ This page lists what the station can do. The way to each page on the display is 
 | Node pages: radio, traffic, node. Not through OpenClaw | on | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
 | Page Tools: trace route, who is around me, signal finder. Not through OpenClaw. 1 request in 35 seconds and 10 in an hour, the PIN each time if you want | the signal finder listens. Sending is off | [Tools](../README.md#tools) | `test_tools` |
 | History of 24 hours and 30 days | on. Through OpenClaw only with the station history of the plugin | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_direct`, `test_gateway` |
-| Radio warnings. Only through OpenClaw, needs a later version of the plugins | off in the plugins | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_gateway` |
+| Page What happened (next): a node or the WiFi gone and back, low power, heat, restart, another version of the station, new stations. 30 days, at most 200 entries, also after a restart | on. New stations through OpenClaw with the list of stations | [What happened](DESIGN.md#what-happened) | `test_events`, `test_panel` |
+| Radio warnings, on the page What happened. Only through OpenClaw, needs a later version of the plugins | off in the plugins | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_gateway` |
 | Low power and Too hot for the Raspberry Pi | on | [What you need](../README.md#what-you-need) | `test_health` |
-| Envelope with the number of new messages (next), at the top of every page with a status light | on, with messages | [Design rules](DESIGN.md#finding-your-way) | - |
+| Envelope with the number of new messages, at the top of every page with a status light | on, with messages | [Design rules](DESIGN.md#finding-your-way) | - |
 | Status light and clock on every screen | on | [Design rules](DESIGN.md#the-idea) | - |
 | Signs for cable and WiFi, a tap opens the page Network | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
 | WiFi sign next to the clock, and No WiFi as the cause | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
 | All languages and emojis, also from right to left | on | [Security design](SECURITY-DESIGN.md) | `test_plain` |
-| Quiet start with an animation | on | [Development](../README.md#development) | `test_start`, `test_admin` |
+| Quiet start with a progress bar (next) | on | [Development](../README.md#development) | `test_start`, `test_admin` |
 | Help and licences on the display | on | [Licences](LICENCES.md) | `test_files` |
 
 ## Where the numbers come from
@@ -114,11 +116,11 @@ One node per network, and one way per network.
 | Address from the router (DHCP), or entered by hand | DHCP | [Settings](../README.md) | `test_address` |
 | Choose the source of each mesh, pair with OpenClaw or undo it | - | [OpenClaw](OPENCLAW.md) | `test_admin`, `test_bind` |
 | What to show: first page (numbers, messages or map), numbers of each mesh, channels, map, list of stations, menu | all numbers, no channel, no map, no list through OpenClaw, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
-| Appearance (next): bright, dark, or auto, which is bright by day and dark at night. Also a step of the setup assistant | auto | [Design rules](DESIGN.md#colour) | `test_admin`, `test_messages`, `test_panel` |
+| Appearance: bright, dark, or auto, which is bright by day and dark at night. Also a step of the setup assistant | auto | [Design rules](DESIGN.md#colour) | `test_admin`, `test_messages`, `test_panel` |
 | Brightness for day and night | - | [Design rules](DESIGN.md) | `test_admin` |
 | Brighter for a new message at night, half a minute | off | [Notice board](../README.md#a-notice-board-at-home) | `test_admin`, `test_server` |
 | Time zone and time server | from the system | [README](../README.md) | `test_admin` |
-| Turn the picture, switch off the start animation | - | [Install](../README.md#install) | `test_admin` |
+| Turn the picture | - | [Install](../README.md#install) | `test_admin` |
 | Restart | - | [README](../README.md) | `test_admin` |
 | Shut down | - | [Before you unplug it](../README.md#before-you-unplug-it) | `test_admin` |
 

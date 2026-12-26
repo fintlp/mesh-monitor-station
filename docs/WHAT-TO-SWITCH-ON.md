@@ -26,7 +26,9 @@ To begin with, connect the station once: [Connect the station to OpenClaw](OPENC
 | Stations heard, noise, channel load, airtime, battery | always | as soon as the station is connected | on, except the battery on the overview. Choose under **Numbers on the overview** |
 | Curves for 30 days | **station history** | by itself | by itself |
 | Curves for 24 hours | **station history**, later plugin version | by itself | by itself |
-| Page Warnings | **radio warnings**, later plugin version. Warnings about noise and reception also need 14 days or more of station history | by itself | by itself |
+| Page What happened: node, WiFi, power, heat, restart, update | nothing | by itself | by itself, once something has happened |
+| New stations on the page What happened | always | **stations on** | **List of stations**, switch it on |
+| Radio warnings on the page What happened | **radio warnings**, later plugin version. Warnings about noise and reception also need 14 days or more of station history | by itself | by itself |
 | Messages of a channel | **group log** for this channel | allow the channel, or **permit once** that you choose at the station | **Channels**, switch it on |
 | List of all stations | always | **stations on** | **List of stations**, switch it on |
 | Page Map with distance rings | always | **map on** | **Map**, switch it on |
@@ -69,10 +71,12 @@ OpenClaw is not involved, and none of its settings change anything here.
 | Stations heard, noise, channel load, battery | **Mesh setup**, the mesh, **Network** or **USB cable**. Then choose under **What to show**, **Numbers on the overview** |
 | Curves for 24 hours and 30 days | nothing to do, they start with the first full hour |
 | Node pages: radio, traffic, stations, node | nothing to do |
+| Page What happened, also with new stations | nothing to do, it comes with the first event. New stations count after a day |
 | Messages of a channel | **What to show**, **Channels**, switch it on. For MeshCore, read [what this means for your app](../README.md#three-ways-to-get-the-numbers) first |
 | [Reply on a channel](../README.md#reply-from-the-display) | first the channel as above, then **What to show**, **Replies**: switch it on, and the channel to write on. This is not possible through OpenClaw |
 | [Direct messages](../README.md#direct-messages) | **What to show**, **Direct messages**, switch it on. This is not possible through OpenClaw either |
 | [New message](../README.md#new-message) | on a channel: as for a reply. To a person: **What to show**, **Direct messages**, switch on **Reply to direct messages**, then **Write to somebody first**. This is not possible through OpenClaw either |
+| [Chinese on the keyboard](../README.md#write-chinese) | first a way to write, as in the rows above, then **What to show**, **Chinese on the keyboard** |
 | [Trace route, Who is around me](../README.md#tools) | **What to show**, **Tools**, **Send requests on the air**. The signal finder needs no switch. This is not possible through OpenClaw |
 | Page Map with distance rings | **What to show**, **Map**, switch it on |
 | Streets behind the map | first the map, then **Map**, **Street map**, **Load it**. The station needs the internet once for it |
@@ -92,7 +96,7 @@ For a mesh through OpenClaw, the display tells you:
 | **List of stations**: "on, nothing sent" | 2, list of stations |
 | **Map**: "on, nothing sent" | 2, map |
 | The page Map or Messages is not in the menu | 3, or 2. Open **What to show**: the pages **Map** and **Channels** tell you which |
-| No page Warnings at all | the plugin is too old for it |
+| No page What happened | nothing: nothing has happened yet, and the plugin sends no radio warnings |
 | Old data | none of the three: no numbers have come for five minutes. Ask your agent: "Check the connection of my mesh station." |
 
 ## Switching off again

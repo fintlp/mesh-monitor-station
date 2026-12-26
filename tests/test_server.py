@@ -57,11 +57,13 @@ def test_the_panel_learns_which_updates_wait(site, server, monkeypatch, tmp_path
     assert json.loads(site.call("GET", "/data.json")[1])["updates"] == {"station": "v2026.12.3", "system": 4}
 
 
-def test_the_panel_learns_whether_to_play_the_start_animation(site, server, monkeypatch, tmp_path):
+def test_the_start_is_the_right_way_up_on_a_turned_display(site, server, monkeypatch, tmp_path):
+    """The page draws the end of the start before it has asked for anything."""
     monkeypatch.setattr(server, "ETC", tmp_path)
-    assert json.loads(site.call("GET", "/data.json")[1])["splash"] is True
-    (tmp_path / "splash-off").touch()
-    assert json.loads(site.call("GET", "/data.json")[1])["splash"] is False
+    page = site.call("GET", "/")[1]
+    assert b'<html lang="en" class="dark">' in page and b'<div id="start"><b>Mesh Monitor Station</b>' in page
+    (tmp_path / "display-turned").touch()
+    assert b'<html lang="en" class="dark turned">' in site.call("GET", "/")[1]
 
 
 def test_the_panel_learns_whether_a_message_makes_it_brighter(site, server, monkeypatch, tmp_path):

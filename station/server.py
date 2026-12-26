@@ -31,6 +31,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 MAX_BYTES = 256 * 1024
 ETC = Path(os.environ.get("MESH_STATION_ETC", "/etc/mesh-station"))  # admin.py writes there
+BOOT = Path("/proc/sys/kernel/random/boot_id")  # another one after each start of the computer
 SYNCED = Path("/run/systemd/timesync/synchronized")  # there once the clock was set from the network
 TICKER = Path(os.environ.get("MESH_STATION_TICKER", "/run/mesh-station-direct"))  # direct.py writes there
 MESHES = ("meshtastic", "meshcore")
@@ -51,6 +52,7 @@ LOCALTIME = Path("/etc/localtime")
 SENSORS = Path("/sys/class/hwmon")
 HEAT = Path("/sys/class/thermal/thermal_zone0/temp")
 TOO_HOT = 80  # degrees. A Raspberry Pi slows down from here
+STALE_S = 5 * 60  # older numbers count as no data, also in panel.js
 CALM_S = 60  # a short dip stays visible this long, so that the light does not flicker
 ADMIN = os.environ.get("MESH_STATION_ADMIN", "/usr/local/sbin/mesh-station-admin")
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -58,6 +60,9 @@ STATIC = {
     "/": ("panel.html", "text/html; charset=utf-8"),
     "/panel.js": ("panel.js", "text/javascript; charset=utf-8"),
     "/map.js": ("map.js", "text/javascript; charset=utf-8"),
+    "/chinese.js": ("chinese.js", "text/javascript; charset=utf-8"),
+    "/chinese.txt": ("chinese.txt", "text/plain; charset=utf-8"),
+    "/chinese-licence.txt": ("chinese-licence.txt", "text/plain; charset=utf-8"),
     "/panel.css": ("panel.css", "text/css; charset=utf-8"),
     "/inter.woff2": ("inter.woff2", "font/woff2"),
     "/licences.json": ("licences.json", "application/json"),
@@ -186,7 +191,7 @@ def part(name):
     return module
 
 
-plain, tidy = part("plain").plain, part("plain").tidy
+plain, tidy, Events = part("plain").plain, part("plain").tidy, part("events").Events
 
 
 def heard(off=()):
@@ -293,9 +298,9 @@ def show():
     """What the display shows, from the settings. admin.py has checked it."""
     try:
         stored = json.loads((ETC / "show.json").read_text())
-        now = {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], **{part: stored.get(part) is True for part in ("map", "stations", "quiet")}}
+        now = {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], **{part: stored.get(part) is True for part in ("map", "stations", "quiet", "chinese")}}
     except (OSError, ValueError, KeyError, TypeError):
-        stored, now = {}, {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "quiet": False}
+        stored, now = {}, {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "quiet": False, "chinese": False}
     # Before 2026.12.6 there was one list for both meshes.
     now["look"] = stored["look"] if stored.get("look") in ("bright", "dark") else "auto"
     return {**now, "numbers": stored.get("numbers") or {mesh: [part for part in now["overview"] if part != "message"] for mesh in MESHES}}
@@ -426,6 +431,17 @@ def everybody(mesh=None):
         return found
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return {}
+
+
+def json_file(path):
+    """The file plus its age, so the panel does not depend on equal clocks."""
+    try:
+        raw = path.read_bytes()
+        age = max(0, time.time() - path.stat().st_mtime)
+        data = json.loads(raw)
+    except (OSError, ValueError, RecursionError):
+        return {"ageS": None, "data": None}
+    return {"ageS": round(age), "data": data}
 
 
 def clock():
@@ -580,6 +596,51 @@ def networks(gateway, direct):
     return sorted(found, key=lambda n: n.get("id") != "meshtastic")
 
 
+def wrong(network):
+    """Why the display has no fresh numbers of a mesh, in words, or nothing. The same rules as trouble() in panel.js."""
+    if not is_number(network.get("ageS"), 0, STALE_S):
+        return "no new data"
+    connected = (network.get("link") or {}).get("connected")
+    if network.get("direct") and not connected:
+        return plain(network.get("error"), 120) or "no connection to the node"
+    return "no data" if network.get("error") else "the node has no connection to OpenClaw" if connected is False else ""
+
+
+def ways(found, shown):
+    """The lists of stations that the display may show: of a node that is read here, and through OpenClaw only when somebody has switched them on."""
+    return {f"{n['id']} direct" if n.get("direct") else f"{n['id']} openclaw": n for n in found if n.get("id") in MESHES and (n.get("direct") or shown["stations"])}
+
+
+def look_around(data_file):
+    """What events.py wants to know."""
+    nodes, health, network = configured(), HEALTH.view(), NETWORK.view()["state"]
+    found = [n for n in networks(json_file(data_file), json_file(data_file.with_name("direct.json"))) if n.get("id") in MESHES and n["id"] not in nodes["off"]]
+    meshes = {mesh: (None, "no data") for mesh in nodes["direct"] if mesh in MESHES}
+    meshes.update({n["id"]: (time.time() - n["ageS"] if is_number(n.get("ageS"), 0, 1e10) else None, wrong(n)) for n in found})
+    sent, lists = everybody(), {}
+    for way, n in ways(found, show()).items():
+        listed = (everybody(n["id"]) if n.get("direct") else sent).get(n["id"])
+        if listed:
+            lists[way] = [(s["name"], s["ageS"]) for s in listed["list"] if s["name"] and s["hops"] != "MQTT"]  # what came over the internet, no radio here has heard
+    try:
+        boot = BOOT.read_text().strip()
+    except OSError:
+        boot = ""
+    return {"synced": SYNCED.exists(), "boot": boot, "version": version(), "meshes": meshes, "stations": lists, "states": {
+        "power": (None if health["power"] is None else health["power"] == "low", ""),
+        "heat": (None if health["degrees"] is None else health["hot"], ""),
+        "network": ({"no-wifi": True, "no-cable": True, "wifi": False, "cable": False}.get(network), "WiFi" if network == "no-wifi" else "network")}}
+
+
+def remember(events, data_file):
+    while True:
+        try:
+            events.look(look_around(data_file), time.time(), time.monotonic())
+        except Exception as error:  # the list must not stop because of one odd file, and says no names in the log
+            print(f"events: {type(error).__name__}", file=sys.stderr, flush=True)
+        time.sleep(10)
+
+
 def ask_addon(folder, raw):
     """Hands a wish of the add-on's page to its own program, as one file. Root has made the link `ask`, or there is no way."""
     try:
@@ -594,7 +655,7 @@ def ask_addon(folder, raw):
         return False
 
 
-def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh-flash/status.json"), job_file=Path("/run/mesh-station-job.json")):
+def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh-flash/status.json"), job_file=Path("/run/mesh-station-job.json"), events=None):
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class Handler(BaseHTTPRequestHandler):
@@ -608,16 +669,6 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
             self.end_headers()
             self.wfile.write(body)
 
-        def json_file(self, path):
-            """The file plus its age, so the panel does not depend on equal clocks."""
-            try:
-                raw = path.read_bytes()
-                age = max(0, time.time() - path.stat().st_mtime)
-                data = json.loads(raw)
-            except (OSError, ValueError, RecursionError):
-                return {"ageS": None, "data": None}
-            return {"ageS": round(age), "data": data}
-
         def do_GET(self):
             # A web page on another name must not be able to read this server.
             if self.headers.get("Host") not in allowed_hosts:
@@ -625,9 +676,12 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
             path = self.path.split("?", 1)[0]
             if path in STATIC:
                 name, kind = STATIC[path]
-                return self.answer(200, kind, (HERE / name).read_bytes())
+                body = (HERE / name).read_bytes()
+                if path == "/" and (ETC / "display-turned").exists():
+                    body = body.replace(b'class="dark"', b'class="dark turned"', 1)  # panel.js turns the pages later, but the start is already there
+                return self.answer(200, kind, body)
             if path == "/data.json":
-                found = networks(self.json_file(data_file), self.json_file(data_file.with_name("direct.json")))
+                found = networks(json_file(data_file), json_file(data_file.with_name("direct.json")))
                 nodes = configured()
                 found = [n for n in found if n.get("id") not in nodes["off"]]
                 channels, texts = heard(nodes["off"])
@@ -638,10 +692,11 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 lists = {n.get("id"): (everybody(n["id"]) if n.get("direct") else sent if shown["stations"] else {}).get(n.get("id")) for n in found}
                 found = [{**{k: v for k, v in n.items() if k != "stations"}, **({"stations": lists[n.get("id")]} if lists[n.get("id")] else {})} for n in found]
                 state = {"networks": tidy(found), "settings": settings, "pinSet": (ETC / "pin.json").exists(), "version": version(), "turned": (ETC / "display-turned").exists(),
-                         "splash": not (ETC / "splash-off").exists(), "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
+                         "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
                          "reply": tidy(replies()), "private": tidy(private()), "tools": tools(), "wakes": wakes(), "night": night(),
                          "mapSent": bool(around), "stationsSent": bool(sent), **{kind: ground_sent(data_file.with_name(f"{kind}.json")) if shown["map"] else None for kind in GROUNDS},
                          "streetsOwn": ground_sent(data_file.with_name("streets-own.json")), "streetsJob": streets_job(),
+                         "events": tidy(events.view(ways(found, shown))) if events else [],
                          "health": HEALTH.view(), "network": NETWORK.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
             if path == "/tools.json":
@@ -658,14 +713,14 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 except OSError:
                     return self.answer(404, "text/plain", b"not found")
             if path == "/flash.json":
-                return self.answer(200, "application/json", json.dumps(self.json_file(flash_file)).encode())
+                return self.answer(200, "application/json", json.dumps(json_file(flash_file)).encode())
             if path == "/job.json":
-                return self.answer(200, "application/json", json.dumps(self.json_file(job_file)).encode())
+                return self.answer(200, "application/json", json.dumps(json_file(job_file)).encode())
             if path == "/addon.js":
                 file = addon_dir / "addon.js" if addon_dir else None
                 return self.answer(200, "text/javascript; charset=utf-8", file.read_bytes() if file and file.is_file() else b"")
             if path == "/addon.json" and addon_dir:
-                return self.answer(200, "application/json", json.dumps(self.json_file(addon_dir / "addon.json")).encode())
+                return self.answer(200, "application/json", json.dumps(json_file(addon_dir / "addon.json")).encode())
             return self.answer(404, "text/plain", b"not found")
 
         def do_POST(self):
@@ -703,7 +758,9 @@ def main():
     addon = Path(args.addon_dir).expanduser() if args.addon_dir else None
     threading.Thread(target=HEALTH.watch, daemon=True).start()
     threading.Thread(target=NETWORK.watch, args=(args.settings,), daemon=True).start()
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), handler(data_file, addon, args.port, args.settings))
+    events = Events(data_file.with_name("events.json"), write)
+    threading.Thread(target=remember, args=(events, data_file), daemon=True).start()
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), handler(data_file, addon, args.port, args.settings, events=events))
     server.daemon_threads = True
     print(f"mesh monitor at http://127.0.0.1:{args.port}", flush=True)
     server.serve_forever()

@@ -669,14 +669,14 @@ def show():
     try:
         now = json.loads((ETC / "show.json").read_text())
     except (OSError, ValueError):
-        now = {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "quiet": False}
+        now = {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "quiet": False, "chinese": False}
     # Before 2026.12.6 there was one list for both meshes. It stays, for "message" and for a station that goes back to an earlier version.
     return {**now, "look": now["look"] if now.get("look") in ("bright", "dark") else "auto", "numbers": now.get("numbers") or {mesh: [part for part in now["overview"] if part != "message"] for mesh in MESHES}}
 
 
-def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=None, mesh=None, stations=None, look=None):
+def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=None, mesh=None, stations=None, look=None, chinese=None):
     """One change: the page that comes back by itself, one number of a mesh on the overview, the latest message there,
-    the channel of the page Messages (empty for all), the map, the list of stations, the page Messages without the menu, or a bright or dark display."""
+    the channel of the page Messages (empty for all), the map, the list of stations, the page Messages without the menu, a bright or dark display, or the Chinese keys."""
     now = show()
     if first is not None:
         if first not in ("numbers", "messages", "map"):
@@ -707,6 +707,10 @@ def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=No
         if look not in ("auto", "bright", "dark"):
             raise Problem("Bad request")
         now["look"] = look
+    if chinese is not None:
+        if not isinstance(chinese, bool):
+            raise Problem("Bad request")
+        now["chinese"] = chinese
     save(ETC / "show.json", json.dumps(now), 0o644)
     return {"message": "", "show": now}
 
@@ -1555,16 +1559,6 @@ def display_set(turned):
     return {"turned": turned, "message": "Picture turned"}
 
 
-def splash_set(on):
-    if not isinstance(on, bool):
-        raise Problem("Bad request")
-    if on:
-        (ETC / "splash-off").unlink(missing_ok=True)
-    else:
-        save(ETC / "splash-off", "", 0o644)
-    return {"splash": on, "message": ""}
-
-
 def backlight():
     """The brightness file of the display and its highest value. HDMI displays have none."""
     for folder in sorted(BACKLIGHT.glob("*")):
@@ -1753,8 +1747,6 @@ def request(raw):
         return zone_set(ask.get("zone"))
     if action == "time-server-set":
         return time_server_set(ask.get("host"))
-    if action == "splash-set":
-        return splash_set(ask.get("on"))
     if action == "display-set":
         return display_set(ask.get("turned"))
     if action in JOBS and action not in ("flash", "auto-update"):
@@ -1775,7 +1767,7 @@ def request(raw):
     if action == "ticker-set":
         return ticker_set(ask.get("mesh"), ask.get("channel"), ask.get("on"))
     if action == "show-set":
-        return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"), ask.get("map"), ask.get("quiet"), ask.get("mesh"), ask.get("stations"), ask.get("look"))
+        return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"), ask.get("map"), ask.get("quiet"), ask.get("mesh"), ask.get("stations"), ask.get("look"), ask.get("chinese"))
     if action == "own-map":
         return own_map(ask.get("do"), id=ask.get("id"), east=ask.get("east"), north=ask.get("north"))
     if action == "reply-set":
