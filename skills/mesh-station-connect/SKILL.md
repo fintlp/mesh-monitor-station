@@ -193,13 +193,13 @@ On the page MAP, a button then switches between MAP and RINGS. `map streets off`
 
 Only when the owner asks for it. The rules are the same as for the streets: say it first, and wait for a clear yes.
 
-> I load a satellite picture of the region around you from ESA WorldCover once, about 100 MB, and store less than 1 MB of it on the station. Everybody at the display can then see where you are, and it is also on its memory card. The server sees our internet address and which region we load. Shall I do it?
+> I load a satellite picture of the region around you once, about 100 MB, and store a bit more than 1 MB of it on the station. It comes from ESA WorldCover and the Sentinel-2 mosaic of Sentinel Hub, both at Amazon. Everybody at the display can then see where you are, and it is also on its memory card. The servers see our internet address and which region we load. Shall I do it?
 
 ```bash
 python3 {baseDir}/mesh-station.py map satellite on
 ```
 
-This takes up to a minute. The button on the page MAP then also has SAT. `map satellite off` deletes the picture.
+This takes one to three minutes. It reaches 1000 km to each side, as far as the map, and is finer near the owner. A picture from before version 1.5.0 reaches only 130 km: run the command again to replace it. The button on the page MAP then also has SAT. `map satellite off` deletes the picture.
 
 ## A node of its own for one mesh
 

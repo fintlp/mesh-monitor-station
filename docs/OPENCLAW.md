@@ -186,8 +186,9 @@ python3 mesh-station.py map streets off
 
 Also off at first, with or without the street map: "Show the satellite picture on my mesh station", or `python3 mesh-station.py map satellite on`. The button on the page then has Sat, too, and draws the roads and towns of the street map over it.
 
-- **What you get:** one picture up to 20 km around you with about 25 m per pixel, and one up to 130 km with about 200 m. You see woods, fields, lakes and towns, but no houses.
-- **Where it comes from:** the public files of ESA WorldCover, made from all Sentinel-2 images of the year 2021, so there are no clouds. Mountains can show snow. The gateway loads about 100 MB, once, and works on it for up to a minute. The station gets less than 1 MB and keeps it on its card.
+- **What you get:** three pictures that lie on each other: up to 20 km around you with 25 m per pixel, up to 200 km with 250 m, and up to 1000 km with about 1 km. That is as far as the map goes. You see woods, fields, lakes and towns, but no houses.
+- **Where it comes from:** the finest one from the public files of ESA WorldCover, made from all Sentinel-2 images of the year 2021. The two others from the Sentinel-2 mosaic of Sentinel Hub, summer 2020. Clouds are taken out of both, though a few can remain, and mountains can show snow. The sea far from land has one colour. The gateway loads about 100 MB, once, and works on it for one to three minutes. The station gets a bit more than 1 MB and keeps it on its card.
+- **From before version 1.5.0 of the skill?** That picture ends after 130 km. Run the command again to get the large one.
 - **What it tells others:** the same as the street map, see above.
 
 ## History and warnings
