@@ -5,6 +5,7 @@
   {"name": "jieba and pypinyin (words of the Chinese keys)", "licence": "MIT", "file": "chinese-licence.txt"},
   {"name": "OpenStreetMap (map data)", "licence": "ODbL 1.0, © OpenStreetMap contributors, openstreetmap.org/copyright", "part": "map"},
   {"name": "ESA WorldCover (satellite picture)", "licence": "CC BY 4.0, © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium", "part": "map"},
+  {"name": "Sentinel-2 L2A 120m Mosaic (satellite picture)", "licence": "CC BY 4.0, contains modified Copernicus data 2020 processed by Sentinel Hub", "part": "map"},
   {"name": "Protomaps (form of the map data)", "licence": "ODbL 1.0", "part": "map"},
   {"name": "meshtastic", "licence": "GPL-3.0-only"},
   {"name": "meshcore", "licence": "MIT"},

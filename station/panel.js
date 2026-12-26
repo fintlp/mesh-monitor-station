@@ -2266,7 +2266,7 @@
       "It shows how far away stations are and in which direction. North is up, and the house is your radio. Turn it on in Settings, What to show, Map. For a mesh through OpenClaw, your agent must allow it, too: Show the map on my mesh station.",
       "With two meshes, Overview at the top shows both: the first one as circles, the second one as diamonds. Each tap on All shows all stations of the next mesh, then Near goes back.",
       "With a street map, the button Map shows roads, waters and towns, and Rings hides them. For a node that this station reads itself, load it in Settings, What to show, Map. Through OpenClaw, ask your agent: Show streets on the map of my mesh station. It is loaded once and then lies on this station. © OpenStreetMap contributors, openstreetmap.org/copyright.",
-      "Sat shows a satellite picture, also only after you ask your agent for it. One pixel is about 25 m, so you see woods, fields and towns, but no houses. © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), CC BY 4.0.",
+      "Sat shows a satellite picture, also only after you ask your agent for it. Near you, one pixel is about 25 m, so you see woods, fields and towns, but no houses. © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), and Sentinel-2 mosaic, contains modified Copernicus data 2020 processed by Sentinel Hub, both CC BY 4.0.",
       "A number is a group of stations close together. Tap it to zoom in. If they are all at one place, you get a list.",
       "Many stations send no position or a rough one. ± tells how rough. Such stations often seem to stand at the same place."]],
     ["What happened", [

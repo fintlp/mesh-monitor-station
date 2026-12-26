@@ -657,7 +657,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const centred = whole && from === both ? turns()[whole - 1] : null;
     const facts = (centred && silence(centred) ? [quiet] : [centred ? `${centred.label} in the centre` : null, `${shown} on the map`, whole ? null : quiet || leftOut(from)]).filter(Boolean).join(", ");
     const after = looks()[(looks().indexOf(look()) + 1) % looks().length]; // the button names what the next tap shows
-    const credit = look() === "Rings" ? [] : [shift(streets(), "streets") && "© OpenStreetMap", look() === "Sat" && "ESA WorldCover 2021"].filter(Boolean);
+    const credit = look() === "Rings" ? [] : [shift(streets(), "streets") && "© OpenStreetMap", look() === "Sat" && "ESA WorldCover, Sentinel Hub"].filter(Boolean);
     allKey = key(whole < turns().length ? "All" : "Near", change(() => { const next = whole < turns().length ? whole + 1 : 0; reset(); whole = next; }), "word"); // names what the next tap shows
     root.classList.toggle("sat", look() === "Sat");
     root.replaceChildren(...[
