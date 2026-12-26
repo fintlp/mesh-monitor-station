@@ -705,7 +705,7 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
         about = link.nodesByNum.get(sender) or {}
         there, back = route.get("snrTowards", []), route.get("snrBack", [])
         ticker.tools.found(request, sender, about.get("user", {}).get("longName"), KINDS.get(about.get("user", {}).get("role", "CLIENT").lower()) if about.get("user") else None,
-                           packet.get("rxSnr", 0), there[0] / 4 if there and there[0] != -128 else None)
+                           packet.get("rxSnr", 0), there[-1] / 4 if there and there[-1] != -128 else None)  # the last one: in a request to everybody the own node comes first, with 0
         asked = ticker.tools.waits(request)
         if asked and asked["tool"] == "trace" and sender == asked["key"]:
             name = about.get("user", {}).get("longName")

@@ -279,8 +279,8 @@ def test_requests_through_a_pretend_meshtastic_node(direct, tmp_path, tool):
                 else:  # a real node also takes a request to everybody as one to itself, and says at once that it has no answer
                     routing = mesh_pb2.Routing(error_reason="NO_RESPONSE").SerializeToString()
                     send(packet=mesh_pb2.MeshPacket(**{"from": 1}, to=1, id=99, decoded=mesh_pb2.Data(portnum="ROUTING_APP", payload=routing, request_id=number)))
-                    answer(2, {"route": [2], "snr_towards": [17]}, number, rx_snr=6.5)
-                    answer(9, {"route": [9], "snr_towards": [-128]}, number, rx_snr=-7)
+                    answer(2, {"route": [1, 2], "snr_towards": [0, 17]}, number, rx_snr=6.5)
+                    answer(9, {"route": [1, 9], "snr_towards": [0, -128]}, number, rx_snr=-7)
             if message.want_config_id:
                 send(my_info=mesh_pb2.MyNodeInfo(my_node_num=1))
                 for num, name, role in ((1, "Example node", "CLIENT"), (2, "Hill", "ROUTER"), (3, "Quarry", "CLIENT")):
