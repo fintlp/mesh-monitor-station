@@ -118,6 +118,20 @@ def test_no_line_moves_when_the_first_page_changes():
     assert [off for _, off in numbers["keys"]] == [False] * 3 and empty["keys"][2] == ["Map", True]
 
 
+def test_the_page_live_has_the_newest_message_on_top():
+    setup = """
+      const el = (tag, name, ...children) => ({ name, children: children.flat().filter((c) => c !== null) });
+      const row = () => null, value = () => null, warned = () => null, botAirtime = () => null, batteryValue = () => null, timeOfMessage = (m) => String(m.at), said = (text) => text;
+      let channel = "";
+      const messagesOf = () => [["Hill", 9], ["Hill", 8], ["Garden", 7]].map(([name, at]) => ({ name, at, text: `text ${at}`, channelName: "Family" }));
+      const list = livePage({}).children[1].children[1];
+    """
+    code = "\n".join([setup, part("function livePage("), "console.log(JSON.stringify([list.name, list.children.map((b) => [b.name, b.children.length, b.children.at(-2)])]))"])
+    name, shown = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert name == "list chat"
+    assert shown == [["bubble", 3, "text 9"], ["bubble same", 2, "text 8"], ["bubble", 3, "text 7"]]
+
+
 def test_a_heading_never_takes_the_whole_page():
     """The rules of the map centre once moved the choice of Messages to the middle, because both had the same class."""
     css = (Path(__file__).parents[1] / "station/panel.css").read_text()
