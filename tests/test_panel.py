@@ -170,3 +170,32 @@ def test_the_words_of_what_happened():
         ["New station on Meshtastic", "23 Dec, 11:00"],
         ["4 new stations on Meshtastic: Harbour, Quarry and 2 more", "22 Dec, 11:00 to 23 Dec, 11:00"]]
     assert unknown is None
+
+
+def test_orange_in_a_chart_is_only_over_the_limit_of_a_warning():
+    setup = """
+      const range = "hours", inZone = () => ({});
+      const svg = (tag, attributes, text) => ({ tag, ...attributes, text, inside: [], append(...more) { this.inside.push(...more); } });
+      const rows = (...noise) => noise.map((v, i) => [new Date(i * 36e5).toISOString(), v]);
+      const drawn = (noise, warnAt) => {
+        const { inside } = chart(rows(...noise), 1, "line", { warnAt });
+        const over = inside.find((n) => n.tag === "svg"), limit = inside.find((n) => n.class === "limit");
+        const marks = inside.filter((n) => n.class === "grid").map((n) => n.y1);
+        return { orange: over ? over.inside.map((n) => n.class) : [], cut: over ? over.height === limit.y1 : null, inside: limit ? limit.y1 >= Math.min(...marks) && limit.y1 <= Math.max(...marks) : null,
+          black: inside.filter((n) => n.class === "line" || n.class === "dot").length };
+      };"""
+    parts = [setup, part("function niceStep("), part("function chart(")]
+    code = "\n".join(["const isNumber = Number.isFinite;", *parts, """console.log(JSON.stringify([
+      drawn([-112, -111, -98], undefined), drawn([-112, -98, null, -97], -100), drawn([-90, -91], -100), drawn([-112, -111], -80)]))"""])
+    none, over, all_over, far = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert none == {"orange": [], "cut": None, "inside": None, "black": 1}
+    assert over == {"orange": ["line over", "dot over"], "cut": True, "inside": True, "black": 2}  # cut off at the limit, and a gap stays a gap
+    assert all_over["inside"] and far["inside"]  # the limit never lies outside the picture
+
+
+def test_the_limit_comes_from_the_open_warning_about_the_own_radio():
+    setup = """const network = (open, enabled = true) => ({ noiseDbm: -98, warnings: { enabled, open } });
+      const noise = (more) => ({ kind: "noise", node: false, limit: -100, ...more });"""
+    code = "\n".join(["const isNumber = Number.isFinite;", setup, *map(part, ["const openWarnings", "const warned", "const limitOf"]), """console.log(JSON.stringify([
+      network([noise()]), network([]), network([noise()], false), network([noise({ limit: null })]), network([noise({ node: true })]), {}].map((n) => limitOf(n, "noise") ?? null)))"""])
+    assert json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout) == [-100, None, None, None, None, None]
