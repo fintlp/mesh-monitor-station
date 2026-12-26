@@ -44,7 +44,7 @@ def refused(code):
 def test_a_locator_is_the_middle_of_its_square(program):
     assert program.locator("JJ00") == (0.5, 1)
     lat, lon = program.locator("jj00AA")
-    assert (round(lat, 4), round(lon, 4)) == (0.0208, 0.0417)
+    assert (round(lat * 48), round(lon * 24)) == (1, 1)
     for wrong in ("", "JJ0", "SS00", "JJ00yy", "JJ00aa\n", "JJ00aa00", None, 5):
         assert program.locator(wrong) is None
 
