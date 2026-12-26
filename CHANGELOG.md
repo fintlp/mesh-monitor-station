@@ -10,6 +10,7 @@
 - **A calmer start:** the name and one thin progress bar, white on black, from the first moment to the first page. It takes the place of the dots and of the start animation, so the numbers come about five seconds earlier. The switch **Start animation** is gone, because there is nothing left to switch off.
 - In trial, as an add-on: the page [Radio](addons/radio/README.md) has a page for each receiver now, with bigger numbers, a scale for the signal, the tone, the last calls, and all receivers in the line at the top with their activity of the last minute. A receiver can be switched off, too.
 - In trial, as an add-on: the page [Radio](addons/radio/README.md) also lists the APRS stations that the radio has heard, with distance, direction, text and weather. It uses the same connection, so KISS stays off. The station can read this list and nothing else of APRS: it cannot send a beacon or a message. Showing and tuning are now tried with a real radio, the APRS list only with a pretend one.
+- The same add-on lists the messages of DAPNET, the paging network of the radio amateurs, while the radio decodes them. Pages of other networks never reach the display, and none is kept. And with your locator, a radio without GPS reception knows where it is, for the distances. It never sends this place.
 
 ## 2026.12.9
 

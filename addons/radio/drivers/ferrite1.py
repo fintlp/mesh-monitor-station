@@ -12,7 +12,7 @@ import struct
 NAME = "Ferrite, link protocol 1"
 BAUD = 115200
 
-HELLO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT, HEARD = 0x01, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51, 0x52
+HELLO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT, HEARD, LOG_READ, PHONE_POS = 0x01, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51, 0x52, 0x40, 0x37
 PROTOCOL = 1
 OK, INVALID = 0, 9
 NONE16, NONE32 = 0xFFFF, 0x7FFFFFFF
@@ -32,6 +32,13 @@ LISTS = {"zones": 512, "channels": 4000}
 SAID_S = 8
 HEARD_S = 20  # how often the list of the APRS stations is read
 HEARD_MOST = 100  # the radio keeps 50
+PAGER, FIRST, LATER = 1, 4, 8  # in the log of the radio: the source, and the parts of a long page
+AMATEUR_PAGING = 439_98750  # in steps. Pages on any other frequency are not for us: they are dropped here, unread
+PAGES_S = 10
+PAGES_LOOKS = 12  # answers for one look into the log
+NEWEST = 0xFFFFFFFF
+PLACE_S = 30  # the radio forgets a place after 2 minutes
+FIX = 2
 DAY_WITH_PICTURES = struct.pack("<HB", 24 * 60, 1)  # no older than this, in minutes, and with the symbol of each station
 
 # What the page may offer with this radio.
@@ -39,6 +46,8 @@ CAN = {"step": True, "zone": True, "channel": True, "scan": True, "mute": True, 
        "rest": "The transmit key on the radio works again after 10 seconds.", "help": "Switch the radio on. It needs the Ferrite firmware, and KISS must not be on the cable."}
 
 # What may be asked. Each line looks at the whole request, so that no byte more gets through.
+# PHONE_POS is a place that the radio uses for itself while its GPS has none, for 2 minutes, and never on air. One byte more
+# would let its beacons send it, so the length is exact.
 # Left out on purpose: KEY (keys and the transmit key), CMD, BEACON, MSG_SEND, FRAME, every WRITE, and subscribing to anything
 # but the state: one bit there would hand the APRS transmitter to the station.
 ALLOWED = {
@@ -46,6 +55,8 @@ ALLOWED = {
     STATUS: lambda p: p == b"\x02",
     READ_MANY: lambda p: len(p) == 5 and p[0] in (CHANNELS, ZONES),
     HEARD: lambda p: len(p) == 4 and p[0] < HEARD_MOST and p[1:] == DAY_WITH_PICTURES,
+    LOG_READ: lambda p: len(p) == 5 and p[4] == 0,
+    PHONE_POS: lambda p: len(p) == 14 and abs(int.from_bytes(p[:4], "little", signed=True)) <= 900_000_000 and abs(int.from_bytes(p[4:8], "little", signed=True)) <= 1_800_000_000,
     SUBSCRIBE: lambda p: len(p) == 3 and p[0] == WATCH_STATE and p[2] in (0, 1),
     SLOT: lambda p: (len(p) == 1 and p[0] < 3) or len(p) == 6 and p[0] < 3 and p[1] == TO_VFO | FREQUENCY and LOWEST <= int.from_bytes(p[2:], "little") <= HIGHEST,
     TUNE: lambda p: (len(p) == 4 and p[0] < 3 and p[1] == BY_CHANNEL) or (len(p) == 3 and p[0] < 3 and (
@@ -128,6 +139,15 @@ def stations(first):
     return HEARD, bytes([first]) + DAY_WITH_PICTURES
 
 
+def log(before):
+    return LOG_READ, struct.pack("<IB", before, 0)
+
+
+def is_at(place):
+    """Height unknown, exact to 5 km, just now."""
+    return PHONE_POS, struct.pack("<iihHH", round(place[0] * 1e7), round(place[1] * 1e7), 0x7FFF, 5000, 0)
+
+
 def watch(again=False):
     return SUBSCRIBE, bytes([WATCH_STATE, 3, 1 if again else 0])
 
@@ -199,11 +219,11 @@ RADIO_PART, SLOT_PART = 16, 29
 
 
 def read_parts(payload):
-    """An event with the state: which parts, then the parts. Returns ((radio, its place) or None, {slot: ...})."""
+    """An event with the state: which parts, then the parts. Returns ((radio, its place, whether its GPS has one) or None, {slot: ...})."""
     mask, at, radio, slots = payload[0], 1, None, {}
     if mask & 1:
         part = payload[at:at + RADIO_PART]
-        radio, at = (read_radio(part), read_place(part)), at + RADIO_PART
+        radio, at = (read_radio(part), read_place(part), part[6] == FIX), at + RADIO_PART
     for slot in range(3):
         if mask & 2 << slot:
             slots[slot], at = read_slot(payload[at:at + SLOT_PART]), at + SLOT_PART
@@ -256,15 +276,45 @@ def read_stations(payload, now):
     return payload[0], found
 
 
+def read_log(payload, now):
+    """The pages of the radio amateurs' network in this answer, and where to go on. Everything else in the log is passed over."""
+    at, found, oldest = 7, [], None
+    for _record in range(payload[6]):
+        number, age, source, _, flags, frequency, address, _, _ = struct.unpack_from("<IIBBBIIHH", payload, at)
+        at += 23 + (8 if flags & 2 else 0)
+        for _ in range(2):  # a name, and the text
+            length = payload[at]
+            words, at = payload[at + 1:at + 1 + length], at + 1 + length
+        if at > len(payload):
+            raise ValueError
+        oldest = number
+        if source == PAGER and frequency == AMATEUR_PAGING and age != NEWEST:
+            found.append({"log": number, "at": now - age, "number": address, "later": flags >> 4 & 3 if flags & LATER else 0, "text": words.decode("ascii", "ignore")})
+    return oldest, found
+
+
+def whole_pages(records):
+    """Newest first. A long page lies in the log in up to four parts, the first one first."""
+    pages = []
+    for one in sorted(records, key=lambda r: r["log"]):
+        if not one["later"]:
+            pages.append({"number": one["number"], "at": one["at"], "text": one["text"]})
+        elif start := next((page for page in reversed(pages) if page["number"] == one["number"]), None):
+            start["text"] += one["text"]
+    return pages[::-1]
+
+
 class Driver:
     """One conversation: a request, its answer, the next request. The radio tells on its own when something changes."""
 
-    def __init__(self, send, changed):
-        self.send, self.changed, self.can = send, changed, CAN
+    def __init__(self, send, changed, home=None):
+        self.send, self.changed, self.can, self.home = send, changed, CAN, home
         self.state, self.about, self.radio, self.receivers = "silent", "", {}, {}
         self.zones, self.channels, self.complete = {}, {}, False
         self.waiting, self.queue, self.frames, self.number = None, collections.deque(), Frames(), 0
-        self.stations, self.place, self.tones = None, None, {}
+        self.stations, self.place, self.tones, self.pages = None, home, {}, None
+        self.paged = self.placed = -math.inf
+        self.fixed = False
         self.asked = self.stayed = self.said = self.read = -math.inf
         self.message = ""
 
@@ -299,6 +349,12 @@ class Driver:
         elif now - self.read >= HEARD_S:
             self.read = now
             self.request(stations(0), self.heard([]), now)
+        elif self.radio.get("holds") == "Pager" and now - self.paged >= PAGES_S:
+            self.paged = now
+            self.request(log(NEWEST), self.logged([], 1), now)
+        elif self.home and self.radio and not self.fixed and now - self.placed >= PLACE_S:
+            self.placed = now
+            self.request(is_at(self.home), None, now)
 
     def say(self, message, now):
         self.message, self.said = message, now
@@ -316,7 +372,10 @@ class Driver:
 
     def news(self, radio, slots, now):
         if radio:
-            self.radio, self.place = radio
+            self.radio, place, self.fixed = radio
+            self.place = place or self.home
+            if self.radio["holds"] != "Pager":
+                self.pages = None
         for number, slot in slots.items():
             if slot["use"] == "APRS":  # it is held, and the radio says for what
                 holder = self.radio.get("holds", "APRS")
@@ -370,6 +429,18 @@ class Driver:
                 self.queue.append((stations(len(every)), self.heard(every)))
             else:
                 self.stations = list({s["name"]: s for s in reversed(every)}.values())  # somebody heard meanwhile moves the others down
+        return then
+
+    def logged(self, before, looks):
+        def then(status, payload, now):
+            if status != OK or self.radio.get("holds") != "Pager":
+                return
+            oldest, more = read_log(payload, now)
+            every = before + more
+            if oldest and looks < PAGES_LOOKS:
+                self.queue.append((log(oldest), self.logged(every, looks + 1)))
+            else:
+                self.pages = whole_pages(every)
         return then
 
     def do(self, wish, receiver, value, now):

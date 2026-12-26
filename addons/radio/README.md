@@ -4,7 +4,7 @@ An add-on in trial. It shows the receivers of an amateur radio on the display of
 
 ![The page of receiver A. All names are invented](../../docs/images/radio.png)
 
-**State:** showing and tuning are tried with a real RT-950 Pro on a computer, not on a Raspberry Pi yet. The APRS stations are tried only with a pretend radio and with the simulator of the Ferrite firmware. It is not part of a release.
+**State:** showing and tuning are tried with a real RT-950 Pro on a computer, not on a Raspberry Pi yet. The APRS stations, the pager and the place for the radio are tried only with a pretend radio and with the simulator of the Ferrite firmware. It is not part of a release.
 
 ## What it does
 
@@ -12,6 +12,7 @@ An add-on in trial. It shows the receivers of an amateur radio on the display of
 - **Who was heard:** the last three calls of this receiver, and behind a tap the last 24 hours of all, with name, signal and length. So you see what happened while nobody was in the room. No sound is recorded, and the list is gone after a restart.
 - **Tuning:** one channel or step up or down, another zone or band, scanning, muting, switching a receiver off, a channel from the list, or type a frequency.
 - **APRS:** while the radio uses a receiver for APRS, its page lists the stations that the radio has heard in the last 24 hours, at most 50: name, kind, how far away and in which direction, over which digipeater, and its text or weather. The radio does the decoding, so switch on APRS there. The distance needs a position in the radio.
+- **Pager:** while the radio decodes POCSAG (its Pager mode), the page lists the messages of DAPNET, the paging network of the radio amateurs, on 439.9875 MHz. Pages on any other frequency are dropped before they reach the page, because they are not meant for you, and in many countries nobody may pass them on or keep them. The station keeps no page: the list is gone with the program. APRS pauses in that mode.
 - **Not on the page:** the signal while the squelch is closed, the level of the squelch, and the noise. They are not in what the station reads.
 - **Let go:** while the station is connected, the radio itself refuses its own transmit key. **Let go** ends the connection, and 10 seconds later the key works again. It then sends where the radio is tuned, also when somebody has tuned it at the display. Look at the radio first.
 
@@ -34,6 +35,7 @@ Over the same cable, a program could also press the transmit key. So this add-on
 - The firmware says about these requests that they never press the transmit key.
 - If the cable is set to KISS, a radio puts on air what it gets between two certain bytes. Until the radio has answered in the right language, nothing that the station sends has such a byte.
 - For APRS it asks for one thing: the list of the stations. It does not take over the APRS of the radio and cannot send a beacon or a message. What the radio sends on its own, for example a beacon, is a setting of the radio.
+- If you give it your locator, the radio gets the middle of that square as its place, every 30 seconds while its GPS has none. The radio forgets it after 2 minutes and uses it only for itself. The firmware can also put such a place into its beacons, but only with one byte more, and the list refuses that.
 - The place of the radio and the places of the APRS stations do not go to the page, only the distances.
 - The program runs without a network and without the rights to anything but USB serial devices.
 
@@ -59,6 +61,12 @@ To show the radio only, and never tune it:
 
 ```bash
 sudo bash addons/radio/install.sh usb-NAME show
+```
+
+A radio on a shelf often hears no GPS. Give your square of the [Maidenhead locator](https://en.wikipedia.org/wiki/Maidenhead_Locator_System), about 5 km wide, and the distances work, too. It stays on the station and in the radio:
+
+```bash
+sudo bash addons/radio/install.sh usb-NAME locator IO91WM
 ```
 
 To remove the page and its settings:

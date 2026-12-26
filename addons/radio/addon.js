@@ -121,7 +121,7 @@
 
   function page() {
     const s = chosen();
-    return s.use === "APRS" && store.data.aprs ? aprs(s) : single(s);
+    return s.use === "APRS" && store.data.aprs ? aprs(s) : s.use === "Pager" && store.data.pages ? pager(s) : single(s);
   }
 
   function keys(s) {
@@ -171,23 +171,37 @@
   const measured = ({ warmth, humidity, pressure }) =>
     [[warmth, "°C"], [humidity, "%"], [pressure, "hPa"]].filter(([value]) => isNumber(value)).map(([value, unit]) => `${value} ${unit}`).join(", ");
 
-  /** The receiver that listens for APRS, with the stations that the radio has heard, newest first. */
-  function aprs(s) {
-    const { place, stations } = store.data.aprs;
+  /** The page of a receiver that the radio itself uses: a narrow top, and a list of what the radio has read. */
+  function used(s, lines, empty, count) {
     const { can, tune: may } = store.data;
     const why = hurdle(s);
-    const about = (one) => [one.weather ? measured(one.weather) : "", one.text, one.speed ? `${one.speed} km/h` : ""].filter(Boolean).join(", ") || "–";
     const small = (name, action, off) => styled(key(name, action, "word", off), { height: "50px", padding: "0", width: "88px", fontSize: "16px" });
     return [line(),
       box({ display: "flex", gap: "14px", alignItems: "center", marginTop: "10px", paddingBottom: "8px", borderBottom: "1px solid var(--ink)", flex: "none" },
-        box({ lineHeight: "1.2", flex: "none" }, box({ fontSize: "28px", fontWeight: "600" }, mhz(s.frequency)), box({ fontSize: "14px", color: "var(--muted)" }, [s.mode, "APRS"].filter(Boolean).join(", "))),
+        box({ lineHeight: "1.2", flex: "none" }, box({ fontSize: "28px", fontWeight: "600" }, mhz(s.frequency)), box({ fontSize: "14px", color: "var(--muted)" }, [s.mode, s.use].filter(Boolean).join(", "))),
         box({ flex: "1", minWidth: "0", visibility: upright() ? "hidden" : "visible" }, minute(s, 28), box({ display: "flex", justifyContent: "space-between", fontSize: "13px", color: "var(--muted)" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now"))),
         can.mute ? small(s.muted ? "Sound" : "Mute", () => ask({ do: "mute", receiver, on: !s.muted }), !may || s.sends) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : ""),
-      stations.length ? tools.el("div", "list", stations.map((one) => tools.el("div", "row who",
-        tools.el("span", "name", tools.el("span", "", tools.el("b", "", said(one.name)), tools.el("br"), tools.el("small", "", said(about(one))))),
-        tools.el("span", "kind", one.kind || "–"), place ? tools.el("span", "", isNumber(one.km) ? `${one.km} km ${one.wind}` : "–") : null,
-        tools.el("span", "kind", said(one.via)), styled(tools.el("span", "", ago(one.ageS)), { flexBasis: "96px" })))) : tools.el("p", "hint", "No station heard yet."),
-      tools.el("p", "note", why ? tools.el("span", "warn", why) : stations.length ? `${stations.length} station${stations.length === 1 ? "" : "s"} heard in 24 hours` : "The radio decodes APRS, and the station lists what it has heard.")];
+      lines.length ? tools.el("div", "list", lines) : tools.el("p", "hint", empty),
+      tools.el("p", "note", why ? tools.el("span", "warn", why) : count)];
+  }
+
+  /** The APRS stations that the radio has heard, newest first. */
+  function aprs(s) {
+    const { place, stations } = store.data.aprs;
+    const about = (one) => [one.weather ? measured(one.weather) : "", one.text, one.speed ? `${one.speed} km/h` : ""].filter(Boolean).join(", ") || "–";
+    return used(s, stations.map((one) => tools.el("div", "row who",
+      tools.el("span", "name", tools.el("span", "", tools.el("b", "", said(one.name)), tools.el("br"), tools.el("small", "", said(about(one))))),
+      tools.el("span", "kind", one.kind || "–"), place ? tools.el("span", "", isNumber(one.km) ? `${one.km} km ${one.wind}` : "–") : null,
+      tools.el("span", "kind", said(one.via)), styled(tools.el("span", "", ago(one.ageS)), { flexBasis: "96px" }))),
+    "No station heard yet.", stations.length ? `${stations.length} station${stations.length === 1 ? "" : "s"} heard in 24 hours` : "The radio decodes APRS, and the station lists what it has heard.");
+  }
+
+  /** The pages of the radio amateurs' network, newest first. */
+  function pager(s) {
+    const { pages } = store.data;
+    return used(s, pages.map((one) => box({ display: "flex", gap: "14px", padding: "9px 0", borderBottom: "1px solid var(--line)", fontSize: "17px", lineHeight: "1.35" },
+      box({ flex: "1", minWidth: "0", overflowWrap: "anywhere" }, said(one.text || "–")), box({ ...MUTED, flex: "none", width: "72px", textAlign: "right" }, String(one.number)), box({ ...MUTED, flex: "none", width: "88px", textAlign: "right" }, ago(one.ageS)))),
+    "No page yet. The station shows only pages of the radio amateurs' network DAPNET, on 439.9875 MHz.", pages.length ? `${pages.length} page${pages.length === 1 ? "" : "s"} of the radio amateurs' network in 24 hours` : "The radio decodes the pages.");
   }
 
   function channels() {
