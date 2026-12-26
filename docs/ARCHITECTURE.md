@@ -1,6 +1,6 @@
 # System architecture
 
-The station shows. It receives a few numbers or listens to a node, and by itself it sends nothing on air. Two things can go on air, both started by somebody at the display and off until they are switched on with the PIN: a message, and a request of the page TOOLS. Everything that changes a setting needs the PIN and runs in a part of its own.
+The station shows. It receives a few numbers or listens to a node, and by itself it sends nothing on air. Two things can go on air, both started by somebody at the display and off until they are switched on with the PIN: a message, and a request of the page Tools. Everything that changes a setting needs the PIN and runs in a part of its own.
 
 ![The parts of the station and the ways between them, explained below](images/architecture.svg)
 
@@ -11,9 +11,9 @@ The station shows. It receives a few numbers or listens to a node, and by itself
 | 1 | node A to OpenClaw | the plugin's own connection | everything the plugin needs. The station never connects to this node |
 | 2 | OpenClaw to `mesh-station.py` | the read-only method `<plugin>.dashboard.snapshot`, every minute | the state of the mesh. `mesh-station.py` picks a fixed list of fields and drops the rest. Messages of allowed channels come from the group log of the plugin, and the map and the list of stations from its node list, all files on the same computer |
 | 3 | `mesh-station.py` to `server.py receive` | SSH with a key made for this. sshd allows it one command | one JSON file with the numbers, one with messages if the owner allowed a channel, and one each with the list of stations and the map if the owner switched them on, each at most 256 KB. A street map and a satellite picture come once each, at most 2 MB. The station has no way back, with one exception: if the owner lets it choose the channels, it answers with their numbers |
-| 4 | node B to `direct.py` | network (Meshtastic 4403, MeshCore 5000) or USB | numbers every minute, the list of stations, and messages of the channels that are switched on. It changes no setting. It asks the node to send only two things: a text from the display, on the channels that are switched on for it, as an answer to a direct message, or to somebody from the list of people when that is switched on, and a trace or a question who is near, from the page TOOLS. Direct messages are dropped until they are switched on |
+| 4 | node B to `direct.py` | network (Meshtastic 4403, MeshCore 5000) or USB | numbers every minute, the list of stations, and messages of the channels that are switched on. It changes no setting. It asks the node to send only two things: a text from the display, on the channels that are switched on for it, as an answer to a direct message, or to somebody from the list of people when that is switched on, and a trace or a question who is near, from the page Tools. Direct messages are dropped until they are switched on |
 | 5 | `server.py serve` to Chromium | HTTP on this computer only (127.0.0.1:8137), every 10 seconds | text that `plain.py` has cleaned |
-| 6 | the settings page to `admin.py` | one sudo rule with one fixed command | a request with the PIN. `admin.py` checks the PIN itself, so the page and the server cannot do anything without it. Some requests work without the PIN: to try the known WiFi networks again, to make the display brighter for a new message when the owner has switched that on, and, once the owner has switched them on with the PIN and does not ask for it each time, a reply, a new message, a request of the page TOOLS, and the text of a direct message |
+| 6 | the settings page to `admin.py` | one sudo rule with one fixed command | a request with the PIN. `admin.py` checks the PIN itself, so the page and the server cannot do anything without it. Some requests work without the PIN: to try the known WiFi networks again, to make the display brighter for a new message when the owner has switched that on, and, once the owner has switched them on with the PIN and does not ask for it each time, a reply, a new message, a request of the page Tools, and the text of a direct message |
 | 7 | a job to `flash.py`, only with `--flash` | started by systemd as another user, for one task | backup, firmware or restore, for nodes on the list of root |
 | 8 | the internet to the station | HTTPS and signed packages | downloads only: station releases, firmware, system packages, and the street map of a region when somebody with the PIN asks for it. No mesh data leaves your network |
 | 9 | `admin.py` to `direct.py` | one file in memory (`/run/mesh-station-direct`), and one back | a message: the text, and the channel, the direct message that it answers, or a random id that stands for the receiver. Or a request: the tool, and a random id that stands for the station. `direct.py` deletes the file before it sends, so nothing goes out twice. It checks the switches in `/etc/mesh-station`, which only root can write, once more, and keeps the limits |
@@ -31,7 +31,7 @@ Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serv
 | `station/street-map.py` | Raspberry Pi | cuts the street map of a region, when somebody asks for it. The same file as in the skill |
 | `station/plain.py` | Raspberry Pi | makes text from strangers safe to show, in every language |
 | `station/panel.html`, `panel.js`, `panel.css` | Chromium | the whole display. Plain JavaScript, no framework, no build step |
-| `station/map.js` | Chromium | the page MAP: distance and direction, and the street map or satellite picture if there is one, drawn on this computer. It loads nothing from the internet |
+| `station/map.js` | Chromium | the page Map: distance and direction, and the street map or satellite picture if there is one, drawn on this computer. It loads nothing from the internet |
 | `station/admin.py` | Raspberry Pi, root | settings, pairing, updates, restart, shut down |
 | `station/audit.py` | Raspberry Pi, root | the security check |
 | `station/flash.py` | Raspberry Pi, optional | works on a node on USB, with `esptool` as a separate program |
@@ -66,7 +66,7 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 | Service | Runs |
 | --- | --- |
 | `mesh-station-server`, `-direct`, `-kiosk` | always |
-| `mesh-station-radio`, only with the [add-on RADIO](../addons/radio/README.md) | always |
+| `mesh-station-radio`, only with the [add-on Radio](../addons/radio/README.md) | always |
 | `mesh-station-firewall`, `-starting` | at the start |
 | `mesh-station-update.timer` | in the night to Sunday |
 | `mesh-station-brightness.timer` | after the start and at the two times of the night |
@@ -74,7 +74,7 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 
 ## When something fails
 
-- **No new numbers for five minutes:** the display says OLD DATA. It never shows old numbers as new.
+- **No new numbers for five minutes:** the display says Old data. It never shows old numbers as new.
 - **A node is gone:** `direct.py` tries again after 30 seconds, then more and more slowly, up to 10 minutes. The other mesh goes on. A node on USB that is not plugged in is read a few seconds after somebody plugs it in, `direct.py` looks for its device every 2 seconds. A node that only restarts does not count as plugged in again, so that opening it cannot restart it over and over.
 - **A program stops:** systemd starts it again.
 - **An update does not start:** the station goes back to the version before.

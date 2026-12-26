@@ -1,4 +1,4 @@
-/* The page RADIO: three receivers side by side, what was heard on them, and tuning. It cannot transmit: radio.py has no way to.
+/* The page Radio: three receivers side by side, what was heard on them, and tuning. It cannot transmit: radio.py has no way to.
    radio.py talks to the radio and cleans every text. This page only shows it, and hands over what somebody taps. */
 "use strict";
 {
@@ -72,7 +72,7 @@
     return tools.head(name, tools.el("div", "buttons", ...buttons));
   }
 
-  const word = (s) => (s.off ? "off" : s.sends ? "SENDS" : s.scans ? "scanning" : s.open ? "receives" : s.muted ? "muted" : "quiet");
+  const word = (s) => (s.off ? "off" : s.sends ? "sends" : s.scans ? "scanning" : s.open ? "receives" : s.muted ? "muted" : "quiet");
 
   /** The bar goes from S0 to S9+30. The word beside it says the same. */
   function meter(s) {
@@ -119,7 +119,7 @@
     const lanes = times();
     lanes.addEventListener("click", go("log"));
     const last = store.data.heard[0];
-    return [title("Radio", styled(tools.el("span", "state", radio.sends ? "Transmits" : "Listening"), { marginRight: "14px" }), store.data.can.rest ? key("LET GO", () => ask({ do: "rest", on: true }), "small") : ""),
+    return [title("Radio", styled(tools.el("span", "state", radio.sends ? "Transmits" : "Listening"), { marginRight: "14px" }), store.data.can.rest ? key("Let go", () => ask({ do: "rest", on: true }), "small") : ""),
       box({ display: "grid", gridTemplateColumns: upright ? "minmax(0, 1fr)" : `repeat(${receivers().length}, minmax(0, 1fr))`, gap: "10px", marginTop: "12px" }, ...receivers().map((s) => card(s, upright))),
       lanes,
       tools.el("p", "note", last ? [last.on ? "Now: " : `${ago(last.ageS)}: `, said(last.name || `${mhz(last.frequency)} MHz`), ` on ${last.label}, ${long(last.lastS)}`] : "Nothing heard yet",
@@ -130,7 +130,7 @@
     const line = (c) => tools.el("div", "row who", tools.el("span", "name", tools.el("span", "", said(c.name || `${mhz(c.frequency)} MHz`))),
       styled(tools.el("span", "", c.label), { flexBasis: "30px" }), tools.el("span", "kind", mhz(c.frequency)), tools.el("span", "", isNumber(c.signal) ? strength(c.signal) : "–"),
       tools.el("span", "", long(c.lastS)), styled(tools.el("span", "", c.on ? "now" : ago(c.ageS)), { flexBasis: "96px" }));
-    return [title("Heard", key("BACK", go("slots"), "small")),
+    return [title("Heard", key("Back", go("slots"), "small")),
       store.data.heard.length ? tools.el("div", "list", store.data.heard.slice(0, 100).map(line)) : tools.el("p", "hint", "Nothing heard yet. The list holds the last 24 hours, without sound.")];
   }
 
@@ -142,9 +142,9 @@
     const wish = (what) => () => ask({ receiver, ...what });
     const small = (label, what, off = locked) => styled(key(label, wish(what), "word", off), { height: "48px", padding: "0", fontSize: "16px" });
     const steps = box({ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px", marginTop: "10px" },
-      can.zone ? small("◂ ZONE", { do: "zone", by: -1 }) : "", can.step ? small("▲", { do: "step", by: 1 }) : "", can.zone ? small("ZONE ▸", { do: "zone", by: 1 }) : "",
-      can.scan ? small(s.scans ? "STOP" : "SCAN", { do: "scan", on: !s.scans }) : "", can.step ? small("▼", { do: "step", by: -1 }) : "",
-      can.mute ? small(s.muted ? "SOUND" : "MUTE", { do: "mute", on: !s.muted }, !may || s.sends) : "");
+      can.zone ? small("◂ Zone", { do: "zone", by: -1 }) : "", can.step ? small("▲", { do: "step", by: 1 }) : "", can.zone ? small("Zone ▸", { do: "zone", by: 1 }) : "",
+      can.scan ? small(s.scans ? "Stop" : "Scan", { do: "scan", on: !s.scans }) : "", can.step ? small("▼", { do: "step", by: -1 }) : "",
+      can.mute ? small(s.muted ? "Sound" : "Mute", { do: "mute", on: !s.muted }, !may || s.sends) : "");
     const groups = zones.map(([number, name, count]) => {
       const button = tools.el("button", number === zone ? "on" : "", said(name || `Zone ${number + 1}`), ` ${count}`);
       button.addEventListener("click", () => ask({ do: "zone-list", zone: number }));
@@ -156,13 +156,13 @@
     });
     const upright = root.parentElement && root.parentElement.clientWidth < 600;
     const why = !may ? "Tuning is switched off." : s.locked ? s.locked : s.sends ? "The radio is transmitting." : "";
-    return [title(`Receiver ${s.label}`, can.frequency ? styled(key("FREQUENCY", go("type"), "small", locked), { marginRight: "10px" }) : "", key("BACK", go("slots"), "small")),
+    return [title(`Receiver ${s.label}`, can.frequency ? styled(key("Frequency", go("type"), "small", locked), { marginRight: "10px" }) : "", key("Back", go("slots"), "small")),
       box({ display: "grid", gridTemplateColumns: upright ? "minmax(0, 1fr)" : "300px minmax(0, 1fr)", gridTemplateRows: upright ? "auto minmax(0, 1fr)" : "minmax(0, 1fr)", gap: "10px 22px", flex: "1", minHeight: "0", marginTop: "10px" },
         box({ minWidth: "0" }, styled(card(s, true), { cursor: "default", pointerEvents: "none" }), steps),
         box({ display: "flex", flexDirection: "column", minHeight: "0", minWidth: "0" },
           styled(tools.el("div", "range threads", groups), { margin: "0 0 8px", padding: "2px", order: "-1", overflowX: "auto", flex: "none" }),
           list.length ? styled(tools.el("div", "list", list), { padding: "2px" }) : tools.el("p", "hint", complete ? "Choose a zone above." : "The channels are being read."))),
-      tools.el("p", "note", message || why || can.rest ? "The station never transmits. The transmit key on the radio works only after LET GO." : "The station never transmits.")];
+      tools.el("p", "note", message || why || can.rest ? "The station never transmits. The transmit key on the radio works only after Let go." : "The station never transmits.")];
   }
 
   function type() {
@@ -175,9 +175,9 @@
       paint(true);
     };
     const send = () => { ask({ do: "frequency", receiver, frequency: value }); go("tune")(); };
-    return [title(`Receiver ${chosen() ? chosen().label : ""}`, key("BACK", go("tune"), "small")),
+    return [title(`Receiver ${chosen() ? chosen().label : ""}`, key("Back", go("tune"), "small")),
       tools.el("div", "pinrow", tools.el("div", "", tools.el("div", "k", "Frequency in MHz"), tools.el("div", "dots", typed || " "),
-        tools.el("p", "text", `From ${reaches.map(([lowest, highest]) => `${mhz(lowest)} to ${mhz(highest)}`).join(" or ")} MHz. Listening is not allowed on every frequency in every country.`), styled(key("TUNE", send, "word main", !good), { height: "60px", width: "100%", marginTop: "16px" })),
+        tools.el("p", "text", `From ${reaches.map(([lowest, highest]) => `${mhz(lowest)} to ${mhz(highest)}`).join(" or ")} MHz. Listening is not allowed on every frequency in every country.`), styled(key("Tune", send, "word main", !good), { height: "60px", width: "100%", marginTop: "16px" })),
       tools.el("div", "pad", ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "←"].map((sign) => key(sign, press(sign)))))];
   }
 
@@ -186,7 +186,7 @@
     const wrong = trouble();
     const scrolled = [".list", ".threads"].map((name) => [name, root.querySelector(name)]).map(([name, node]) => [name, node ? [node.scrollTop, node.scrollLeft] : null]);
     const nodes = wrong ? [tools.head("Radio", tools.el("span", "state off", wrong[0])), tools.el("p", "hint", wrong[1]),
-      store.data && store.data.state === "resting" ? styled(key("CONNECT AGAIN", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null]
+      store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null]
       : { slots: overview, tune, type, log }[view]();
     const page = `${view}${receiver}${store.data && store.data.zone}`;
     root.replaceChildren(...nodes.filter(Boolean));
@@ -206,7 +206,7 @@
   }, LOOK_MS);
 
   window.statusPanelAddon({
-    label: "RADIO",
+    label: "Radio",
     render(found, helpers) {
       tools = helpers;
       store = found;

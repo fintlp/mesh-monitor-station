@@ -1,5 +1,5 @@
 #!/bin/bash
-# Adds the page RADIO to a mesh monitor station that is already installed. Safe to run again.
+# Adds the page Radio to a mesh monitor station that is already installed. Safe to run again.
 # Usage: sudo bash addons/radio/install.sh                     lists the USB devices
 #        sudo bash addons/radio/install.sh usb-NAME            shows the radio, and tunes it
 #        sudo bash addons/radio/install.sh usb-NAME show       shows the radio only
@@ -23,7 +23,7 @@ if [ ! -f /opt/mesh-station/current/plain.py ]; then
   echo "Install the mesh monitor station first."
   exit 1
 fi
-if [ -e "$PAGE/addon.js" ] && ! grep -q "The page RADIO" "$PAGE/addon.js"; then
+if [ -e "$PAGE/addon.js" ] && ! grep -qi "The page Radio" "$PAGE/addon.js"; then
   echo "The station has another add-on, and there is room for one."
   exit 1
 fi
@@ -34,7 +34,7 @@ if [ "${1:-}" = "remove" ]; then
   rm -f "/etc/systemd/system/$UNIT" "$SETTINGS" "$PAGE/addon.js" "$PAGE/addon.json" "$PAGE/ask"
   systemctl daemon-reload
   systemctl restart mesh-station-kiosk.service
-  echo "The page RADIO is gone."
+  echo "The page Radio is gone."
   exit 0
 fi
 
@@ -45,7 +45,7 @@ case "${2:-tune}" in
   *) echo "After the name comes nothing, or the word show."; exit 1 ;;
 esac
 if ! grep -q "def ask_addon" /opt/mesh-station/current/server.py; then
-  echo "This station is too old for the page RADIO. Update it first."
+  echo "This station is too old for the page Radio. Update it first."
   exit 1
 fi
 if [ -z "$DEVICE" ]; then
@@ -78,4 +78,4 @@ systemctl daemon-reload
 systemctl enable "$UNIT"
 systemctl restart "$UNIT"
 systemctl restart mesh-station-kiosk.service
-echo "Done. The page RADIO is in the bar at the bottom of the display."
+echo "Done. The page Radio is in the bar at the bottom of the display."

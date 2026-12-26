@@ -1,4 +1,4 @@
-"""The add-on RADIO: it may tune the radio, and it must never be able to make it transmit."""
+"""The add-on Radio: it may tune the radio, and it must never be able to make it transmit."""
 import ast
 import json
 import os

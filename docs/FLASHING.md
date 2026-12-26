@@ -35,7 +35,7 @@ After that: cog wheel, **Flash nodes**.
 
 The Bluetooth and WiFi build of MeshCore does not answer over USB. For that one the station checks that the file is on the chip and that the node keeps running. Look at the version in the app.
 
-While it works, the display shows the progress and **DO NOT UNPLUG**. The station does not read any node over the network or USB meanwhile. If the display asks for a hand, hold PRG, press RST, release PRG, and restore the last backup.
+While it works, the display shows the progress and **Do not unplug**. The station does not read any node over the network or USB meanwhile. If the display asks for a hand, hold PRG, press RST, release PRG, and restore the last backup.
 
 ## Backups
 

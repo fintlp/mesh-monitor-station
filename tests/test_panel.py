@@ -61,7 +61,22 @@ def test_the_choice_on_the_page_messages():
       return seen; })()"""
     code = "\n".join([setup, part("function threads("), part("function boardHere("), f"console.log(JSON.stringify({steps}))"])
     seen = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
-    assert seen == [["ALL", "DIRECT", "Family", "Hikers"], [1, 2, 3], [1], [2], [3], [], [1, 2, 3], ["ALL", "DIRECT", "Hikers"], [3], [], [1, 2, 3]]
+    assert seen == [["All", "Direct", "Family", "Hikers"], [1, 2, 3], [1], [2], [3], [], [1, 2, 3], ["All", "Direct", "Hikers"], [3], [], [1, 2, 3]]
+
+
+def test_bright_by_day_and_dark_at_night():
+    setup = "let now = ''; const store = {}; const timeOfDay = () => now;"
+    steps = """(() => { const seen = [];
+      const at = (show, night, times) => { store.show = show; store.night = night; seen.push(times.map((t) => { now = t; return isDark(); })); };
+      at({ look: "auto" }, { from: "22:00", to: "07:00" }, ["06:59", "07:00", "21:59", "22:00", "00:00", "--:--"]);
+      at({ look: "auto" }, { from: "01:00", to: "06:00" }, ["00:59", "01:00", "05:59", "06:00"]);
+      at({ look: "bright" }, { from: "22:00", to: "07:00" }, ["23:00", "--:--"]);
+      at({ look: "dark" }, { from: "22:00", to: "07:00" }, ["12:00"]);
+      at(undefined, undefined, ["12:00", "23:00"]);
+      return seen; })()"""
+    code = "\n".join([setup, part("function isDark("), f"console.log(JSON.stringify({steps}))"])
+    seen = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert seen == [[True, False, False, True, True, True], [False, True, True, False], [False, False], [True], [False, True]]
 
 
 def test_the_empty_page_says_what_a_restart_does():
@@ -80,8 +95,31 @@ def test_the_empty_page_says_what_a_restart_does():
     assert both == private and "starts empty, and those through OpenClaw" in both
 
 
+def test_no_line_moves_when_the_first_page_changes():
+    setup = """
+      const NUMBERS = [1, 2], MESHES = { a: "A" }, store = { mapSent: true };
+      const el = (tag, name, ...children) => ({ name, text: children.flat().filter((c) => typeof c === "string").join(""), children: children.flat().filter(Boolean) });
+      const key = (label, action, name) => ({ name, text: label }), wideKey = (s, label, detail) => ({ name: "wide", text: label, detail }), switchKey = (s, label) => ({ name: "switch", text: label });
+      const head = () => null, back = () => null, meshesIn = () => ["a"], readHere = () => ["a"], writeOn = () => [], throughOpenClaw = () => true, said = (text) => text, setShow = () => {};
+      const page = (first, map, on) => {
+        const info = { ticker: { a: [{ id: "f", name: "Family", on }] }, show: { first, map, numbers: { a: [1] }, channel: "" }, reply: {}, private: {}, tools: {} };
+        const lines = showScreen({ info }, back, null)[2].children;
+        const [title, keys] = lines[0].children;
+        return { lines: lines.filter((l) => l.name !== "text").map((l) => l.text), off: lines.filter((l) => l.disabled).map((l) => l.text),
+                 says: title.children[1].text, keys: keys.children.map((k) => [k.text, !!k.disabled]) };
+      };
+    """
+    code = "\n".join([setup, part("function showScreen("), 'console.log(JSON.stringify([page("numbers", true, true), page("messages", true, true), page("map", true, true), page("messages", false, false)]))'])
+    numbers, messages, on_map, empty = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert numbers["lines"] == messages["lines"] == on_map["lines"] == empty["lines"] and "Hide the menu on Messages" in numbers["lines"]
+    assert numbers["off"] == on_map["off"] == ["Hide the menu on Messages"] and messages["off"] == []
+    assert numbers["says"] == messages["says"] == on_map["says"] == "The display returns here after two minutes"
+    assert empty["says"] == "Its channel is off, so you see the numbers"
+    assert [off for _, off in numbers["keys"]] == [False] * 3 and empty["keys"][2] == ["Map", True]
+
+
 def test_a_heading_never_takes_the_whole_page():
-    """The rules of the map centre once moved the choice of MESSAGES to the middle, because both had the same class."""
+    """The rules of the map centre once moved the choice of Messages to the middle, because both had the same class."""
     css = (Path(__file__).parents[1] / "station/panel.css").read_text()
     names = {name for more in re.findall(r'el\("div", "head ([a-z ]+)"', PANEL) for name in more.split()}
     assert "chooser" in names

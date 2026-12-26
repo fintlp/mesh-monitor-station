@@ -6,7 +6,7 @@ network or USB in the settings. It changes no setting on the node. Messages of t
 channels that you switched on under What to show are kept in memory, never on the
 card. Direct messages are left out until they have been switched on, too. It asks the
 node to send only two things, and only after a tap at the display: a reply, on a channel
-that is switched on for it or to a direct message, and one request of the page TOOLS.
+that is switched on for it or to a direct message, and one request of the page Tools.
 
 A node serves one connection at a time. So a node that OpenClaw or an app uses
 must not be read from here; the settings refuse it, and this script stops when
