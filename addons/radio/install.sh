@@ -27,7 +27,7 @@ if [ ! -f /opt/mesh-station/current/plain.py ]; then
   exit 1
 fi
 if [ -e "$PAGE/addon.js" ] && ! grep -qi "The page Radio" "$PAGE/addon.js"; then
-  echo "The station has another add-on, and there is room for one."
+  echo "The station has another add-on without a name, and there is room for one of these."
   exit 1
 fi
 
