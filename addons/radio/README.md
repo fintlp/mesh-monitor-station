@@ -4,7 +4,7 @@ An add-on in trial. It shows the receivers of an amateur radio on the display of
 
 ![The page of receiver A. All names are invented](../../docs/images/radio.png)
 
-**State:** showing and tuning are tried with a real RT-950 Pro on a computer, not on a Raspberry Pi yet. The APRS stations, the pager, the map and the place for the radio are tried only with a pretend radio and with the simulator of the Ferrite firmware. It is not part of a release.
+**State:** showing and tuning are tried with a real RT-950 Pro on a computer, not on a Raspberry Pi yet. The APRS stations, the pager, the map and the place for the radio are tried only with a pretend radio and with the simulator of the Ferrite firmware, the pictures only with a pretend radio. It is not part of a release.
 
 ## What it does
 
@@ -13,6 +13,7 @@ An add-on in trial. It shows the receivers of an amateur radio on the display of
 - **Tuning:** one channel or step up or down, another zone or band, scanning, muting, switching a receiver off, a channel from the list, or type a frequency.
 - **APRS:** while the radio uses a receiver for APRS, its page lists the stations that the radio has heard in the last 24 hours, at most 50: name, kind, how far away and in which direction, over which digipeater, and its text or weather. The radio does the decoding, so switch on APRS there. The distance needs a position in the radio.
 - **Pager:** while the radio decodes POCSAG (its Pager mode), the page lists the messages of DAPNET, the paging network of the radio amateurs, on 439.9875 MHz. Pages on any other frequency are dropped before they reach the page, because they are not meant for you, and in many countries nobody may pass them on or keep them. The station keeps no page: the list is gone with the program. APRS pauses in that mode.
+- **Pictures (SSTV):** the radio decodes pictures that radio amateurs, and at times the International Space Station, send as sound. Behind the key **Pictures**, the station shows them with time, frequency and mode, and keeps the last 20, because the radio keeps only the newest. Reading one over the cable takes about half a minute. Open SSTV on the radio by hand (Menu 0 3 7), the station cannot press its keys. While that page is open, the other receivers of the radio pause and it cannot be tuned from the display. For a satellite with SSTV, use the satellite page of the radio: it follows the Doppler shift and decodes at the same time. Needs station 2026.12.10 or newer.
 - **On the map:** the APRS stations as blue triangles, and the channels whose place is stored in the radio as grey squares, each with a key that switches them on and off. A tap on a square tunes a receiver to that channel. It needs a station with layers on the map, and the word `beside` at the installation, because only you know that the radio stands where the node of the first mesh stands.
 - **Along with a satellite:** an add-on that knows the passes can hand over a plan for one receiver, a few frequencies with their times, because the frequency of a satellite drifts while it passes (Doppler). The station then tunes that receiver step by step, also when the display shows another page, and brings it back to its old channel or frequency at the end. It only listens. Off until somebody taps, and only for FM: this radio has no SSB on 2 m and 70 cm. The rules are in [DRIVERS.md](DRIVERS.md#along-with-a-satellite).
 - **Not on the page:** the signal while the squelch is closed, the level of the squelch, and the noise. They are not in what the station reads.
@@ -23,6 +24,8 @@ An add-on in trial. It shows the receivers of an amateur radio on the display of
 ![The channels of one zone](../../docs/images/radio-tune.png)
 
 ![The APRS stations. All of them are invented](../../docs/images/radio-aprs.png)
+
+![A received picture. It is drawn for this guide](../../docs/images/radio-pictures.png)
 
 ## What you need
 
@@ -41,6 +44,8 @@ Over the same cable, a program could also press the transmit key. So this add-on
 - For APRS it asks for one thing: the list of the stations. It does not take over the APRS of the radio and cannot send a beacon or a message. What the radio sends on its own, for example a beacon, is a setting of the radio.
 - If you give it your locator, the radio gets the middle of that square as its place, every 30 seconds while its GPS has none. The radio forgets it after 2 minutes and uses it only for itself. The firmware can also put such a place into its beacons, but only with one byte more, and the list refuses that.
 - The places of the radio, the APRS stations and the channels do not go to the page, only the distances, for the map in steps of 100 m. With the word `beside`, that is no secret: the places of repeaters are public, and a few distances tell where the radio stands.
+- For the pictures, it may read the memory of the radio, but only the two places where received pictures lie. The rest of that memory, with messages and keys, is refused, and so is every way to write there.
+- A picture comes from strangers. The station takes it only in the exact form and size, stores its plain points, and draws them one by one. No program for picture files opens it. Whoever sends a picture on the frequency decides what is on it, so look before you leave it on a display for the family. **Delete** removes it for good from the station.
 - The program runs without a network and without the rights to anything but USB serial devices.
 
 **Two things to know:**
@@ -81,7 +86,7 @@ sudo bash addons/radio/install.sh usb-NAME beside
 
 The words can stand together, like `usb-NAME show beside locator IO91WM`. With a locator, a mark can be some km off, and its card says so.
 
-To remove the page and its settings:
+To remove the page, its settings and the pictures:
 
 ```bash
 sudo bash addons/radio/install.sh remove

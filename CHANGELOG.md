@@ -17,6 +17,7 @@
 - The same add-on lists the messages of DAPNET, the paging network of the radio amateurs, while the radio decodes them. Pages of other networks never reach the display, and none is kept. And with your locator, a radio without GPS reception knows where it is, for the distances. It never sends this place.
 - The same add-on can show the APRS stations and the channels with a place on the map, and a tap on such a channel tunes the radio. Off until you install it with the word `beside`.
 - The same add-on can tune one receiver along with an FM satellite while it passes, and bring it back at the end. It only listens. It needs a page that knows the passes, and starts only with a tap. Tried with a simulator only.
+- The same add-on shows the pictures that the radio has received by SSTV, for example from the International Space Station, and keeps the last 20 until somebody deletes them. SSTV has to be opened on the radio. The station may read these pictures in the memory of the radio and nothing else there. Tried with a pretend radio only.
 - **USB on a Raspberry Pi 3 or Zero 2 W:** the station switches off a fast mode of the USB driver that gave warnings with a node on USB, and that others blame for a computer that hangs or restarts again and again. Restart once after the update, **Restart** in the settings, so that it takes effect. Other models stay as they are. More in [When something fails](docs/ARCHITECTURE.md#when-something-fails).
 
 ## 2026.12.9

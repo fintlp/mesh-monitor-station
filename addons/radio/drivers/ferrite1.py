@@ -12,9 +12,9 @@ import struct
 NAME = "Ferrite, link protocol 1"
 BAUD = 115200
 
-HELLO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT, HEARD, LOG_READ, PHONE_POS = 0x01, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51, 0x52, 0x40, 0x37
+HELLO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT, HEARD, LOG_READ, PHONE_POS, DATA_READ = 0x01, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51, 0x52, 0x40, 0x37, 0x61
 PROTOCOL = 1
-OK, INVALID = 0, 9
+OK, BUSY, INVALID = 0, 7, 9
 NONE16, NONE32 = 0xFFFF, 0x7FFFFFFF
 CHANNELS, ZONES, PLACES = 2, 3, 7  # PLACES: where a channel stands, if the owner has stored that
 MODES = {0: "FM", 1: "NFM", 2: "AM", 6: "WFM", 7: "NAM"}
@@ -39,16 +39,26 @@ PAGES_LOOKS = 12  # answers for one look into the log
 NEWEST = 0xFFFFFFFF
 PLACE_S = 30  # the radio forgets a place after 2 minutes
 FIX = 2
+# The two places in the memory for received pictures (SSTV). The radio fills them in turn, and always empties the older one.
+PICTURES = (0x1AF000, 0x1D8000)
+PICTURE_ROOM, PICTURE_HEAD, PICTURE_AT = 0x29000, 64, 0x1000  # bytes of one place, of its head, and where its points begin
+PICTURE_WIDTH, PICTURE_LINES, COMING = 320, 256, 0xFFFF
+PICTURE_MODES = {8: "Robot 36", 44: "Martin M1", 60: "Scottie S1", 95: "PD120", 99: "PD90"}
+PICTURES_S = 3
+PICTURE_LONGEST_S = 180
+PIECE = 232  # bytes of one answer, the most that the radio gives
 DAY_WITH_PICTURES = struct.pack("<HB", 24 * 60, 1)  # no older than this, in minutes, and with the symbol of each station
 
 # What the page may offer with this radio.
 CAN = {"step": True, "zone": True, "channel": True, "scan": True, "mute": True, "off": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
+       "pictures": "On the radio, open SSTV with Menu 0 3 7, on a receiver that is tuned to the pictures.",
        "rest": "The transmit key on the radio works again after 10 seconds.", "help": "Switch the radio on. It needs the Ferrite firmware, and KISS must not be on the cable."}
 
 # What may be asked. Each line looks at the whole request, so that no byte more gets through.
 # PHONE_POS is a place that the radio uses for itself while its GPS has none, for 2 minutes, and never on air. One byte more
 # would let its beacons send it, so the length is exact.
-# Left out on purpose: KEY (keys and the transmit key), CMD, BEACON, MSG_SEND, FRAME, every WRITE, and subscribing to anything
+# DATA_READ can look at the whole memory of the radio, with its messages and keys. Only the two places for received pictures are open.
+# Left out on purpose: KEY (keys and the transmit key), CMD, BEACON, MSG_SEND, FRAME, every WRITE (DATA_WRITE, too), and subscribing to anything
 # but the state: one bit there would hand the APRS transmitter to the station.
 ALLOWED = {
     HELLO: lambda p: p[:9] == bytes([PROTOCOL]) + bytes(8) and p[9:].isalpha() and len(p) <= 24,
@@ -57,6 +67,7 @@ ALLOWED = {
     HEARD: lambda p: len(p) == 4 and p[0] < HEARD_MOST and p[1:] == DAY_WITH_PICTURES,
     LOG_READ: lambda p: len(p) == 5 and p[4] == 0,
     PHONE_POS: lambda p: len(p) == 14 and abs(int.from_bytes(p[:4], "little", signed=True)) <= 900_000_000 and abs(int.from_bytes(p[4:8], "little", signed=True)) <= 1_800_000_000,
+    DATA_READ: lambda p: len(p) == 6 and p[0] == 0 and p[5] > 0 and any(start <= int.from_bytes(p[1:5], "little") <= start + PICTURE_ROOM - p[5] for start in PICTURES),
     SUBSCRIBE: lambda p: len(p) == 3 and p[0] == WATCH_STATE and p[2] in (0, 1),
     SLOT: lambda p: (len(p) == 1 and p[0] < 3) or len(p) == 6 and p[0] < 3 and p[1] == TO_VFO | FREQUENCY and LOWEST <= int.from_bytes(p[2:], "little") <= HIGHEST,
     TUNE: lambda p: (len(p) == 4 and p[0] < 3 and p[1] == BY_CHANNEL) or (len(p) == 3 and p[0] < 3 and (
@@ -95,8 +106,8 @@ def frame(kind, payload, number):
     """One request, ready for the cable, and the number that its answer carries. radio.py calls it, after it has looked at ALLOWED.
 
     A radio in KISS mode puts on air what stands between two bytes C0. So the number is chosen in a way that neither it nor the
-    checksum is C0, and the first request, before the radio has answered, has no such byte at all. Tuning, whose frequency can
-    hold one, follows only right after an answer in this language, and a port in KISS mode does not speak it.
+    checksum is C0, and the first request, before the radio has answered, has no such byte at all. Tuning and reading a picture,
+    whose numbers can hold one, follow only after an answer in this language, and a port in KISS mode does not speak it.
     """
     for step in range(256):
         body = bytes([kind, (number + step) % 256]) + payload
@@ -141,6 +152,10 @@ def stations(first):
 
 def log(before):
     return LOG_READ, struct.pack("<IB", before, 0)
+
+
+def memory(address, length):
+    return DATA_READ, struct.pack("<BIB", 0, address, length)
 
 
 def is_at(place):
@@ -295,6 +310,15 @@ def read_log(payload, now):
     return oldest, found
 
 
+def read_picture(head):
+    """What stands at the beginning of a place for pictures. None if there is no received picture, and `lines` is None while one comes in."""
+    magic, form, kind, code, flags, width, lines, at, frequency, _, number = struct.unpack("<4sBBBBHHII16sI", head[:40])
+    if magic != b"SSTV" or form != 1 or kind != 1 or width != PICTURE_WIDTH or not (0 < lines <= PICTURE_LINES or lines == COMING):
+        return None
+    return {"key": f"{number}-{at}-{frequency}", "mode": PICTURE_MODES.get(code, ""), "lines": None if lines == COMING else lines, "whole": not flags & 1,
+            "frequency": frequency * STEP, "at": at}
+
+
 def whole_pages(records):
     """Newest first. A long page lies in the log in up to four parts, the first one first."""
     pages = []
@@ -317,6 +341,8 @@ class Driver:
         self.stations, self.place, self.tones, self.pages = None, home, {}, None
         self.paged = self.placed = -math.inf
         self.fixed = self.rough = False
+        self.wants, self.pictures = lambda key: True, collections.deque()  # radio.py says which pictures it has, and takes the new ones
+        self.looked_in, self.place_now, self.picture, self.got, self.coming = -math.inf, 1, None, bytearray(), None
         self.asked = self.stayed = self.said = self.read = -math.inf
         self.message = ""
 
@@ -357,6 +383,52 @@ class Driver:
         elif self.home and self.radio and not self.fixed and now - self.placed >= PLACE_S:
             self.placed = now
             self.request(is_at(self.home), None, now)
+        elif self.picture and now >= self.looked_in:
+            self.fetch(now)
+        elif now - self.looked_in >= PICTURES_S:
+            self.looked_in, self.place_now = now, 1 - self.place_now
+            self.request(memory(PICTURES[self.place_now], PICTURE_HEAD), self.pictured, now)
+
+    def pictured(self, status, payload, now):
+        """The head of one place for pictures."""
+        if status != OK:
+            self.looked_in = now + 1 if status == BUSY else math.inf  # an older firmware does not know this
+            return
+        found = read_picture(payload)
+        if self.picture:  # all its points are here. Is it still the same one?
+            if found == self.picture:
+                self.pictures.append((found, bytes(self.got)))
+            self.picture = None
+        elif found and found["lines"] is None:
+            if not self.coming or self.coming[0] != found["key"]:
+                self.coming = found["key"], self.place_now, now
+        else:
+            if self.coming and self.coming[1] == self.place_now:
+                self.coming = None
+            if found and self.wants(found["key"]):
+                self.picture, self.got = found, bytearray()
+
+    def receiving(self, now):
+        """A picture is coming in. If the radio was switched off in the middle, it stays unfinished in the memory, so not for ever."""
+        return self.coming is not None and now - self.coming[2] < PICTURE_LONGEST_S
+
+    def fetch(self, now):
+        """The next piece of the picture. Everything else goes first, so that a tap does not have to wait for it."""
+        missing = self.picture["lines"] * PICTURE_WIDTH * 2 - len(self.got)
+        if missing:
+            self.request(memory(PICTURES[self.place_now] + PICTURE_AT + len(self.got), min(missing, PIECE)), self.fetched(min(missing, PIECE)), now)
+        else:
+            self.request(memory(PICTURES[self.place_now], PICTURE_HEAD), self.pictured, now)
+
+    def fetched(self, length):
+        def then(status, payload, now):
+            if status == OK and len(payload) == length:
+                self.got += payload
+            elif status == BUSY:
+                self.looked_in = now + 1  # it is writing
+            else:
+                self.picture, self.looked_in = None, now
+        return then
 
     def say(self, message, now):
         self.message, self.said = message, now
