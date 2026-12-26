@@ -33,6 +33,22 @@ There can be one receiver or several. What the radio does not tell is None or em
 
 It calls `changed(number, receiver, now)` for each change. The list of who was heard comes from that.
 
+## Along with a satellite
+
+`radio.py` does this for every driver with `frequency`, the driver needs nothing for it. A page sends one wish to `/addon`:
+
+```json
+{"do": "follow", "receiver": 1, "name": "Example 1", "steps": [[1800000000, 437810000], [1800000300, 437800000], [1800000600, 0]]}
+```
+
+- `steps` are 2 to 40 pairs of a time (whole seconds, Unix) and a frequency in Hz. The times go up, the last one is at most 40 minutes away, and its frequency is 0: that is the end. All others are in a range of `can.frequency` and within 50 kHz of each other. A plan with anything else is dropped as a whole. An empty list stops the plan.
+- One receiver at a time. It must not be locked, off or scanning. With a new plan for another receiver, the first one goes back.
+- Each step is an ordinary tuning by frequency, with the same look at the radio before it. A step that did not work is sent again after 5 seconds. If the radio is away for a moment, it goes on with the step that is due.
+- At the end, the receiver goes back to its channel or frequency. It tries that for 5 minutes. The radio itself keeps the last frequency in the memory for tuning by hand.
+- A tap that tunes the receiver, scans or switches it off ends the plan, and then the tap counts, without a way back. Muting does not end it. If somebody tunes at the radio itself, the plan ends too, and the receiver stays there.
+- Not on FM or NFM after a step: the plan ends, the receiver goes back, and `message` says why. A radio can change the mode with the band, so nobody knows it before.
+- In the data, `can.follow` is true if it is possible, and `follows` is None or has `receiver`, `name` and `until` (Unix seconds).
+
 ## Rules
 
 - **Nothing in `ALLOWED` may transmit**, and what is unclear stays out. Pressing keys of the radio from here is not tuning: a key can start a transmission. The driver cannot write to the port itself: `send` looks at the list first, for each request.
