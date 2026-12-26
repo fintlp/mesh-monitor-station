@@ -12,11 +12,11 @@ import struct
 NAME = "Ferrite, link protocol 1"
 BAUD = 115200
 
-HELLO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT = 0x01, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51
+HELLO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT, HEARD, LOG_READ, PHONE_POS = 0x01, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51, 0x52, 0x40, 0x37
 PROTOCOL = 1
 OK, INVALID = 0, 9
 NONE16, NONE32 = 0xFFFF, 0x7FFFFFFF
-CHANNELS, ZONES = 2, 3
+CHANNELS, ZONES, PLACES = 2, 3, 7  # PLACES: where a channel stands, if the owner has stored that
 MODES = {0: "FM", 1: "NFM", 2: "AM", 6: "WFM", 7: "NAM"}
 TO_VFO, FREQUENCY = 32, 1
 WATCH_STATE = 16
@@ -28,24 +28,39 @@ ANSWER_S = 2
 TRIES = 3
 HELLO_S = 3
 STAY_S = 4  # the radio forgets a listener after 10 seconds
-LISTS = {"zones": 512, "channels": 4000}
+LISTS = {ZONES: 512, CHANNELS: 4000, PLACES: 4000}
 SAID_S = 8
+HEARD_S = 20  # how often the list of the APRS stations is read
+HEARD_MOST = 100  # the radio keeps 50
+PAGER, FIRST, LATER = 1, 4, 8  # in the log of the radio: the source, and the parts of a long page
+AMATEUR_PAGING = 439_98750  # in steps. Pages on any other frequency are not for us: they are dropped here, unread
+PAGES_S = 10
+PAGES_LOOKS = 12  # answers for one look into the log
+NEWEST = 0xFFFFFFFF
+PLACE_S = 30  # the radio forgets a place after 2 minutes
+FIX = 2
+DAY_WITH_PICTURES = struct.pack("<HB", 24 * 60, 1)  # no older than this, in minutes, and with the symbol of each station
 
 # What the page may offer with this radio.
-CAN = {"step": True, "zone": True, "channel": True, "scan": True, "mute": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
+CAN = {"step": True, "zone": True, "channel": True, "scan": True, "mute": True, "off": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
        "rest": "The transmit key on the radio works again after 10 seconds.", "help": "Switch the radio on. It needs the Ferrite firmware, and KISS must not be on the cable."}
 
 # What may be asked. Each line looks at the whole request, so that no byte more gets through.
+# PHONE_POS is a place that the radio uses for itself while its GPS has none, for 2 minutes, and never on air. One byte more
+# would let its beacons send it, so the length is exact.
 # Left out on purpose: KEY (keys and the transmit key), CMD, BEACON, MSG_SEND, FRAME, every WRITE, and subscribing to anything
 # but the state: one bit there would hand the APRS transmitter to the station.
 ALLOWED = {
     HELLO: lambda p: p[:9] == bytes([PROTOCOL]) + bytes(8) and p[9:].isalpha() and len(p) <= 24,
     STATUS: lambda p: p == b"\x02",
-    READ_MANY: lambda p: len(p) == 5 and p[0] in (CHANNELS, ZONES),
+    READ_MANY: lambda p: len(p) == 5 and p[0] in (CHANNELS, ZONES, PLACES),
+    HEARD: lambda p: len(p) == 4 and p[0] < HEARD_MOST and p[1:] == DAY_WITH_PICTURES,
+    LOG_READ: lambda p: len(p) == 5 and p[4] == 0,
+    PHONE_POS: lambda p: len(p) == 14 and abs(int.from_bytes(p[:4], "little", signed=True)) <= 900_000_000 and abs(int.from_bytes(p[4:8], "little", signed=True)) <= 1_800_000_000,
     SUBSCRIBE: lambda p: len(p) == 3 and p[0] == WATCH_STATE and p[2] in (0, 1),
-    SLOT: lambda p: len(p) == 6 and p[0] < 3 and p[1] == TO_VFO | FREQUENCY and LOWEST <= int.from_bytes(p[2:], "little") <= HIGHEST,
+    SLOT: lambda p: (len(p) == 1 and p[0] < 3) or len(p) == 6 and p[0] < 3 and p[1] == TO_VFO | FREQUENCY and LOWEST <= int.from_bytes(p[2:], "little") <= HIGHEST,
     TUNE: lambda p: (len(p) == 4 and p[0] < 3 and p[1] == BY_CHANNEL) or (len(p) == 3 and p[0] < 3 and (
-        (p[1] in (BY_STEP, BY_ZONE) and p[2] in (1, 255)) or (p[1] in (SCAN, SOUND) and p[2] in (0, 1)))),
+        (p[1] in (BY_STEP, BY_ZONE) and p[2] in (1, 255)) or (p[1] == SCAN and p[2] in (0, 1)) or (p[1] == SOUND and p[2] in (0, 1, 2)))),
 }
 
 
@@ -120,12 +135,31 @@ def many(what, first):
     return READ_MANY, struct.pack("<BHH", what, first, 0xFFFF - first)
 
 
+def stations(first):
+    return HEARD, bytes([first]) + DAY_WITH_PICTURES
+
+
+def log(before):
+    return LOG_READ, struct.pack("<IB", before, 0)
+
+
+def is_at(place):
+    """Height unknown, exact to 5 km, just now."""
+    return PHONE_POS, struct.pack("<iihHH", round(place[0] * 1e7), round(place[1] * 1e7), 0x7FFF, 5000, 0)
+
+
 def watch(again=False):
     return SUBSCRIBE, bytes([WATCH_STATE, 3, 1 if again else 0])
 
 
 def tuned(slot, frequency):
+    """The VFO of a receiver on a frequency."""
     return SLOT, struct.pack("<BBI", slot, TO_VFO | FREQUENCY, frequency // STEP)
+
+
+def asked_tone(slot):
+    """Only a look: without a mask, nothing changes."""
+    return SLOT, bytes([slot])
 
 
 def to_channel(slot, number):
@@ -138,6 +172,15 @@ def turned(slot, op, value):
 
 def text(raw):
     return raw.split(b"\0")[0].decode("ascii", "ignore")
+
+
+def read_tone(payload):
+    """The tone that a station must send to be heard, or else the one that opens a repeater."""
+    heard, sent = struct.unpack("<HH", payload[10:14])
+    tone = heard or sent
+    if not tone:
+        return ""
+    return f"D{tone & 0x3FFF:03o}{'I' if tone & 0x4000 else 'N'}" if tone & 0x8000 else f"{tone / 10:.1f}"
 
 
 def read_hello(payload):
@@ -154,14 +197,21 @@ def read_status(payload):
 
 def read_radio(part):
     """The radio's part of the state. Its place is in there, too, and stays there."""
-    return {"active": part[1] if part[1] < 3 else None, "sends": bool(part[2] & 1), "low": bool(part[2] & 8), "percent": part[3] if part[3] <= 100 else None}
+    holds = "Pager" if part[2] & 16 else "KISS" if part[2] & 32 else "APRS"
+    return {"active": part[1] if part[1] < 3 else None, "sends": bool(part[2] & 1), "low": bool(part[2] & 8), "percent": part[3] if part[3] <= 100 else None, "holds": holds}
+
+
+def read_place(part):
+    """Only for the distance to the APRS stations. radio.py does not hand it on."""
+    north, east = struct.unpack("<ii", part[8:16])
+    return None if NONE32 in (north, east) else (north / 1e7, east / 1e7)
 
 
 def read_slot(part):
     flags, channel, zone, frequency, mode, _, signal = struct.unpack("<BHHIBBh", part[:13])
     heard, use = bool(flags & 4), "APRS" if flags & 16 else "Broadcast" if flags & 32 else ""
     return {"scans": bool(flags & 2), "open": heard, "sends": bool(flags & 8), "use": use, "locked": "The radio holds this receiver for APRS." if flags & 16 else "",
-            "muted": bool(flags & 64), "off": bool(flags & 128), "channel": None if channel == NONE16 else channel, "zone": zone if zone < LISTS["zones"] else None,
+            "muted": bool(flags & 64), "off": bool(flags & 128), "channel": None if channel == NONE16 else channel, "zone": zone if zone < LISTS[ZONES] else None,
             "frequency": frequency * STEP, "mode": MODES.get(mode, ""), "signal": signal if heard and -160 <= signal <= 20 else None, "name": text(part[13:29])}
 
 
@@ -169,10 +219,11 @@ RADIO_PART, SLOT_PART = 16, 29
 
 
 def read_parts(payload):
-    """An event with the state: which parts, then the parts. Returns (radio or None, {slot: ...})."""
+    """An event with the state: which parts, then the parts. Returns ((radio, its place, whether its GPS has one) or None, {slot: ...})."""
     mask, at, radio, slots = payload[0], 1, None, {}
     if mask & 1:
-        radio, at = read_radio(payload[at:at + RADIO_PART]), at + RADIO_PART
+        part = payload[at:at + RADIO_PART]
+        radio, at = (read_radio(part), read_place(part), part[6] == FIX), at + RADIO_PART
     for slot in range(3):
         if mask & 2 << slot:
             slots[slot], at = read_slot(payload[at:at + SLOT_PART]), at + SLOT_PART
@@ -182,7 +233,7 @@ def read_parts(payload):
 
 
 def read_list(what, payload):
-    """Where to go on, and the records: channels as (number, zone, frequency, name), zones as (number, name)."""
+    """Where to go on, and the records: channels as (number, zone, frequency, name), zones as (number, name), places as (number, place)."""
     following, at, found = struct.unpack("<H", payload[:2])[0], 2, []
     while at < len(payload):
         number, length = struct.unpack("<HB", payload[at:at + 3])
@@ -192,20 +243,81 @@ def read_list(what, payload):
         if what == CHANNELS:
             number, zone, frequency = struct.unpack("<HHI", record[:8])
             found.append((number, None if zone == NONE16 else zone, frequency * STEP, text(record[8:24])))
+        elif what == PLACES:
+            found.append((number, tuple(degrees / 1e7 for degrees in struct.unpack("<ii", record))))
         else:
             found.append((number, text(record[:16])))
     return following, found
 
 
+def read_stations(payload, now):
+    """How many there are, and the APRS stations of this answer, newest first."""
+    at, found = 1, []
+
+    def take(form):
+        nonlocal at
+        values = struct.unpack_from(form, payload, at)
+        at += struct.calcsize(form)
+        return values
+
+    def word():
+        length, = take("<B")
+        raw, = take(f"<{length}s")
+        return raw.decode("utf-8", "ignore")
+
+    while at < len(payload):
+        flags, = take("<B")
+        name, _ = word(), take("<B")
+        symbol = take("<2s")[0].decode("ascii", "ignore") if flags & 8 else ""
+        age, times = take("<IH")
+        north, east = take("<ii") if flags & 1 else (None, None)
+        _, speed = take("<HH") if flags & 2 else (None, None)
+        if flags & 4:
+            take("<i")
+        found.append({"name": name, "symbol": symbol, "at": now - age, "times": times, "place": None if north is None else (north / 1e7, east / 1e7), "speed": speed, "path": word(), "text": word()})
+    return payload[0], found
+
+
+def read_log(payload, now):
+    """The pages of the radio amateurs' network in this answer, and where to go on. Everything else in the log is passed over."""
+    at, found, oldest = 7, [], None
+    for _record in range(payload[6]):
+        number, age, source, _, flags, frequency, address, _, _ = struct.unpack_from("<IIBBBIIHH", payload, at)
+        at += 23 + (8 if flags & 2 else 0)
+        for _ in range(2):  # a name, and the text
+            length = payload[at]
+            words, at = payload[at + 1:at + 1 + length], at + 1 + length
+        if at > len(payload):
+            raise ValueError
+        oldest = number
+        if source == PAGER and frequency == AMATEUR_PAGING and age != NEWEST:
+            found.append({"log": number, "at": now - age, "number": address, "later": flags >> 4 & 3 if flags & LATER else 0, "text": words.decode("ascii", "ignore")})
+    return oldest, found
+
+
+def whole_pages(records):
+    """Newest first. A long page lies in the log in up to four parts, the first one first."""
+    pages = []
+    for one in sorted(records, key=lambda r: r["log"]):
+        if not one["later"]:
+            pages.append({"number": one["number"], "at": one["at"], "text": one["text"]})
+        elif start := next((page for page in reversed(pages) if page["number"] == one["number"]), None):
+            start["text"] += one["text"]
+    return pages[::-1]
+
+
 class Driver:
     """One conversation: a request, its answer, the next request. The radio tells on its own when something changes."""
 
-    def __init__(self, send, changed):
-        self.send, self.changed, self.can = send, changed, CAN
+    def __init__(self, send, changed, home=None):
+        self.send, self.changed, self.can, self.home = send, changed, CAN, home
         self.state, self.about, self.radio, self.receivers = "silent", "", {}, {}
-        self.zones, self.channels, self.complete = {}, {}, False
+        self.zones, self.channels, self.places, self.complete = {}, {}, {}, False
         self.waiting, self.queue, self.frames, self.number = None, collections.deque(), Frames(), 0
-        self.asked = self.stayed = self.said = -math.inf
+        self.stations, self.place, self.tones, self.pages = None, home, {}, None
+        self.paged = self.placed = -math.inf
+        self.fixed = self.rough = False
+        self.asked = self.stayed = self.said = self.read = -math.inf
         self.message = ""
 
     def request(self, request, then, now, tries=1):
@@ -222,7 +334,7 @@ class Driver:
             if self.state != "ready" or again["tries"] >= TRIES:
                 self.state = "lost"
                 return
-            if again["kind"] not in (SLOT, TUNE):
+            if again["kind"] not in (SLOT, TUNE) or len(again["request"][1]) == 1:
                 self.request(again["request"], again["then"], now, again["tries"] + 1)
                 return
             self.say("The radio did not answer. Try again.", now)  # it may have done it, and a second step would be another channel
@@ -236,6 +348,15 @@ class Driver:
         elif self.queue:
             request, then = self.queue.popleft()
             self.request(request, then, now)
+        elif now - self.read >= HEARD_S:
+            self.read = now
+            self.request(stations(0), self.heard([]), now)
+        elif self.radio.get("holds") == "Pager" and now - self.paged >= PAGES_S:
+            self.paged = now
+            self.request(log(NEWEST), self.logged([], 1), now)
+        elif self.home and self.radio and not self.fixed and now - self.placed >= PLACE_S:
+            self.placed = now
+            self.request(is_at(self.home), None, now)
 
     def say(self, message, now):
         self.message, self.said = message, now
@@ -252,10 +373,28 @@ class Driver:
                         then(payload[0], payload[1:], now)
 
     def news(self, radio, slots, now):
-        self.radio = radio or self.radio
+        if radio:
+            self.radio, place, self.fixed = radio
+            self.place, self.rough = place or self.home, not self.fixed and self.home is not None
+            if self.radio["holds"] != "Pager":
+                self.pages = None
         for number, slot in slots.items():
-            self.receivers[number] = {"label": "ABC"[number], **slot}
+            if slot["use"] == "APRS":  # it is held, and the radio says for what
+                holder = self.radio.get("holds", "APRS")
+                slot = {**slot, "use": holder, "locked": f"The radio holds this receiver for {holder}."}
+            tuned_to = slot["channel"], slot["frequency"]
+            if self.tones.get(number, (None,))[0] != tuned_to and not slot["scans"]:
+                self.tones[number] = tuned_to, ""
+                self.queue.append((asked_tone(number), self.toned(number, tuned_to)))
+            self.receivers[number] = {"label": "ABC"[number], **slot, "tone": "" if slot["scans"] else self.tones[number][1]}
             self.changed(number, self.receivers[number], now)
+
+    def toned(self, number, tuned_to):
+        def then(status, payload, _now):
+            if status == OK and self.tones[number][0] == tuned_to:
+                self.tones[number] = tuned_to, read_tone(payload)
+                self.receivers[number]["tone"] = self.tones[number][1]
+        return then
 
     def welcome(self, status, payload, _now):
         about = read_hello(payload)
@@ -265,9 +404,10 @@ class Driver:
             self.state, self.about = "ready", about["firmware"]
             self.queue.append((many(ZONES, 0), self.listed(ZONES, 0)))
             self.queue.append((many(CHANNELS, 0), self.listed(CHANNELS, 0)))
+            self.queue.append((many(PLACES, 0), self.listed(PLACES, 0)))
 
     def listed(self, what, first):
-        found, most = (self.channels, LISTS["channels"]) if what == CHANNELS else (self.zones, LISTS["zones"])
+        found, most = {CHANNELS: self.channels, ZONES: self.zones, PLACES: self.places}[what], LISTS[what]
 
         def then(status, payload, _now):
             following, records = read_list(what, payload) if status == OK else (NONE16, [])
@@ -280,11 +420,37 @@ class Driver:
                 self.complete = True
         return then
 
+    def heard(self, before):
+        """One look at the whole list, in a few answers. The page gets it when it is complete."""
+        def then(status, payload, now):
+            if status != OK:
+                self.read = math.inf  # an older firmware does not know this
+                return
+            count, more = read_stations(payload, now)
+            every = before + more
+            if more and len(every) < min(count, HEARD_MOST):
+                self.queue.append((stations(len(every)), self.heard(every)))
+            else:
+                self.stations = list({s["name"]: s for s in reversed(every)}.values())  # somebody heard meanwhile moves the others down
+        return then
+
+    def logged(self, before, looks):
+        def then(status, payload, now):
+            if status != OK or self.radio.get("holds") != "Pager":
+                return
+            oldest, more = read_log(payload, now)
+            every = before + more
+            if oldest and looks < PAGES_LOOKS:
+                self.queue.append((log(oldest), self.logged(every, looks + 1)))
+            else:
+                self.pages = whole_pages(every)
+        return then
+
     def do(self, wish, receiver, value, now):
         """One wish that radio.py has checked. Before it, a look at what the radio is doing."""
         request = {"channel": lambda: to_channel(receiver, value), "frequency": lambda: tuned(receiver, value),
                    "step": lambda: turned(receiver, BY_STEP, value), "zone": lambda: turned(receiver, BY_ZONE, value),
-                   "scan": lambda: turned(receiver, SCAN, int(value)), "mute": lambda: turned(receiver, SOUND, int(value))}[wish]()
+                   "scan": lambda: turned(receiver, SCAN, int(value)), "mute": lambda: turned(receiver, SOUND, int(value)), "off": lambda: turned(receiver, SOUND, 2 if value else 0)}[wish]()
         self.queue = collections.deque(entry for entry in self.queue if entry[0][0] != STATUS)  # the newest tap counts
         self.queue.appendleft(((STATUS, b"\x02"), self.looked(request)))
 

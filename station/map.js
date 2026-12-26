@@ -8,6 +8,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   const BESIDE = 32; // the own radio stays visible, so what is right at it moves this far to the side
   const REACH = 28; // how far beside a mark a finger may land
   const CLOSEST = 200; // pixels per km. Positions come in steps of 100 m, so more would only look exact
+  const NAMED = 40; // with more squares than this on the picture, their names would only be in the way
   const LIMITS = [300, 500]; // stations of one mesh that the skill sends, before version 1.4.0 and since
   const WINDS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
   const canvas = el("canvas", "");
@@ -29,6 +30,9 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   let satellite = null; // { id, pictures }, loaded only when somebody wants to see it
   const versions = {}; // of what is loaded
   let sent = {}; // the versions on this computer
+  let layers = []; // from add-ons, like { id, label, word, shape, on, marks }. Their marks are no stations of a mesh and count nowhere
+  const switched = new Map(); // which of them somebody has switched on or off
+  let packed = {}; // the squares as groups, until the numbers or the scale change
   let wanted = "Map"; // the button: Map, Sat or Rings
   let sheet = null; // the ground as a finished picture, larger than the page, so that a finger can move it
   let settle = 0;
@@ -37,10 +41,10 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   const own = (s) => ({ east: s.east - s.home[0], north: s.north - s.home[1] }); // from the radio that has heard it
   const near = (km) => (km < 0.1 ? "under 0.1 km" : `${km < 10 ? km.toFixed(1) : Math.round(km)} km`);
   const wind = (s) => WINDS[Math.round(((Math.atan2(s.east, s.north) * 180) / Math.PI + 360) / 45) % 8];
-  const same = (a, b) => a.name === b.name && a.mesh === b.mesh && a.east === b.east && a.north === b.north;
+  const same = (a, b) => a.layer || b.layer ? a.mesh === b.mesh && a.id === b.id : a.name === b.name && a.mesh === b.mesh && a.east === b.east && a.north === b.north;
 
   const network = () => networks.find((n) => n.id === mesh) || both || networks[0];
-  const second = (s) => networks.length > 1 && s.mesh !== networks[0].id; // its colour and shape
+  const second = (s) => networks.length > 1 && !s.layer && s.mesh !== networks[0].id; // its colour and shape
 
   /** All meshes around the centre of one of them, or null when nobody knows how far the centres are apart. */
   function together() {
@@ -54,7 +58,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     });
     if (meshes.some((m) => !m)) return null;
     const stations = meshes.flatMap(({ n, east, north }) => n.map.stations.map(([name, x, y, ageS, ...more]) => [name, x + east, y + north, ageS === null ? null : ageS + (n.map.ageS || 0), more[0], more[1], n.id, east, north]));
-    return { id: "", map: { ...base.map, ageS: 0, stations, total: networks.reduce((sum, n) => sum + n.map.total, 0),
+    return { id: "", offsets: new Map(meshes.map(({ n, east, north }) => [n.id, [east, north]])), map: { ...base.map, ageS: 0, stations, total: networks.reduce((sum, n) => sum + n.map.total, 0),
       homes: meshes.filter(({ n }) => n.map.centre !== "middle").map(({ east, north }) => [east, north]) } };
   }
 
@@ -62,6 +66,26 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const from = network();
     return from.map.stations.map(([name, east, north, ageS, hops, blurKm, id = from.id, homeEast = 0, homeNorth = 0]) => ({ name: name || "no name", mesh: id, home: [homeEast, homeNorth], east, north, ageS: ageS === null ? Infinity : ageS + (from.map.ageS || 0), hops, blurKm }))
       .filter((s) => s.ageS <= hours * 3600).sort((a, b) => (b.hops === 0) - (a.hops === 0) || a.ageS - b.ageS);
+  }
+
+  /** Where the add-ons stand on this map: beside the node of the first mesh that knows its place. null when that is unknown. */
+  function beside() {
+    const first = networks.find((n) => n.map.centre !== "middle");
+    const from = network();
+    if (!first || from.map.centre === "middle") return null;
+    if (from === both || from === first) return [0, 0];
+    const [east, north] = (both && both.offsets.get(from.id)) || [];
+    return east === undefined ? null : [-east, -north];
+  }
+
+  const isOn = (layer) => switched.get(layer.id) ?? layer.on;
+
+  /** The marks of the layers that are switched on: with a square, or all others. They stay out of stations(). */
+  function extras(square) {
+    const home = beside();
+    return !home ? [] : layers.filter((l) => isOn(l) && (l.shape === "square") === square).flatMap((l) => l.marks
+      .filter((m) => m.ageS === null || m.ageS <= hours * 3600)
+      .map((m) => ({ ...m, mesh: l.id, layer: l, home, east: m.east + home[0], north: m.north + home[1] })));
   }
 
   /** The start view: four of five stations are inside, so that one far away does not make all others tiny. */
@@ -81,7 +105,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const [homeEast, homeNorth] = mine.length ? mine[0].home : [0, 0];
     const spots = centre === "middle" && mine.length ? mine : [...mine, { east: homeEast, north: homeNorth }];
     const upright = canvas.clientHeight > canvas.clientWidth;
-    const [left, right, top, bottom] = [92, 34, 76, upright ? 100 : 80]; // room for the buttons at the edges
+    const [left, right, top, bottom] = [92, 34, layers.length ? 124 : 76, upright ? 100 : 80]; // room for the buttons at the edges
     const ends = (axis) => [Math.min(...spots.map((s) => s[axis])), Math.max(...spots.map((s) => s[axis]))];
     const [[west, east], [south, north]] = [ends("east"), ends("north")];
     const room = [canvas.clientWidth - left - right, canvas.clientHeight - top - bottom];
@@ -112,10 +136,17 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   /** Where the own radios are, as far as it is known. */
   const homes = () => network().map.homes || (network().map.centre === "middle" ? [] : [[0, 0]]);
 
+  /** The squares lie apart: they never join a group of stations. Moving the map does not group them anew. */
+  function squares(now) {
+    const key = [now.scale, hours, mesh, layers.map(isOn)].join();
+    if (packed.key !== key || packed.layers !== layers) packed = { key, layers, groups: groups(extras(true), now.scale) };
+    return marks(null, now, packed.groups);
+  }
+
   /** The groups with their place in the picture. */
-  function marks(list, { x, y, scale }) {
+  function marks(list, { x, y, scale }, ready = groups(list, scale)) {
     const at = (east, north) => [canvas.clientWidth / 2 + (east - x) * scale, canvas.clientHeight / 2 - (north - y) * scale];
-    return groups(list, scale).map((g) => {
+    return ready.map((g) => {
       const off = ([east, north]) => Math.hypot(g.east - east, g.north - north) * scale;
       const [home] = homes().sort((a, b) => off(a) - off(b));
       if (!home || off(home) >= BESIDE) return { ...g, at: at(g.east, g.north) };
@@ -273,8 +304,8 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     if (canvas.width !== Math.round(W * sharp) || canvas.height !== Math.round(H * sharp)) Object.assign(canvas, { width: Math.round(W * sharp), height: Math.round(H * sharp) });
     if (!colours) {
       const style = getComputedStyle(document.documentElement);
-      colours = Object.fromEntries(["bg", "line", "ink", "muted", "accent", "water", "road", "motorway", "border", "second"].map((name) => [name, style.getPropertyValue(`--${name}`).trim()]));
-      onPhoto = { ...colours, ...Object.fromEntries(["bg", "ink", "muted", "second"].map((name) => [name, style.getPropertyValue(`--photo-${name}`).trim()])) };
+      colours = Object.fromEntries(["bg", "line", "ink", "muted", "accent", "water", "road", "motorway", "border", "second", "third"].map((name) => [name, style.getPropertyValue(`--${name}`).trim()]));
+      onPhoto = { ...colours, ...Object.fromEntries(["bg", "ink", "muted", "second", "third"].map((name) => [name, style.getPropertyValue(`--photo-${name}`).trim()])) };
       onPhoto.accent = onPhoto.ink;
     }
     const pen = canvas.getContext("2d");
@@ -314,8 +345,10 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const free = (box) => box[0] >= 0 && box[1] >= 0 && box[2] <= W && box[3] <= H && !taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1]);
     // The buttons lie over the picture. No label goes under them.
     for (const part of root.querySelectorAll(".over")) taken.push([part.offsetLeft, part.offsetTop, part.offsetLeft + part.offsetWidth, part.offsetTop + part.offsetHeight]);
-    const seen = marks(list, now).filter(({ at: [gx, gy] }) => gx > -20 && gy > -20 && gx < W + 20 && gy < H + 20);
-    for (const { members, at: [gx, gy] } of seen) {
+    const visible = ({ at: [gx, gy] }) => gx > -20 && gy > -20 && gx < W + 20 && gy < H + 20;
+    const seen = marks([...list, ...extras(false)], now).filter(visible);
+    const below = squares(now).filter(visible);
+    for (const { members, at: [gx, gy] } of [...seen, ...below]) {
       const half = members.length > 1 ? 20 : 12;
       taken.push([gx - half, gy - half, gx + half, gy + half]);
     }
@@ -339,12 +372,12 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       }
     }
 
-    /** A circle, or a diamond for the second mesh. */
-    const shape = (cx, cy, r, diamond) => {
-      if (!diamond) return circle(cx, cy, r);
-      const d = r * 1.3;
+    /** A circle, a diamond for the second mesh, or the shape of a layer. */
+    const CORNERS = { diamond: [[0, -1.3], [1.3, 0], [0, 1.3], [-1.3, 0]], triangle: [[0, -1.25], [1.25, 0.9], [-1.25, 0.9]], square: [[-0.9, -0.9], [0.9, -0.9], [0.9, 0.9], [-0.9, 0.9]] };
+    const shape = (cx, cy, r, kind) => {
+      if (!CORNERS[kind]) return circle(cx, cy, r);
       pen.beginPath();
-      for (const [dx, dy] of [[0, -d], [d, 0], [0, d], [-d, 0]]) pen.lineTo(cx + dx, cy + dy);
+      for (const [dx, dy] of CORNERS[kind]) pen.lineTo(cx + dx * r, cy + dy * r);
       pen.closePath();
     };
 
@@ -357,25 +390,44 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       pen.globalAlpha = 1;
     }
 
+    for (const { members, at: [gx, gy] } of below) { // always hollow, and under the stations
+      const size = members.length > 1 ? 13 : 7;
+      const picked = one && members.some((s) => same(s, one));
+      shape(gx, gy, size, "square");
+      if (photo) {
+        Object.assign(pen, { strokeStyle: tone.bg, lineWidth: 6 });
+        pen.stroke();
+      }
+      Object.assign(pen, { fillStyle: tone.bg, strokeStyle: picked ? tone.ink : tone.muted, lineWidth: picked ? 4 : 2 });
+      pen.fill();
+      pen.stroke();
+      if (members.length > 1) {
+        Object.assign(pen, { fillStyle: tone.muted, font: `600 ${members.length > 99 ? 11 : 14}px Inter, "DejaVu Sans", sans-serif` });
+        pen.fillText(String(members.length), gx, gy + 1);
+      }
+    }
+
     for (const { members, at: [gx, gy] } of seen) {
       const fresh = members.some((s) => s.ageS <= 3600);
       const size = members.length > 1 ? 15 : 7;
       const others = members.filter(second).length;
+      const single = members.length === 1 && members[0].layer;
       const diamond = others === members.length;
-      const colour = diamond ? tone.second : tone.accent;
+      const kind = single ? single.shape : diamond ? "diamond" : "";
+      const colour = single ? tone.third : diamond ? tone.second : tone.accent;
       const ring = members.some((s) => s.hops === 0) || (one && members.some((s) => same(s, one)));
       if (photo) { // a dark edge, like the words
-        shape(gx, gy, size + (ring ? 4.5 : 0), diamond);
+        shape(gx, gy, size + (ring ? 4.5 : 0), kind);
         Object.assign(pen, { strokeStyle: tone.bg, lineWidth: 6 });
         pen.stroke();
       }
-      shape(gx, gy, size, diamond);
+      shape(gx, gy, size, kind);
       pen.fillStyle = fresh ? colour : tone.bg;
       pen.fill();
       pen.lineWidth = 2;
       pen.strokeStyle = colour;
       pen.stroke();
-      if (others && !diamond) { // stations of both meshes: the right half has the other colour
+      if (others && !diamond && !members.some((s) => s.layer)) { // stations of both meshes: the right half has the other colour
         pen.beginPath();
         pen.arc(gx, gy, size, -Math.PI / 2, Math.PI / 2);
         if (fresh) { pen.fillStyle = tone.second; pen.fill(); }
@@ -388,7 +440,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
         pen.fillText(String(members.length), gx, gy + 1);
       }
       if (ring) {
-        shape(gx, gy, size + 4.5, diamond);
+        shape(gx, gy, size + 4.5, kind);
         pen.strokeStyle = tone.ink;
         pen.stroke();
       }
@@ -407,13 +459,13 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       taken.push([hx - 13, hy - 13, hx + 13, hy + 13]);
     }
 
-    // Names where there is room. Direct stations come first.
-    pen.fillStyle = tone.ink;
+    // Names where there is room. Direct stations come first, the squares last.
     pen.font = '500 15px Inter, "DejaVu Sans", sans-serif';
     pen.textAlign = "left";
     pen.direction = "ltr";
-    for (const { members, at: [gx, gy] } of seen) {
+    for (const { members, at: [gx, gy] } of [...seen, ...(below.length > NAMED ? [] : below)]) {
       if (members.length > 1) continue;
+      pen.fillStyle = members[0].layer && members[0].layer.shape === "square" ? tone.muted : tone.ink;
       const text = shorten(pen, members[0].name, 130);
       const wide = pen.measureText(text).width;
       const place = [gx + 16, gx - 16 - wide].find((left) => free([left - 2, gy - 9, left + wide + 2, gy + 9]));
@@ -463,9 +515,10 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const now = current(list);
     const { scale } = now;
     const away = (g) => Math.hypot(g.at[0] - px, g.at[1] - py);
-    const hit = marks(list, now).sort((a, b) => away(a) - away(b))[0];
+    const nearest = (found) => found.filter((g) => away(g) <= REACH).sort((a, b) => away(a) - away(b))[0];
+    const hit = nearest(marks(list, now)) || nearest(marks(extras(false), now)) || nearest(squares(now));
     chosen = null;
-    if (hit && away(hit) <= REACH) {
+    if (hit) {
       const { members } = hit;
       const spread = Math.max(...members.map((s) => Math.hypot(s.east - hit.east, s.north - hit.north)));
       if (members.length === 1) chosen = members[0];
@@ -529,14 +582,21 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     if (!chosen) return null;
     const close = key("Close", () => { chosen = null; redraw(); }, "small");
     if (Array.isArray(chosen)) {
-      return el("section", "over place", el("div", "head", el("h2", "", `${chosen.length} stations`), close),
+      return el("section", "over place", el("div", "head", el("h2", "", `${chosen.length} ${chosen.every((s) => s.layer && s.layer.shape === "square") ? chosen[0].layer.label.toLowerCase() : "stations"}`), close),
         el("div", "list", chosen.map((s) => {
-          const line = el("button", "row station", el("span", "", said(s.name)), el("small", "", heard(s)));
+          const line = el("button", "row station", el("span", "", said(s.name)), el("small", "", s.note || heard(s)));
           line.addEventListener("click", () => { chosen = s; redraw(); });
           return line;
         })));
     }
     const line = (label, text) => el("div", "row", el("div", "k", label), el("div", "v", text));
+    if (chosen.layer) {
+      const far = distance(own(chosen));
+      return el("section", "over place", el("div", "head", el("h2", "", said(chosen.name)), close), el("div", "list",
+        chosen.lines.map(([label, text]) => line(label, said(text))), line("Distance", `${chosen.blurKm ? "about " : ""}${near(far)}${far <= Math.max(0.1, chosen.blurKm) ? "" : ` ${wind(own(chosen))}`}`),
+        chosen.ageS === null ? null : line("Heard", heard(chosen)), chosen.blurKm ? line("Position", `± ${near(chosen.blurKm)}`) : null),
+      chosen.keys.length ? el("div", "range taps", chosen.keys.map(({ label, tap, off, on }) => { const button = choice(label, on, tap); button.disabled = Boolean(off); return button; })) : null);
+    }
     const from = networks.find((n) => n.id === chosen.mesh) || network();
     const middle = from.map.centre === "middle";
     return el("section", "over place", el("div", "head", el("h2", "", said(chosen.name)), close),
@@ -575,18 +635,22 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     return lost ? `${lost.label} has no centre yet, ask your agent` : `Only ${from.label}. Ask your agent to update the skill`;
   }
 
-  /** The whole page. The canvas stays the same one, so that the view survives new numbers. Another mesh starts with its start view. */
-  function render(list, id, now) {
+  /** The whole page. `more` are the layers of the add-ons, checked by panel.js. The canvas stays the same one, so that the view survives new numbers. Another mesh starts with its start view. */
+  function render(list, id, now, more = []) {
     if (id !== mesh) reset();
     mesh = id;
     networks = list;
     both = together();
     sent = now;
+    layers = more;
+    const choices = beside() ? layers : [];
+    const legend = choices.filter(isOn).map((l) => [el("i", l.shape), l.word]);
+    const upright = innerHeight > innerWidth; // there the legend needs a second line
     for (const kind of Object.keys(cuts)) load(kind, unpackStreets(kind));
     if (look() === "Sat") load("satellite", unpackSatellite);
     fingers.clear(); // the canvas is put in again, and a finger on it is lost
     const from = network();
-    if (chosen && !Array.isArray(chosen)) chosen = stations().find((s) => same(s, chosen)) || chosen;
+    if (chosen && !Array.isArray(chosen)) chosen = chosen.layer ? [...extras(false), ...extras(true)].find((s) => same(s, chosen)) || null : stations().find((s) => same(s, chosen)) || chosen;
     const change = (action) => () => { action(); redraw(); };
     const shown = stations().length;
     const quiet = silence(from);
@@ -596,14 +660,18 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const credit = look() === "Rings" ? [] : [shift(streets(), "streets") && "© OpenStreetMap", look() === "Sat" && "ESA WorldCover, Sentinel Hub"].filter(Boolean);
     allKey = key(whole < turns().length ? "All" : "Near", change(() => { const next = whole < turns().length ? whole + 1 : 0; reset(); whole = next; }), "word"); // names what the next tap shows
     root.classList.toggle("sat", look() === "Sat");
-    root.replaceChildren(canvas,
+    root.replaceChildren(...[
+      canvas,
       ...[chosen ? card() : el("div", "over range right", SPANS.map(([h, label]) => choice(label, h === hours, change(() => { hours = h; }))))],
+      chosen || !choices.length ? null : el("div", "over range layers", choices.map((l) => choice(l.label, isOn(l), change(() => { switched.set(l.id, !isOn(l)); })))),
       el("div", "over zoom", key("+", () => zoom(1.6)), key("−", () => zoom(1 / 1.6)), allKey,
         looks().length > 1 ? key(after, change(() => { wanted = after; }), "word") : null),
       ...(credit.length ? [el("div", "over credit", credit.join(", "))] : []),
-      el("div", "over facts", from === both ? networks.map((n) => [el("i", second({ mesh: n.id }) ? "second" : ""), n.label]) : null, el("i", "fresh"), "last hour", from === both ? null : [el("i", ""), "earlier"], el("i", "direct"), from === both ? "direct" : "direct, north is up"),
+      el("div", "over facts", from === both ? networks.map((n) => [el("i", second({ mesh: n.id }) ? "second" : ""), n.label]) : null, el("i", "fresh"), "last hour", from === both ? null : [el("i", ""), "earlier"], el("i", "direct"), from === both || choices.some(isOn) ? "direct" : "direct, north is up", upright ? null : legend),
+      upright && legend.length ? el("div", "over facts more", legend) : null,
       el("div", "over facts below", !mesh && !both && networks.length > 1 ? apart(from)
-        : from.map.centre === "middle" && !quiet ? (from.direct ? "Your node has no position. Show it under Settings, What to show, Map" : "No own position, ask your agent to set the centre") : facts));
+        : from.map.centre === "middle" && !quiet ? (from.direct ? "Your node has no position. Show it under Settings, What to show, Map" : "No own position, ask your agent to set the centre") : facts),
+    ].filter(Boolean));
     later();
     return [root];
   }
@@ -621,5 +689,5 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     return moved ? { id: streets().id, east: x - moved[0], north: y - moved[1] } : null;
   }
 
-  return { render, busy: () => fingers.size > 0, reset, middle, recolour };
+  return { render, busy: () => fingers.size > 0, reset, middle, recolour, asks: () => Boolean(chosen && chosen.layer) };
 };

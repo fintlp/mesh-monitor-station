@@ -2501,7 +2501,24 @@
 
   function mapPage() {
     if (!mapped().some((n) => inView(n.id))) return [head("Map", null), el("p", "hint", `There is no map of ${chosenMesh().label}. It appears when stations around you share their position. Through OpenClaw, your agent must allow it.`)];
-    return map.render(mapped(), several() ? mesh : "", grounds());
+    return map.render(mapped(), several() ? mesh : "", grounds(), layers());
+  }
+
+  /** What the add-ons put on the map. Everything from there is checked, and a mistake in one add-on takes away only its own marks. */
+  function layers() {
+    const words = (text, most) => String(text ?? "").slice(0, most);
+    const km = (value) => isNumber(value) && Math.abs(value) < 2000;
+    const mark = (m) => ({ id: m.id, name: words(m.name, 40) || "no name", east: m.east, north: m.north, ageS: isNumber(m.ageS) ? m.ageS : null, blurKm: isNumber(m.blurKm) && m.blurKm > 0 ? m.blurKm : 0, note: words(m.note, 20),
+      lines: (m.lines || []).slice(0, 6).map(([label, text]) => [words(label, 20), words(text, 80)]), keys: (m.keys || []).slice(0, 3) });
+    return [...addons].flatMap(([id, one]) => {
+      try {
+        return ((one.page.layers && one.page.layers(one.store)) || []).slice(0, 2).map((l) => ({ id: `${id} ${l.id}`, label: words(l.label, 12), word: words(l.word, 12), shape: l.shape === "square" ? "square" : "triangle", on: l.on === true,
+          marks: l.marks.filter((m) => km(m.east) && km(m.north)).slice(0, 500).map(mark) }));
+      } catch (error) {
+        console.error(error);
+        return [];
+      }
+    });
   }
 
   function house() {
@@ -2642,10 +2659,10 @@
     if (!active && Date.now() - lastTouch > HOME_AFTER_MS && current === id && !one.wasActive) current = "overview";
     if (active !== one.wasActive) lastTouch = Date.now();
     one.wasActive = active;
-    if (current === id) draw();
+    if (current === id || (current === "map" && one.page.layers && map.asks())) draw(); // an open card on the map tells what a tap has done
   }
 
-  /** For addon.js: { label, render(store, helpers) => nodes, isActive?(store) }. helpers has el, head, row and value, and the
+  /** For addon.js: { label, render(store, helpers) => nodes, isActive?(store), layers?(store) }, see docs/ADDONS.md. helpers has el, head, row and value, and the
       addresses of this add-on: data to read its numbers, ask to hand its program what somebody has tapped. */
   window.statusPanelAddon = (page) => {
     const name = ((document.currentScript && document.currentScript.src) || "").match(/\/addons\/([a-z0-9-]+)\/addon\.js$/);
