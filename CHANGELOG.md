@@ -4,6 +4,7 @@
 
 - **Several add-ons side by side,** each with its own tab. Until now there was room for one. An add-on that is already installed goes on as before. How to make a page of your own: [docs/ADDONS.md](docs/ADDONS.md).
 - **An add-on can put marks on the map,** for example repeaters or APRS stations. Each kind has a key that switches it on and off, and a tap on a mark tells more. Without such an add-on, the map is as before.
+- **Add-on Satellites, in trial:** when the ISS and nine other amateur radio satellites pass over, their way across the sky, and what to set on your radio for both directions, with the Doppler shift. It is not part of the release: [addons/satellites](addons/satellites/README.md).
 - **New page What happened,** in place of Warnings: one list with the newest on top, and what is wrong now above it. It tells when a node or the WiFi was gone and came back, when the power was too low or the computer too hot, when it started again, which version was installed, and which stations are new. It works in all three ways, over the network, USB and OpenClaw, and there is nothing to switch on. The radio warnings of OpenClaw are in the same list.
 - The list goes back 30 days and survives a restart. The names of new stations are in memory only, so after a restart you see how many there were, but not who. For the first day the station only learns who is there. Through OpenClaw, new stations need the switch **List of stations**.
 - The page Live shows the newest message on top, like the page Messages. Until now it was at the bottom, like in a chat.
