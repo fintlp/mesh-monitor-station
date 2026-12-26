@@ -61,7 +61,7 @@ This page lists what the station can do. The way to each page on the display is 
 | Node pages: radio, traffic, node. Not through OpenClaw | on | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
 | Page Tools: trace route, who is around me, signal finder. Not through OpenClaw. 1 request in 35 seconds and 10 in an hour, the PIN each time if you want | the signal finder listens. Sending is off | [Tools](../README.md#tools) | `test_tools` |
 | History of 24 hours and 30 days | on. Through OpenClaw only with the station history of the plugin | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_direct`, `test_gateway` |
-| Page What happened (next): a node or the WiFi gone and back, low power, heat, restart, another version of the station, new stations. 30 days, at most 200 entries, also after a restart | on. New stations through OpenClaw with the list of stations | [What happened](DESIGN.md#what-happened) | `test_events`, `test_panel` |
+| Page What happened: a node or the WiFi gone and back, low power, heat, restart, another version of the station, new stations. 30 days, at most 200 entries, also after a restart | on. New stations through OpenClaw with the list of stations | [What happened](DESIGN.md#what-happened) | `test_events`, `test_panel` |
 | Radio warnings, on the page What happened. Only through OpenClaw, needs a later version of the plugins | off in the plugins | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_gateway` |
 | Low power and Too hot for the Raspberry Pi | on | [What you need](../README.md#what-you-need) | `test_health` |
 | Envelope with the number of new messages, at the top of every page with a status light | on, with messages | [Design rules](DESIGN.md#finding-your-way) | - |
@@ -69,7 +69,7 @@ This page lists what the station can do. The way to each page on the display is 
 | Signs for cable and WiFi, a tap opens the page Network | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
 | WiFi sign next to the clock, and No WiFi as the cause | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
 | All languages and emojis, also from right to left | on | [Security design](SECURITY-DESIGN.md) | `test_plain` |
-| Quiet start with a progress bar (next) | on | [Development](../README.md#development) | `test_start`, `test_admin` |
+| Quiet start with a progress bar | on | [Development](../README.md#development) | `test_start`, `test_admin` |
 | Help and licences on the display | on | [Licences](LICENCES.md) | `test_files` |
 
 ## Where the numbers come from
@@ -82,10 +82,10 @@ One node per network, and one way per network.
 | Directly over the network. It changes nothing on the node | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
 | Directly over a USB cable | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct`, `test_admin` |
 | Never disturbs a node that OpenClaw uses | on | [System architecture](ARCHITECTURE.md#the-ways) | `test_direct`, `test_admin` |
-| Pages of your own, up to three add-ons with a name side by side (next) | off, not installed | [Pages of your own](ADDONS.md) | `test_server` |
-| Marks of an add-on on the map, each layer with its own key (next) | off, needs an add-on that has some | [Pages of your own](ADDONS.md) | `test_layers` |
+| Pages of your own, up to three add-ons with a name side by side | off, not installed | [Pages of your own](ADDONS.md) | `test_server` |
+| Marks of an add-on on the map, each layer with its own key | off, needs an add-on that has some | [Pages of your own](ADDONS.md) | `test_layers` |
 | The receivers of an amateur radio: show, tune, who was heard, the APRS stations, the pages of the radio amateurs' network, the last 20 pictures by SSTV, marks on the map, and tuning along with a satellite. It never transmits. An add-on in trial, not tried on a Raspberry Pi | off, not installed | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_server` |
-| When amateur radio satellites pass over, their way across the sky, and both frequencies with the Doppler shift. An add-on in trial (next) | off, not installed | [The page Satellites](../addons/satellites/README.md) | `test_satellites` |
+| When amateur radio satellites pass over, their way across the sky, and both frequencies with the Doppler shift. An add-on in trial | off, not installed | [The page Satellites](../addons/satellites/README.md) | `test_satellites` |
 | Marks old numbers, and tries a lost node again more and more slowly. A USB node connects when you plug it in | on | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_direct` |
 
 ## Connection to OpenClaw
