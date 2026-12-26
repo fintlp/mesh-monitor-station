@@ -15,6 +15,9 @@ PrivateTmp=yes
 InaccessiblePaths=-/var/lib/mesh-station -/run/mesh-station-direct
 RuntimeDirectory=mesh-station-radio
 RuntimeDirectoryMode=0700
+# The last 20 pictures, about 3 MB.
+StateDirectory=mesh-station-radio
+StateDirectoryMode=0700
 # USB serial devices, also for writing: tuning is a request. What may be asked is the list ALLOWED of the driver.
 SupplementaryGroups=dialout
 DevicePolicy=closed

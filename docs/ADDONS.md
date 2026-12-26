@@ -15,6 +15,7 @@ Each add-on has a folder: `/etc/mesh-station/addons/NAME`. The name has at most 
 | --- | --- |
 | `addon.js` | the page |
 | `addon.json` | what the page shows, up to you. Usually a link to a file in memory that your own program writes |
+| `pictures` | only if the page shows pictures: a link to a folder with files that have a number of at most six digits as their name, each at most 1 MB |
 | `ask` | only if the page has something to tap: a link to a folder in memory that belongs to your program |
 
 `addon.js` hands the page to the display:
@@ -44,6 +45,8 @@ layers: ({ data }) => (data ? [{
 ```
 
 `east` and `north` are km from the node of the first mesh, the house on the map. Give no coordinates, and round to 0.1 km. The marks appear only when this place is known, and only while the owner has the map switched on. `shape` is `triangle` or `square`. Squares are always hollow and never join a group of stations. `ageS` in seconds makes a mark follow the choice of 1 h, 24 h or 7 d, and `blurKm` says how far off the place can be. At most two layers of an add-on and 500 marks of a layer are shown.
+
+A picture comes from `/addons/NAME/pictures/1` as plain bytes, whatever is in the file, and the page draws it on a canvas. The display opens no picture files from an address. Other names, folders and links in that folder are not served.
 
 To hand your program a wish, send a JSON object of at most 4 KB to `ask`:
 

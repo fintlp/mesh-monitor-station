@@ -1,6 +1,7 @@
 """The add-on Radio: it may tune the radio, and it must never be able to make it transmit."""
 import ast
 import json
+import math
 import os
 import pty
 import random
@@ -12,7 +13,7 @@ import time
 
 import pytest
 from conftest import ROOT, load
-from ferrite_example import APRS, CHANNELS, Pretend, event, radio, record, slot, station
+from ferrite_example import APRS, CHANNELS, NO_PICTURE, Pretend, event, picture, radio, record, slot, station
 
 ADDON = ROOT / "addons" / "radio"
 KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD = 0x30, 0x31, 0x32, 0x36, 0x3B, 0x54, 0x55
@@ -90,7 +91,7 @@ def test_only_the_list_leaves_the_program(program, path):
 
 
 def test_ferrite_can_not_be_asked_to_transmit(program, talk):
-    assert set(talk.ALLOWED) == {0x01, 0x16, 0x17, 0x33, 0x35, 0x37, 0x40, 0x50, 0x52}
+    assert set(talk.ALLOWED) == {0x01, 0x16, 0x17, 0x33, 0x35, 0x37, 0x40, 0x50, 0x52, 0x61}
     assert not set(talk.ALLOWED) & {KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD}
     sent = []
     desk = program.Desk(talk, sent.append)
@@ -103,6 +104,8 @@ def test_ferrite_can_not_be_asked_to_transmit(program, talk):
         (talk.STATUS, b"\x00"), (talk.STATUS, b"\x02\x00"), (talk.HELLO, bytes([1]) + bytes(8) + b"KEY 1"), (talk.HELLO, bytes([1, 1]) + bytes(7) + b"station"), (talk.READ_MANY, struct.pack("<BHH", 5, 0, 9)),
         (talk.PHONE_POS, bytes(15)), (talk.PHONE_POS, bytes(14) + b"\x01"), (talk.PHONE_POS, bytes(13)), (talk.PHONE_POS, struct.pack("<iihHH", 900_000_001, 0, 0, 0, 0)),  # byte 15 puts it on air
         (talk.LOG_READ, b""), (talk.LOG_READ, bytes(6)), (talk.LOG_READ, bytes([255, 255, 255, 255, 1])),
+        *((talk.DATA_READ, struct.pack("<BIB", *one)) for one in ((1, 0x1AF000, 64), (0, 0x1AF000, 0), (0, 0x1AEFFF, 64), (0, 0x201000 - 63, 64), (0, 0, 64), (0, 0x15D000, 64), (0, 0xFFFFFFFF, 1))),
+        (talk.DATA_READ, struct.pack("<BIB", 0, 0x1AF000, 64) + b"\x00"), (talk.DATA_READ, struct.pack("<BII", 1, 0x1AF000, 64)), (0x62, struct.pack("<BI", 0, 0x1AF000)),
         (talk.HEARD, b""), (talk.HEARD, b"\x00"), (talk.HEARD, bytes([192]) + talk.DAY_WITH_PICTURES), (talk.HEARD, bytes([0]) + talk.DAY_WITH_PICTURES + b"\x01"),
     ):
         with pytest.raises(program.Refused):
@@ -717,7 +720,7 @@ def test_another_kind_of_radio_needs_only_a_driver(program):
 def test_every_driver_offers_what_the_page_needs(program, path):
     assert set(program.DRIVERS) == {p.stem for p in DRIVERS}
     driver = load(path.relative_to(ROOT), path.stem)
-    assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}") and set(driver.CAN) <= {"step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help"}
+    assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}") and set(driver.CAN) <= {"step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures"}
     one = driver.Driver(lambda *_: 0, lambda *_: None)
     assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "pages", "place", "places", "rough", "turn", "feed", "do"))
 
@@ -794,3 +797,116 @@ def test_systemd_gives_it_the_port_and_nothing_else():
     assert re.findall(r"^DeviceAllow=(.*)$", unit, re.M) == ["char-ttyUSB rw", "char-ttyACM rw"]
     for line in ("DevicePolicy=closed", "PrivateNetwork=yes", "ProtectSystem=strict", "NoNewPrivileges=yes"):
         assert line in unit
+
+
+# Pictures by SSTV
+
+@pytest.fixture
+def gallery(program, talk, tmp_path):
+    """A radio that has room for pictures, and a station that keeps them."""
+    table = Table(program, talk)
+    table.radio.album = program.pictures.Album(tmp_path)
+    table.pretend.memory = bytearray(NO_PICTURE * 2)
+    table.radio.driver.looked_in = -math.inf
+    return table
+
+
+def put(table, place, content):
+    table.pretend.memory[place * 0x29000:(place + 1) * 0x29000] = content
+
+
+def test_a_picture_is_read_once_and_kept(gallery, program, tmp_path):
+    put(gallery, 1, picture(7))
+    gallery.run(90)
+    one, = gallery.view["pictures"]
+    assert one == {"id": 1, "mode": "Robot 36", "lines": 256, "whole": True, "frequency": 437_550_000, "at": one["at"]}
+    assert (tmp_path / "1").read_bytes() == picture(7)[0x1000:0x1000 + 640 * 256]
+    asked = [payload for kind, payload in gallery.pretend.heard if kind == 0x61]
+    assert sum(payload[5] for payload in asked if payload[5] != 64) == 640 * 256
+    gallery.run(20)
+    later = [payload for kind, payload in gallery.pretend.heard if kind == 0x61][len(asked):]
+    assert later and all(payload[5] == 64 for payload in later), "after that only the heads"
+    assert program.pictures.Album(tmp_path).view() == gallery.view["pictures"], "also after a restart"
+
+
+def test_a_tap_does_not_wait_for_a_picture(gallery):
+    put(gallery, 0, picture(1))
+    gallery.run(6)
+    assert gallery.radio.driver.picture and gallery.view["pictures"] == []
+    before = len(gallery.pretend.heard)
+    assert gallery.wish(do="step", receiver=A, by=1) == [(0x35, bytes([A, 2, 1]))]
+    assert [kind for kind, _ in gallery.pretend.heard[before:]].index(0x35) <= 3
+    gallery.run(90)
+    assert len(gallery.view["pictures"]) == 1 and [k for k, _ in gallery.pretend.heard].count(0x50) > 15, "and the radio does not forget the station"
+
+
+def test_a_picture_that_comes_in_is_announced_and_read_at_its_end(gallery, talk):
+    put(gallery, 0, picture(3, lines=0xFFFF, whole=False))
+    gallery.run(8)
+    assert gallery.view["receiving"] is True and gallery.radio.driver.picture is None
+    put(gallery, 0, picture(3, lines=100, whole=False, code=99))
+    gallery.run(60)
+    one, = gallery.view["pictures"]
+    assert gallery.view["receiving"] is False and (one["lines"], one["whole"], one["mode"]) == (100, False, "PD90")
+    put(gallery, 1, picture(4, lines=0xFFFF))  # and one that never ends, because the radio was switched off
+    gallery.run(talk.PICTURE_LONGEST_S + 20)
+    assert gallery.view["receiving"] is False
+
+
+def test_a_picture_that_changes_while_it_is_read_is_not_mixed(gallery, tmp_path):
+    put(gallery, 0, picture(1))
+    gallery.run(10)
+    assert 0 < len(gallery.radio.driver.got) < 640 * 256
+    put(gallery, 0, picture(2))
+    gallery.run(170)
+    assert len(gallery.view["pictures"]) == 1 and (tmp_path / "1").read_bytes()[:2] == b"\x02\x00"
+
+
+def test_a_radio_that_writes_or_has_no_pictures_is_not_pressed(gallery, program, talk):
+    put(gallery, 0, picture(1))
+    gallery.run(6)
+    gallery.pretend.writes, before = True, len(gallery.pretend.heard)
+    gallery.run(10)
+    assert sum(kind == 0x61 for kind, _ in gallery.pretend.heard[before:]) <= 12
+    gallery.pretend.writes = False
+    gallery.run(90)
+    assert len(gallery.view["pictures"]) == 1
+    old = Table(program, talk)
+    old.run(60)
+    assert sum(kind == 0x61 for kind, _ in old.pretend.heard) == 1 and old.view["state"] == "ready" and old.view["pictures"] == []
+
+
+@pytest.mark.parametrize("wrong", [{"lines": 0}, {"lines": 257}, {"lines": 60000}, {"kind": 2}, {"width": 640}])
+def test_a_strange_head_is_no_picture(gallery, wrong):
+    put(gallery, 0, picture(1, **wrong))
+    put(gallery, 1, random.Random(3).randbytes(0x29000))
+    gallery.run(20)
+    assert gallery.view["pictures"] == [] and gallery.radio.driver.picture is None and gallery.view["state"] == "ready"
+
+
+def test_a_deleted_picture_does_not_come_back(gallery, program, tmp_path):
+    put(gallery, 0, picture(1, lines=8))
+    gallery.run(10)
+    for wrong in (None, "1", 0, 2, True, [1]):
+        gallery.radio.wish({"do": "picture-delete", "id": wrong}, gallery.now)
+    assert len(gallery.view["pictures"]) == 1
+    gallery.radio.wish({"do": "picture-delete", "id": 1}, gallery.now)
+    assert gallery.view["pictures"] == [] and [file.name for file in tmp_path.iterdir()] == ["list.json"]
+    gallery.radio.album, gallery.radio.tried = program.pictures.Album(tmp_path), set()
+    gallery.run(20)
+    assert gallery.view["pictures"] == []
+
+
+def test_the_album_keeps_the_last_pictures_and_trusts_no_file(program, tmp_path):
+    album = program.pictures.Album(tmp_path)
+    one = {"mode": "PD90", "lines": 1, "whole": True, "frequency": 0, "at": 0}
+    for n in range(program.pictures.KEPT + 5):
+        assert album.add({**one, "key": str(n)}, bytes(640), 1_800_000_000.5)
+    assert not album.add({**one, "key": "short"}, bytes(639), 1.0) and not album.add({**one, "key": "24"}, bytes(640), 1.0)
+    assert [p["id"] for p in album.view()] == list(range(25, 5, -1)) and album.view()[0]["at"] == 1_800_000_000
+    assert sorted(file.name for file in tmp_path.iterdir()) == sorted(["list.json", *map(str, range(6, 26))])
+    for text in ("", "[]", '{"pictures": [{"id": "../x"}], "gone": [], "last": 1}', '{"pictures": 5, "gone": 1, "last": null}'):
+        (tmp_path / "list.json").write_text(text)
+        assert program.pictures.Album(tmp_path).view() == []
+    nowhere = program.pictures.Album(tmp_path / "missing")
+    assert nowhere.add({**one, "key": "1"}, bytes(640), 1.0) is False and nowhere.view() == []

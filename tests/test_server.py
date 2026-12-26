@@ -1,6 +1,7 @@
 import http.client
 import io
 import json
+import os
 import threading
 import time
 from types import SimpleNamespace
@@ -165,6 +166,28 @@ def test_several_add_ons_side_by_side(two_add_ons, server):
     assert json.loads(call("POST", "/addon", '{"do": 2}')[1]) == {"ok": True}
     assert (folder / "run/addon/ask.json").read_text() == '{"do": 2}' and (folder / "run/addons/weather/ask.json").read_text() == '{"do": 1}'
     assert call("POST", "/addons/weather/ask", "{}", Origin="http://evil.example")[0] == 403
+
+
+def test_the_pictures_of_an_add_on(two_add_ons, server):
+    call, folder = two_add_ons.call, two_add_ons.folder
+    assert call("GET", "/addon/pictures/1")[0] == 404, "without the link of root there is no way"
+    for name in ("addon", "addons/weather"):
+        album = folder / "album" / name
+        album.mkdir(parents=True)
+        (album / "1").write_bytes(name.encode())
+        (folder / name / "pictures").symlink_to(album)
+    assert call("GET", "/addon/pictures/1") == (200, b"addon") and call("GET", "/addons/weather/pictures/1") == (200, b"addons/weather")
+    album = folder / "album/addon"
+    (folder / "secret").write_text("x")
+    (album / "2").symlink_to(folder / "secret")
+    (album / "3").mkdir()
+    (album / "4").write_bytes(b"")
+    (album / "5").write_bytes(bytes(server.PICTURE_MOST + 1))
+    (album / "list.json").write_text("{}")
+    os.mkfifo(album / "6")
+    for path in ("2", "3", "4", "5", "6", "7", "list.json", "../1", "1/..", "1234567", "", "%31"):
+        assert call("GET", f"/addon/pictures/{path}")[0] == 404, path
+    assert call("GET", "/addons/satellites/pictures/1")[0] == 404 and call("POST", "/addons/weather/pictures/1", "{}")[0] == 403
 
 
 def test_nothing_else_in_the_folders_of_add_ons_is_served(two_add_ons):

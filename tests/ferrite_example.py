@@ -73,6 +73,16 @@ def event(parts):
     return b"\x06" + bytes([mask]) + parts.get("radio", b"") + b"".join(parts[n] for n in range(3) if n in parts)
 
 
+def picture(number, lines=256, whole=True, code=8, at=1_800_000_000, frequency=43755000, kind=1, width=320):
+    """One place for a received picture: its head, and its points, which are different in every line."""
+    head = struct.pack("<4sBBBBHHII16sI", b"SSTV", 1, kind, code, 0xFE if whole else 0xFF, width, lines, at, frequency, b"", number)
+    points = b"".join(bytes([number % 256, line]) * 320 for line in range(256))
+    return (head.ljust(0x1000, b"\xff") + points).ljust(0x29000, b"\xff")
+
+
+NO_PICTURE = b"\xff" * 0x29000
+
+
 class Pretend:
     """Answers frames like the radio. `heard` keeps every request, `fault` is an answer in place of the right one."""
 
@@ -81,6 +91,7 @@ class Pretend:
         self.heard, self.wire = [], b""
         self.stations = [station(*one) for one in APRS]
         self.log, self.place = [], None  # newest first
+        self.memory, self.writes = None, False  # from the first place for pictures on. None: a firmware without them
         self.status, self.tuned, self.silent, self.open, self.protocol = "st scr=Home act=A keyed=- remote=0 xb=0", (0, b""), False, 1, 1
 
     def pack(self, kind, number, payload):
@@ -114,6 +125,9 @@ class Pretend:
         if kind == 0x37 and len(payload) == 14:
             self.place = struct.unpack("<ii", payload[:8])
             return 0, b""
+        if kind == 0x61 and self.memory is not None:
+            at = int.from_bytes(payload[1:5], "little") - 0x1AF000
+            return (7, b"") if self.writes else (0, bytes(self.memory[at:at + payload[5]]))
         if kind == 0x40:
             older = [one for one in self.log if int.from_bytes(one[:4], "little") < int.from_bytes(payload[:4], "little")][:2]
             return 0, struct.pack("<IHB", 1000, len(self.log), len(older)) + b"".join(older)

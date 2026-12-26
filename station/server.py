@@ -18,6 +18,7 @@ import json
 import math
 import os
 import re
+import stat
 import struct
 import subprocess
 import sys
@@ -641,7 +642,9 @@ def remember(events, data_file):
         time.sleep(10)
 
 
-ADDON = re.compile(r"/addons/([a-z][a-z0-9-]{0,19})/(addon\.js|addon\.json|ask)")
+ADDON = re.compile(r"/addons/([a-z][a-z0-9-]{0,19})/(addon\.js|addon\.json|ask|pictures/[0-9]{1,6})")
+PICTURE = re.compile(r"/addon/(pictures/[0-9]{1,6})")
+PICTURE_MOST = 1_000_000
 ADDONS = 3  # more pages have no room in the bar
 
 
@@ -651,6 +654,17 @@ def addons(folder):
         return {}
     found = sorted(place.parent for place in folder.with_name("addons").glob("*/addon.js") if ADDON.fullmatch(f"/addons/{place.parent.name}/ask"))
     return {place.name: place for place in found[:ADDONS]}
+
+
+def picture(folder, name):
+    """One picture of an add-on, as plain bytes. Root has made the link `pictures`, or there is no way. A link in it is not followed."""
+    try:
+        file = os.open((folder / "pictures").resolve(strict=True) / name.partition("/")[2], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        with os.fdopen(file, "rb") as opened:
+            found = opened.read(PICTURE_MOST + 1) if stat.S_ISREG(os.fstat(file).st_mode) else b""
+        return found if 0 < len(found) <= PICTURE_MOST else None
+    except OSError:
+        return None
 
 
 def ask_addon(folder, raw):
@@ -733,12 +747,16 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 return self.answer(200, "text/javascript; charset=utf-8", file.read_bytes() if file and file.is_file() else b"")
             if path == "/addon.json" and addon_dir:
                 return self.answer(200, "application/json", json.dumps(json_file(addon_dir / "addon.json")).encode())
+            unnamed = PICTURE.fullmatch(path)
             wanted = ADDON.fullmatch(path)
             place = addons(addon_dir).get(wanted[1]) if wanted else None
             if place and wanted[2] == "addon.js":
                 return self.answer(200, "text/javascript; charset=utf-8", (place / "addon.js").read_bytes())
             if place and wanted[2] == "addon.json":
                 return self.answer(200, "application/json", json.dumps(json_file(place / "addon.json")).encode())
+            shown = picture(addon_dir, unnamed[1]) if unnamed and addon_dir else picture(place, wanted[2]) if place and wanted[2].startswith("pictures/") else None
+            if shown:
+                return self.answer(200, "application/octet-stream", shown)
             return self.answer(404, "text/plain", b"not found")
 
         def do_POST(self):

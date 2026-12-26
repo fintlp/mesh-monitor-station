@@ -14,6 +14,7 @@ PLACE=/opt/mesh-station/addons/radio
 PAGE=/etc/mesh-station/addon
 SETTINGS=/etc/mesh-station/radio.json
 RUN=/run/mesh-station-radio
+ALBUM=/var/lib/mesh-station-radio
 UNIT=mesh-station-radio.service
 # The only driver so far: Ferrite on the Radtel RT-950 Pro, link protocol 1.
 DRIVER=ferrite1
@@ -34,7 +35,8 @@ fi
 if [ "${1:-}" = "remove" ]; then
   systemctl disable --now "$UNIT" 2> /dev/null || true
   rm -rf "$PLACE"
-  rm -f "/etc/systemd/system/$UNIT" "$SETTINGS" "$PAGE/addon.js" "$PAGE/addon.json" "$PAGE/ask"
+  rm -f "/etc/systemd/system/$UNIT" "$SETTINGS" "$PAGE/addon.js" "$PAGE/addon.json" "$PAGE/ask" "$PAGE/pictures"
+  rm -rf "$ALBUM"
   systemctl daemon-reload
   systemctl restart mesh-station-kiosk.service
   echo "The page Radio is gone."
@@ -81,7 +83,7 @@ if grep -qF "\"$DEVICE\"" /etc/mesh-station/sources.json 2> /dev/null; then
 fi
 
 install -d -m 755 /opt/mesh-station/addons "$PLACE"
-install -m 644 "$HERE/radio.py" "$HERE/aprs.py" "$PLACE/"
+install -m 644 "$HERE/radio.py" "$HERE/aprs.py" "$HERE/pictures.py" "$PLACE/"
 install -d -m 755 "$PLACE/drivers"
 install -m 644 "$HERE"/drivers/*.py "$PLACE/drivers/"
 printf '{"device": "%s", "driver": "%s", "tune": %s, "locator": "%s", "here": %s}\n' "$DEVICE" "$DRIVER" "$TUNE" "$LOCATOR" "$BESIDE" > "$SETTINGS"
@@ -90,6 +92,8 @@ install -m 644 "$HERE/addon.js" "$PAGE/"
 ln -sfn "$RUN/radio.json" "$PAGE/addon.json"
 # This link is the only way from the page to the program. Without it, the station takes no wish.
 ln -sfn "$RUN" "$PAGE/ask"
+# The pictures that the radio has received by SSTV. An older station does not hand them to the page.
+ln -sfn "$ALBUM" "$PAGE/pictures"
 install -m 644 "$HERE/$UNIT" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable "$UNIT"

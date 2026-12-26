@@ -23,6 +23,7 @@ SETTINGS = Path(os.environ.get("MESH_STATION_ETC", "/etc/mesh-station")) / "radi
 SERIAL = Path(os.environ.get("MESH_STATION_SERIAL", "/dev/serial/by-id"))
 DRIVERS = ("ferrite1",)
 RUN = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/mesh-station-radio"))
+STATE = Path(os.environ.get("STATE_DIRECTORY", "/var/lib/mesh-station-radio"))
 USB_NAME = re.compile(r"usb-[A-Za-z0-9_.:+-]{1,200}")
 LOCATOR = re.compile(r"[A-R]{2}[0-9]{2}[A-X]{2}")
 AGAIN_S = 5
@@ -62,6 +63,7 @@ def part(name):
 
 plain = part("plain").plain
 aprs = part("aprs")
+pictures = part("pictures")
 
 
 class Activity:
@@ -160,12 +162,13 @@ class Refused(Exception):
 class Desk:
     """Between the page and one driver. It knows no protocol: what a driver has to offer is written in DRIVERS.md."""
 
-    def __init__(self, driver, write, tune=True, home=None, here=False):
+    def __init__(self, driver, write, tune=True, home=None, here=False, album=None):
         self.module, self.write, self.may_tune, self.home, self.here = driver, write, tune, home, here
         self.near = None, []
         self.activity, self.minute, self.resting, self.zone = Activity(), Minute(), False, None
         self.state, self.driver = "unplugged", None
         self.follows, self.free, self.leaving, self.note = {}, -math.inf, None, ("", -math.inf)
+        self.album, self.tried = album or pictures.Album(None), set()
 
     def send(self, kind, payload, number):
         """The one way to the radio, for every driver. What is not on its list does not get out."""
@@ -178,6 +181,7 @@ class Desk:
 
     def connect(self):
         self.state, self.driver = "silent", self.module.Driver(self.send, self.activity.look, self.home)
+        self.driver.wants = lambda key: bool(self.album.folder) and key not in self.tried and not self.album.has(key)
 
     def lost(self, now, state):
         self.activity.finish(now)
@@ -194,8 +198,16 @@ class Desk:
                 self.lost(now, "silent")
                 self.connect()
             self.along(now)
+            self.collect()
         if self.leaving is not None and (not self.follows or now >= self.leaving):
             self.rest(True, now)
+
+    def collect(self):
+        """New pictures of the driver go into the album. One that cannot be stored is not read again and again."""
+        while found := getattr(self.driver, "pictures", None):
+            picture, points = found.popleft()
+            self.tried.add(picture["key"])
+            self.album.add({**picture, "mode": plain(picture["mode"], 20)}, points, time.time())
 
     def feed(self, data, now):
         if self.driver and not self.resting:
@@ -215,6 +227,9 @@ class Desk:
             return
         if do == "zone-list" and (asked.get("zone") is None or whole(asked["zone"], 0, 65535)):
             self.zone = asked.get("zone")
+            return
+        if do == "picture-delete" and whole(asked.get("id"), 1, 999_999):
+            self.album.drop(asked["id"])
             return
         receiver = asked.get("receiver")
         if do == "follow" and asked.get("steps") == [] and whole(receiver, 0, 7) and receiver in self.follows:
@@ -339,6 +354,7 @@ class Desk:
         plan = next((plan for plan in self.follows.values() if plan.back is None), None)
         found = {"state": "resting" if self.resting else self.state, "tune": self.may_tune, "can": {**can, "follow": self.may_tune and bool(can.get("frequency"))}, "heard": self.activity.view(now),
                  "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None, "pages": None, "map": None,
+                 "pictures": self.album.view(), "receiving": False,
                  "follows": {"receiver": plan.receiver, "name": plan.name, "until": plan.until} if plan else None}
         if self.resting or not self.driver:
             return found
@@ -352,6 +368,7 @@ class Desk:
             found["pages"] = [{"number": page["number"], "text": plain(page["text"], 240), "ageS": max(0, round(now - page["at"]))} for page in self.driver.pages if now - page["at"] < KEEP_S][:PAGES]
         message = self.driver.message or (self.note[0] if now < self.note[1] else "")
         return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16), "radio": self.driver.radio, "complete": self.driver.complete, "message": plain(message, 100),
+                "receiving": "pictures" in self.driver.can and self.driver.receiving(now),
                 "receivers": [{**one, "number": number, "name": plain(one["name"], 16), "zoneName": plain(zones.get(one["zone"], ""), 16),
                                "minute": self.minute.view(number)} for number, one in sorted(self.driver.receivers.items())],
                 "zones": [[number, plain(name, 16), counts[number]] for number, name in sorted(zones.items()) if counts[number]] + ([[None, "No zone", counts[None]]] if counts[None] else []),
@@ -424,7 +441,7 @@ def main():
         with contextlib.suppress(OSError):  # the reading side notices a pulled cable
             os.write(port, data)
 
-    desk, opened, told = Desk(driver, write, tune, home, here), -math.inf, -math.inf
+    desk, opened, told = Desk(driver, write, tune, home, here, pictures.Album(STATE)), -math.inf, -math.inf
     while True:
         now = time.monotonic()
         if port is None and now - opened >= AGAIN_S:

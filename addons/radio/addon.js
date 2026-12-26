@@ -10,10 +10,14 @@
   root.style.display = "contents";
   let tools = null;
   let store = { ageS: null, data: null };
-  let view = "receiver"; // or "channels", "type", "log"
+  let view = "receiver"; // or "channels", "type", "log", "pictures"
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
   let typed = "";
   let touching = false;
+  let picture = null; // the one that is shown, or null for the newest
+  let doomed = null; // the one that the next tap on Delete deletes
+  let seen = null; // the newest one when somebody last looked
+  const points = new Map(); // what has been drawn, by the number of the picture
   let drawn = ""; // what the long list of channels was drawn from
 
   root.addEventListener("pointerdown", () => { touching = true; });
@@ -128,14 +132,15 @@
     const { can, tune: may } = store.data;
     const locked = !may || Boolean(s.locked) || s.sends;
     const wish = (what) => () => ask({ receiver, ...what });
-    const small = (name, action, off = locked) => styled(key(name, action, "word", off), { height: "50px", padding: "0", fontSize: "16px" });
+    const small = (name, action, off = locked) => styled(key(name, action, "word", off), { height: can.pictures && !upright() ? "41px" : "50px", padding: "0", fontSize: "16px" }); // six rows have to fit
     const step = s.channel === null ? "Step" : "Channel";
     return box({ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", alignContent: "start", padding: "2px" },
       can.step ? small(`▲ ${step}`, wish({ do: "step", by: 1 })) : "", can.zone ? small(s.channel === null ? "Band ▸" : "Zone ▸", wish({ do: "zone", by: 1 })) : "",
       can.step ? small(`▼ ${step}`, wish({ do: "step", by: -1 })) : "", can.zone ? small(s.channel === null ? "◂ Band" : "◂ Zone", wish({ do: "zone", by: -1 })) : "",
       can.scan ? small(s.scans ? "Stop" : "Scan", wish({ do: "scan", on: !s.scans }), locked || s.off) : "", can.mute ? small(s.muted ? "Sound" : "Mute", wish({ do: "mute", on: !s.muted }), !may || s.sends || s.off) : "",
       can.channel ? small("Channels", () => { ask({ do: "zone-list", zone: s.zone }); go("channels")(); }) : "", can.frequency ? small("Frequency", go("type")) : "",
-      can.off ? small(s.off ? "Switch on" : "Switch off", wish({ do: "off", on: !s.off }), locked || s.scans) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : "");
+      can.off ? small(s.off ? "Switch on" : "Switch off", wish({ do: "off", on: !s.off }), locked || s.scans) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : "",
+      can.pictures ? styled(small(store.data.receiving ? "A picture is coming in" : fresh() ? "New picture" : "Pictures", go("pictures"), false), { gridColumn: "1 / -1" }) : "");
   }
 
   function single(s) {
@@ -206,6 +211,64 @@
     "No page yet. The station shows only pages of the radio amateurs' network DAPNET, on 439.9875 MHz.", pages.length ? `${pages.length} page${pages.length === 1 ? "" : "s"} of the radio amateurs' network in 24 hours` : "The radio decodes the pages.");
   }
 
+  const clock = (at) => {
+    const date = new Date(at * 1000);
+    const today = date.toDateString() === new Date().toDateString();
+    return `${today ? "Today" : date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${date.toTimeString().slice(0, 5)}`;
+  };
+
+  /** Two bytes a point, as the radio stores them. They are drawn point by point, so nothing has to open a picture file of a stranger. */
+  function canvas(one) {
+    if (points.has(one.id)) return points.get(one.id);
+    const node = document.createElement("canvas");
+    [node.width, node.height] = [320, one.lines];
+    node.setAttribute("role", "img");
+    node.setAttribute("aria-label", "Received picture");
+    points.set(one.id, node);
+    fetch(`/addon/pictures/${one.id}`, { cache: "no-store" }).then(async (response) => {
+      const raw = response.ok ? new DataView(await response.arrayBuffer()) : null;
+      if (!raw || raw.byteLength !== 640 * one.lines) throw new Error("not a picture");
+      const pen = node.getContext("2d");
+      const image = pen.createImageData(320, one.lines);
+      for (let i = 0; i < 320 * one.lines; i += 1) {
+        const point = raw.getUint16(i * 2, true);
+        image.data.set([(point >> 11) * 255 / 31, (point >> 5 & 63) * 255 / 63, (point & 31) * 255 / 31, 255], i * 4);
+      }
+      pen.putImageData(image, 0, 0);
+    }).catch(() => points.delete(one.id)); // the next look tries again
+    return node;
+  }
+
+  const fresh = () => (store.data.pictures || []).length > 0 && store.data.pictures[0].id !== seen;
+
+  /** The pictures that the radio has received by SSTV, one at a time. */
+  function pictures() {
+    const { pictures: all, receiving, can } = store.data;
+    const back = key("Back", () => { [picture, doomed] = [null, null]; go("receiver")(); }, "small");
+    const coming = receiving ? "A picture is coming in." : "";
+    for (const id of points.keys()) if (!all.some((one) => one.id === id)) points.delete(id);
+    if (!all.length) return [title("Pictures", back), tools.el("p", "hint", coming || `No picture yet. ${can.pictures || ""}`), coming ? null : tools.el("p", "note", "The radio decodes SSTV, and the station keeps the last 20 pictures.")];
+    const at = Math.max(0, all.findIndex((one) => one.id === picture));
+    const one = all[at];
+    if (at === 0) seen = one.id;
+    const wide = !upright();
+    const to = (next) => () => { [picture, doomed] = [next === 0 ? null : all[next].id, null]; paint(true); };
+    const small = (name, action, off = false, className = "word") => styled(key(name, action, className, off), { height: "50px", padding: "0", fontSize: "16px" });
+    const drop = () => {
+      if (doomed === one.id) { ask({ do: "picture-delete", id: one.id }); [picture, doomed] = [null, null]; } else doomed = one.id;
+      paint(true);
+    };
+    const shown = styled(canvas(one), { display: "block", width: wide ? "auto" : "100%", height: wide ? "100%" : "auto", maxWidth: "100%", objectFit: "contain", objectPosition: "left top", minHeight: "0" });
+    return [title("Pictures", back), box({ display: "grid", gridTemplateColumns: wide ? "minmax(0, 1fr) 236px" : "minmax(0, 1fr)", gridTemplateRows: wide ? "minmax(0, 1fr)" : "auto auto", gap: "12px 24px", flex: "1", minHeight: "0", marginTop: "10px" },
+      box({ minWidth: "0", minHeight: "0", overflow: "hidden" }, shown),
+      box({ display: "flex", flexDirection: "column", minWidth: "0", fontSize: "17px", lineHeight: "1.45" },
+        box({ fontSize: "21px", fontWeight: "600" }, clock(one.at)), box({}, one.frequency ? `${mhz(one.frequency)} MHz` : "Frequency unknown"), box({}, said(one.mode || "Mode unknown")),
+        one.whole ? "" : styled(tools.el("div", "warn", "The signal was lost before the end."), { fontSize: "16px" }), coming ? box({ fontSize: "16px" }, coming) : "",
+        box({ marginTop: "auto", paddingTop: "10px" }, box({ ...MUTED, marginBottom: "6px" }, at === 0 ? `Newest of ${all.length}` : `${at + 1} of ${all.length}`),
+          box({ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", padding: "2px" }, small("◂ Newer", to(at - 1), at === 0), small("Older ▸", to(at + 1), at === all.length - 1),
+            styled(small(doomed === one.id ? "Tap again to delete" : "Delete", drop), { gridColumn: "1 / -1" })))))];
+  }
+
   function channels() {
     const s = chosen();
     const { zones, channels: found, zone, complete, tune: may } = store.data;
@@ -240,16 +303,17 @@
 
   function paint(now = false) {
     if (!tools || (touching && !now)) return;
-    const wrong = trouble();
+    const wrong = view === "pictures" && store.data ? null : trouble(); // the pictures are there without the radio, too
     const scrolled = [".list", ".threads"].map((name) => [name, root.querySelector(name)]).map(([name, node]) => [name, node ? [node.scrollTop, node.scrollLeft] : null]);
-    if (!wrong && !chosen()) receiver = (receivers().find((s) => s.number === store.data.radio.active) || receivers()[0]).number;
+    if (!wrong && !chosen() && receivers().length) receiver = (receivers().find((s) => s.number === store.data.radio.active) || receivers()[0]).number;
     const d = store.data;
     const list = view === "channels" && !wrong ? JSON.stringify([d.zone, d.complete, d.zones, d.channels.length, d.tune, receiver, chosen().channel, chosen().locked, chosen().sends, upright()]) : "";
     if (list && list === drawn && !now) return; // up to 256 keys, not twice a second
     drawn = list;
     const nodes = wrong ? [tools.head("Radio", tools.el("span", "state off", wrong[0])), tools.el("p", "hint", wrong[1]),
-      store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null]
-      : { receiver: page, channels, type, log }[view]();
+      store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
+      store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
+      : { receiver: page, channels, type, log, pictures }[view]();
     const shown = `${view}${receiver}${store.data && store.data.zone}`;
     root.replaceChildren(...nodes.filter(Boolean));
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;
