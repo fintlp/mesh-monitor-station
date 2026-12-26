@@ -2,9 +2,26 @@
 
 A small touch display on the wall that shows how your LoRa mesh is doing: one [Meshtastic](https://meshtastic.org) node and one [MeshCore](https://meshcore.io) node, on a Raspberry Pi.
 
-![The station in a white case, a rendered picture with example values](docs/images/case-white.jpg)
+![The station in its black case, a rendered picture with example values](docs/images/case-black.jpg)
 
-The overview, as the display shows it:
+**[Install it](#install)** · [What you need](#what-you-need) · [What it can do](#what-it-can-do) · [Cases](#cases) · [Latest version](https://github.com/fintlp/mesh-monitor-station/releases/latest)
+
+## On this page
+
+| You want to | Go to |
+| --- | --- |
+| see it first | [What it looks like](#what-it-looks-like), [What it can do](#what-it-can-do) |
+| build one | [What you need](#what-you-need), [Install](#install), [Cases](#cases) |
+| connect your nodes | [Three ways to get the numbers](#three-ways-to-get-the-numbers), [Connect to OpenClaw](docs/OPENCLAW.md), [What to switch on, and where](docs/WHAT-TO-SWITCH-ON.md) |
+| read and write messages | [Reply](#reply-from-the-display), [Direct messages](#direct-messages), [New message](#new-message), [Write Chinese](#write-chinese), [A notice board at home](#a-notice-board-at-home) |
+| check your mesh | [Tools](#tools): trace route, who is around me, signal finder |
+| look after it | [Updates](#updates), [Before you unplug it](#before-you-unplug-it), [Nodes on USB: backup and firmware](#nodes-on-usb-backup-and-firmware) |
+| know how it is made | [How it works](#how-it-works), [Security](#security), [Development](#development), [All features with their defaults](docs/FEATURES.md) |
+| read the terms, or say thanks | [Licence](#licence), [No warranty](#no-warranty), [Support](#support) |
+
+## What it looks like
+
+By day the display is bright, at night dark, or always one of them if you like that better. This is the overview:
 
 ![Overview with both networks](docs/images/overview.png)
 
@@ -19,6 +36,8 @@ The overview, as the display shows it:
 | The stations around you | With a street map, if you ask for it | Or with a satellite picture |
 | --- | --- | --- |
 | ![The page Map with distance rings](docs/images/map.png) | ![The page Map with roads, rivers and towns from OpenStreetMap](docs/images/map-streets.png) | ![The page Map with a satellite picture](docs/images/map-satellite.png) |
+
+## What it can do
 
 - **Easy to find your way:** at the top you choose the network, or both, and at the bottom what you see: a home symbol for the overview, Messages, Map, Warnings and the settings.
 - **Overview:** stations heard, noise floor, channel load and airtime of both networks.
@@ -35,13 +54,76 @@ The overview, as the display shows it:
 - **Warnings:** open and past radio warnings, when the numbers come through OpenClaw. Low power and Too hot for the Raspberry Pi itself.
 - **All languages and emojis**, also from right to left. Text from strangers is cleaned first.
 - **Settings behind a PIN:** WiFi, automatic (DHCP) or manual address, node addresses, pairing with OpenClaw, system updates, station updates, a security check, time zone and time server, a bright or dark display, brightness, restart, shut down.
-- **Start animation**, which you can switch off.
 - **Status light and clock** on every screen: green all fine, orange some trouble, red no data, grey not set up.
 - **Setup assistant, help and licences** on the display itself.
 
 **Status: early version.** Installation, display and touch are tested on a Raspberry Pi 3B with the official 7 inch display. The connection to a node also works with a real T-Deck. In addition, the connections to nodes and to OpenClaw are tested with automated tests, pretend nodes and a real SSH login.
 
 The complete list, with defaults and tests, is in [docs/FEATURES.md](docs/FEATURES.md).
+
+## What you need
+
+- Raspberry Pi 3B or newer with a display. The layout is made for the official 7 inch touch display (800 x 480) and scales to others, also upright. A normal monitor with a USB mouse works, too.
+- Raspberry Pi OS Lite, 64-bit, based on Debian 13 (Trixie) or newer.
+- A power supply that is strong enough. A Raspberry Pi 3B with display needs 5.1 V and 2.5 A. Nodes on USB need more, or a USB hub with its own supply. The display warns with Low power. If the station restarts again and again after you connected a node on USB, unplug the node. One possible cause is a supply that is too weak for both.
+- Optional: SSH access for yourself. Use a key, not a password, see [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md#your-own-login).
+- Optional: a case, bought or printed, see [Cases](#cases).
+
+## Install
+
+You need no SSH and no command line, only a memory card of 16 GB or more and the internet.
+
+1. Open [Raspberry Pi Imager](https://www.raspberrypi.com/software/), version 2 or newer. Choose your Raspberry Pi and **Raspberry Pi OS Lite (64-bit)**. Set a user name, a password and your WiFi, then write the card.
+2. Download the file [`vendor-data`](https://github.com/fintlp/mesh-monitor-station/releases/latest/download/vendor-data) and copy it to the drive **bootfs** of the card. If the drive is gone, take the card out and put it in again. The name must stay `vendor-data`, without an ending such as `.txt`.
+3. Put the card into the Raspberry Pi and switch it on. The display shows what happens. It downloads the station, checks its signature, and installs it together with the browser, fonts and libraries. That takes 10 to 30 minutes. Leave the power on. If it is cut off anyway, the installation goes on after the next start.
+
+If the display says that there is no internet, the WiFi name or the password is wrong. Write the card again, or plug in a network cable.
+
+Then tap **Set up** on the display and choose a PIN for the settings (6 to 12 digits). Do that soon, because until then anybody in front of the display could choose it. If the picture is upside down, the first page of the assistant turns it, and touch follows.
+
+![A new station asks for a PIN of your choice](docs/images/pin.png)
+
+The assistant checks the network, asks how to read each node, pairs with OpenClaw by a message to your agent, for example on WhatsApp, and shows whether the numbers arrive. You can start it again under the cog wheel. For OpenClaw, follow [docs/OPENCLAW.md](docs/OPENCLAW.md).
+
+![The setup assistant](docs/images/setup.png)
+
+### On a system that is already running
+
+With SSH, in a copy of this repository:
+
+```sh
+sudo bash install.sh
+```
+
+The PIN is chosen on the display here, too. You can run it again at any time, your settings stay.
+
+## Cases
+
+### The black case, made for this station
+
+| In the evening, with the dark display | With a MeshCore node on USB |
+| --- | --- |
+| ![Black case from the front, with the dark display](docs/images/case-black-front.jpg) | ![Black case next to a small MeshCore node, the USB cable runs behind the station](docs/images/case-black-node.jpg) |
+
+Our own design, and it is real: the first one has come out of the 3D printer. **The design files will be published soon**, so that you can print it yourself.
+
+- **Nothing sticks out.** The Raspberry Pi sits in the middle behind the display, with all its sockets inside.
+- **A clean front.** An inner frame holds the display from behind and closes the gap around the glass. No screw is visible from the front.
+- **Easy to open.** The back cover slides off upwards. The cables leave through two notches at its lower edge, so they can stay plugged in.
+- **The name is part of the print,** in white, flush with the front.
+- **Size:** 207 x 135 x 56 mm, without the feet. It is made for the first official 7 inch display (800 x 480) with a Raspberry Pi 3. The newer Touch Display 2 does not fit.
+
+![Back of the black case: the cables leave through two notches at the lower edge of the cover](docs/images/case-black-back.jpg)
+
+### A white case that you can buy
+
+| At an angle | From the front | From the side |
+| --- | --- | --- |
+| ![White case at an angle](docs/images/case-white.jpg) | ![White case from the front](docs/images/case-white-front.jpg) | ![White case from the side, with the network and USB sockets](docs/images/case-white-side.jpg) |
+
+Modelled after the OneNineDesign case for the first official 7 inch display and a Raspberry Pi 3. This project has no connection to its maker.
+
+All pictures of the cases are rendered, with example values on the display. The printed black case differs a little: it is 1 cm deeper, has more slots for air, and stands on feet that reach out at the back.
 
 ## Three ways to get the numbers
 
@@ -50,7 +132,7 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | | Through OpenClaw | Network (WiFi or cable) | USB cable |
 | --- | --- | --- | --- |
 | Use it when | [openclaw-meshtastic](https://github.com/fintlp/openclaw-meshtastic) or [openclaw-meshcore](https://github.com/fintlp/openclaw-meshcore) uses the node | nothing else uses the node | nothing else uses the node |
-| You need | pairing with a code (below) | IP address and port of the node (Meshtastic 4403, MeshCore 5000) | the node plugged into the Raspberry Pi. MeshCore only with the USB build of its firmware |
+| You need | [pairing with a code](docs/OPENCLAW.md) | IP address and port of the node (Meshtastic 4403, MeshCore 5000) | the node plugged into the Raspberry Pi. MeshCore only with the USB build of its firmware |
 | [Map with distance rings](docs/OPENCLAW.md#the-map) | yes, off at first | yes, off at first | yes, off at first |
 | [Street map](docs/OPENCLAW.md#a-street-map-behind-it) | yes, off at first, your gateway loads it once | yes, off at first, the station loads it once | yes, off at first, the station loads it once |
 | [Satellite picture](docs/OPENCLAW.md#a-satellite-picture) | yes, off at first, your gateway loads it once | not yet: making it needs too much memory for a small Raspberry Pi | not yet: making it needs too much memory for a small Raspberry Pi |
@@ -68,6 +150,8 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 One node per network is supported.
 
 Meshtastic devices with the colour screen, for example a T-Deck, refuse the network connection. USB works, but the screen and the station share the messages, so some are missing on the screen.
+
+## Messages and tools on the display
 
 **Messages on the display** shows the newest message of the channels you choose at the bottom of the overview, and all of them on the page Live of the mesh, next to the numbers. The page Messages shows the newest one large. There is a switch per channel under **What to show**, **Channels**, and all are off at first, because everybody in the room can read the display. Direct messages have [their own switches](#direct-messages). When the station reads the node itself: a MeshCore node hands out each message only once: if you switch a channel on, the station takes all messages from the node, and an app that you connect later does not get them.
 
@@ -177,67 +261,6 @@ The station keeps the messages for 24 hours, in memory only. After a restart, th
 
 If the display gets darker at night, a new message can make it bright for half a minute: **Display**, **Brightness**, **Brighter for a new message**. This is off at first.
 
-## How it works
-
-![The parts of the station and the ways between them](docs/images/architecture.svg)
-
-The station shows: numbers come in, and nothing goes on air, except what somebody starts at the display after you have switched it on: a reply, or a request of the page Tools. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the parts, the ways and the borders of trust.
-
-## What you need
-
-- Raspberry Pi 3B or newer with a display. The layout is made for the official 7 inch touch display (800 x 480) and scales to others, also upright. A normal monitor with a USB mouse works, too.
-- Raspberry Pi OS Lite, 64-bit, based on Debian 13 (Trixie) or newer.
-- A power supply that is strong enough. A Raspberry Pi 3B with display needs 5.1 V and 2.5 A. Nodes on USB need more, or a USB hub with its own supply. The display warns with Low power. If the station restarts again and again after you connected a node on USB, unplug the node. One possible cause is a supply that is too weak for both.
-- Optional: SSH access for yourself. Use a key, not a password, see [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md#your-own-login).
-
-## Cases
-
-| White case, front | White case, side |
-| --- | --- |
-| ![White case from the front](docs/images/case-white-front.jpg) | ![White case from the side, with the network and USB sockets](docs/images/case-white-side.jpg) |
-
-| Idea for a black case | Black case, front |
-| --- | --- |
-| ![Black case at an angle](docs/images/case-black.jpg) | ![Black case from the front](docs/images/case-black-front.jpg) |
-
-| With a MeshCore node on USB | Back, with notches for the cables |
-| --- | --- |
-| ![Black case next to a small MeshCore node, the USB cable runs behind the station](docs/images/case-black-node.jpg) | ![Back of the black case: the cables leave through two notches at the lower edge of the cover](docs/images/case-black-back.jpg) |
-
-These are rendered pictures with example values, not photos. The white case is modelled after the OneNineDesign case for the first official 7 inch display and a Raspberry Pi 3, which you can buy. This project has no connection to its maker. The black case is only an idea, there are no files to print it yet. The Raspberry Pi sits in the middle behind the display, so its sockets are inside. The back cover slides off upwards, and the cables leave through two notches at its lower edge.
-
-## Install
-
-You need no SSH and no command line, only a memory card of 16 GB or more and the internet.
-
-1. Open [Raspberry Pi Imager](https://www.raspberrypi.com/software/), version 2 or newer. Choose your Raspberry Pi and **Raspberry Pi OS Lite (64-bit)**. Set a user name, a password and your WiFi, then write the card.
-2. Download the file [`vendor-data`](https://github.com/fintlp/mesh-monitor-station/releases/latest/download/vendor-data) and copy it to the drive **bootfs** of the card. If the drive is gone, take the card out and put it in again. The name must stay `vendor-data`, without an ending such as `.txt`.
-3. Put the card into the Raspberry Pi and switch it on. The display shows what happens. It downloads the station, checks its signature, and installs it together with the browser, fonts and libraries. That takes 10 to 30 minutes. Leave the power on. If it is cut off anyway, the installation goes on after the next start.
-
-If the display says that there is no internet, the WiFi name or the password is wrong. Write the card again, or plug in a network cable.
-
-Then tap **Set up** on the display and choose a PIN for the settings (6 to 12 digits). Do that soon, because until then anybody in front of the display could choose it. If the picture is upside down, the first page of the assistant turns it, and touch follows.
-
-![A new station asks for a PIN of your choice](docs/images/pin.png)
-
-The assistant checks the network, asks how to read each node, pairs with OpenClaw by a message to your agent, for example on WhatsApp, and shows whether the numbers arrive. You can start it again under the cog wheel. For OpenClaw, follow [docs/OPENCLAW.md](docs/OPENCLAW.md).
-
-![The setup assistant](docs/images/setup.png)
-
-### On a system that is already running
-
-With SSH, in a copy of this repository:
-
-```sh
-sudo bash install.sh
-```
-
-The PIN is chosen on the display here, too. You can run it again at any time, your settings stay.
-
-## Nodes on USB: backup and firmware
-
-Optional, for spare and test nodes: with `sudo bash install.sh --flash` the station can also save a node, install an approved firmware and go back to a backup. See [docs/FLASHING.md](docs/FLASHING.md).
-
 ## Updates
 
 - **Station update** shows the installed and the latest version and what is new. It gets the published release of this repository, checks its signature and files, and goes back by itself if the new version does not start. If a version also needs new system files, the update runs its installer, which takes a few minutes longer. **Earlier version** undoes it.
@@ -250,6 +273,16 @@ Optional, for spare and test nodes: with `sudo bash install.sh --flash` the stat
 ![The question before the station shuts down](docs/images/shut-down.png)
 
 Shut the station down first, or the memory card can be damaged: cog wheel, PIN, **Display, restart**, **Shut down**. Wait until the green light on the Raspberry Pi stays off, or one minute if you cannot see it. The red light may stay on. Then unplug the power. To start the station again, plug it in.
+
+## Nodes on USB: backup and firmware
+
+Optional, for spare and test nodes: with `sudo bash install.sh --flash` the station can also save a node, install an approved firmware and go back to a backup. See [docs/FLASHING.md](docs/FLASHING.md).
+
+## How it works
+
+![The parts of the station and the ways between them](docs/images/architecture.svg)
+
+The station shows: numbers come in, and nothing goes on air, except what somebody starts at the display after you have switched it on: a reply, or a request of the page Tools. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the parts, the ways and the borders of trust.
 
 ## Security
 
@@ -264,7 +297,7 @@ python3 -m venv .venv
 .venv/bin/ruff check .
 ```
 
-Run `python3 scripts/make-manifest.py` after a change in `station/`. The start of the Raspberry Pi is calm: a dark screen, then one line of text, then three dots while the browser loads, then the animation. The messages of the display program are in the system log: `journalctl -b -u mesh-station-kiosk`. `sudo python3 system/quiet-start.py --undo` brings the usual lines back. With a keyboard, Alt and F3 shows them, too, and Alt and F1 goes back. The rules for the look and the words of the display are in [docs/DESIGN.md](docs/DESIGN.md).
+Run `python3 scripts/make-manifest.py` after a change in `station/`. The Raspberry Pi starts quietly, without the usual lines of text. The messages of the display program are in the system log: `journalctl -b -u mesh-station-kiosk`. `sudo python3 system/quiet-start.py --undo` brings the usual lines back. With a keyboard, Alt and F3 shows them, too, and Alt and F1 goes back. The rules for the look and the words of the display are in [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Licence
 
