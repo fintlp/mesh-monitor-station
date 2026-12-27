@@ -97,7 +97,7 @@ def test_the_empty_page_says_what_a_restart_does():
 
 def test_no_line_moves_when_the_first_page_changes():
     setup = """
-      const NUMBERS = [1, 2], MESHES = { a: "A" }, store = { mapSent: true };
+      const demo = null, NUMBERS = [1, 2], MESHES = { a: "A" }, store = { mapSent: true };
       const el = (tag, name, ...children) => ({ name, text: children.flat().filter((c) => typeof c === "string").join(""), children: children.flat().filter(Boolean) });
       const key = (label, action, name) => ({ name, text: label }), wideKey = (s, label, detail) => ({ name: "wide", text: label, detail }), switchKey = (s, label) => ({ name: "switch", text: label });
       const head = () => null, back = () => null, meshesIn = () => ["a"], readHere = () => ["a"], writeOn = () => [], throughOpenClaw = () => true, said = (text) => text, setShow = () => {};

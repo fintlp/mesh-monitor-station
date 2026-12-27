@@ -54,6 +54,14 @@ What happened           what is wrong now, then everything before, the newest on
 the cog                 settings with the PIN, Help without it
 ```
 
+### Example data
+
+For somebody without a node, invented meshes take the place of the real ones.
+
+- The mark **Example data** with **End** stands in the place of the status light, on every page. Where that line is missing, the word Example is in the title. Nobody may take the example for the truth.
+- What is wrong with this computer, such as No WiFi, stays visible next to it. The settings and the pages of add-ons are real, and the latter say so at the top.
+- A new page or a new request about a mesh gets its example in `station/demo.js`. A new request also goes into the list `OF_THE_MESH` in `panel.js`, so that nothing leaves the page.
+
 ### The notice board
 
 The first page is the overview, Messages or Map. When Messages or Map has nothing to show, it is the overview.

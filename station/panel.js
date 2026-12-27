@@ -17,7 +17,9 @@
   let reply = null; // the page on which somebody writes a reply: { to, step, text, layer, pin, message, waiting }
   let lastPage = "";
   let menuOpen = false; // for a notice board without a menu: somebody has tapped Menu
-  let store = { networks: [], settings: false };
+  let real = { networks: [], settings: false }; // what the station has told last
+  let store = real; // what the pages show: the same, or the example
+  let demo = null; // while the example data of demo.js is shown: { over, look, act, empty, unread, before }
   const addons = new Map(); // the pages of the add-ons, by id: { page, store, wasActive, data, ask }
   let lastTouch = Date.now();
   const unread = new Set(); // ids of messages that nobody has confirmed with a tap
@@ -127,6 +129,12 @@
     return count ? ["some", count === 1 ? "1 warning" : `${count} warnings`] : ["ok", seen.every((n) => n.link) ? "All OK" : "Data OK"];
   }
 
+  /** What is wrong with this computer itself. That stays visible in the example, too. */
+  function ownTrouble() {
+    const health = store.health || {};
+    return health.power === "low" ? "Low power" : health.hot ? "Too hot" : offline();
+  }
+
   const timeOfDay = () => (store.clock && store.clock.synced ? new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...inZone() }) : "--:--");
 
   /** Status light and clock. The settings need the space for their buttons. */
@@ -211,6 +219,7 @@
     bar.hidden = current === "settings" || Boolean(current === "messages" && reply) || Boolean(current === "overview" && tool && tool.step === "pin") || !store.clock;
     bar.className = "";
     if (bar.hidden) return void bar.replaceChildren();
+    if (demo) return demoBar(bar);
     const [state, word] = overall();
     if (onlyBoard()) return bar.replaceChildren(state === "ok" ? el("span") : el("span", `light ${state}`.trim(), word), barEnd());
     const waiting = updatesWaiting();
@@ -218,6 +227,55 @@
     bar.className = tabs ? "tabbed" : "";
     const note = waiting ? key(tabs ? "Update" : waiting, () => { current = "settings"; lastTouch = Date.now(); draw(); }, "waiting") : null;
     bar.replaceChildren(...[tabs, el("span", `light ${state}`.trim(), word), note, barEnd()].filter(Boolean));
+  }
+
+  /** The mark that nobody can miss, in the place of the status light. The page of an add-on is not part of the example. */
+  function demoBar(bar) {
+    const tabs = meshTabs();
+    const trouble = ownTrouble();
+    bar.className = tabs ? "tabbed" : "";
+    bar.replaceChildren(...[tabs, el("span", "example", addons.has(current) ? "This page is real" : "Example data", key("End", () => { endDemo(); draw(); }, "end-example")),
+      trouble ? el("span", "light some", trouble) : null, barEnd()].filter(Boolean));
+  }
+
+  /** Nothing is connected and nothing is set up. */
+  const isEmpty = (state) => { const nodes = state.configured || { direct: [], gateway: true }; return (state.networks || []).length === 0 && nodes.direct.length === 0 && !nodes.gateway; };
+
+  /** The settings are always the real ones. */
+  const chosenStore = () => (demo && current !== "settings" ? demo.over(real) : real);
+
+  function fromTheStart() {
+    reply = tool = null;
+    mesh = thread = channel = "";
+    page = "live";
+    only = "all";
+    menuOpen = false;
+    map.reset();
+  }
+
+  /** Shows invented meshes. Only this page knows about it: nothing is stored, and post() lets nothing of it go on the air. */
+  function startDemo() {
+    demo = { ...window.stationDemo(), empty: isEmpty(real), unread: [...unread], before };
+    unread.clear();
+    before = { ids: new Set(), channels: new Set() };
+    leaveSettings();
+    fromTheStart();
+    current = "overview";
+    lastTouch = Date.now();
+    store = chosenStore();
+    lookForNew();
+    draw();
+  }
+
+  function endDemo() {
+    unread.clear();
+    demo.unread.forEach((id) => unread.add(id));
+    before = demo.before;
+    demo = null;
+    store = real;
+    fromTheStart();
+    if (current !== "settings" && !addons.has(current)) current = "overview";
+    lookForNew();
   }
 
   function head(title, state) {
@@ -355,8 +413,8 @@
     const list = networks();
     if (list.some((n) => n.id === mesh)) return detail(chosenMesh());
     if (list.length === 0) {
-      return [head("Mesh status", null), el("p", "hint", store.settings ? "No data yet. The setup assistant helps you to connect your nodes." : "Waiting for data from the gateway."),
-        store.settings ? el("div", "choices gap", key("Set up", () => { leaveSettings(); settings.start = true; current = "settings"; draw(); }, "word main")) : null];
+      return [head("Mesh status", null), el("p", "hint", store.settings ? "No data yet. The setup assistant helps you to connect your nodes. Without a node, you can look around with example data." : "Waiting for data from the gateway."),
+        store.settings ? el("div", "choices gap", key("Show example data", startDemo, "word"), key("Set up", () => { leaveSettings(); settings.start = true; current = "settings"; draw(); }, "word main")) : null];
     }
     const columns = list.map((network) => {
       const hours = hourly(network);
@@ -626,7 +684,7 @@
   const BAD = { unheard: true, failed: true, unsure: true };
 
   /** What is known about a reply. A channel has no receiver who could confirm it. */
-  const sentState = (m) => (m.direct ? {
+  const sentState = (m) => (m.state === "example" ? "Example, nothing was sent." : (m.direct ? {
     sent: "Sent by the node. Waiting for the other one.",
     heard: "Sent and heard on the way. The other node has not confirmed it yet.",
     delivered: "Delivered. The other node has confirmed it.",
@@ -639,7 +697,7 @@
     unheard: "Not confirmed. The node tried three times, and no other node has repeated it.",
     failed: "Not sent. The node refused it.",
     unsure: "Not sure. The node did not answer, so it may have been sent.",
-  })[m.state];
+  })[m.state]);
 
   const sendsOn = (m) => { const from = m.direct ? store.private : store.reply; return (from && from.send[m.mesh]) || null; };
 
@@ -665,14 +723,21 @@
 
   const PEOPLE = 60; // rows at once, the others with FIND
 
+  /** Reads something about a mesh from the station, or from the example. */
+  async function peek(path) {
+    if (demo) return demo.look(path);
+    const response = await fetch(path, { cache: "no-store" });
+    if (!response.ok) throw new Error(String(response.status));
+    return response.json();
+  }
+
   async function startNew() {
     const r = { step: "whom", to: null, people: null, find: "", text: "", layer: "lower", pin: "", message: "", waiting: false };
     reply = r;
     draw();
     const load = async (mesh) => {
       try {
-        const response = await fetch(`/people.json?mesh=${mesh}`, { cache: "no-store" });
-        return response.ok ? (await response.json()).people.map((p) => ({ ...p, mesh })) : [];
+        return (await peek(`/people.json?mesh=${mesh}`)).people.map((p) => ({ ...p, mesh }));
       } catch {
         return [];
       }
@@ -987,9 +1052,8 @@
     if (!tool) return;
     const { mesh: of, station } = tool;
     try {
-      const response = await fetch(`/tools.json?mesh=${of}&station=${station ? station.id : ""}`, { cache: "no-store" });
-      const found = await response.json();
-      if (response.ok && tool && tool.mesh === of && (tool.station || {}).id === (station || {}).id) bench = found;
+      const found = await peek(`/tools.json?mesh=${of}&station=${station ? station.id : ""}`);
+      if (tool && tool.mesh === of && (tool.station || {}).id === (station || {}).id) bench = found;
     } catch {
       // the next look comes in two seconds
     }
@@ -1205,7 +1269,11 @@
     return button;
   }
 
+  // What concerns a mesh and not the settings. While the example is shown, none of it leaves this page.
+  const OF_THE_MESH = ["reply", "tool", "private-read", "wake"];
+
   async function post(request) {
+    if (demo && OF_THE_MESH.includes(request.action)) return demo.act(request);
     try {
       const response = await fetch("/admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) });
       return await response.json();
@@ -1453,7 +1521,9 @@
       s.info.reply.on || s.info.private.reply ? switchKey(s, "Chinese on the keyboard", plan.chinese === true, () => setShow({ chinese: plan.chinese !== true })) : null,
       readHere(s).length ? wideKey(s, "Tools", s.info.tools.on ? "requests on the air" : "only listening", go("tools")) : null,
       hide,
+      switchKey(s, "Show example data", Boolean(demo), () => { if (demo) { endDemo(); draw(); } else startDemo(); }),
       el("p", "text", "After two minutes without a touch, the display goes back to the first page. Messages shows the newest message large, for example as a notice board for the family. Without the menu, only Read and Menu are left there. That is no lock: Menu opens the other pages."),
+      el("p", "text", "Example data shows invented meshes, so that you can try every page. Nothing is stored or sent. It ends with End, after a restart, or after two minutes without a touch. While no node is set up, it goes on until you set one up."),
       plan.map ? null : el("p", "text", "Map can be the first page as soon as the map is on."))];
   }
 
@@ -2513,6 +2583,7 @@
 
   /** What the add-ons put on the map. Everything from there is checked, and a mistake in one add-on takes away only its own marks. */
   function layers() {
+    if (demo) return []; // real marks have no place on an invented map
     const words = (text, most) => String(text ?? "").slice(0, most);
     const km = (value) => isNumber(value) && Math.abs(value) < 2000;
     const mark = (m) => ({ id: m.id, name: words(m.name, 40) || "no name", east: m.east, north: m.north, ageS: isNumber(m.ageS) ? m.ageS : null, blurKm: isNumber(m.blurKm) && m.blurKm > 0 ? m.blurKm : 0, note: words(m.note, 20),
@@ -2553,6 +2624,7 @@
   }
 
   function draw() {
+    store = chosenStore();
     const list = screens();
     if (!list.some((s) => s.id === current)) current = firstPage();
     const screen = list.find((s) => s.id === current);
@@ -2566,6 +2638,8 @@
     applyLook();
     drawBar();
     $("main").replaceChildren(...screen.render().filter(Boolean));
+    const title = demo && $("bar").hidden && current !== "settings" ? document.querySelector("#main h2") : null;
+    if (title) title.prepend(el("span", "example", "Example")); // the bar with the mark is not on this page
     const again = document.querySelector(".list");
     const choice = document.querySelector(".threads");
     if (choice) choice.scrollLeft = aside; // many channels are wider than the display
@@ -2605,10 +2679,11 @@
     try {
       const response = await fetch("/data.json", { cache: "no-store" });
       if (!response.ok) throw new Error(String(response.status));
-      return await response.json();
+      real = await response.json();
     } catch {
-      return { ...store, networks: networks().map((n) => ({ ...n, ageS: isNumber(n.ageS) ? n.ageS + 10 : null })) };
+      real = { ...real, networks: (real.networks || []).map((n) => ({ ...n, ageS: isNumber(n.ageS) ? n.ageS + 10 : null })) };
     }
+    return chosenStore();
   }
 
   async function load(path, before) {
@@ -2623,11 +2698,13 @@
 
   async function refresh() {
     store = await loadNetworks();
+    if (demo && demo.empty && !isEmpty(real)) endDemo(); // a node or OpenClaw was set up, so from now on the display shows the truth
     loadAddons();
     lookForNew();
     fit();
     const finding = current === "overview" && tool && tool.kind === "signal" && tool.station;
     if (Date.now() - lastTouch > (finding ? FINDER_MS : HOME_AFTER_MS) && !addons.has(current) && !flashAlive() && !jobAlive()) {
+      if (demo && !demo.empty) endDemo();
       if (current === "settings") leaveSettings();
       if (current === "map") map.reset();
       current = firstPage();
