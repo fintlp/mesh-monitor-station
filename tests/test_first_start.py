@@ -1,5 +1,6 @@
 """The file for a new memory card: card/vendor-data."""
 import hashlib
+import http.client
 import json
 import subprocess
 import types
@@ -99,12 +100,28 @@ def test_the_long_step_shows_how_far_it_is(first):
     lines = ["== Looking", "Get:1 http://192.0.2.1 InRelease", "== Installing the browser", "Reading package lists..."]
     assert first.progress(lines) == ""
     lines += ["1 upgraded, 2 newly installed, 0 to remove and 0 not upgraded.", "Get:1 http://192.0.2.1 a", "Get:2 http://192.0.2.1 b"]
-    assert first.progress(lines) == "Downloading 2 of 3"
+    assert first.progress(lines) == "Part 1 of 3, downloading: 2 of 3"
     lines += ["Preparing to unpack .../a.deb ...", "Unpacking a (1) ..."]
-    assert first.progress(lines) == "Unpacking 1 of 3"
+    assert first.progress(lines) == "Part 2 of 3, unpacking: 1 of 3"
     lines += ["Setting up a (1) ...", "Setting up b (1) ..."]
-    assert first.progress(lines) == "Setting up 2 of 3"
+    assert first.progress(lines) == "Part 3 of 3, setting up: 2 of 3"
     assert first.progress([*lines, "== Installing the libraries"]) == ""
+
+
+def test_the_time_goes_on_every_second(first, monkeypatch, tmp_path):
+    (tmp_path / "work").mkdir()
+    (tmp_path / "install.sh").write_text("while [ ! -e \"$(dirname \"$0\")/enough\" ]; do sleep 0.02; done\n")
+    shown, clock = [], iter(range(158, 100000))
+    monkeypatch.setattr(first.time, "monotonic", lambda: next(clock))
+
+    def show(*lines):
+        shown.append(" ".join(lines))
+        if len(shown) == 3:
+            (tmp_path / "enough").touch()
+
+    monkeypatch.setattr(first, "show", show)
+    first.install(tmp_path, 100)
+    assert [text.partition("so far: ")[2].partition(" LEAVE")[0].strip() for text in shown[:3]] == ["0 min 58 s", "0 min 59 s", "1 min 00 s"]
 
 
 @pytest.mark.parametrize("size,at", [("30 100", "\033[15;49H"), ("72 256", "\033[24;63H"), ("", "\033[15;49H")])
@@ -114,7 +131,9 @@ def test_the_text_stays_visible_when_a_big_monitor_falls_back_to_a_small_picture
     assert f"{at}Test" in (tmp_path / "screen").read_text()
 
 
-@pytest.mark.parametrize("error,kind", [(urllib.error.URLError("no route"), "Offline"), (TimeoutError(), "Offline"), (urllib.error.HTTPError("", 403, "", {}, None), "Problem")])
+@pytest.mark.parametrize("error,kind", [
+    (urllib.error.URLError("no route"), "Offline"), (TimeoutError(), "Offline"),
+    (http.client.IncompleteRead(b""), "Offline"), (urllib.error.HTTPError("", 403, "", {}, None), "Problem")])
 def test_no_network_is_not_the_same_as_an_error(first, monkeypatch, error, kind):
     def urlopen(*_, **__):
         raise error
