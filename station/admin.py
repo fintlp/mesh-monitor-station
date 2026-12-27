@@ -603,7 +603,7 @@ def source_set(mesh, mode, host="", port=None, device=None):
     ticker_forget(mesh)  # another node has other channels
     reply_forget(mesh)
     save(ETC / "sources.json", json.dumps(stored), 0o644)
-    if not any(s["mode"] in ("direct", "usb") for s in stored.values()):  # nobody could see or delete them any more
+    if not any(s["mode"] in ("direct", "usb") for s in stored.values()) and not radio_on_map():  # nobody could see or delete them any more
         own_map("forget-streets")
         own_map("forget-place")
     run("systemctl", "restart", *DIRECT_SERVICES)
@@ -715,32 +715,113 @@ def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=No
     return {"message": "", "show": now}
 
 
+def sibling(name):
+    """Another file of the station. Python does not look in this folder by itself (-I), so it is named here."""
+    sys.dont_write_bytecode = True
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().with_name(f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def radio_on_map():
+    """The add-on Radio may put its stations on the map, so the map has a middle without a node, too."""
+    try:
+        return json.loads((ETC / "radio.json").read_text()).get("here") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def radio_place():
+    """Tells the add-on Radio the place that somebody has chosen. Its program is not allowed to look into the folder of the station."""
+    file = ETC / "radio-place.json"
+    try:
+        told = json.loads(DATA.with_name("map-place.json").read_text())
+        lat, lon = float(told["lat"]), float(told["lon"])
+        if not (radio_on_map() and -90 <= lat <= 90 and -180 <= lon <= 180):
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError):
+        return file.unlink(missing_ok=True)
+    save(file, json.dumps({"lat": lat, "lon": lon, "blurKm": {"town": 2, "square": 5}.get(told.get("sort"), 0)}), 0o640)
+    with contextlib.suppress(LookupError, PermissionError):  # without this user there is no add-on to read it
+        shutil.chown(file, group="mesh-station")
+
+
+def near_streets(town):
+    """The streets that direct.py has loaded for this town, or None while there are none."""
+    try:
+        told = json.loads((TICKER / "streets-near.json").read_text())
+        return told if told["town"] == town else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def map_search(do, text, town):
+    """The search for the middle of the map. Numbers and names go to the display, never coordinates."""
+    towns = sibling("towns")
+    if not isinstance(text, str) or len(text) > 60:
+        raise Problem("Bad request")
+    if do == "towns":
+        square = towns.square(text)
+        return {"message": "", "found": [{"square": square[0], "name": square[0], "where": "square of the locator"}] if square else towns.search(text)}
+    near = near_streets(town)
+    return {"message": "", "found": towns.search_streets(text, (near or {}).get("streets") or [])}
+
+
 def own_map(do, **content):
-    """The map of a node that the station reads itself. direct.py knows the positions, so it does the work. Deleting always works."""
+    """The map of a node that the station reads itself, or of the add-on Radio. direct.py knows the positions, so it does the work. Deleting always works."""
     if do == "forget-streets":
         for name in ("streets-own.json", "streets-own-place.json"):
             DATA.with_name(name).unlink(missing_ok=True)
         return {"message": "Deleted"}
     if do == "forget-place":
         DATA.with_name("map-place.json").unlink(missing_ok=True)
+        radio_place()
         return {"message": "Deleted"}
+    whole = {name: content.get(name) for name in ("town", "street")}
+    if any(number is not None and (not isinstance(number, int) or isinstance(number, bool) or not 0 <= number < 1e6) for number in whole.values()):
+        raise Problem("Bad request")
     if do == "place":
         numbers = [content.get("east"), content.get("north")]
         if not re.fullmatch(r"[0-9a-f]{8}", str(content.get("id"))) or not all(isinstance(km, (int, float)) and not isinstance(km, bool) and -100 <= km <= 100 for km in numbers):
             raise Problem("Bad request")
-    elif do != "load":
+    elif do == "choose":
+        if whole["town"] is None and not re.fullmatch(r"[A-R]{2}[0-9]{2}[A-X]{2}", str(content.get("square"))):
+            raise Problem("Bad request")
+    elif do in ("streets", "streets-find"):
+        if whole["town"] is None:
+            raise Problem("Bad request")
+    elif do not in ("load", "towns"):
         raise Problem("Bad request")
-    if not TICKER.is_dir() or not any(source["mode"] in ("direct", "usb") for source in sources().values()):
-        raise Problem("Only for a node that this station reads itself.")
-    box = TICKER / "map-ask.json"
+    if not TICKER.is_dir() or not (radio_on_map() or any(source["mode"] in ("direct", "usb") for source in sources().values())):
+        raise Problem("Only for a node or a radio that this station reads itself.")
+    if do in ("towns", "streets-find"):
+        return map_search(do, content.get("text"), whole["town"])
+    box, place = TICKER / "map-ask.json", DATA.with_name("map-place.json")
     with exclusive():
-        save(box, json.dumps({"do": do, "at": time.time(), **{key: content.get(key) for key in ("id", "east", "north")}}), 0o644)
-        for _ in range(50):
+        asked = time.time()
+        if do == "streets":
+            (TICKER / "streets-near.json").unlink(missing_ok=True)
+        save(box, json.dumps({"do": do, "at": asked, **{key: content[key] for key in ("id", "east", "north", "town", "street", "square") if content.get(key) is not None}}), 0o644)
+        for _ in range(700 if do == "streets" else 50):
             time.sleep(0.1)
-            if not box.exists():
-                return {"message": "" if do == "load" else "Saved"}
-        box.unlink(missing_ok=True)
-    raise Problem("The station does not read a node now. Try again in a minute.")
+            if box.exists():
+                continue
+            if do == "load":
+                return {"message": ""}
+            if do == "streets":
+                near = near_streets(whole["town"])
+                if near and near["streets"] is None:
+                    raise Problem("The streets did not load. Check the internet, or take the middle of the town.")
+                if near:
+                    return {"message": "", "count": len(near["streets"])}
+            elif place.exists() and place.stat().st_mtime >= asked - 0.1:
+                radio_place()
+                return {"message": "Saved"}
+        if box.exists():
+            box.unlink(missing_ok=True)
+            raise Problem("The station does not read a node now. Try again in a minute.")
+    raise Problem("That did not work. Try again.")
 
 
 def ticker_forget(mesh):
@@ -1412,12 +1493,7 @@ def weekly():
 # ---- security ----------------------------------------------------------------
 
 def audit():
-    """The module audit.py. Python does not look in this folder by itself (-I), so it is named here."""
-    sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location("audit", Path(__file__).resolve().with_name("audit.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return sibling("audit")
 
 
 def ssh_keys_only():
@@ -1769,7 +1845,7 @@ def request(raw):
     if action == "show-set":
         return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"), ask.get("map"), ask.get("quiet"), ask.get("mesh"), ask.get("stations"), ask.get("look"), ask.get("chinese"))
     if action == "own-map":
-        return own_map(ask.get("do"), id=ask.get("id"), east=ask.get("east"), north=ask.get("north"))
+        return own_map(ask.get("do"), **{key: ask.get(key) for key in ("id", "east", "north", "text", "town", "street", "square")})
     if action == "reply-set":
         return reply_set(ask.get("on"), ask.get("pinEach"), ask.get("mesh"), ask.get("channel"), ask.get("allowed"), ask.get("quick"))
     if action == "private-set":

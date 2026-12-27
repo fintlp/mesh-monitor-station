@@ -534,6 +534,30 @@ def test_a_place_from_a_locator_is_rough(program, talk):
     assert table.view["map"]["blurKm"] == 0
 
 
+def test_a_chosen_place_counts_more_than_the_locator_and_less_than_the_gps(program, talk, tmp_path, monkeypatch):
+    monkeypatch.setattr(program, "CHOSEN", tmp_path / "chosen.json")
+    monkeypatch.setattr(program, "RUN", tmp_path)
+    locator = program.aprs.centre("IO91WM")
+    table = Table(program, talk, home=locator, here=True)
+    table.tell({"radio": radio(gps=1)})
+    for odd in ("", "[]", '{"lat": "x", "lon": 1}', '{"lat": 0, "lon": 0}', '{"lat": NaN, "lon": 1}'):
+        program.CHOSEN.write_text(odd)
+        assert program.chosen_place() is None
+    program.CHOSEN.write_text('{"lat": 51.5, "lon": -0.12, "blurKm": 2}')
+    table.radio.stand(program.chosen_place(), locator)
+    table.run(1)
+    assert table.radio.driver.place == (51.5, -0.12) and table.view["map"]["blurKm"] == 2
+    assert table.pretend.place == (515_000_000, -1_200_000)  # the radio hears of it at once
+    told = program.tell_place(table.radio.driver, None)
+    assert json.loads((tmp_path / "place.json").read_text()) == told == {"lat": 51.5, "lon": -0.12, "fixed": False}
+    assert "51." not in json.dumps(table.view)
+    table.tell({"radio": radio()})
+    assert table.view["map"]["blurKm"] == 0 and program.tell_place(table.radio.driver, told)["fixed"] is True
+    table.tell({"radio": radio(gps=1)})
+    table.radio.stand(None, locator)
+    assert table.radio.driver.place == locator and table.view["map"]["blurKm"] == 5
+
+
 def test_a_full_radio_stays_quick(program, talk):
     table = Table(program, talk, here=True)
     driver = table.radio.driver
@@ -769,7 +793,7 @@ def test_every_driver_offers_what_the_page_needs(program, path):
     assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}") and set(driver.CAN) <= {"step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures"}
     one = driver.Driver(lambda *_: 0, lambda *_: None)
     assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "messages", "pages",
-                                             "place", "places", "rough", "turn", "feed", "do"))
+                                             "place", "places", "rough", "stand", "turn", "feed", "do"))
 
 
 # Strange bytes

@@ -452,6 +452,26 @@ def maps(own=False):
         return {}
 
 
+def map_place():
+    """For the marks of the add-on Radio and for the settings: where the middle comes from, and how far it is from the middle of the street map."""
+    try:
+        told = json.loads((TICKER / OWN_MAP_FILE).read_text())["station"]
+        ground, name, away = told["streets"], plain(told["name"], 80), told["away"]
+        good = isinstance(ground, list) and len(ground) == 3 and all(is_number(km, -100, 100) for km in ground[1:])
+        return {"from": told["place"] if told["place"] in ("radio", "hand", "square") else "none", "name": name,
+                "away": away if is_number(away, 0, 25000) else None, "streets": [plain(ground[0], 40), *ground[1:]] if good else None}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return None
+
+
+def own_map():
+    """The station can load a street map itself: it reads a node, or the add-on Radio may use the map."""
+    try:
+        return bool(configured()["direct"]) or json.loads((ETC / "radio.json").read_text()).get("here") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def streets_job():
     """How far direct.py is with loading a street map."""
     try:
@@ -798,6 +818,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                          "reply": tidy(replies()), "private": tidy(private()), "tools": tools(), "wakes": wakes(), "night": night(),
                          "mapSent": bool(around), "stationsSent": bool(sent), **{kind: ground_sent(data_file.with_name(f"{kind}.json")) if shown["map"] else None for kind in GROUNDS},
                          "streetsOwn": ground_sent(data_file.with_name("streets-own.json")), "streetsJob": streets_job(),
+                         "ownMap": own_map(), "mapPlace": map_place(),
                          "addons": list(addons(addon_dir)), "events": tidy(events.view(ways(found, shown))) if events else [],
                          "health": HEALTH.view(), "network": NETWORK.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
