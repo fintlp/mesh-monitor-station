@@ -168,6 +168,8 @@ class Pretend:
         self.memory, self.writes = None, False  # from the first place for pictures on. None: a firmware without them
         self.air, self.air_version, self.listens = [air_message(*one) for one in AIR], 7, True  # None: a firmware without ACARS on the cable
         self.settings, self.aprs_settings, self.coming, self.written = settings(), aprs_settings(), b"", []  # `written`: each record that has arrived whole
+        self.level, self.held, self.active, self.noise, self.keys = [4, 4, 2], False, 0, -121, []  # the squelch of A, B and C, and SIDE1
+        self.squelch_page = False
         self.unit = bytes(range(1, 13))  # the number of its processor. None: a firmware that does not tell it
         self.status, self.tuned, self.silent, self.open, self.protocol = "st scr=Home act=A keyed=- remote=0 xb=0", (0, b""), False, 1, 1
 
@@ -183,8 +185,8 @@ class Pretend:
         answer = b""
         for kind, number, payload in self.frames.feed(data):
             self.heard.append((kind, payload))
+            status, back = (0, b"") if self.silent is True else self.answer(kind, payload)
             if not self.silent:
-                status, back = self.answer(kind, payload)
                 answer += self.pack(kind | 0x80, number, bytes([status]) + back)
         return answer
 
@@ -194,10 +196,15 @@ class Pretend:
         if kind == 0x02 and self.unit:
             return 0, b"\x07v0.9.18" + struct.pack("<HBBHB", 4, 2, 0, 300, 1) + b"\x06N0CALL" + b"\x07" + self.unit + bytes(2)
         if kind == 0x33:
+            if payload == b"\x02" and self.squelch_page:
+                return 0, b"\x00" + self.status.replace("scr=Home", "scr=Squelch").encode()
             if payload == b"\x02":
                 return 0, b"\x00" + (self.status.replace("scr=Home", "scr=Gps") if self.screen else self.status).encode()
             sky = screen_sky() if payload == b"\x03" else screen_sky().split("t 8,")[0]
             text = {None: 'screen Msgs "Messages" title="Inbox"\nrow 0 "Private" "Do not read this"\n', "GPS": screen_position(), "Sky": sky}[self.screen]
+            if self.squelch_page:
+                floor = f"Noise floor {self.noise} dBm" if self.level[self.active] else ""
+                text = f'screen Squelch "Squelch" title="Squelch"\n{HEAD}squelch level={self.level[self.active]} open={int(not floor)} s="S1" floor="{floor}"\nhints "Do not say" ""\n'
             self.rest = text.encode()
         if kind in (0x32, 0x33):
             now, self.rest = self.rest[:230], self.rest[230:]
@@ -221,6 +228,19 @@ class Pretend:
             return 0, payload[:1] + b"\x01"
         if kind == 0x16 and len(payload) == 1:
             return 0, payload + bytes(9) + struct.pack("<HHiB", *((885, 0), (0, 0), (0, 0x8000 | 0o23))[payload[0]], 0, 0)
+        if kind == 0x30:
+            self.keys.append(payload)
+            if payload in (b"\0\1", b"\0\0"):
+                self.held = payload == b"\0\1"
+                self.squelch_page = self.squelch_page and self.held
+                return 0, b""
+            if self.held:  # without SIDE1, the knob tunes
+                self.squelch_page = True
+                self.level[self.active] = max(0, min(9, self.level[self.active] + struct.unpack("b", payload[1:])[0]))
+            return 0, b""
+        if kind == 0x16 and len(payload) == 2:
+            self.active = payload[0]
+            return 0, payload[:1] + bytes(18)
         if kind in (0x16, 0x35):
             return self.tuned
         if kind == 0x37 and len(payload) == 14:

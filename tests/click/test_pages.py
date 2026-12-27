@@ -101,6 +101,25 @@ def test_what_a_receiver_is_used_for(show, full, way, size):
 
 
 @every_way
+def test_the_squelch(show, full, way, size):
+    hand = show(full, way, size)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    for receiver, at, level in (("^A, ", 0, 4), ("^C, 144.800", 2, 2)):
+        hand.press(re.compile(receiver))
+        hand.press(re.compile("^Squelch of "))
+        hand.sees("−121 dBm")
+        assert full.radio.held
+        hand.press("Level 7")
+        hand.sees("squelch closed")
+        full.wait(lambda at=at: full.radio.level[at] == 7, "the level")
+        hand.press(f"Level {level}")
+        full.wait(lambda at=at, level=level: full.radio.level[at] == level, "the old level")
+        hand.press("Back")
+        full.wait(lambda: not full.radio.held, "the key of the radio")
+        hand.sees("Last minute")
+
+
+@every_way
 def test_the_map(show, full, way, size):
     hand = show(full, way, size)
     hand.press("Map")

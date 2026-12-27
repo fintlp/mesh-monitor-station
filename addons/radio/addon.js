@@ -12,13 +12,16 @@
   let store = { ageS: null, data: null };
   let where = null; // what the radio says about its GPS, only while that page is open
   let looked = 0;
-  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "acars", "mode", "use", "sure"
+  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "acars", "mode", "use", "sure", "squelch"
   let station = null; // the APRS station that somebody has opened, by its name
   let post = false; // the page Messages of the station shows what this radio has read
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
   let typed = "";
   let opened = ""; // the message of an aircraft that is shown whole
   let touching = false;
+  let holding = null; // the receiver whose squelch page is open: the radio holds a key meanwhile
+  let told = 0;
+  let aim = null; // the level that somebody has just tapped, until the radio has it
   const number = (/\/addons\/radio-(\d)\//.exec((document.currentScript && document.currentScript.src) || "") || [])[1];
   const called = ({ data }) => String((data && data.name) || (number ? `Radio ${number}` : "Radio")); // the owner has chosen it at the installation
   let picture = null; // the one that is shown, or null for the newest
@@ -67,7 +70,18 @@
     }
   }
 
-  const go = (next) => () => { view = next; typed = ""; paint(true); };
+  const go = (next) => () => { view = next; typed = ""; keepSquelch(); paint(true); };
+
+  /** While the page about the squelch is open, the radio is told every 2 seconds. It lets go of its key as soon as this stops. */
+  function keepSquelch(open = view === "squelch" && !post) {
+    if (open && (holding !== receiver || Date.now() - told > 1900)) {
+      [holding, told] = [receiver, Date.now()];
+      ask({ do: "squelch", receiver, on: true });
+    } else if (!open && holding !== null) {
+      ask({ do: "squelch", receiver: holding, on: false });
+      [holding, aim] = [null, null];
+    }
+  }
   const receivers = () => store.data.receivers || [];
   const chosen = () => receivers().find((s) => s.number === receiver);
 
@@ -198,11 +212,48 @@
   function sort(s) {
     const { can, tune: may } = store.data;
     const tone = s.tone ? `tone ${s.tone}` : "";
-    const other = purpose(s, "small", { height: "38px", margin: "-6px 0", padding: "0 14px" });
-    if (!can.mode || !s.mode || !may || s.locked || s.sends || s.scans || s.off) return box({ display: "flex", alignItems: "center", gap: "10px", flex: "none" }, [s.mode, tone].filter(Boolean).join(", "), other);
-    const button = styled(key(`${s.mode} ▾`, go("mode"), "small"), { height: "38px", margin: "-6px 0", padding: "0 14px" });
+    const small = { height: "38px", margin: "-6px 0", padding: upright() ? "0 9px" : "0 12px" };
+    const other = [threshold(s, "small", small), purpose(s, "small", small)];
+    if (!can.mode || !s.mode || !may || s.locked || s.sends || s.scans || s.off) return box({ display: "flex", alignItems: "center", gap: "10px", flex: "none" }, [s.mode, tone].filter(Boolean).join(", "), ...other);
+    const button = styled(key(`${s.mode} ▾`, go("mode"), "small"), small);
     button.setAttribute("aria-label", `Mode, ${s.mode}`);
-    return box({ display: "flex", alignItems: "center", gap: "10px", flex: "none" }, tone, button, other);
+    return box({ display: "flex", alignItems: "center", gap: "10px", flex: "none" }, tone, button, ...other);
+  }
+
+  /** The key to the squelch of a receiver. */
+  function threshold(s, className, style) {
+    const { can, tune: may } = store.data;
+    if (!may || !can.squelch) return "";
+    const button = styled(key("Squelch ▾", go("squelch"), className, s.sends || s.scans || s.off), style);
+    button.setAttribute("aria-label", `Squelch of ${s.label}`);
+    return button;
+  }
+
+  /** The level of the squelch, and the noise, which the radio tells only while its own page is open. */
+  function squelch() {
+    const s = chosen();
+    const { can, squelch: found, message } = store.data;
+    const now = found && found.receiver === s.number ? found : null;
+    const ready = Boolean(now && isNumber(now.level));
+    if (aim && ((ready && now.level === aim.level) || Date.now() - aim.at > 3000)) aim = null;
+    const level = aim ? aim.level : ready ? now.level : null;
+    const set = (i) => () => { [aim, told] = [{ level: i, at: Date.now() }, Date.now()]; ask({ do: "squelch", receiver: s.number, on: true, level: i }); paint(true); };
+    const levels = Array.from({ length: can.squelch || 0 }, (_, i) => {
+      const button = styled(key(String(i), set(i), i === level ? "on" : "", !ready), { height: upright() ? "58px" : "64px", padding: "0", fontSize: "22px", minWidth: "0", ...(i === level ? { background: "var(--ink)", color: "var(--bg)" } : {}) });
+      button.setAttribute("aria-label", `Level ${i}`);
+      return button;
+    });
+    const line = (name, value, note) => box({ display: "flex", alignItems: "baseline", gap: "12px", padding: "9px 0", borderBottom: "1px solid var(--line)", fontSize: "17px" },
+      box({ flex: "none", width: upright() ? "96px" : "150px", color: "var(--muted)" }, name), styled(tools.el("b", "", value), { fontSize: "22px" }), tools.el("span", "", styled(tools.el("span", "", note), MUTED)));
+    const why = (now && now.why) || (s.off || s.scans ? `Receiver ${s.label} ${s.off ? "is off" : "scans"}. Change that first.` : ready ? "" : message);
+    const own = s.channel === null || s.use ? "" : " If the channel has a squelch of its own in the radio, that one counts.";
+    return [title(`Squelch of ${s.label}`, can.mute ? key(s.muted ? "Sound" : "Mute", () => ask({ do: "mute", receiver: s.number, on: !s.muted }), "small", s.sends) : "", key("Back", go("receiver"), "small")),
+      box({ display: "grid", gridTemplateColumns: `repeat(${upright() ? 5 : 10}, minmax(0, 1fr))`, gap: "8px", padding: "2px", marginTop: "14px" }, ...levels),
+      box({ display: "flex", justifyContent: "space-between", padding: "4px 4px 8px", ...MUTED }, tools.el("span", "", "0 always open"), tools.el("span", "", "9 only strong signals")),
+      line("Noise floor", ready && isNumber(now.noise) ? `${now.noise} dBm`.replace("-", "−") : "–", ready && !isNumber(now.noise) ? "shown while the squelch is closed" : "while this page is open"),
+      line("Signal", ready && now.signal ? now.signal : "–", ready ? (now.open ? "squelch open" : "squelch closed") : ""),
+      why ? tools.el("p", "text", tools.el("span", "warn", why)) : !ready ? tools.el("p", "text", "One moment.")
+        : tools.el("p", "text", now.sure ? `The radio shows its squelch page meanwhile, and ${s.label} is its active receiver.${own}` : "It was at 8 or 9 before. The radio does not tell which of the two. Choose the one that you want.")];
   }
 
   /** The key to what a receiver is used for, only at the one that can change it. */
@@ -378,7 +429,7 @@
       box({ display: "flex", gap: upright() ? "8px" : "14px", alignItems: "center", marginTop: "10px", paddingBottom: "8px", borderBottom: "1px solid var(--ink)", flex: "none" },
         box({ lineHeight: "1.2", flex: "none" }, box({ fontSize: "28px", fontWeight: "600" }, mhz(s.frequency)), box({ fontSize: "14px", color: "var(--muted)" }, [s.mode, s.use].filter(Boolean).join(", "))),
         box({ flex: "1", minWidth: "0", visibility: upright() ? "hidden" : "visible" }, minute(s, 28), box({ display: "flex", justifyContent: "space-between", fontSize: "13px", color: "var(--muted)" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now"))),
-        purpose(s, "word", { height: "50px", padding: "0", width: narrow, fontSize: "16px" }), extra, can.mute ? small(s.muted ? "Sound" : "Mute", () => ask({ do: "mute", receiver, on: !s.muted }), !may || s.sends) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : ""),
+        purpose(s, "word", { height: "50px", padding: "0", width: narrow, fontSize: "16px" }), threshold(s, "word", { height: "50px", padding: "0", width: upright() ? "82px" : "104px", fontSize: upright() ? "15px" : "16px" }), extra, can.mute && !(may && can.squelch) ? small(s.muted ? "Sound" : "Mute", () => ask({ do: "mute", receiver, on: !s.muted }), !may || s.sends) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : ""),
       lines.length ? many(lines) : tools.el("p", "hint", empty),
       tools.el("p", "note", why ? tools.el("span", "warn", why) : count)];
   }
@@ -603,7 +654,7 @@
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && store.data.state === "swapped" ? styled(key("It belongs here", () => ask({ do: "keep" }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
-      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, acars, mode, use, sure }[view]();
+      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, acars, mode, use, sure, squelch }[view]();
     const shown = pageName();
     (tools.steady || ((change) => change()))(() => root.replaceChildren(...nodes.filter(Boolean))); // an older station has no `steady`
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;
@@ -611,6 +662,7 @@
   }
 
   setInterval(async () => {
+    keepSquelch(root.isConnected && view === "squelch" && !post);
     if (!root.isConnected) { view = "receiver"; return; }
     try {
       const response = await fetch(address(), { cache: "no-store" });

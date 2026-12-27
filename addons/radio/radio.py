@@ -264,8 +264,12 @@ class Desk:
             if not self.swapped:
                 self.along(now)
                 self.collect()
-        if self.leaving is not None and (not self.follows or now >= self.leaving):
+        if self.leaving is not None and (not self.follows and not self.holding() or now >= self.leaving):
             self.rest(True, now)
+
+    def holding(self):
+        """The driver holds a key of the radio, for the page about the squelch."""
+        return bool(getattr(self.driver, "hold", None))
 
     def recognise(self):
         """Another radio on this cable: nothing is tuned and stored until somebody says that this is right."""
@@ -293,7 +297,9 @@ class Desk:
             self.leaving = None
             if on:
                 self.home_all()
-            if on and any(plan.back is not None for plan in self.follows.values()) and self.driver and self.driver.state == "ready":
+                if self.holding():
+                    self.driver.leave_squelch(now)
+            if on and (self.holding() or any(plan.back is not None for plan in self.follows.values())) and self.driver and self.driver.state == "ready":
                 self.leaving = now + GO_S  # first back to where the receiver was: the transmit key works again afterwards
             else:
                 self.rest(on, now)
@@ -324,6 +330,9 @@ class Desk:
             if (uses := can.get("use")) and receiver == uses["receiver"]:
                 self.use(uses, do, asked, now)
             return
+        if do == "squelch":
+            self.squelch(can, receiver, asked, now)
+            return
         if not isinstance(do, str) or not can.get(do):
             return
         value = {"step": asked.get("by"), "zone": asked.get("by"), "scan": on, "mute": on, "off": on, "channel": asked.get("channel"), "frequency": asked.get("frequency"), "mode": asked.get("mode")}.get(do)
@@ -345,6 +354,18 @@ class Desk:
             self.follows.pop(uses["receiver"], None)
             self.free = now + BETWEEN_S
             self.driver.use(name, now)
+
+    def squelch(self, can, receiver, asked, now):
+        """The page about the squelch says every 2 seconds that it is open. `level` is there when somebody has tapped one."""
+        level, one = asked.get("level"), self.driver.receivers[receiver]
+        if not can.get("squelch") or not isinstance(asked.get("on"), bool):
+            return
+        if not asked["on"]:
+            self.driver.leave_squelch(now)
+        elif self.follows:
+            self.say("The radio follows a satellite. The squelch has to wait.", now)
+        elif not (one["off"] or one["scans"]) and (level is None or whole(level, 0, can["squelch"] - 1)):
+            self.driver.hold_squelch(receiver, level, now)
 
     def rest(self, on, now):
         if on != self.resting and self.driver:
@@ -450,7 +471,7 @@ class Desk:
         plan = next((plan for plan in self.follows.values() if plan.back is None), None)
         found = {"state": "resting" if self.resting else self.state, "tune": self.may_tune, "can": {**can, "follow": self.may_tune and bool(can.get("frequency"))}, "heard": self.activity.view(now),
                  "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None, "messages": None, "pages": None, "map": None,
-                 "pictures": self.album.view(), "receiving": False, "acars": None, "uses": None,
+                 "pictures": self.album.view(), "receiving": False, "acars": None, "uses": None, "squelch": None,
                  "follows": {"receiver": plan.receiver, "name": plan.name, "until": plan.until} if plan else None}
         if self.resting or not self.driver:
             return found
@@ -469,6 +490,8 @@ class Desk:
             found["acars"] = aprs.air(self.driver.air, now, plain)
         if self.may_tune and can.get("use"):
             found["uses"] = self.driver.uses
+        if self.may_tune and can.get("squelch"):
+            found["squelch"] = self.driver.squelch and {**self.driver.squelch, "why": plain(self.driver.squelch["why"], 100)}
         message = self.driver.message or (self.note[0] if now < self.note[1] else "")
         return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16), "radio": self.driver.radio, "complete": self.driver.complete, "message": plain(message, 100),
                 "receiving": "pictures" in self.driver.can and self.driver.receiving(now),

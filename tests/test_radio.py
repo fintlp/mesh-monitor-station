@@ -91,8 +91,8 @@ def test_only_the_list_leaves_the_program(program, path):
 
 
 def test_ferrite_can_not_be_asked_to_transmit(program, talk):
-    assert set(talk.ALLOWED) == {0x01, 0x02, 0x10, 0x11, 0x16, 0x17, 0x32, 0x33, 0x35, 0x37, 0x39, 0x40, 0x50, 0x52, 0x53, 0x61}
-    assert not set(talk.ALLOWED) & {KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD, MSG_DELETE, MSG_READ}
+    assert set(talk.ALLOWED) == {0x01, 0x02, 0x10, 0x11, 0x16, 0x17, 0x30, 0x32, 0x33, 0x35, 0x37, 0x39, 0x40, 0x50, 0x52, 0x53, 0x61}
+    assert not set(talk.ALLOWED) & {CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD, MSG_DELETE, MSG_READ}
     sent = []
     desk = program.Desk(talk, sent.append)
     whole = struct.pack("<I", 14550000)
@@ -904,7 +904,7 @@ def test_every_driver_offers_what_the_page_needs(program, path):
     assert set(program.DRIVERS) == {p.stem for p in DRIVERS}
     driver = load(path.relative_to(ROOT), path.stem)
     assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}")
-    assert set(driver.CAN) <= {"mode", "step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures", "gps", "screen", "acars", "use"}
+    assert set(driver.CAN) <= {"mode", "step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures", "gps", "screen", "acars", "use", "squelch"}
     one = driver.Driver(lambda *_: 0, lambda *_: None)
     assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "messages", "pages",
                                              "place", "places", "rough", "unit", "stand", "turn", "feed", "do"))
@@ -1303,7 +1303,7 @@ def test_a_change_that_stops_half_way(talk, table, part, fault, why):
     def answer(kind, payload):
         if kind == WRITE and struct.unpack("<H", payload[3:5])[0] == part:
             count.append(1)
-            table.pretend.silent = fault is None
+            table.pretend.silent = "once" if fault is None else ""
             return fault or (0, b"")
         return right(kind, payload)
 
@@ -1383,3 +1383,190 @@ def test_a_busy_radio_is_asked_for_its_stations_again(table):
     table.pretend.stations.insert(0, station("N0CALL-1", "/>", 0))
     table.run(25)
     assert table.view["aprs"]["stations"][0]["name"] == "N0CALL-1"
+
+
+# The squelch. Its level can be reached only with two keys of the radio
+
+SIDE1_DOWN, SIDE1_UP = b"\0\1", b"\0\0"
+
+
+def knob(steps):
+    return struct.pack("<Bb", 0x81, steps)
+
+
+def at_squelch(table, receiver=A, seconds=3, **more):
+    """The page is open. It says so every 2 seconds."""
+    for _ in range(max(1, seconds // 2)):
+        table.wish(do="squelch", receiver=receiver, on=True, **more)
+        table.run(1)
+        more = {}
+    return table.view["squelch"]
+
+
+def test_only_side1_and_the_knob_can_be_pressed(program, talk):
+    """Every key with everything that can follow it. The transmit key is 0x80, and the knob would tune the radio while SIDE1 is not held."""
+    sent = []
+    desk = program.Desk(talk, sent.append)
+
+    def goes(payload):
+        try:
+            desk.send(KEY, payload, 1)
+        except program.Refused:
+            return False
+        return True
+
+    every = [b"", *(bytes([key]) for key in range(256)), *(bytes([key, action]) for key in range(256) for action in range(256)),
+             *(bytes([key, action, more]) for key in (0, 0x80, 0x81) for action in range(4) for more in (0, 1, 2, 255))]
+    assert {p for p in every if goes(p)} == {SIDE1_DOWN, SIDE1_UP}
+    talk.HELD.add(SIDE1_DOWN)
+    assert {p for p in every if goes(p)} == {SIDE1_DOWN, SIDE1_UP, *(knob(n) for n in range(-9, 10) if n)}
+    desk.connect()
+    assert not goes(knob(1)), "a new connection holds nothing"
+    for wrong in (bytes([3, 64]), bytes([0, 65]), bytes([0, 64, 0]), bytes([0, 128])):
+        with pytest.raises(program.Refused):
+            desk.send(talk.SLOT, wrong, 1)
+
+
+def test_the_level_and_the_noise(table):
+    pretend = table.pretend
+    assert table.view["squelch"] is None and pretend.keys == []
+    assert at_squelch(table) == {"receiver": A, "why": "", "sure": True, "level": 4, "open": False, "signal": "S1", "noise": -121}
+    assert pretend.keys == [SIDE1_DOWN, knob(1), knob(-1)] and pretend.level == [4, 4, 2], "opened with one step, which is taken back"
+    assert "Do not say" not in json.dumps(table.view)
+    for level in (7, 0, 9):
+        assert at_squelch(table, level=level)["level"] == level == pretend.level[0]
+    pretend.noise = -97
+    assert at_squelch(table)["noise"] == -97
+    table.wish(do="squelch", receiver=A, on=False)
+    assert pretend.keys[-1] == SIDE1_UP and not pretend.held and table.view["squelch"] is None and pretend.level == [9, 4, 2]
+
+
+def test_the_active_receiver_is_the_old_one_afterwards(table):
+    assert at_squelch(table, C, level=None)["level"] == 2 and table.pretend.active == C
+    table.tell({"radio": radio(active=C)})
+    at_squelch(table, C, level=3)
+    table.wish(do="squelch", receiver=C, on=False)
+    assert table.pretend.active == A and table.pretend.level == [4, 4, 3] and not table.pretend.held
+
+
+def test_the_highest_level_is_not_sure(table):
+    for before, sure in ((7, True), (8, False), (9, False)):
+        table.pretend.level[0] = before
+        found = at_squelch(table)
+        assert (found["level"], found["sure"]) == (before if sure else 9, sure)
+        assert at_squelch(table, level=5)["sure"] is True
+        table.wish(do="squelch", receiver=A, on=False)
+    table.pretend.level[0] = 0
+    assert at_squelch(table)["level"] == 0
+
+
+def test_a_closed_page_lets_go_by_itself(table):
+    at_squelch(table)
+    table.run(8)
+    assert not table.pretend.held and table.view["squelch"] is None and table.pretend.level[0] == 4
+
+
+def test_a_long_look_presses_again_before_the_radio_lets_go(table):
+    at_squelch(table, seconds=70)
+    keys = table.pretend.keys
+    assert 2 <= keys.count(SIDE1_UP) <= 3 and keys.count(SIDE1_DOWN) == keys.count(SIDE1_UP) + 1
+    assert table.view["squelch"]["level"] == table.pretend.level[0] == 4
+
+
+def test_a_tap_lets_go_first(table):
+    at_squelch(table)
+    table.wish(do="step", receiver=B, by=1)
+    table.run(1)
+    asked = [one for one in table.pretend.heard if one[0] in (KEY, 0x35)]
+    assert asked[-2:] == [(KEY, SIDE1_UP), (0x35, bytes([B, 2, 1]))]
+
+
+def test_sound_goes_on_and_off_meanwhile(table):
+    at_squelch(table)
+    assert table.wish(do="mute", receiver=A, on=True) == [(0x35, bytes([A, 6, 1]))]
+    table.run(2)
+    assert table.pretend.held and table.view["squelch"]["level"] == 4
+
+
+def test_letting_go_of_the_radio_lets_go_of_the_key(table):
+    at_squelch(table)
+    table.wish(do="rest", on=True)
+    table.run(1)
+    assert table.pretend.keys[-1] == SIDE1_UP and table.view["state"] == "resting"
+
+
+@pytest.mark.parametrize("status", ["st scr=Home act=A keyed=A remote=0 xb=0", "st scr=Home act=A keyed=- remote=0 xb=1", "st scr=Menu act=A keyed=- remote=0 xb=0", "st scr=Scan act=A keyed=- remote=0 xb=0"])
+def test_a_busy_radio_gets_no_key(table, status):
+    table.pretend.status = status
+    found = at_squelch(table)
+    assert table.pretend.keys == [] and found["level"] is None and found["why"]
+
+
+def test_a_page_that_does_not_open_is_not_tried_again(table):
+    """Each try would turn the squelch by one step, or tune the radio if SIDE1 means something else."""
+    answer = table.pretend.answer
+
+    def closed(kind, payload):
+        back = answer(kind, payload)
+        table.pretend.squelch_page = False
+        return back
+    table.pretend.answer = closed
+    assert "left its squelch page" in at_squelch(table, seconds=20)["why"]
+    assert table.pretend.keys == [SIDE1_DOWN, knob(1), SIDE1_UP]
+    table.wish(do="squelch", receiver=A, on=False)
+    table.pretend.answer = answer
+    assert at_squelch(table)["level"] is not None
+
+
+@pytest.mark.parametrize("fault", [7, 9, None])
+@pytest.mark.parametrize("key", [SIDE1_DOWN, knob(1), knob(-1)])
+def test_a_key_that_the_radio_refuses(table, key, fault):
+    """Busy, refused, or no answer: the key is let go, and no step of the knob is sent twice."""
+    answer, silent = table.pretend.answer, []
+
+    def odd(kind, payload):
+        table.pretend.silent = ""
+        if (kind, payload) == (KEY, key):
+            silent.append(table.now)
+            table.pretend.keys.append(payload)
+            table.pretend.silent = "once" if fault is None else ""
+            return fault or 0, b""
+        return answer(kind, payload)
+    table.pretend.answer = odd
+    table.wish(do="squelch", receiver=A, on=True)
+    table.run(5)
+    keys = table.pretend.keys
+    assert keys.count(key) == 1 and keys[-1] == SIDE1_UP and not table.pretend.held
+    if key == knob(1):  # a short press would switch the monitor on for good
+        assert table.now - silent[0] > 1
+    assert table.view["state"] == "ready"
+
+
+def test_a_lost_connection_holds_nothing(table, talk):
+    at_squelch(table)
+    assert talk.HELD
+    table.radio.lost(table.now, "unplugged")
+    table.radio.connect()
+    assert not talk.HELD
+    table.pretend.held = table.pretend.squelch_page = False  # the radio lets go by itself
+    table.run(3)
+    assert table.pretend.keys.count(SIDE1_DOWN) == 1
+
+
+@pytest.mark.parametrize("wish", [{"on": 1}, {"on": None}, {"on": True, "level": 10}, {"on": True, "level": -1}, {"on": True, "level": True}, {"on": True, "level": "5"}, {"on": True, "receiver": 3}])
+def test_strange_wishes_about_the_squelch(table, wish):
+    table.wish(**{"do": "squelch", "receiver": A, **wish})
+    assert table.pretend.keys == []
+
+
+def test_who_may_not_change_the_squelch(program, talk, table):
+    shown = Table(program, talk, tune=False)
+    assert at_squelch(shown) is None and shown.pretend.keys == []
+    table.tell({A: slot(0, flags=2), B: slot(11, flags=128)})  # scans, off
+    assert at_squelch(table, A) is None and at_squelch(table, B) is None and table.pretend.keys == []
+
+
+@pytest.mark.parametrize("text", ["", 'screen Msgs "Messages"\nsquelch level=4 open=0 s="S1" floor=""\n', 'screen Squelch "Squelch"\n',
+                                  'screen Squelch "Squelch"\nsquelch level=12 open=0 s="S1" floor=""\n'])
+def test_only_the_squelch_page_is_read(talk, text):
+    assert talk.read_squelch(text) is None
