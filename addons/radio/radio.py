@@ -346,11 +346,11 @@ class Desk:
             self.driver.do(do, receiver, value, now)
 
     def use(self, uses, do, asked, now):
-        """What a receiver is used for. `uses` only looks. One after which the radio may transmit by itself needs a yes to the question of the page."""
+        """What a receiver is used for. `uses` only looks. One after which the radio may transmit by itself needs a yes to the question of the page, and the PIN."""
         name = asked.get("use")
         if do == "uses":
             self.driver.look_uses()
-        elif isinstance(name, str) and name in uses["as"] and (name not in uses["asks"] or asked.get("sure") is True):
+        elif isinstance(name, str) and name in uses["as"] and (name not in uses["asks"] or asked.get("sure") is True and asked.get("behind_pin") is True):
             self.follows.pop(uses["receiver"], None)
             self.free = now + BETWEEN_S
             self.driver.use(name, now)
@@ -608,16 +608,18 @@ def position(desk, now):
 
 
 def wished():
-    """The wish of the page, once. It is deleted before anything happens."""
-    file = RUN / "ask.json"
-    try:
-        fresh = time.time() - file.stat().st_mtime < WISH_S
-        raw = file.read_bytes()[:4096]
-        file.unlink()
-        asked = json.loads(raw)
-        return asked if fresh and isinstance(asked, dict) else None
-    except (OSError, ValueError, RecursionError):
-        return None
+    """The wish of the page, once. It is deleted before anything happens. What admin.py has let through after the PIN comes in a file of its own."""
+    for file, behind_pin in ((RUN / "allowed.json", True), (RUN / "ask.json", False)):
+        try:
+            about = file.lstat()
+            raw = file.read_bytes()[:4096]
+            file.unlink()
+            asked = json.loads(raw)
+        except (OSError, ValueError, RecursionError):
+            continue
+        if time.time() - about.st_mtime < WISH_S and isinstance(asked, dict) and (not behind_pin or about.st_uid == Path(__file__).stat().st_uid):  # root, like this program
+            return {**asked, "behind_pin": behind_pin}
+    return None
 
 
 def main():
