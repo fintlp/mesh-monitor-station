@@ -156,7 +156,7 @@ elif [ "$NUMBER" -gt 1 ]; then
 fi
 
 install -d -m 755 /opt/mesh-station/addons "$PLACE" "$PLACE/drivers"
-install -m 644 "$HERE/radio.py" "$HERE/aprs.py" "$HERE/pictures.py" "$PLACE/"
+install -m 644 "$HERE/radio.py" "$HERE/aprs.py" "$HERE/pictures.py" "$HERE/settings.py" "$PLACE/"
 install -m 644 "$HERE"/drivers/*.py "$PLACE/drivers/"
 printf '{"device": "%s", "driver": "%s", "tune": %s, "locator": "%s", "here": %s, "name": "%s"}\n' "$DEVICE" "$DRIVER" "$TUNE" "$LOCATOR" "$BESIDE" "$NAME" > "$SETTINGS"
 chmod 644 "$SETTINGS"

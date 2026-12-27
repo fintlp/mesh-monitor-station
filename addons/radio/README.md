@@ -60,13 +60,14 @@ Aircraft and their airlines exchange short messages on VHF: times, positions, we
 - **Damaged on the way** means that the check of the message failed, so its text can be wrong. **Not complete** means that a part is missing.
 - It needs Ferrite 0.9.15 or newer, and station 2026.12.10 or newer. After an update of the station, run the installer of the add-on again.
 
-## It never transmits
+## It presses no transmit key
 
 Over the same cable, a program could also press the transmit key. So this add-on is different from a page that only reads, and it has these locks:
 
 - A list of the few requests that may go to the radio, each with a check of its whole content. All others do not leave the program: keys, commands, beacons, messages, writing the memory, and writing any setting but one, see the next line. One place in the program writes to the port, and it looks at the list first. A test tries all 256 kinds of request.
+- **The one thing that can make the radio send is receiver C for APRS,** see below. Installed with the word `show`, the station cannot do that either.
 - The one setting that it can write is what receiver C is used for. The radio takes its settings only as a whole, so the station reads them, changes these four switches and writes them back at once. The list compares every other byte with what the radio has just told, and refuses the rest. The two uses of C that hand the transmitter to an app or always send beacons, KISS and Tracker, cannot be switched on from here. The settings are in memory for that moment only. While the question about APRS is open, somebody can change the settings on the radio: then the station switches nothing, and you look again.
-- **After Yes, APRS, the radio itself sends what you have set on it:** a receipt for each message to you, and beacons, if they are on. The station does not press the transmit key for that, but without your tap it would not happen. Whoever can touch the display can tap it. To prevent that, install the add-on only to show the radio.
+- **After Yes, APRS, the radio itself transmits what you have set on it:** a receipt for each message to you, and beacons, if they are on. The station does not press the transmit key for that, but without your tap it would not happen. Whoever can touch the display can tap it. To prevent that, install the add-on only to show the radio.
 - Before each tuning, the station looks at the radio. It does not tune while the radio transmits, works as a repeater, or somebody is in its menu.
 - The firmware says about these requests that they never press the transmit key.
 - If the cable is set to KISS, a radio puts on air what it gets between two certain bytes. Until the radio has answered in the right language, nothing that the station sends has such a byte.
@@ -88,9 +89,25 @@ Over the same cable, a program could also press the transmit key. So this add-on
 - Never choose the radio under **Mesh setup**. There the station speaks another language to the device.
 - When a program opens a serial port, Linux raises two control lines for a moment. Some radio cables use them as the transmit key. The program lowers them at once. Look at the radio when you connect it for the first time, with the lowest power and an antenna or a dummy load. If its transmit light comes on, pull the cable and tell us.
 
-Everybody at the display can tune the radio, without the PIN. If you do not want that, install it with the word `show`.
+Everybody at the display can tune the radio and choose what receiver C is used for, without the PIN. If you do not want that, install it with the word `show`.
 
 What you may listen to is not the same in every country.
+
+## Keep the settings of the radio before the first change
+
+The station changes only four switches, and compares what the radio has kept. If you still want a way back to all settings, keep them in a file on the Raspberry Pi. Reading changes nothing:
+
+```bash
+sudo python3 -I /opt/mesh-station/addons/radio/settings.py keep
+```
+
+It says the name of the file. To put these settings back, type that name behind `back`:
+
+```bash
+sudo python3 -I /opt/mesh-station/addons/radio/settings.py back /root/radio-settings/settings-DATE.json
+```
+
+The file has your call sign, so only root can read it, and it never leaves the Raspberry Pi. It holds the general settings of the first radio, the ones that the choice for C writes. Channels, messages and the settings of APRS are not in it, because the station never writes them. For these, use the program of the firmware on a computer. It works with firmware 0.9.18 only. If the cable is pulled in the middle, the radio changes nothing: it takes the settings only when the last part has arrived.
 
 ## Install
 

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Add-on of the mesh monitor station: shows and tunes an amateur radio on the USB port. It never transmits.
+"""Add-on of the mesh monitor station: shows and tunes an amateur radio on the USB port. It presses no transmit key.
+
+One wish can make the radio send by itself: receiver C for APRS, after a question that says what the radio would send.
 
 The page asks through one small file in memory. This program checks each wish and hands it to the driver of the radio.
 This file knows no radio: each kind of radio, and each version of its language, has a driver in the folder drivers.

@@ -220,7 +220,7 @@ With the add-on [Radio](addons/radio/README.md), a Radtel RT-950 Pro with the [F
 - **Tune it with a tap:** a channel, a zone, or a frequency that you type.
 - **APRS:** the stations with distance and direction, also on the map, and the messages to read.
 - **ACARS, experimental:** the short messages between aircraft and their airlines. Off at first, at your own risk, because in many countries messages that are not meant for you are protected.
-- **It never transmits.** Only a short list of requests may go to the radio, and none of them presses the transmit key.
+- **The station presses no transmit key.** Only a short list of requests may go to the radio. One tap can make the radio send by itself: receiver C for APRS, if you have set beacons or receipts on the radio. The page says what it would send and asks first.
 - **Up to three radios,** each with a name, for example one on APRS and one on the pager. If two of them have changed cables, the station notices it and tunes neither.
 - **Without a mesh, too:** a station with only a radio works, with the street map.
 

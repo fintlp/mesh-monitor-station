@@ -58,7 +58,7 @@ It calls `changed(number, receiver, now)` for each change. The list of who was h
 
 ## Rules
 
-- **Nothing in `ALLOWED` may transmit**, and what is unclear stays out. Pressing keys of the radio from here is not tuning: a key can start a transmission. The driver cannot write to the port itself: `send` looks at the list first, for each request.
+- **Nothing in `ALLOWED` may press the transmit key**, and what is unclear stays out. The one exception that can make a radio send by itself is `use`: the page first shows what the radio would send, and asks. Pressing keys of the radio from here is not tuning: a key can start a transmission. The driver cannot write to the port itself: `send` looks at the list first, for each request.
 - What must be written as a whole, like settings, goes out only as the radio has just told it. `ALLOWED` compares it byte for byte, except for the one thing that changes.
 - Before it tunes, it looks whether the radio is transmitting or repeating.
 - Whoever installs the add-on chooses the driver. Never try several languages on one port: what is harmless in one can mean something else in another.

@@ -1,4 +1,4 @@
-/* The page Radio: a page for each receiver, with all of them in the line at the top, who was heard, the APRS stations, and tuning. It cannot transmit: radio.py has no way to.
+/* The page Radio: a page for each receiver, with all of them in the line at the top, who was heard, the APRS stations, and tuning. It cannot press the transmit key: radio.py has no way to.
    radio.py talks to the radio and cleans every text. This page only shows it, and hands over what somebody taps. */
 "use strict";
 {
