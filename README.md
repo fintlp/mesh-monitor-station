@@ -35,7 +35,7 @@ All values in the pictures are invented.
 
 ## How you start
 
-1. Take a Raspberry Pi with a touch display and write its memory card.
+1. Take a Raspberry Pi with a touch display and write its memory card. A normal monitor and a mouse work, too.
 2. Copy one file to the card and switch it on. The station installs itself in 10 to 30 minutes, with no command line.
 3. Connect your node over WiFi or USB. If your [OpenClaw](docs/OPENCLAW.md) agent is already on the mesh, the station can show what it hears instead.
 
