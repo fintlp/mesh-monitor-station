@@ -51,7 +51,7 @@ def test_what_the_radios_say_about_their_gps(site, server, monkeypatch, tmp_path
     told = {"radio": "", "locator": "IO91WM", "screen": ["Menu 1", "Menu 2"],
             "detail": {"seen": 12, "accuracy": 5, "height": 36, "speed": 3, "course": None, "ageS": 2, "still": False},
             "sky": {"seen": 12, "used": 7, "accuracy": 5, "ageS": 9, "satellites": [[3, "GPS", 41, 30, 60], [9, "", 12, None, None]]}, "state": "ready", "answeredS": 1,
-            "help": "Help", "hint": "Menu", "lat": 51.478, "lon": -0.002,
+            "help": "Help", "hint": "Menu", "lat": 51.4779, "lon": -0.0015,
             "gps": {"state": "fix", "used": 7, "fix": "3D", "from": "gps", "ageS": 3}}
     odd = {**told, "lat": "x", "sky": {**told["sky"], "satellites": [[1, "<i>", 7, 999, "x"], [2, "GPS", "x", 1, 1]]}, "gps": {**told["gps"], "used": -4, "fix": "<b>" * 9, "ageS": None}}
     for name, one in (("radio", told), ("radio-2", odd), ("radio-3", []), ("radio-4", {**told, "gps": 7})):
