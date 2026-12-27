@@ -90,3 +90,17 @@ def test_the_time_and_a_rough_place():
       return [open([mesh("one", "own", FAR)], "one", [mark({ ageS: 90000 })]).tap(460, 180), open([mesh("one", "own", FAR)], "one", [mark({ blurKm: 5, ageS: 100 })]).tap(460, 180)]; })()""")
     assert "North hut" not in old
     assert "about 6.3 km east" in rough and "± 5.0 km" in rough and "100 s ago" in rough
+
+
+def test_marks_have_a_map_without_any_mesh():
+    page = look("""open([{ id: "", label: "", alone: true, map: { centre: "own", total: 0, stations: [] } }], "", [layer()]).draw()""")
+    assert "Huts" in page and "hut" in page and "north is up" in page and "last hour" not in page
+    assert "No mesh, the station is in the middle" in page
+
+
+def test_the_map_without_a_mesh_needs_the_switch_and_an_add_on():
+    """The owner has not allowed a map as long as the switch is off."""
+    code = "\n".join(["let found = [], marks = [1], store = { show: { map: true } }; const mapped = () => found, layers = () => marks;", part("function drawn("),
+                      """const seen = [drawn().length]; store = { show: { map: false } }; seen.push(drawn().length); store = {}; seen.push(drawn().length);
+      store = { show: { map: true } }; marks = []; seen.push(drawn().length); marks = [1]; found = [{ id: "one" }]; seen.push(drawn()[0].id); console.log(JSON.stringify(seen));"""])
+    assert json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout) == [1, 0, 0, 0, "one"]

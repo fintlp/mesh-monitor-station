@@ -821,7 +821,7 @@
   /** The page that the display goes back to by itself. */
   const firstPage = () => {
     const first = store.show && store.show.first;
-    return (first === "messages" && hasBoard()) || (first === "map" && mapped().length > 0) ? first : "overview";
+    return (first === "messages" && hasBoard()) || (first === "map" && drawn().length > 0) ? first : "overview";
   };
 
   function detail(network) {
@@ -1435,7 +1435,7 @@
     };
     const large = on.find((c) => c.id === plan.channel);
     const empty = plan.first === "messages" && (plan.channel ? !large : on.length === 0) ? "Its channel is off, so you see the numbers"
-      : plan.first === "map" && !(plan.map && store.mapSent) ? "No stations yet, so you see the numbers" : "";
+      : plan.first === "map" && !(plan.map && (store.mapSent || drawn().length)) ? "No stations yet, so you see the numbers" : "";
     // The menu can only be hidden on Messages as the first page. The line stays where it is, so that nothing jumps under the finger.
     const hide = plan.first === "messages" ? switchKey(s, "Hide the menu on Messages", plan.quiet === true, () => setShow({ quiet: plan.quiet !== true }))
       : wideKey(s, "Hide the menu on Messages", "only as the first page", () => {});
@@ -1444,7 +1444,7 @@
       el("div", "first", el("div", "", el("b", "", "First page"), el("small", "", empty || "The display returns here after two minutes")),
         el("div", "which", first("numbers", "Numbers"), first("messages", "Messages"), first("map", "Map", !plan.map && plan.first !== "map"))),
       wideKey(s, "Numbers on the overview", meshesIn(s).map((mesh) => plan.numbers[mesh].length).join(" and ") + ` of ${NUMBERS.length}`, go("overview")),
-      wideKey(s, "Map", !plan.map ? "off" : store.mapSent ? "on" : "on, no stations yet", go("map")),
+      wideKey(s, "Map", !plan.map ? "off" : store.mapSent || drawn().length ? "on" : "on, no stations yet", go("map")),
       throughOpenClaw() ? wideKey(s, "List of stations", !plan.stations ? "off" : store.stationsSent ? "on" : "on, nothing sent", go("stations")) : null,
       wideKey(s, "Channels", on.length === 0 ? "no messages" : `${on.length} on`, go("ticker")),
       on.length > 1 || plan.channel ? wideKey(s, "Channel on the page Messages", large ? said(large.name) : plan.channel ? "is off" : "all", go("board")) : null,
@@ -1479,7 +1479,7 @@
       switchKey(s, "Show the map", s.info.show.map === true, () => setShow({ map: s.info.show.map !== true })),
       ways !== "gateway" && (s.info.show.map || store.streetsOwn) ? wideKey(s, "Street map", loading ? "loading…" : store.streetsOwn ? "loaded" : "not loaded", go("streets")) : null,
       here.length ? wideKey(s, "Centre of the map", here.every((n) => n.map.centre === "own" && !n.map.byHand) ? "position of the node" : here.some((n) => n.map.byHand) ? "the place you have shown" : "middle of the stations", go("place")) : null,
-      store.mapSent ? null : el("p", "text", missing[ways]),
+      store.mapSent || drawn().length ? null : el("p", "text", missing[ways]),
       el("p", "text", "Everybody in the room can then see the names of the stations that share a position, how far away they are and in which direction. ",
         ways === "gateway" ? "Your own coordinates are not sent to this station, and the stations are not stored on the card." : "The display gets no coordinates, and the stations are not stored on the card."),
       el("p", "text", store.streets || store.satellite ? "A street map or a satellite picture is stored on the card. With it, everybody at the display also sees where you are. Your agent can delete it." : ways === "own" ? (store.streetsOwn ? "The street map is stored on the card. With it, everybody at the display also sees where you are." : "") : ["For roads and towns behind the stations, ask your agent: ", el("b", "", "“Show streets on the map of my mesh station.”")]))];
@@ -2497,11 +2497,18 @@
   const map = window.stationMap({ el, key, said, duration, redraw: () => draw() });
   const picker = window.stationMap({ el, key, said, duration, redraw: () => draw() }); // a second one, so that the page Map keeps its view
   const mapped = () => networks().filter((n) => n.map);
+  /** The meshes on the page Map. Without any, the marks of the add-ons still have a map, with the station in the middle. */
+  function drawn() {
+    const found = mapped();
+    if (found.length || !store.show || !store.show.map || !layers().length) return found;
+    return [{ id: "", label: "", alone: true, map: { centre: "own", total: 0, stations: [] } }];
+  }
   const grounds = () => ({ streets: store.streets, satellite: store.satellite, "streets-own": store.streetsOwn });
 
   function mapPage() {
-    if (!mapped().some((n) => inView(n.id))) return [head("Map", null), el("p", "hint", `There is no map of ${chosenMesh().label}. It appears when stations around you share their position. Through OpenClaw, your agent must allow it.`)];
-    return map.render(mapped(), several() ? mesh : "", grounds(), layers());
+    const found = drawn();
+    if (!found.some((n) => n.alone || inView(n.id))) return [head("Map", null), el("p", "hint", `There is no map of ${chosenMesh().label}. It appears when stations around you share their position. Through OpenClaw, your agent must allow it.`)];
+    return map.render(found, several() && !found[0].alone ? mesh : "", grounds(), layers());
   }
 
   /** What the add-ons put on the map. Everything from there is checked, and a mistake in one add-on takes away only its own marks. */
@@ -2533,7 +2540,7 @@
       const count = unreadHere();
       list.push({ id: "messages", label: count ? `Messages ${count}` : "Messages", render: messagesPage });
     }
-    if (mapped().length > 0) list.push({ id: "map", label: "Map", render: mapPage });
+    if (drawn().length > 0) list.push({ id: "map", label: "Map", render: mapPage });
     if (events().length > 0 || networks().some((n) => n.warnings)) {
       const count = openCount();
       list.push({ id: "happened", label: count ? `What happened\u00a0${count}` : "What happened", alert: count > 0, render: happenedPage });

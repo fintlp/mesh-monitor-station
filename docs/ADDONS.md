@@ -44,7 +44,7 @@ layers: ({ data }) => (data ? [{
 }] : []),
 ```
 
-`east` and `north` are km from the node of the first mesh, the house on the map. Give no coordinates, and round to 0.1 km. The marks appear only when this place is known, and only while the owner has the map switched on. `shape` is `triangle` or `square`. Squares are always hollow and never join a group of stations. `ageS` in seconds makes a mark follow the choice of 1 h, 24 h or 7 d, and `blurKm` says how far off the place can be. At most two layers of an add-on and 500 marks of a layer are shown.
+`east` and `north` are km from the node of the first mesh, the house on the map. Without any mesh on the map, the station itself is in the middle. Give no coordinates, and round to 0.1 km. The marks appear only when this place is known, and only while the owner has the map switched on. `shape` is `triangle` or `square`. Squares are always hollow and never join a group of stations. `ageS` in seconds makes a mark follow the choice of 1 h, 24 h or 7 d, and `blurKm` says how far off the place can be. At most two layers of an add-on and 500 marks of a layer are shown.
 
 A picture comes from `/addons/NAME/pictures/1` as plain bytes, whatever is in the file, and the page draws it on a canvas. The display opens no picture files from an address. Other names, folders and links in that folder are not served.
 

@@ -80,7 +80,7 @@ A radio on a shelf often hears no GPS. Give your square of the [Maidenhead locat
 sudo bash addons/radio/install.sh usb-NAME locator IO91WM
 ```
 
-Show the APRS stations and the channels with a place on the map, if the radio stands beside the node of the first mesh:
+Show the APRS stations and the channels with a place on the map, if the radio stands beside the node of the first mesh, or if there is no mesh at all. **Show the map** must be on, too, under **Settings**, **What to show**, **Map**:
 
 ```bash
 sudo bash addons/radio/install.sh usb-NAME beside
