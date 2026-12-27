@@ -347,8 +347,8 @@
   /** A line of keys that can be wider than the display. The arrows show that there is more, and move it for a mouse, too. */
   function sideways(keys, fresh) {
     const strip = styled(tools.el("div", "range threads", keys), { flex: "1", margin: "0", padding: "2px", order: "0" });
-    const arrow = (sign, name, way) => {
-      const button = styled(key(sign, () => strip.scrollBy({ left: way * strip.clientWidth * 0.8, behavior: "smooth" }), "small"), { flex: "none", minWidth: "44px", height: "40px", margin: "0" });
+    const arrow = (sign, name, way) => { // at once: a smooth move ends where it is when the page is drawn again
+      const button = styled(key(sign, () => strip.scrollBy({ left: way * strip.clientWidth * 0.8 }), "small"), { flex: "none", minWidth: "44px", height: "40px", margin: "0" });
       button.setAttribute("aria-label", name);
       return button;
     };
