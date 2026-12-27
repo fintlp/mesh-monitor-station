@@ -55,6 +55,7 @@ This page lists what the station can do. The way to each page on the display is 
 | The map says when a mesh is missing because nothing was heard | on, with the map | [The map](OPENCLAW.md#the-map) | - |
 | Page Map: stations with distance and direction | off. Through OpenClaw two locks | [The map](OPENCLAW.md#the-map) | `test_map` |
 | The map for a node that the station reads itself | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_map`, `test_direct` |
+| Every street within 5 km with its name, on the close view of the map. Not through OpenClaw | with that street map | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_streets` |
 | Street map for a node that the station reads itself, and This is my place for a node without a position | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_streets` |
 | Middle of the map by name: a town from a list on the station, then a street, or the locator. No address service. Not through OpenClaw | with the map, a tap each time | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_towns` |
 | Street map for a station with only the add-on Radio, and a note when it has moved | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_towns`, `test_radio` |
@@ -123,7 +124,7 @@ One node per network, and one way per network.
 | Cable and WiFi at the same time, each with its own address | - | [Settings](../README.md) | `test_address` |
 | Address from the router (DHCP), or entered by hand | DHCP | [Settings](../README.md) | `test_address` |
 | Choose the source of each mesh, pair with OpenClaw or undo it | - | [OpenClaw](OPENCLAW.md) | `test_admin`, `test_bind` |
-| What to show: first page (numbers, messages or map), numbers of each mesh, channels, map, list of stations, menu | all numbers, no channel, no map, no list through OpenClaw, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
+| What to show: first page (numbers, or the radio on a station without a mesh, messages or map), numbers of each mesh, channels, map, list of stations, menu | all numbers, no channel, no map, no list through OpenClaw, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
 | Appearance: bright, dark, or auto, which is bright by day and dark at night. Also a step of the setup assistant | auto | [Design rules](DESIGN.md#colour) | `test_admin`, `test_messages`, `test_panel` |
 | Brightness for day and night | - | [Design rules](DESIGN.md) | `test_admin` |
 | Brighter for a new message at night, half a minute | off | [Notice board](../README.md#a-notice-board-at-home) | `test_admin`, `test_server` |
