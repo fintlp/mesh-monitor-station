@@ -2,6 +2,7 @@
 
   python3 cable.py usb-NAME...     one radio for each name, in /dev/serial/by-id
 """
+import fcntl
 import importlib.util
 import os
 import pty
@@ -9,6 +10,7 @@ import select
 import shutil
 import struct
 import sys
+import termios
 import time
 import tty
 from pathlib import Path
@@ -50,6 +52,8 @@ def main():
     cables = {cable.end: cable for cable in (Cable(name, number) for number, name in enumerate(sys.argv[1:], 1))}
     last = 0
     while True:
+        for cable in cables.values():
+            fcntl.ioctl(cable.port, termios.TIOCNXCL)  # who had it alone may be gone. A real port forgets that, but this one is held open here
         for end in select.select(list(cables), [], [], 0.1)[0]:
             os.write(end, cables[end].feed(os.read(end, 4096)))
         if time.monotonic() - last > 0.5:
