@@ -19,7 +19,7 @@ Then one radio after the other joined in. Today the station brings together on o
 - **ACARS:** the short messages between aircraft and their airlines, as an experiment that is off at first.
 - **Your AI agent:** [OpenClaw](docs/OPENCLAW.md) can be on the same mesh and pass on to the display what it hears.
 
-Start with one node and add what you like. The radio parts are [add-ons in trial](#a-radio-beside-the-meshes). They only receive, and some have met only a simulated radio so far.
+Start with one node and add what you like. The radio parts are [add-ons in trial](#a-radio-beside-the-meshes).
 
 ## What you get
 
