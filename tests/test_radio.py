@@ -13,10 +13,10 @@ import time
 
 import pytest
 from conftest import ROOT, load
-from ferrite_example import APRS, CHANNELS, NO_PICTURE, Pretend, event, picture, radio, record, slot, station
+from ferrite_example import APRS, CHANNELS, NO_PICTURE, Pretend, event, message, picture, radio, record, slot, station
 
 ADDON = ROOT / "addons" / "radio"
-KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD = 0x30, 0x31, 0x32, 0x36, 0x3B, 0x54, 0x55
+KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD, MSG_DELETE, MSG_READ = 0x30, 0x31, 0x32, 0x36, 0x3B, 0x54, 0x55, 0x59, 0x5A
 A, B, C = 0, 1, 2
 
 
@@ -91,8 +91,8 @@ def test_only_the_list_leaves_the_program(program, path):
 
 
 def test_ferrite_can_not_be_asked_to_transmit(program, talk):
-    assert set(talk.ALLOWED) == {0x01, 0x16, 0x17, 0x33, 0x35, 0x37, 0x40, 0x50, 0x52, 0x61}
-    assert not set(talk.ALLOWED) & {KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD}
+    assert set(talk.ALLOWED) == {0x01, 0x16, 0x17, 0x33, 0x35, 0x37, 0x40, 0x50, 0x52, 0x53, 0x61}
+    assert not set(talk.ALLOWED) & {KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD, MSG_DELETE, MSG_READ}
     sent = []
     desk = program.Desk(talk, sent.append)
     whole = struct.pack("<I", 14550000)
@@ -105,6 +105,7 @@ def test_ferrite_can_not_be_asked_to_transmit(program, talk):
         (talk.PHONE_POS, bytes(15)), (talk.PHONE_POS, bytes(14) + b"\x01"), (talk.PHONE_POS, bytes(13)), (talk.PHONE_POS, struct.pack("<iihHH", 900_000_001, 0, 0, 0, 0)),  # byte 15 puts it on air
         (talk.LOG_READ, b""), (talk.LOG_READ, bytes(6)), (talk.LOG_READ, bytes([255, 255, 255, 255, 1])),
         *((talk.DATA_READ, struct.pack("<BIB", *one)) for one in ((1, 0x1AF000, 64), (0, 0x1AF000, 0), (0, 0x1AEFFF, 64), (0, 0x201000 - 63, 64), (0, 0, 64), (0, 0x15D000, 64), (0, 0xFFFFFFFF, 1))),
+        (talk.MSGS, b""), (talk.MSGS, b"\x00"), (talk.MSGS, b"\x00\x00\x00"), (talk.MSGS, b"\x32\x00"),
         (talk.DATA_READ, struct.pack("<BIB", 0, 0x1AF000, 64) + b"\x00"), (talk.DATA_READ, struct.pack("<BII", 1, 0x1AF000, 64)), (0x62, struct.pack("<BI", 0, 0x1AF000)),
         (talk.HEARD, b""), (talk.HEARD, b"\x00"), (talk.HEARD, bytes([192]) + talk.DAY_WITH_PICTURES), (talk.HEARD, bytes([0]) + talk.DAY_WITH_PICTURES + b"\x01"),
     ):
@@ -130,7 +131,8 @@ def test_one_place_writes_to_the_port():
 def test_a_radio_in_kiss_mode_gets_nothing_that_it_could_send(program, talk):
     """What stands between two bytes C0 goes on air there. Before the radio has answered, there is no such byte at all."""
     for number in range(256):
-        for request in (talk.hello(), talk.watch(), talk.watch(again=True), talk.stations(0), talk.stations(talk.HEARD_MOST - 1), (talk.STATUS, b"\x02"), talk.turned(0, talk.BY_STEP, -1)):
+        for request in (talk.hello(), talk.watch(), talk.watch(again=True), talk.stations(0), talk.stations(talk.HEARD_MOST - 1), talk.messages(0), talk.messages(talk.MESSAGES_MOST - 1),
+                        (talk.STATUS, b"\x02"), talk.turned(0, talk.BY_STEP, -1)):
             assert b"\xc0" not in talk.frame(*request, number)[0]
     table = Table(program, talk, connect=False)
     table.pretend.silent = True
@@ -334,8 +336,44 @@ def test_the_aprs_stations(table):
     assert [shown[n]["kind"] for n in ("N0CALL-9", "N0CALL-3", "N0CALL-7", "N0CALL-10", "N0CALL-5")] == ["car", "digipeater", "on foot", "gateway", None]
     assert [shown[n]["via"] for n in ("N0CALL-9", "N0CALL-13", "N0CALL-10")] == ["direct", "N0CALL-3", "relayed"]
     assert (shown["N0CALL-3"]["km"], shown["N0CALL-3"]["wind"], shown["N0CALL-10"]["wind"], shown["N0CALL-5"]["km"]) == (23, "N", "E", None)
-    assert shown["N0CALL-13"]["weather"] == {"warmth": 22, "humidity": 65, "pressure": 1012} and shown["N0CALL-13"]["text"] == "Roof"
+    assert shown["N0CALL-13"]["weather"] == {"warmth": 22, "humidity": 65, "pressure": 1012, "windSpeed": 0, "gust": 8, "windFrom": "E", "rain": 0} and shown["N0CALL-13"]["text"] == "Roof"
+    assert (shown["N0CALL-9"]["course"], shown["N0CALL-9"]["height"], shown["N0CALL-3"]["course"], shown["N0CALL-3"]["height"]) == ("NE", 120, None, None)
     assert shown["N0CALL-9"]["speed"] == 54 and 120 <= shown["N0CALL-9"]["ageS"] < 130
+
+
+def test_the_weather_of_a_station(program):
+    wind = {"windSpeed": 32, "gust": 48, "windFrom": "SW", "rain": 2.5}
+    assert program.aprs.weather("220/020g030t050r010p020P015h50b10050Hut") == ({"warmth": 10, "humidity": 50, "pressure": 1005, **wind}, "Hut")
+    assert program.aprs.weather(".../...g...t050")[0] == {"warmth": 10, "humidity": None, "pressure": None, "windSpeed": None, "gust": None, "windFrom": None, "rain": None}
+    assert program.aprs.compass(360) == "N" and program.aprs.compass(0) is None and program.aprs.compass(999) is None
+
+
+def test_the_aprs_messages(table):
+    found = table.view["messages"]
+    assert [(m["name"], m["incoming"], m["state"]) for m in found] == [
+        ("N0CALL-9", True, "new"), ("N0CALL-9", False, "received"), ("N0CALL-7", False, "trying"), ("N0CALL-7", True, "read"), ("N0CALL-8", False, "failed")]
+    assert found[0]["text"] == "Back at seven, see you there" and 240 <= found[0]["ageS"] < 250 and found[2]["tries"] == 2 and found[4]["ageS"] is None
+    table.pretend.messages = [message(1, 0, i, f"N0CALL-{i}", "x" * 60) for i in range(80)]
+    table.run(60)
+    assert [m["name"] for m in table.view["messages"]] == [f"N0CALL-{i}" for i in range(50)]
+    assert {kind for kind, _ in table.pretend.heard} <= {0x01, 0x16, 0x17, 0x33, 0x50, 0x52, 0x53, 0x61}  # it reads, and marks nothing as read
+
+
+def test_strange_aprs_messages(table):
+    table.pretend.messages = [message(1, 99, 1, "<b>\x1b[2J", "t\x07\u202e" + "x" * 120), message(7, 0, 1, "", "")]
+    table.run(25)
+    first, second = table.view["messages"]
+    assert (first["name"] + first["text"]).isprintable() and len(first["text"]) <= 80 and first["state"] == "" and second["incoming"] is False
+    table.pretend.messages = [message(1, 0, 1, "N0CALL", "cut off")[:-3]]
+    table.run(25)
+    assert len(table.view["messages"]) == 2 and table.view["state"] == "ready"
+
+
+def test_a_radio_without_the_list_of_messages(program, talk):
+    table = Table(program, talk, connect=False)
+    table.pretend.messages = None
+    table.run(30)
+    assert table.view["state"] == "ready" and table.view["messages"] is None and table.view["aprs"]["stations"]
 
 
 def test_the_places_of_the_aprs_stations_stay_inside(table):
@@ -683,7 +721,7 @@ class Other:
     class Driver:
         def __init__(self, send, changed, home=None):
             self.send, self.changed, self.state, self.about, self.message, self.complete = send, changed, "ready", "", "", True
-            self.can, self.stations, self.pages, self.place, self.places, self.rough = Other.CAN, None, None, None, {}, False
+            self.can, self.stations, self.messages, self.pages, self.place, self.places, self.rough = Other.CAN, None, None, None, None, {}, False
             self.radio, self.zones, self.channels = {"active": 0, "sends": False, "low": False, "percent": None}, {}, {}
             self.receivers = {0: {"label": "RX", "scans": False, "open": False, "sends": False, "use": "", "locked": "", "muted": False, "off": False, "channel": None, "zone": None,
                                   "frequency": 145500000, "mode": "FM", "signal": None, "name": ""}}
@@ -722,7 +760,8 @@ def test_every_driver_offers_what_the_page_needs(program, path):
     driver = load(path.relative_to(ROOT), path.stem)
     assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}") and set(driver.CAN) <= {"step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures"}
     one = driver.Driver(lambda *_: 0, lambda *_: None)
-    assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "pages", "place", "places", "rough", "turn", "feed", "do"))
+    assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "messages", "pages",
+                                             "place", "places", "rough", "turn", "feed", "do"))
 
 
 # Strange bytes

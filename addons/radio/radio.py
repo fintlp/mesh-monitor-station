@@ -353,7 +353,7 @@ class Desk:
         can = self.driver.can if self.driver else self.module.CAN
         plan = next((plan for plan in self.follows.values() if plan.back is None), None)
         found = {"state": "resting" if self.resting else self.state, "tune": self.may_tune, "can": {**can, "follow": self.may_tune and bool(can.get("frequency"))}, "heard": self.activity.view(now),
-                 "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None, "pages": None, "map": None,
+                 "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None, "messages": None, "pages": None, "map": None,
                  "pictures": self.album.view(), "receiving": False,
                  "follows": {"receiver": plan.receiver, "name": plan.name, "until": plan.until} if plan else None}
         if self.resting or not self.driver:
@@ -362,6 +362,7 @@ class Desk:
         counts = collections.Counter(zone for zone, *_ in channels.values())
         stations = self.driver.stations
         found["aprs"] = None if stations is None else aprs.rows(stations, self.driver.place, now, plain, self.here)
+        found["messages"] = None if self.driver.messages is None else aprs.letters(self.driver.messages, now, plain)
         if self.here and aprs.sound(self.driver.place):
             found["map"] = {"blurKm": ROUGH_KM if self.driver.rough else 0, "channels": self.repeaters()}
         if self.driver.pages is not None:

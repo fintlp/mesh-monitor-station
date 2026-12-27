@@ -12,7 +12,7 @@ import struct
 NAME = "Ferrite, link protocol 1"
 BAUD = 115200
 
-HELLO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT, HEARD, LOG_READ, PHONE_POS, DATA_READ = 0x01, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51, 0x52, 0x40, 0x37, 0x61
+HELLO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT, HEARD, MSGS, LOG_READ, PHONE_POS, DATA_READ = 0x01, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51, 0x52, 0x53, 0x40, 0x37, 0x61
 PROTOCOL = 1
 OK, BUSY, INVALID = 0, 7, 9
 NONE16, NONE32 = 0xFFFF, 0x7FFFFFFF
@@ -32,6 +32,8 @@ LISTS = {ZONES: 512, CHANNELS: 4000, PLACES: 4000}
 SAID_S = 8
 HEARD_S = 20  # how often the list of the APRS stations is read
 HEARD_MOST = 100  # the radio keeps 50
+MESSAGES_MOST = 50  # the newest ones
+MESSAGE_STATES = ("new", "read", "waiting", "received", "trying", "failed", "rejected", "stopped")
 PAGER, FIRST, LATER = 1, 4, 8  # in the log of the radio: the source, and the parts of a long page
 AMATEUR_PAGING = 439_98750  # in steps. Pages on any other frequency are not for us: they are dropped here, unread
 PAGES_S = 10
@@ -65,6 +67,7 @@ ALLOWED = {
     STATUS: lambda p: p == b"\x02",
     READ_MANY: lambda p: len(p) == 5 and p[0] in (CHANNELS, ZONES, PLACES),
     HEARD: lambda p: len(p) == 4 and p[0] < HEARD_MOST and p[1:] == DAY_WITH_PICTURES,
+    MSGS: lambda p: len(p) == 2 and int.from_bytes(p, "little") < MESSAGES_MOST,  # reading marks nothing as read
     LOG_READ: lambda p: len(p) == 5 and p[4] == 0,
     PHONE_POS: lambda p: len(p) == 14 and abs(int.from_bytes(p[:4], "little", signed=True)) <= 900_000_000 and abs(int.from_bytes(p[4:8], "little", signed=True)) <= 1_800_000_000,
     DATA_READ: lambda p: len(p) == 6 and p[0] == 0 and p[5] > 0 and any(start <= int.from_bytes(p[1:5], "little") <= start + PICTURE_ROOM - p[5] for start in PICTURES),
@@ -148,6 +151,10 @@ def many(what, first):
 
 def stations(first):
     return HEARD, bytes([first]) + DAY_WITH_PICTURES
+
+
+def messages(first):
+    return MSGS, struct.pack("<H", first)
 
 
 def log(before):
@@ -286,11 +293,28 @@ def read_stations(payload, now):
         symbol = take("<2s")[0].decode("ascii", "ignore") if flags & 8 else ""
         age, times = take("<IH")
         north, east = take("<ii") if flags & 1 else (None, None)
-        _, speed = take("<HH") if flags & 2 else (None, None)
-        if flags & 4:
-            take("<i")
-        found.append({"name": name, "symbol": symbol, "at": now - age, "times": times, "place": None if north is None else (north / 1e7, east / 1e7), "speed": speed, "path": word(), "text": word()})
+        course, speed = take("<HH") if flags & 2 else (None, None)
+        height, = take("<i") if flags & 4 else (None,)
+        found.append({"name": name, "symbol": symbol, "at": now - age, "times": times, "place": None if north is None else (north / 1e7, east / 1e7), "speed": speed,
+                      "course": course, "height": height, "path": word(), "text": word()})
     return payload[0], found
+
+
+def read_messages(payload, now):
+    """How many there are, and the APRS messages of this answer, newest first."""
+    count, at, found = int.from_bytes(payload[:2], "little"), 2, []
+    while at < len(payload):
+        incoming, state, tries, age = struct.unpack_from("<BBBI", payload, at)
+        at, words = at + 7, []
+        for _ in range(2):  # who, and the text
+            length = payload[at]
+            words.append(payload[at + 1:at + 1 + length].decode("utf-8", "ignore"))
+            at += 1 + length
+        if at > len(payload):
+            raise ValueError
+        found.append({"incoming": incoming == 1, "state": MESSAGE_STATES[state] if state < len(MESSAGE_STATES) else "",
+                      "tries": tries, "at": None if age == NEWEST else now - age, "name": words[0], "text": words[1]})
+    return count, found
 
 
 def read_log(payload, now):
@@ -338,7 +362,7 @@ class Driver:
         self.state, self.about, self.radio, self.receivers = "silent", "", {}, {}
         self.zones, self.channels, self.places, self.complete = {}, {}, {}, False
         self.waiting, self.queue, self.frames, self.number = None, collections.deque(), Frames(), 0
-        self.stations, self.place, self.tones, self.pages = None, home, {}, None
+        self.stations, self.messages, self.place, self.tones, self.pages = None, None, home, {}, None
         self.paged = self.placed = -math.inf
         self.fixed = self.rough = False
         self.wants, self.pictures = lambda key: True, collections.deque()  # radio.py says which pictures it has, and takes the new ones
@@ -377,6 +401,7 @@ class Driver:
         elif now - self.read >= HEARD_S:
             self.read = now
             self.request(stations(0), self.heard([]), now)
+            self.queue.append((messages(0), self.written([])))
         elif self.radio.get("holds") == "Pager" and now - self.paged >= PAGES_S:
             self.paged = now
             self.request(log(NEWEST), self.logged([], 1), now)
@@ -504,6 +529,19 @@ class Driver:
                 self.queue.append((stations(len(every)), self.heard(every)))
             else:
                 self.stations = list({s["name"]: s for s in reversed(every)}.values())  # somebody heard meanwhile moves the others down
+        return then
+
+    def written(self, before):
+        """The same for the messages. Only a look: a message stays new until somebody opens it on the radio."""
+        def then(status, payload, now):
+            if status != OK:
+                return
+            count, more = read_messages(payload, now)
+            every = before + more
+            if more and len(every) < min(count, MESSAGES_MOST):
+                self.queue.append((messages(len(every)), self.written(every)))
+            else:
+                self.messages = every[:MESSAGES_MOST]
         return then
 
     def logged(self, before, looks):
