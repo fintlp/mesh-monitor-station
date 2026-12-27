@@ -145,6 +145,8 @@ def screen_sky(colours=("4d1f", "b4ff"), words=True):
     return 'screen Gps "GPS satellites" title="Sky"\n' + HEAD + "\n".join(lines) + "\n"
 
 
+NO_SKY = 'screen Gps "GPS satellites" title="Sky"\n' + HEAD + 't 60,150,120,17,0,9d15,-,"No satellites in view"\n'
+
 # What the radio calls its pages, and which key leads from one to the next. The numbers of the keys, and how they are pressed.
 PAGES = {"Home": ("Home", ""), "Quick": ("Quick", "Quick"), "More": ("More", "More"), "GPS menu": ("Group", "GPS"), "Tools": ("Group", "Tools"), "ACARS": ("Acars", "ACARS"), "SSTV": ("Sstv", "SSTV"),
          "Heard": ("Heard", "APRS heard"), "GPS": ("Gps", "GPS"), "Sky": ("Gps", "Sky")}
@@ -203,6 +205,7 @@ class Pretend:
         self.messages = [message(*one) for one in MESSAGES]
         self.log, self.place = [], None  # newest first
         self.screen, self.rest = None, b""  # "GPS" or "Sky": what somebody has opened on the radio
+        self.no_sky = False  # the page about the satellites is still empty
         self.fix = 3, 4  # 3D, 4 seconds old. None: a firmware without this record
         self.zones, self.channels = ZONES, CHANNELS
         self.memory, self.writes = None, False  # from the first place for pictures on. None: a firmware without them
@@ -253,7 +256,7 @@ class Pretend:
                 return 0, b"\x00" + self.status.replace("scr=Home", "scr=Squelch").encode()
             if payload == b"\x02":
                 return 0, b"\x00" + self.status.replace("scr=Home", f"scr={PAGES[self.screen or 'Home'][0]}").encode()
-            text = {"GPS": screen_position(), "Sky": screen_sky()}.get(self.screen) or screen_other(
+            text = {"GPS": screen_position(), "Sky": NO_SKY if self.no_sky else screen_sky()}.get(self.screen) or screen_other(
                 self.screen or "Home", self.active, self.state, self.keyed, not (self.active == 2 and self.mode_c), self.over, self.mode, self.hint)
             if self.squelch_page:
                 text = screen_squelch(self.now_level(), not self.now_level(), self.noise if self.now_level() else None)

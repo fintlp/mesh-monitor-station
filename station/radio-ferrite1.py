@@ -837,7 +837,7 @@ class Driver:
             self.page = page
         if page == "GPS" and (found := read_position(text)):
             self.detail = {**found, "at": now}
-        elif page == "Sky" and (found := read_sky(text)):
+        elif page == "Sky" and (found := read_sky(text)) and (found["seen"] or not self.fixed):  # just opened, the page is still empty, although the radio has a fix
             self.sky = {**found, "at": now}
 
     def know(self):

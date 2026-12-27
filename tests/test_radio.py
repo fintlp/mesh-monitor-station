@@ -669,6 +669,19 @@ def test_a_tap_goes_before_the_screen_of_the_radio(program, talk):
     assert program.position(table.radio, table.now)["sky"]["seen"] == 6
 
 
+def test_the_page_about_the_satellites_is_empty_at_first(program, table):
+    table.pretend.screen, table.pretend.no_sky = "Sky", True
+    table.run(8)
+    assert program.position(table.radio, table.now)["sky"] is None, "the radio uses satellites for its place, so there are some"
+    table.pretend.no_sky = False
+    table.run(8)
+    assert program.position(table.radio, table.now)["sky"]["seen"] == 6
+    table.pretend.no_sky = True
+    table.tell({"radio": radio(gps=1)})
+    table.run(8)
+    assert program.position(table.radio, table.now)["sky"]["seen"] == 0
+
+
 def test_the_locator_of_a_place(program):
     for locator in ("IO91WM", "JN57QG", "FN25DK", "AA00AA", "RR99XX"):
         assert program.aprs.square(program.aprs.centre(locator)) == locator
