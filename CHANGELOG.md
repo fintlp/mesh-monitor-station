@@ -29,6 +29,7 @@
 - The same add-on can show the APRS stations and the channels with a place on the map, and a tap on such a channel tunes the radio. Off until you install it with the word `beside`.
 - Its list of channels shows with arrows that there are more zones than fit into the line, and begins at the chosen one. With a mouse, a click on an arrow or the wheel moves the line. Until now a mouse could not reach the zones behind the edge.
 - **What to show fits a station with only a radio:** the first page can be the radio, its messages or the map, and the settings for meshes are gone until there is one. Until now one line said "of 6", and Messages could not be the first page.
+- **Switches and choices in the settings show at once** that you pressed them. Until now they waited about a second for the station. If it refuses a change, the old choice comes back with the reason.
 - **Every long list has keys for up and down** beside it, on all pages: channels, stations, messages, settings, help. Between them you see how far down you are, for example 1–8 of 39. Until now nothing showed that a list goes on.
 - **With a mouse, hold and pull** moves every list and every line of keys, as a finger does. Until now that needed a wheel or the thin bar at the right.
 - **Help and about** knows the new pages: example data, the page Connection, a radio beside the meshes, the search on the map, the tools, several nodes of one network, and the page Pager. The list of licences has the add-ons, too.
