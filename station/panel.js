@@ -2115,7 +2115,7 @@
       el("p", "text", "At your own risk. Check the law of your country first, and switch on only what is allowed there."),
       switchKey(s, "ACARS: messages of aircraft", on, () => { if (on) setAcars(false); else { Object.assign(s, { view: "acars", message: "" }); draw(); } }),
       el("p", "text", "The radio decodes the short messages between aircraft and their airlines, and the page Radio shows them. The station keeps none of them: they are gone when you switch this off, and with the power of the radio."),
-      on ? el("p", "text", "On the page Radio there is now a key ACARS. If it does not come within ten seconds, the add-on is older than the station: run its installer again.") : null)];
+      on ? el("p", "text", "On the page Radio, choose receiver C and tap Use: ACARS is in that list now. If it does not come within ten seconds, the add-on is older than the station: run its installer again.") : null)];
   }
 
   function acarsScreen(s) {

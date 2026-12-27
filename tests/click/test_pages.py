@@ -153,9 +153,10 @@ def test_the_settings_behind_the_pin(show, full, way, size):
 
 @every_way
 def test_acars_only_after_the_note(show, stations, way, size):
-    hand = show(stations(f"acars-{way}-{size}", meshes=()), way, size)
+    station = stations(f"acars-{way}-{size}", meshes=())
+    hand = show(station, way, size)
     hand.sees("Last minute")
-    expect(hand.key("ACARS, listening")).to_have_count(0)
+    expect(hand.page.locator("#main")).not_to_contain_text("ACARS")
 
     def settings():
         hand.press("Settings")
@@ -173,9 +174,32 @@ def test_acars_only_after_the_note(show, stations, way, size):
     hand.press("I have checked")
     expect(switch).to_have_attribute("aria-checked", "true")
     hand.press("Home")
-    hand.press("ACARS, listening")
-    for words in ("ZZ0123", "ETA 1840 FUEL 042", "Link test", "Damaged on the way", "131.550"):
+    hand.press("C, 131.550, ACARS")
+    for words in ("ZZ0123", "ETA 1840 FUEL 042", "Link test", "Damaged on the way", "A, B and APRS pause", "pauses"):
         hand.sees(words)
+    hand.press("APRS list")
+    hand.sees("N0CALL-9")
+    hand.press("Use receiver C for")
+    hand.sees("until you leave it on the radio")
+    hand.press("Back")
+    hand.press("C, 131.550, ACARS")
+    hand.sees("ZZ0123")
+    hand.press("Messages")
+    hand.sees("Back at seven, see you there")
+    expect(hand.page.locator("#main")).not_to_contain_text("ZZ0123")
+    main = hand.page.locator("#main")
+    hand.press(main.get_by_role("button", name="ACARS", exact=True))
+    hand.sees("ZZ0123")
+    expect(main).not_to_contain_text("Back at seven")
+    station.radio.listens = False
+    hand.press("Home")
+    hand.press("C, 144.800, quiet")
+    hand.sees("N0CALL-9")
+    hand.press("Use receiver C for")
+    hand.press(main.get_by_role("button", name="ACARS"))
+    hand.sees("Menu 0 3 8")
+    station.radio.listens = True
+    hand.sees("ZZ0123")
     settings()
     hand.press(switch)
     expect(switch).to_have_attribute("aria-checked", "false")

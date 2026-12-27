@@ -50,12 +50,15 @@ Aircraft and their airlines exchange short messages on VHF: times, positions, we
 
 1. On the station: cog wheel, PIN, **Experimental**, **ACARS**. Read the note and confirm it. This is for all radios of the station.
 2. On the radio: Menu 0 3 8. The left and right arrows choose the frequency there. The station cannot open that page.
-3. On the page Radio, tap **ACARS** beside the receivers. A tap on a message shows all of it.
+3. The page Radio then shows ACARS in the place of receiver C, with its frequency, and A and B are grey, because they pause. A tap on a message shows all of it. **APRS list** shows the stations heard before.
+4. To end it, press Back on the radio. C is then what it was before.
+
+The key **Use** on the page of C lists ACARS, too, with the way to open it. **Messages** has a key **ACARS** of its own: these messages are never among those for you, and they are not counted as new.
 
 ![Messages of aircraft. All of them are invented](../../docs/images/radio-acars.png)
 
 - While ACARS is open on the radio, the receivers A, B and C pause, and with them APRS.
-- The list is the one of the radio: the last 16 messages, gone when it is switched off. The station stores none of them, writes none into a log, and shows none anywhere else.
+- The list is the one of the radio: the last 16 messages, gone when it is switched off. The station stores none of them, writes none into a log, and shows them only on these two pages.
 - While the switch is off, the station does not ask the radio for them. When you switch it off, they are gone from the display within seconds.
 - **Damaged on the way** means that the check of the message failed, so its text can be wrong. **Not complete** means that a part is missing.
 - It needs Ferrite 0.9.15 or newer, and station 2026.12.10 or newer. After an update of the station, run the installer of the add-on again.

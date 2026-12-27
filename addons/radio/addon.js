@@ -12,12 +12,14 @@
   let store = { ageS: null, data: null };
   let where = null; // what the radio says about its GPS, only while that page is open
   let looked = 0;
-  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "acars", "mode", "use", "sure", "squelch"
+  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "mode", "use", "sure", "squelch", "how"
   let station = null; // the APRS station that somebody has opened, by its name
   let post = false; // the page Messages of the station shows what this radio has read
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
   let typed = "";
   let opened = ""; // the message of an aircraft that is shown whole
+  let behind = false; // while ACARS is in the place of a receiver: somebody wants to see its old page, for example the APRS stations
+  let kind = "All"; // on the page Messages
   let touching = false;
   let holding = null; // the receiver whose squelch page is open: the radio holds a key meanwhile
   let told = 0;
@@ -130,40 +132,35 @@
   const upright = () => Boolean(root.parentElement && root.parentElement.clientWidth < 600);
   const label = (s) => (s.name ? said(s.name) : s.use || s.zoneName || "no channel");
 
+  /** ACARS is no receiver of its own. While it is open on the radio, it stands in the place of the last one, and the others pause. */
+  const flying = () => Boolean(store.data.acars && store.data.acars.listens);
+  const last = () => receivers()[receivers().length - 1];
+
   /** All receivers, always in sight. A tap goes to one. */
   function line() {
-    const air = store.data.acars;
-    const here = (s) => view !== "acars" && s.number === receiver;
-    return box({ display: "grid", gridTemplateColumns: `repeat(${receivers().length}, minmax(0, 1fr))${air ? " auto" : ""}`, gap: "8px", flex: "none", padding: "2px" }, ...receivers().map((s) => {
-      const button = styled(key("", () => { receiver = s.number; go("receiver")(); }, here(s) ? "on" : ""),
-        { height: "58px", padding: upright() ? "0 8px" : "0 12px", display: "flex", alignItems: "center", gap: upright() ? air ? "4px" : "6px" : "10px", textAlign: "left", minWidth: "0", opacity: s.off ? ".55" : "1" });
-      if (here(s)) Object.assign(button.style, { background: "var(--ink)", color: "var(--bg)" });
-      const live = s.open || s.sends;
-      button.setAttribute("aria-label", `${s.label}, ${mhz(s.frequency)}, ${word(s)}`);
+    const air = flying() ? store.data.acars : null;
+    return box({ display: "grid", gridTemplateColumns: `repeat(${receivers().length}, minmax(0, 1fr))`, gap: "8px", flex: "none", padding: "2px" }, ...receivers().map((s) => {
+      const [plane, rests] = [air && s === last(), air && s !== last()];
+      const here = s.number === receiver;
+      const button = styled(key("", () => { [receiver, behind] = [s.number, false]; go("receiver")(); }, here ? "on" : ""),
+        { height: "58px", padding: upright() ? "0 8px" : "0 12px", display: "flex", alignItems: "center", gap: upright() ? "6px" : "10px", textAlign: "left", minWidth: "0", opacity: s.off || rests ? ".55" : "1" });
+      if (here) Object.assign(button.style, { background: "var(--ink)", color: "var(--bg)" });
+      const live = !air && (s.open || s.sends);
+      const [at, name] = plane ? [mhz(air.frequency), "ACARS"] : [mhz(s.frequency), rests ? "pauses" : label(s)];
+      button.setAttribute("aria-label", `${s.label}, ${at}, ${plane ? "ACARS" : rests ? "pauses" : word(s)}`);
       button.append(styled(tools.el("span", "", s.label), { fontSize: "24px", fontWeight: "600" }),
-        box({ flex: "1", minWidth: "0", lineHeight: "1.25" }, box({ fontSize: upright() ? air ? "14px" : "16px" : "19px", fontWeight: "600", ...cut }, mhz(s.frequency)), box({ fontSize: "14px", fontWeight: "400", opacity: ".8", ...cut }, label(s))),
-        upright() ? "" : styled(minute(s, 28, air ? 10 : 3, "currentColor"), { width: air ? "24px" : "74px", flex: "none" }),
-        box({ width: "11px", height: "11px", flex: "none", borderRadius: "50%", boxSizing: "border-box", background: s.sends ? "var(--warn)" : live ? GREEN : "transparent", border: `2px solid ${s.sends ? "var(--warn)" : live ? GREEN : "currentColor"}`, opacity: live ? "1" : ".45" }));
+        box({ flex: "1", minWidth: "0", lineHeight: "1.25" }, box({ fontSize: upright() ? "16px" : "19px", fontWeight: "600", ...cut }, at), box({ fontSize: "14px", fontWeight: "400", opacity: ".8", ...cut }, name)),
+        ...(air ? [] : [upright() ? "" : styled(minute(s, 28, 3, "currentColor"), { width: "74px", flex: "none" }),
+          box({ width: "11px", height: "11px", flex: "none", borderRadius: "50%", boxSizing: "border-box", background: s.sends ? "var(--warn)" : live ? GREEN : "transparent", border: `2px solid ${s.sends ? "var(--warn)" : live ? GREEN : "currentColor"}`, opacity: live ? "1" : ".45" })]));
       return button;
-    }), air ? tab(air) : "");
-  }
-
-  /** ACARS is no receiver of its own: the radio listens there in place of A, B and C. */
-  function tab(air) {
-    const on = view === "acars";
-    const button = styled(key("", go("acars"), on ? "on" : ""), { height: "58px", padding: upright() ? "0 8px" : "0 14px", lineHeight: "1.25", ...(on ? { background: "var(--ink)", color: "var(--bg)" } : {}) });
-    button.setAttribute("aria-label", `ACARS, ${air.listens ? "listening" : "not open"}`);
-    button.append(box({ fontSize: upright() ? "15px" : "19px", fontWeight: "600" }, "ACARS"), box({ fontSize: "14px", fontWeight: "400", opacity: ".8" }, air.listens ? "on" : "off"));
-    return button;
+    }));
   }
 
   /** What a message without a text is, as far as its two signs are commonly known. */
   const SORTS = { Q0: "Link test", _: "Acknowledgement", SQ: "A ground station is on the air" };
 
   /** The messages of the aircraft that the radio holds now, newest first. */
-  function acars() {
-    const { acars: air, can } = store.data;
-    const lines = air.messages.map((one) => {
+  const planes = () => store.data.acars.messages.map((one) => {
       const id = `${one.craft}${one.flight}${one.label}${one.lines.join()}`;
       const sort = one.data ? "Data for a computer" : SORTS[one.label] || (one.lines.length ? "" : `Kind ${one.label || "unknown"}, no text`);
       const row = box({ display: "flex", gap: "14px", padding: "9px 0", borderBottom: "1px solid var(--line)", fontSize: "17px", lineHeight: "1.35", cursor: "pointer" },
@@ -175,10 +172,17 @@
       row.addEventListener("click", () => { opened = id === opened ? "" : id; paint(true); });
       return row;
     });
-    const state = air.old ? "The firmware of the radio is too old for this." : air.listens ? `Listens on ${mhz(air.frequency)} MHz. A, B, C and APRS pause meanwhile.` : can.acars;
-    return [line(), box({ padding: "10px 0 8px", borderBottom: "1px solid var(--ink)", flex: "none", ...MUTED }, state),
-      lines.length ? many(lines) : tools.el("p", "hint", air.old ? "" : "No message yet."),
-      tools.el("p", "note", "Not meant for you: do not pass them on. The station keeps none of them.")];
+
+  const NOT_YOURS = "Not meant for you: do not pass them on. The station keeps none of them.";
+  const unopened = () => (store.data.acars.old ? "The firmware of the radio is too old for this." : store.data.can.acars);
+
+  /** In the place of the last receiver. Its old page is behind a key, because the radio still has the APRS stations. */
+  function acars() {
+    const lines = planes();
+    const list = last().use ? styled(key(last().use === "APRS" ? "APRS list" : last().use, () => { behind = true; paint(true); }, "small"), { flex: "none", margin: "0" }) : "";
+    return [line(), box({ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", minHeight: "42px", padding: "10px 2px 8px 0", borderBottom: "1px solid var(--ink)", flex: "none", ...MUTED },
+      tools.el("span", "", `${receivers().slice(0, -1).map((s) => s.label).join(", ")}${last().use === "APRS" ? " and APRS" : ` and ${last().label}`} pause until you leave ACARS on the radio.`), list),
+    lines.length ? many(lines) : tools.el("p", "hint", "No message yet."), tools.el("p", "note", NOT_YOURS)];
   }
 
   /** Why something did not work, or cannot work now. */
@@ -189,6 +193,7 @@
 
   function page() {
     const s = chosen();
+    if (flying() && s === last() && !behind) return acars();
     return s.use === "APRS" && store.data.aprs ? aprs(s) : s.use === "Pager" && store.data.pages ? pager(s) : single(s);
   }
 
@@ -259,8 +264,9 @@
   /** The key to what a receiver is used for, only at the one that can change it. */
   function purpose(s, className, style) {
     const { can, tune: may } = store.data;
-    if (!may || !can.use || can.use.receiver !== s.number) return "";
-    const button = styled(key("Use ▾", () => { ask({ do: "uses", receiver: s.number }); go("use")(); }, className, s.sends), style);
+    const changes = may && can.use && can.use.receiver === s.number;
+    if (!changes && !(store.data.acars && s === last())) return "";
+    const button = styled(key("Use ▾", () => { if (changes) ask({ do: "uses", receiver: s.number }); go("use")(); }, className, s.sends), style);
     button.setAttribute("aria-label", `Use receiver ${s.label} for`);
     return button;
   }
@@ -268,18 +274,28 @@
   /** A channel, APRS or the pager. */
   function use() {
     const s = chosen();
-    const { can, uses } = store.data;
+    const { can, uses, tune: may, acars: air } = store.data;
     const back = key("Back", go("receiver"), "small");
-    if (!can.use || can.use.receiver !== s.number) return [title("Use", back), tools.el("p", "hint", "The radio cannot change this from here.")];
-    if (!uses || !uses.sends) return [title(`Use receiver ${s.label} for`, back), tools.el("p", "hint", store.data.message || "One moment.")];
+    const wide = (name, about, tap, on, off) => styled(key([name, styled(tools.el("small", "", about), { color: "inherit", opacity: ".7", whiteSpace: "normal" })], tap, `wide${on ? " on" : ""}`, off), { height: air ? "48px" : "54px" });
+    const plane = air && s === last() ? wide("ACARS", flying() ? "now, until you leave it on the radio" : "open it on the radio", go("how"), flying(), false) : null; // only the radio itself can open it
+    const alone = plane ? box({ display: "grid", padding: "2px", marginTop: "10px" }, plane) : null;
+    if (flying() && plane) return [title(`Use receiver ${s.label} for`, back), alone, tools.el("p", "text", "The other uses come back when you leave ACARS on the radio.")];
+    if (!may || !can.use || can.use.receiver !== s.number) return [title(`Use receiver ${s.label} for`, back), alone, tools.el("p", "text", "The rest cannot be changed from here.")];
+    if (!uses || !uses.sends) return [title(`Use receiver ${s.label} for`, back), alone, tools.el("p", "hint", store.data.message || "One moment.")];
     const about = { Channel: "tune it like the others", APRS: "stations and messages", Pager: isNumber(uses.pager) ? `${mhz(uses.pager)} MHz` : "" };
-    const list = can.use.as.map((name) => styled(key([name, styled(tools.el("small", "", about[name] || ""), { color: "inherit", opacity: ".7" })], () => {
+    const list = can.use.as.map((name) => wide(name, about[name] || "", () => {
       if (name === uses.now) go("receiver")();
       else if (can.use.asks.includes(name)) go("sure")();
       else { ask({ do: "use", receiver: s.number, use: name }); go("receiver")(); }
-    }, `wide${name === uses.now ? " on" : ""}`, s.sends), { height: "54px" }));
-    return [title(`Use receiver ${s.label} for`, back), box({ display: "grid", gap: "8px", padding: "2px", marginTop: "10px" }, ...list),
-      tools.el("p", "text", can.use.as.includes(uses.now) ? "One at a time. Channel and Pager never send by themselves. APRS can, and the settings of the radio decide what." : `Now it is used for ${uses.now}, which somebody has chosen on the radio.`)];
+    }, name === uses.now, s.sends));
+    return [title(`Use receiver ${s.label} for`, back), box({ display: "grid", gap: "8px", padding: "2px", marginTop: "10px" }, ...list, plane || ""),
+      tools.el("p", "text", can.use.as.includes(uses.now) ? "One at a time. Only APRS can send by itself, as it is set on the radio." : `Now it is used for ${uses.now}, which somebody has chosen on the radio.`)];
+  }
+
+  /** ACARS has to be opened on the radio. The page goes on by itself as soon as it is. */
+  function how() {
+    if (flying()) { [view, behind] = ["receiver", false]; return page(); }
+    return [title("Use for ACARS", key("Back", go("use"), "small")), tools.el("p", "text", unopened()), store.data.acars.old ? null : tools.el("p", "text", "This page then shows the messages by itself. To end it, press Back on the radio.")];
   }
 
   /** The question before APRS, with what the radio itself says that it will send. */
@@ -461,12 +477,24 @@
       tools.el("p", "note", "Answer on the radio. The station only reads, so a message stays new until you open it there.")];
   }
 
-  /** The page Messages of the station, while this radio is chosen: the pages of the paging network, and the APRS messages. */
+  /** The page Messages of the station, while this radio is chosen: the pages of the paging network, and the APRS messages.
+      The messages of aircraft are a choice of their own, never among those for the owner. */
   function mailbox() {
-    const [all, found] = [letters(), store.data.pages || []];
+    const air = store.data.acars;
+    if (!air) kind = "All";
+    const choice = air ? styled(tools.el("div", "", ["All", "APRS", "Pager", "ACARS"].map((name) => {
+      const button = styled(key(name, () => { kind = name; paint(true); }, `small${name === kind ? " on" : ""}`), { height: "42px", margin: "0", padding: "0 18px", ...(name === kind ? { background: "var(--ink)", color: "var(--bg)" } : {}) });
+      button.setAttribute("aria-pressed", String(name === kind));
+      return button;
+    })), { display: "flex", gap: "8px", padding: "12px 2px 8px", flex: "none" }) : null;
+    if (kind === "ACARS") {
+      const lines = planes();
+      return [tools.head("Messages", null), choice, lines.length ? many(lines) : tools.el("p", "hint", flying() ? "No message yet." : `ACARS is not open. ${unopened()}`), lines.length ? tools.el("p", "note", NOT_YOURS) : null];
+    }
+    const [all, found] = [kind === "Pager" ? [] : letters(), kind === "APRS" ? [] : store.data.pages || []];
     const unread = all.filter((one) => one.incoming && one.state === "new").length;
     const part = (name, lines) => (lines.length ? [all.length && found.length ? styled(tools.el("div", "k", name), { marginTop: "10px" }) : "", ...lines] : []);
-    return [tools.head("Messages", unread ? tools.el("span", "state new", `${unread} new`) : null),
+    return [tools.head("Messages", unread ? tools.el("span", "state new", `${unread} new`) : null), choice,
       all.length + found.length ? many(part("Pager", found.map(bleep)), part("APRS", all.map(letter)))
         : tools.el("p", "hint", store.data.messages ? "No message yet. Here you see the APRS messages to and from the radio, and the pages of the radio amateurs' network." : "This radio does not hand over its APRS messages."),
       all.length ? tools.el("p", "note", "Answer on the radio. A message stays new until you open it there.") : ""];
@@ -638,7 +666,7 @@
       tools.el("div", "pad", ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "←"].map((sign) => key(sign, press(sign))))), { marginTop: "8px" })];
   }
 
-  const pageName = () => `${post}${view}${view === "station" ? station : ""}${receiver}${store.data && store.data.zone}`;
+  const pageName = () => `${post}${kind}${behind}${view}${view === "station" ? station : ""}${receiver}${store.data && store.data.zone}`;
 
   function paint(now = false) {
     if (!tools || (touching && !now)) return;
@@ -646,7 +674,8 @@
     const scrolled = [".list", ".threads"].map((name) => [name, root.querySelector(name)]).map(([name, node]) => [name, node ? [node.scrollTop, node.scrollLeft] : null]);
     if (!wrong && !chosen() && receivers().length) receiver = (receivers().find((s) => s.number === store.data.radio.active) || receivers()[0]).number;
     const d = store.data;
-    if (view === "acars" && d && !d.acars) view = "receiver"; // somebody has switched it off
+    if (view === "how" && d && !d.acars) view = "receiver"; // somebody has switched it off
+    if (d && !(d.acars && d.acars.listens)) behind = false;
     const list = view === "channels" && !post && !wrong ? JSON.stringify([d.zone, d.complete, d.zones, d.channels.length, d.tune, receiver, chosen().channel, chosen().locked, chosen().sends, upright()]) : "";
     if (list && list === drawn && !now) return; // up to 256 keys, not twice a second
     drawn = list;
@@ -654,7 +683,7 @@
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && store.data.state === "swapped" ? styled(key("It belongs here", () => ask({ do: "keep" }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
-      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, acars, mode, use, sure, squelch }[view]();
+      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, squelch, how }[view]();
     const shown = pageName();
     (tools.steady || ((change) => change()))(() => root.replaceChildren(...nodes.filter(Boolean))); // an older station has no `steady`
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;
@@ -697,7 +726,7 @@
     fault: ({ ageS, data }) => (!data || !isNumber(ageS) || ageS > OLD_S ? "no data" : { unplugged: "not connected", failed: "no access", silent: "no answer", other: "wrong version", swapped: "another radio", "usb-other": "another device", "usb-twins": "which USB device?" }[data.state] || ""),
     source: "radio", // it hears something itself, so it stands at the top, beside the meshes
     news: ({ data }) => ((data && data.messages) || []).filter((one) => one.incoming && one.state === "new").length,
-    reset() { [view, receiver, typed, opened] = ["receiver", null, "", ""]; },
+    reset() { [view, receiver, typed, opened, behind, kind] = ["receiver", null, "", "", false, "All"]; },
     /** The card on the overview: what each receiver is on, and a green light while it hears something. */
     card({ data }, helpers) {
       tools = helpers;
