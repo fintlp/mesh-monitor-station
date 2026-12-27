@@ -312,6 +312,38 @@
             styled(small(doomed === one.id ? "Tap again to delete" : "Delete", drop), { gridColumn: "1 / -1" })))))];
   }
 
+  /** A line of keys that can be wider than the display. The arrows show that there is more, and move it for a mouse, too. */
+  function sideways(keys) {
+    const strip = styled(tools.el("div", "range threads", keys), { flex: "1", margin: "0", padding: "2px", order: "0" });
+    const arrow = (sign, name, way) => {
+      const button = styled(key(sign, () => strip.scrollBy({ left: way * strip.clientWidth * 0.8, behavior: "smooth" }), "small"), { flex: "none", minWidth: "44px", height: "40px", margin: "0" });
+      button.setAttribute("aria-label", name);
+      return button;
+    };
+    const [back, more] = [arrow("◂", "Zones before", -1), arrow("▸", "More zones", 1)];
+    const look = () => {
+      const [at, last] = [strip.scrollLeft, strip.scrollWidth - strip.clientWidth];
+      const wide = strip.scrollWidth > strip.parentNode.clientWidth + 1; // measured without the arrows, or they would come and go
+      for (const button of [back, more]) button.style.display = wide ? "" : "none";
+      [back.disabled, more.disabled] = [at < 2, at > last - 2];
+      const fade = (on) => (on ? "transparent, #000 36px" : "#000, #000 36px");
+      strip.style.maskImage = wide ? `linear-gradient(to right, ${fade(at >= 2)}), linear-gradient(to left, ${fade(at <= last - 2)})` : "";
+      strip.style.maskComposite = "intersect";
+    };
+    strip.addEventListener("scroll", look);
+    strip.addEventListener("wheel", (event) => { // the wheel of a mouse only knows up and down
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      strip.scrollLeft += event.deltaY;
+    }, { passive: false });
+    requestAnimationFrame(() => { // now it is on the page
+      const on = strip.querySelector(".on");
+      if (on && !strip.scrollLeft) strip.scrollLeft = on.offsetLeft + on.offsetWidth / 2 - strip.offsetLeft - strip.clientWidth / 2;
+      look();
+    });
+    return box({ display: "flex", alignItems: "center", gap: "8px", margin: "10px 0 8px", flex: "none" }, back, strip, more);
+  }
+
   function channels() {
     const s = chosen();
     const { zones, channels: found, zone, complete, tune: may } = store.data;
@@ -324,7 +356,7 @@
     const list = found.map(([number, name, frequency]) => styled(key([said(name || `Channel ${number + 1}`), styled(tools.el("small", "", mhz(frequency)), { color: "inherit", opacity: ".7" })],
       () => { ask({ do: "channel", receiver, channel: number }); go("receiver")(); }, `wide${number === s.channel ? " on" : ""}`, locked), { height: "50px", fontSize: "17px", minWidth: "0" }));
     return [title(`Channel for ${s.label}`, key("Back", go("receiver"), "small")),
-      styled(tools.el("div", "range threads", groups), { margin: "10px 0 8px", padding: "2px", overflowX: "auto", flex: "none", order: "0" }),
+      sideways(groups),
       list.length ? tools.el("div", "list", box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: "6px 10px", padding: "2px" }, ...list)) : tools.el("p", "hint", complete ? "Choose a zone above." : "The channels are being read.")];
   }
 
