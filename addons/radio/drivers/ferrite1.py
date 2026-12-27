@@ -1,7 +1,8 @@
 """Driver: a radio with the Ferrite firmware on its programming cable, link protocol 1. Tried for the Radtel RT-950 Pro.
 
 Written from the published description of the protocol. No code of Ferrite is in here.
-The same connection can also key the transmitter. So only what stands in ALLOWED leaves the program, and nothing there transmits.
+The same connection can also key the transmitter. So only what stands in ALLOWED leaves the program. Nothing there transmits,
+except that a radio whose receiver C is switched to APRS sends by itself what its own APRS settings say.
 What a driver has to offer is written in ../DRIVERS.md.
 """
 import collections
@@ -1015,13 +1016,22 @@ class Driver:
                 self.write(name, new, at + PART)
             else:
                 CHANGING.clear()
-                self.queue.appendleft(((READ, USES_NOW), self.compared(name)))
+                self.queue.appendleft(((READ, SETTINGS_PARTS[0]), self.compared(new, b"")))
         self.queue.appendleft(((WRITE, struct.pack("<BHHH", SETTINGS, 0, at, SETTINGS_LONG) + new[at:at + PART]), then))
 
-    def compared(self, name):
+    def compared(self, new, before):
+        """Reads all of it back. Each byte has to be the one that was sent."""
         def then(status, payload, now):
-            found = read_uses(payload) if status == OK else None
-            self.unchanged("" if found and found["now"] == name else "The radio has not taken this. Look what C is used for now.", now)
+            whole = before + payload[2:]
+            if status != OK or payload[:2] != struct.pack("<H", SETTINGS_LONG) or len(whole) != min(len(before) + PART, SETTINGS_LONG):
+                self.unchanged("The radio does not say what it has kept. Look at its settings.", now)
+            elif len(whole) < SETTINGS_LONG:
+                self.queue.appendleft(((READ, SETTINGS_PARTS[len(whole) // PART]), self.compared(new, whole)))
+            elif any(whole[i] != new[i] for i in SWITCHES):
+                self.unchanged("The radio has not taken this. Look what C is used for now.", now)
+            else:
+                different = sum(a != b for a, b in zip(whole, new, strict=True))
+                self.unchanged(f"Something else in the settings of the radio is different now, too ({different} byte{"s" * (different > 1)}). Look at them." if different else "", now)
         return then
 
     def hold_squelch(self, receiver, level, now):

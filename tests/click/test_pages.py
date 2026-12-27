@@ -96,6 +96,14 @@ def test_what_a_receiver_is_used_for(show, full, way, size):
     assert not full.radio.settings[304]
     hand.press(hand.page.locator("#main").get_by_role("button", name="APRS"))
     hand.press("Yes, APRS")
+    for digit in reversed(PIN):
+        hand.press(digit)
+    hand.press(hand.page.locator("#main").get_by_role("button", name="APRS"))
+    hand.sees("Wrong PIN")
+    assert not full.radio.settings[304]
+    for digit in PIN:
+        hand.press(digit)
+    hand.press(hand.page.locator("#main").get_by_role("button", name="APRS"))
     hand.sees("N0CALL-9")
     assert [(one[304], one[376]) for one in full.radio.written[-3:]] == [(0, 1), (0, 0), (1, 0)]
 
