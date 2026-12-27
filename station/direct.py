@@ -253,8 +253,13 @@ class Ticker:
 
     def save(self):
         if self.file:
-            shown = [{k: v for k, v in message.items() if k not in ("sender", "packet")} for message in self.messages]
+            shown = [{k: v for k, v in message.items() if k not in ("sender", "packet")} | ({"mark": fingerprint(message["packet"])} if message["packet"] is not None else {}) for message in self.messages]
             write(self.file, json.dumps({"channels": list(self.channels.values()), "messages": shown, "send": self.outbox.about}))
+
+
+def fingerprint(packet):
+    """Another node of the same mesh gives a message the same number. server.py needs to know only whether two are the same."""
+    return hashlib.sha256(f"message {packet}".encode()).hexdigest()[:16]
 
 
 def sensible(sent):

@@ -42,6 +42,9 @@ def test_each_emoji_is_one_character_and_arrives_as_it_is(server):
     assert all(len(sign) == 1 and server.plain(sign) == sign for sign in signs)
 
 
+COPIES = ["const kindOf", "const sameChannel", "const copiesOf", "const heardBy ", "const heardHere"]
+
+
 def test_the_choice_on_the_page_messages():
     """A channel stays reachable next to direct messages, and nobody has to choose when there is only one of them."""
     setup = """
@@ -50,16 +53,16 @@ def test_the_choice_on_the_page_messages():
       const channels = [{ id: "0", mesh: "meshtastic", name: "Family" }, { id: "0", mesh: "meshcore", name: "Hikers" }];
       const store = { channels, private: {} };
       const channelsOn = () => store.channels, boardChannels = () => store.channels;
-      const board = () => [{ id: 1, mesh: "meshtastic", direct: true }, { id: 2, mesh: "meshtastic", channel: "0" }, { id: 3, mesh: "meshcore", channel: "0" }];
+      const board = () => [{ id: 1, mesh: "meshtastic", direct: true }, { id: 2, mesh: "meshtastic", channel: "0", channelName: "Family" }, { id: 3, mesh: "meshcore", channel: "0", channelName: "Hikers" }];
       const names = () => threads().map(([, label]) => label), ids = () => boardHere().map((m) => m.id);
     """
     steps = """(() => { const seen = [names(), ids()];
       for (const [name] of threads().slice(1)) { thread = name; seen.push(ids()); }
       thread = "direct"; quiet = true; seen.push(names(), ids()); quiet = false;
-      shown = "meshcore"; thread = "meshtastic 0"; seen.push(names(), ids()); shown = "";
+      shown = "meshcore"; thread = "meshtastic Family"; seen.push(names(), ids()); shown = "";
       store.private = null; store.channels = channels.slice(0, 1); thread = "direct"; seen.push(names(), ids());
       return seen; })()"""
-    code = "\n".join([setup, part("function threads("), part("function boardHere("), f"console.log(JSON.stringify({steps}))"])
+    code = "\n".join([setup, *map(part, COPIES), part("function threads("), part("function boardHere("), f"console.log(JSON.stringify({steps}))"])
     seen = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
     assert seen == [["All", "Direct", "Family", "Hikers"], [1, 2, 3], [1], [2], [3], [], [1, 2, 3], ["All", "Direct", "Hikers"], [3], [], [1, 2, 3]]
 
@@ -302,8 +305,9 @@ def test_the_name_of_a_node():
 
 
 def test_the_page_messages_shows_one_channel_of_all_nodes_that_have_it():
-    setup = """const channels = [{ id: "0", mesh: "meshtastic" }, { id: "0", mesh: "meshcore" }, { id: "0", mesh: "meshtastic-2" }, { id: "1", mesh: "meshtastic-2" }];
-      const store = { show: { channel: "0" }, messages: channels.map((c, at) => ({ at, channel: c.id, mesh: c.mesh })) }, channelsOn = () => channels;"""
+    setup = """const channels = [{ id: "0", mesh: "meshtastic", name: "Family" }, { id: "0", mesh: "meshcore", name: "Hikers" }, { id: "3", mesh: "meshtastic-2", name: "Family" },
+        { id: "1", mesh: "meshtastic-2", name: "Club" }];
+      const store = { show: { channel: "0" }, messages: channels.map((c, at) => ({ at, channel: c.id, channelName: c.name, mesh: c.mesh })) }, channelsOn = () => channels;"""
     parts = ["const kindOf", "const boardChannel ", "const sameChannel", "const boardChannels", "function board("]
     steps = '(() => { const seen = [boardChannels().length, board().map((m) => m.mesh)]; store.show.channel = ""; return [...seen, boardChannels().length, board().length]; })()'
     code = "\n".join([setup, *map(part, parts), f"console.log(JSON.stringify({steps}))"])
@@ -311,8 +315,32 @@ def test_the_page_messages_shows_one_channel_of_all_nodes_that_have_it():
     assert seen == [2, ["meshtastic-2", "meshtastic"], 4, 4]
 
 
+def test_a_message_of_two_nodes_is_new_once_and_answered_by_one():
+    """The second node hears it a moment later. It must not light up again, and the answer goes out through the node that may send."""
+    setup = """const MESSAGE = { id: "5 Ann", mesh: "meshtastic", channel: "0", channelName: "Family", name: "Ann", at: 5 };
+      const TWICE = { ...MESSAGE, id: "4 Ann", mesh: "meshtastic", copies: [{ id: "4 Ann", mesh: "meshtastic", channel: "0" }, { id: "5 Ann", mesh: "meshtastic-2", channel: "3" }] };
+      let store = { reply: { send: { "meshtastic-2": { channels: ["3"] } } } }, before = { ids: new Set(), channels: new Set(["0", "3"]) }, broken = null;
+      const unread = new Set(), channelsOn = () => [{ id: "0" }, { id: "3" }], board = () => store.messages, inView = (id) => id === "meshtastic-2", post = () => {};
+      const networks = () => ["meshtastic", "meshtastic-2"].map((id) => ({ id, direct: true })), trouble = (n) => n.id === broken;
+      const arrive = (m) => { store.messages = [{ ...m }]; lookForNew(); return [...unread]; };"""
+    steps = """(() => { const seen = [arrive({ ...MESSAGE, mesh: "meshtastic-2", channel: "3" }), arrive(TWICE)]; unread.clear(); seen.push(arrive(TWICE));
+      const to = answerTo(TWICE); seen.push([to.mesh, to.channel, to.id], heardHere(TWICE), heardHere(MESSAGE)); broken = "meshtastic-2"; seen.push(mayReply(TWICE)); return seen; })()"""
+    parts = [*COPIES[2:], "const sendsOn", "function answerTo(", "const mayReply", "function lookForNew("]
+    code = "\n".join([setup, *map(part, parts), f"console.log(JSON.stringify({steps}))"])
+    seen = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert seen == [["5 Ann"], ["5 Ann"], [], ["meshtastic-2", "3", "5 Ann"], True, False, False]
+
+
 def test_the_keys_beside_a_list_tell_which_lines_are_in_sight():
     lines = '[["k", -30], ["", -8], ["", 15], ["", 45], ["", 75], ["", 105], ["text", 140]].map(([className, top]) => ({ className, getBoundingClientRect: () => ({ top, bottom: top + 30 }) }))'
     code = f"const node = (dataset) => ({{ dataset, children: {lines}, getBoundingClientRect: () => ({{ top: 0, bottom: 100 }}) }});"
     out = subprocess.run(["node", "-e", f"{code}\n{part('function inSight(')}\nconsole.log(JSON.stringify([inSight(node({{ count: '' }})), inSight(node({{}}))]))"], capture_output=True, text=True, check=True)
     assert json.loads(out.stdout) == [[2, 4, 5], None]  # a line counts when three quarters of it are in sight, titles and hints never do
+
+
+def test_which_nodes_have_heard_a_message():
+    setup = """const said = (text) => text, meshName = (id) => id, copies = ["a", "b", "c"].map((mesh) => ({ mesh }));"""
+    steps = "[{ copies }, { copies: copies.slice(1) }, { copies, mesh: 'b', state: 'sent' }].map((m) => heardByAll(m).join(''))"
+    code = "\n".join([setup, *map(part, ["const copiesOf", "const heardByAll"]), f"console.log(JSON.stringify({steps}))"])
+    seen = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert seen == ["Heard by a, b and c", "Heard by b and c", "Heard by a and c"]

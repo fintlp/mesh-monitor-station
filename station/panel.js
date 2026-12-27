@@ -643,7 +643,13 @@
 
   const timeOfMessage = (m) => (store.clock && store.clock.synced ? new Date(m.at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...inZone() }) : "--:--");
 
-  const messagesOf = (network) => (store.messages || []).filter((m) => m.mesh === network.id);
+  /** Two nodes of one mesh can hear the same message. The station then sends it once, with the copy of each node, see joined() in server.py. */
+  const copiesOf = (m) => (m.copies || [m]).map(({ id, mesh, channel }) => ({ ...m, id, mesh, channel }));
+  const heardBy = (m, id) => copiesOf(m).some((c) => c.mesh === id);
+  const heardHere = (m) => copiesOf(m).some((c) => inView(c.mesh));
+  /** Of a message from this station, the node that sent it has not heard it. */
+  const heardByAll = (m) => ["Heard by ", copiesOf(m).filter((c) => !m.state || c.mesh !== m.mesh).map((c, i, all) => [!i ? "" : i + 1 < all.length ? ", " : " and ", said(meshName(c.mesh))])].flat(2);
+  const messagesOf = (network) => (store.messages || []).filter((m) => heardBy(m, network.id));
   let channel = ""; // on the page LIVE, empty for all
 
   /** The numbers on the left, the messages on the right, the newest on top as everywhere. Without messages the stations that were heard last. */
@@ -679,7 +685,8 @@
   /** The channel of the page, or nothing for all of them. */
   const boardChannel = () => channelsOn().find((c) => store.show && c.id === store.show.channel);
 
-  const sameChannel = (a, b) => a.id === b.id && kindOf(a.mesh) === kindOf(b.mesh);
+  /** By the name, because each node has its own numbers for its channels. */
+  const sameChannel = (a, b) => a.name === b.name && kindOf(a.mesh) === kindOf(b.mesh);
 
   /** The channels of the page. Two nodes of one mesh can have the same one. */
   const boardChannels = () => { const one = boardChannel(); return one ? channelsOn().filter((c) => sameChannel(c, one)) : channelsOn(); };
@@ -691,11 +698,11 @@
   function board() {
     const one = boardChannel();
     const only = store.show && store.show.channel;
-    const texts = (store.messages || []).filter((m) => (one ? sameChannel({ id: m.channel, mesh: m.mesh }, one) : !only));
+    const texts = (store.messages || []).filter((m) => (one ? sameChannel({ name: m.channelName, mesh: m.mesh }, one) : !only));
     return [...texts, ...(store.private ? store.private.messages : [])].sort((a, b) => b.at - a.at);
   }
 
-  const unreadIn = (id) => board().filter((m) => m.mesh === id && unread.has(m.id)).length;
+  const unreadIn = (id) => board().filter((m) => heardBy(m, id) && unread.has(m.id)).length;
   const unreadHere = () => board().filter((m) => unread.has(m.id)).length;
 
   const WAKE_AGAIN_MS = 2 * 60 * 1000; // many messages must not keep the room bright
@@ -704,6 +711,8 @@
   /** What arrived since the last look. After a start, or when a channel was just switched on, its old messages do not count as new. */
   function lookForNew() {
     const messages = [...(store.messages || []), ...(store.private ? store.private.messages : [])];
+    // When the second node has heard a message, too, it is still the same one and not new again.
+    for (const m of messages) m.id = copiesOf(m).map((c) => c.id).find((id) => before.ids.has(id)) ?? m.id;
     const ids = new Set(messages.map((m) => m.id));
     const fresh = messages.filter((m) => !m.state && !before.ids.has(m.id) && before.channels.has(m.direct ? "direct" : m.channel));
     for (const m of fresh) unread.add(m.id);
@@ -733,7 +742,8 @@
   /** ALL, each channel, DIRECT: [name, label, whether a message belongs to it]. Nothing to choose, nothing to see. */
   function threads() {
     const channels = boardChannels().filter((c) => inView(c.mesh));
-    const list = channels.map((c) => [`${c.mesh} ${c.id}`, said(c.name), (m) => !m.direct && m.mesh === c.mesh && m.channel === c.id]);
+    const list = channels.filter((c, i) => channels.findIndex((other) => sameChannel(other, c)) === i)
+      .map((c) => [`${kindOf(c.mesh)} ${c.name}`, said(c.name), (m) => !m.direct && sameChannel({ name: m.channelName, mesh: m.mesh }, c)]);
     if (store.private) list.unshift(["direct", "Direct", (m) => Boolean(m.direct)]);
     return list.length > 1 && !onlyBoard() ? [["", "All", () => true], ...list] : [];
   }
@@ -741,7 +751,7 @@
   /** The messages of the chosen mesh and the choice above them. Without that choice all of them. */
   function boardHere() {
     const chosen = threads().find(([name]) => name === thread);
-    return board().filter((m) => inView(m.mesh) && (!chosen || chosen[2](m)));
+    return board().filter((m) => heardHere(m) && (!chosen || chosen[2](m)));
   }
 
   /** The others have the number of their new messages, so that nothing stays unseen. */
@@ -750,7 +760,7 @@
     if (list.length === 0) return null;
     const chosen = list.some(([name]) => name === thread) ? thread : "";
     return el("div", "range threads", list.map(([name, label, belongs]) => {
-      const news = name === chosen || !chosen || !name ? 0 : board().filter((m) => inView(m.mesh) && unread.has(m.id) && belongs(m)).length;
+      const news = name === chosen || !chosen || !name ? 0 : board().filter((m) => heardHere(m) && unread.has(m.id) && belongs(m)).length;
       const button = el("button", name === chosen ? "on" : "", el("span", "cut", label), news ? el("em", "", String(news)) : null);
       button.addEventListener("click", () => { thread = name; const box = document.querySelector(".list"); if (box) box.scrollTop = 0; draw(); });
       return button;
@@ -792,13 +802,14 @@
     const length = latest.hidden ? 100 : [...latest.text].length;
     const large = el("div", `latest${unread.has(latest.id) ? " new" : ""}`,
       el("div", "from", el("b", "", from(latest)), el("span", "", when(latest))),
+      latest.copies ? el("small", "", heardByAll(latest)) : null,
       el("div", `words ${length <= 60 ? "short" : length <= 130 ? "middle" : "long"}`, text(latest)),
       latest.state ? el("div", `sent${latest.state in BAD ? " warn" : ""}`, sentState(latest)) : null);
     if (latest.direct) large.addEventListener("click", () => startReply(latest));
     const target = all.find(mayReply);
     const answer = target ? key(["Reply to ", said(target.name)], () => startReply(target), "word main read cut") : null;
     const line = (m) => {
-      const item = el("div", `item said${unread.has(m.id) ? " new" : ""}`, el("small", "", when(m)), el("b", "", from(m)), text(m), m.state ? el("small", m.state in BAD ? "warn" : "", ` ${sentState(m)}`) : null);
+      const item = el("div", `item said${unread.has(m.id) ? " new" : ""}`, el("small", "", when(m)), el("b", "", from(m)), text(m), m.state ? el("small", m.state in BAD ? "warn" : "", ` ${sentState(m)}`) : null, m.copies ? el("small", "", [" ", heardByAll(m)]) : null);
       if (m.direct || mayReply(m)) item.addEventListener("click", () => startReply(m));
       return item;
     };
@@ -829,13 +840,19 @@
 
   const sendsOn = (m) => { const from = m.direct ? store.private : store.reply; return (from && from.send[m.mesh]) || null; };
 
-  function mayReply(m) {
-    const send = sendsOn(m);
-    const network = networks().find((n) => n.id === m.mesh);
-    return Boolean(!m.state && send && (m.direct ? !m.weak : send.channels.includes(m.channel)) && network && network.direct && !trouble(network));
+  /** The copy of a message whose node may answer. An answer goes out through one node only. */
+  function answerTo(m) {
+    return copiesOf(m).find((c) => {
+      const send = sendsOn(c);
+      const network = networks().find((n) => n.id === c.mesh);
+      return Boolean(!c.state && send && (c.direct ? !c.weak : send.channels.includes(c.channel)) && network && network.direct && !trouble(network));
+    });
   }
 
-  function startReply(to) {
+  const mayReply = (m) => Boolean(answerTo(m));
+
+  function startReply(message) {
+    const to = answerTo(message) || message;
     reply = { to, step: !to.direct ? "quick" : to.hidden ? "unlock" : "read", text: "", layer: "lower", pin: "", message: "", waiting: false };
     if (reply.step === "read") unread.delete(to.id);
     draw();
