@@ -4,9 +4,9 @@ name: pi
 on:
   push:
     branches: [main]
-    paths: [install.sh, VERSION, "system/**", "station/**", "requirements-*.txt", "tests/pi/**", .github/workflows/pi.yml]
+    paths: [install.sh, VERSION, "system/**", "station/**", "requirements-*.txt", "tests/pi/**", "addons/radio/**", .github/workflows/pi.yml]
   pull_request:
-    paths: [install.sh, VERSION, "system/**", "station/**", "requirements-*.txt", "tests/pi/**", .github/workflows/pi.yml]
+    paths: [install.sh, VERSION, "system/**", "station/**", "requirements-*.txt", "tests/pi/**", "addons/radio/**", .github/workflows/pi.yml]
 
 permissions:
   contents: read
@@ -16,7 +16,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [install, update]
+        what: [install, update, radio]
+        earlier: [""]
+        include:
+          - {what: radio, earlier: c52298e}
     runs-on: ubuntu-24.04-arm  # the kind of processor of a Raspberry Pi
     timeout-minutes: 30
     steps:
@@ -25,3 +28,5 @@ jobs:
           persist-credentials: false
           fetch-depth: 0  # with the releases, for the update
       - run: bash tests/pi/run.sh ${{ matrix.what }}
+        env:
+          EARLIER: ${{ matrix.earlier }}
