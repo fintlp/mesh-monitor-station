@@ -166,6 +166,7 @@ def test_the_program(program, tmp_path):
         (tools / "gone").unlink()
         view = until(lambda v: v["pages"] and not v["searching"] and v["state"] == "listening")
         assert view["pages"][0]["text"] == TEXT and view["offset"] == pytest.approx(9000, abs=700)
+        until(lambda v: (tools / "asked").read_text().splitlines()[-1].split()[5] == str(RATE))  # the pretend one needs a moment to start
         asked = [line.split() for line in (tools / "asked").read_text().splitlines()]
         assert asked[-1][:6] == ["-M", "fm", "-f", str(438_025_000 + view["offset"]), "-s", str(RATE)] and str(program.WIDE) in asked[-2]
         (program.RUN / "ask.json").write_text('{"do": "search"}')
