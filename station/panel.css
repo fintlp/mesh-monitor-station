@@ -114,6 +114,15 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .ticker { flex: none; width: 100%; background: none; border-width: 1px 0 0; color: var(--ink); font-family: inherit; text-align: left; min-height: 44px; }
 .ticker b { color: var(--muted); font: 400 16px var(--sans); }
 .card { cursor: pointer; }
+.cols.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 20px; }
+.three .big { gap: 10px; }
+.three .big .k { white-space: nowrap; }
+.three .big svg { flex: 0 1 auto; min-width: 0; width: 120px; }
+.upright .cols.three { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.upright .three .card > .row ~ .row ~ .row, .upright .three .card > .row:last-child:not(.row ~ .row) { display: none; } /* three cards have to fit */
+.upright .three .card .big { min-height: 0; padding: 4px 0; }
+.upright .three .big b { font-size: 44px; }
+.upright .three .big svg { height: 44px; }
 .more { font-style: normal; font-weight: 400; color: var(--muted); margin-left: 10px; }
 .live { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 0 28px; flex: 1; min-height: 0; margin-top: 12px; }
 .live section { display: flex; flex-direction: column; min-height: 0; }

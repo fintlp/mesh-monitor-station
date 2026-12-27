@@ -12,6 +12,7 @@
   let store = { ageS: null, data: null };
   let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages"
   let station = null; // the APRS station that somebody has opened, by its name
+  let post = false; // the page Messages of the station shows what this radio has read
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
   let typed = "";
   let touching = false;
@@ -49,9 +50,13 @@
     return button;
   }
 
+  /** The station says where the data of this page is, so there can be more than one radio. */
+  const address = () => (tools && tools.data) || "/addon.json";
+  const place = () => (address() === "/addon.json" ? "/addon" : address().replace(/\/[^/]*$/, ""));
+
   async function ask(wish) {
     try {
-      await fetch("/addon", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(wish) });
+      await fetch(tools.ask || "/addon", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(wish) });
     } catch {
       // the next look shows that nothing has changed
     }
@@ -134,9 +139,9 @@
     const { can, tune: may } = store.data;
     const locked = !may || Boolean(s.locked) || s.sends;
     const wish = (what) => () => ask({ receiver, ...what });
-    const small = (name, action, off = locked) => styled(key(name, action, "word", off), { height: can.pictures && !upright() ? "41px" : "50px", padding: "0", fontSize: "16px" }); // six rows have to fit
+    const small = (name, action, off = locked) => styled(key(name, action, "word", off), { height: upright() ? "50px" : can.pictures ? "40px" : "48px", padding: "0", fontSize: "16px" }); // six rows have to fit
     const step = s.channel === null ? "Step" : "Channel";
-    return box({ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", alignContent: "start", padding: "2px" },
+    return box({ display: "grid", gridTemplateColumns: "1fr 1fr", gap: can.pictures ? "6px 8px" : "8px", alignContent: "start", padding: "2px" },
       can.step ? small(`▲ ${step}`, wish({ do: "step", by: 1 })) : "", can.zone ? small(s.channel === null ? "Band ▸" : "Zone ▸", wish({ do: "zone", by: 1 })) : "",
       can.step ? small(`▼ ${step}`, wish({ do: "step", by: -1 })) : "", can.zone ? small(s.channel === null ? "◂ Band" : "◂ Zone", wish({ do: "zone", by: -1 })) : "",
       can.scan ? small(s.scans ? "Stop" : "Scan", wish({ do: "scan", on: !s.scans }), locked || s.off) : "", can.mute ? small(s.muted ? "Sound" : "Mute", wish({ do: "mute", on: !s.muted }), !may || s.sends || s.off) : "",
@@ -221,6 +226,17 @@
       tools.el("p", "note", "Answer on the radio. The station only reads, so a message stays new until you open it there.")];
   }
 
+  /** The page Messages of the station, while this radio is chosen: the pages of the paging network, and the APRS messages. */
+  function mailbox() {
+    const [all, found] = [letters(), store.data.pages || []];
+    const unread = all.filter((one) => one.incoming && one.state === "new").length;
+    const part = (name, lines) => (lines.length ? [all.length && found.length ? styled(tools.el("div", "k", name), { marginTop: "10px" }) : "", ...lines] : []);
+    return [tools.head("Messages", unread ? tools.el("span", "state new", `${unread} new`) : null),
+      all.length + found.length ? tools.el("div", "list", part("Pager", found.map(bleep)), part("APRS", all.map(letter)))
+        : tools.el("p", "hint", store.data.messages ? "No message yet. Here you see the APRS messages to and from the radio, and the pages of the radio amateurs' network." : "This radio does not hand over its APRS messages."),
+      all.length ? tools.el("p", "note", "Answer on the radio. A message stays new until you open it there.") : ""];
+  }
+
   /** One APRS station, with all that it has told. */
   function about() {
     const one = ((store.data.aprs || {}).stations || []).find((other) => other.name === station);
@@ -247,11 +263,14 @@
     "No station heard yet.", stations.length ? `${stations.length} station${stations.length === 1 ? "" : "s"} heard in 24 hours` : "The radio decodes APRS, and the station lists what it has heard.", mail);
   }
 
+  /** One page. The list may come from another receiver, too. */
+  const bleep = (one) => box({ display: "flex", gap: "14px", padding: "9px 0", borderBottom: "1px solid var(--line)", fontSize: "17px", lineHeight: "1.35" },
+    box({ flex: "1", minWidth: "0", overflowWrap: "anywhere" }, said(one.text || "–")), box({ ...MUTED, flex: "none", width: "72px", textAlign: "right" }, String(one.number)), box({ ...MUTED, flex: "none", width: "88px", textAlign: "right" }, ago(one.ageS)));
+
   /** The pages of the radio amateurs' network, newest first. */
   function pager(s) {
     const { pages } = store.data;
-    return used(s, pages.map((one) => box({ display: "flex", gap: "14px", padding: "9px 0", borderBottom: "1px solid var(--line)", fontSize: "17px", lineHeight: "1.35" },
-      box({ flex: "1", minWidth: "0", overflowWrap: "anywhere" }, said(one.text || "–")), box({ ...MUTED, flex: "none", width: "72px", textAlign: "right" }, String(one.number)), box({ ...MUTED, flex: "none", width: "88px", textAlign: "right" }, ago(one.ageS)))),
+    return used(s, pages.map(bleep),
     "No page yet. The station shows only pages of the radio amateurs' network DAPNET: on 438.025 MHz in Austria, on 439.9875 MHz in most other countries. Set the frequency on the radio.", pages.length ? `${pages.length} page${pages.length === 1 ? "" : "s"} of the radio amateurs' network in 24 hours` : "The radio decodes the pages. APRS pauses meanwhile.");
   }
 
@@ -269,7 +288,7 @@
     node.setAttribute("role", "img");
     node.setAttribute("aria-label", "Received picture");
     points.set(one.id, node);
-    fetch(`/addon/pictures/${one.id}`, { cache: "no-store" }).then(async (response) => {
+    fetch(`${place()}/pictures/${one.id}`, { cache: "no-store" }).then(async (response) => {
       const raw = response.ok ? new DataView(await response.arrayBuffer()) : null;
       if (!raw || raw.byteLength !== 640 * one.lines) throw new Error("not a picture");
       const pen = node.getContext("2d");
@@ -377,7 +396,7 @@
       tools.el("div", "pad", ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "←"].map((sign) => key(sign, press(sign))))), { marginTop: "8px" })];
   }
 
-  const pageName = () => `${view}${view === "station" ? station : ""}${receiver}${store.data && store.data.zone}`;
+  const pageName = () => `${post}${view}${view === "station" ? station : ""}${receiver}${store.data && store.data.zone}`;
 
   function paint(now = false) {
     if (!tools || (touching && !now)) return;
@@ -385,13 +404,13 @@
     const scrolled = [".list", ".threads"].map((name) => [name, root.querySelector(name)]).map(([name, node]) => [name, node ? [node.scrollTop, node.scrollLeft] : null]);
     if (!wrong && !chosen() && receivers().length) receiver = (receivers().find((s) => s.number === store.data.radio.active) || receivers()[0]).number;
     const d = store.data;
-    const list = view === "channels" && !wrong ? JSON.stringify([d.zone, d.complete, d.zones, d.channels.length, d.tune, receiver, chosen().channel, chosen().locked, chosen().sends, upright()]) : "";
+    const list = view === "channels" && !post && !wrong ? JSON.stringify([d.zone, d.complete, d.zones, d.channels.length, d.tune, receiver, chosen().channel, chosen().locked, chosen().sends, upright()]) : "";
     if (list && list === drawn && !now) return; // up to 256 keys, not twice a second
     drawn = list;
     const nodes = wrong ? [tools.head("Radio", tools.el("span", "state off", wrong[0])), tools.el("p", "hint", wrong[1]),
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
-      : { receiver: page, channels, type, log, pictures, station: about, messages }[view]();
+      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages }[view]();
     const shown = pageName();
     (tools.steady || ((change) => change()))(() => root.replaceChildren(...nodes.filter(Boolean))); // an older station has no `steady`
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;
@@ -401,7 +420,7 @@
   setInterval(async () => {
     if (!root.isConnected) { view = "receiver"; return; }
     try {
-      const response = await fetch("/addon.json", { cache: "no-store" });
+      const response = await fetch(address(), { cache: "no-store" });
       if (response.ok) store = await response.json();
     } catch {
       // panel.js looks too, and counts how old the data is
@@ -427,7 +446,29 @@
     layers,
     /** For the light at the top. Letting go is what somebody wanted, so it is no fault. */
     fault: ({ ageS, data }) => (!data || !isNumber(ageS) || ageS > OLD_S ? "no data" : { unplugged: "not connected", failed: "no access", silent: "no answer", other: "wrong version" }[data.state] || ""),
+    source: "radio", // it hears something itself, so it stands at the top, beside the meshes
+    news: ({ data }) => ((data && data.messages) || []).filter((one) => one.incoming && one.state === "new").length,
+    reset() { [view, receiver, typed] = ["receiver", null, ""]; },
+    /** The card on the overview: what each receiver is on, and a green light while it hears something. */
+    card({ data }, helpers) {
+      tools = helpers;
+      const air = data && data.aprs;
+      return [...((data && data.receivers) || []).map((s) => {
+        const live = s.open || s.sends;
+        const color = s.sends ? "var(--warn)" : live ? GREEN : "var(--muted)";
+        return box({ display: "flex", alignItems: "center", gap: "12px", padding: "8px 0", borderBottom: "1px solid var(--line)", opacity: s.off ? ".55" : "1" },
+          styled(tools.el("span", "", s.label), { fontSize: "21px", fontWeight: "600", width: "18px" }),
+          box({ flex: "1", minWidth: "0", lineHeight: "1.25" }, box({ fontSize: "21px", fontWeight: "600", ...cut }, mhz(s.frequency)), box({ ...MUTED, fontSize: "14px", ...cut }, label(s))),
+          box({ width: "11px", height: "11px", flex: "none", borderRadius: "50%", boxSizing: "border-box", background: live ? color : "transparent", border: `2px solid ${color}` }));
+      }), air ? tools.row("APRS heard 24 h", tools.value(air.stations.length)) : null];
+    },
+    messages(found, helpers) {
+      [tools, store, post] = [helpers, found, true];
+      paint();
+      return [root];
+    },
     render(found, helpers) {
+      post = false;
       tools = helpers;
       store = found;
       paint();

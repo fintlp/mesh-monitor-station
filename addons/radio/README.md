@@ -4,10 +4,11 @@ An add-on in trial. It shows the receivers of an amateur radio on the display of
 
 ![The page of receiver A. All names are invented](../../docs/images/radio.png)
 
-**State:** showing and tuning are tried with a real RT-950 Pro on a computer, not on a Raspberry Pi yet. The APRS stations, the pager, the map and the place for the radio are tried only with a pretend radio and with the simulator of the Ferrite firmware, the pictures only with a pretend radio. It is not part of a release.
+**State:** tried with a real RT-950 Pro on a Raspberry Pi 3: showing, tuning, and the APRS stations on the page and on the map. The APRS messages, the pager, the place for the radio and the way along with a satellite are tried only with a pretend radio and with the simulator of the Ferrite firmware, the pictures only with a pretend radio. It is not part of a release.
 
 ## What it does
 
+- **A source like a mesh:** the radio is in the line at the top, beside the meshes, and has a card on the overview. While it is chosen, **Messages** shows its APRS messages and pages, and **Map** what it has heard. With only a radio, there is no such line, and its page is the first page. On a station before 2026.12.10, the page has a key at the bottom.
 - **A page for each receiver:** frequency, name of the channel, zone, mode, tone, signal, and the activity of the last minute. The line at the top always shows all of them, with a green light on the one that receives right now. A tap goes to another one.
 - **Who was heard:** the last three calls of this receiver, and behind a tap the last 24 hours of all, with name, signal and length. So you see what happened while nobody was in the room. No sound is recorded, and the list is gone after a restart.
 - **Tuning:** one channel or step up or down, another zone or band, scanning, muting, switching a receiver off, a channel from the list, or type a frequency.
@@ -18,6 +19,8 @@ An add-on in trial. It shows the receivers of an amateur radio on the display of
 - **Along with a satellite:** an add-on that knows the passes can hand over a plan for one receiver, a few frequencies with their times, because the frequency of a satellite drifts while it passes (Doppler). The station then tunes that receiver step by step, also when the display shows another page, and brings it back to its old channel or frequency at the end. It only listens. Off until somebody taps, and only for FM: this radio has no SSB on 2 m and 70 cm. The rules are in [DRIVERS.md](DRIVERS.md#along-with-a-satellite).
 - **Not on the page:** the signal while the squelch is closed, the level of the squelch, and the noise. They are not in what the station reads.
 - **Let go:** while the station is connected, the radio itself refuses its own transmit key. **Let go** ends the connection, and 10 seconds later the key works again. It then sends where the radio is tuned, also when somebody has tuned it at the display. Look at the radio first. While a receiver goes along with a satellite, **Let go** first brings it back, which takes a second or two. If the cable is pulled out or the station is switched off during a pass, the receiver stays on the frequency of the satellite, so look before you transmit.
+
+![The radio beside two meshes on the overview. All values are invented](../../docs/images/radio-overview.png)
 
 ![The map with APRS stations and repeaters. All of them are invented](../../docs/images/radio-map.png)
 
