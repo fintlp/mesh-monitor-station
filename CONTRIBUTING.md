@@ -50,6 +50,12 @@ To check a branch on your machine:
 node scripts/privacy-guard.mjs --range origin/main..HEAD
 ```
 
+## Simulated computer
+
+`bash tests/pi/run.sh` installs the station with `install.sh` in a container that behaves like a new Raspberry Pi: the same Debian, with systemd, the firewall and SSH. It checks the services, the page and the security check, then installs a second time and compares the settings. It needs Docker, on Linux or on a Mac, and runs on every pull request that touches the installation. The display draws into the memory, without a screen.
+
+It is no Raspberry Pi: WiFi, touch, USB, brightness and speed need a real one.
+
 ## The skill
 
 `skills/mesh-station-connect` is a listing of its own on ClawHub (`@fintlp/mesh-station-connect`) with its own version. Publish only what is merged on `main`. The display names the skill, so publish it before a station release that mentions it for the first time. ClawHub ignored `--name` for version 1.0.0 and shows the slug, so check the display name on the website after publishing. Raise `--version` and describe the change in `--changelog` for each new version.
