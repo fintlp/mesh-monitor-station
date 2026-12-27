@@ -220,6 +220,16 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .hint b { color: var(--ink); font-weight: 600; }
 .list { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; min-height: 0; flex: 1; touch-action: pan-y; }
 .list .k { margin: 14px 0 4px; }
+/* The keys beside a list that goes on: up, down, and between them how far down it is. The list makes room, so nothing lies above it. */
+.long .list { padding-right: 54px !important; scrollbar-width: none; }
+.long .who.titles { padding-right: 54px; }
+#rail { position: absolute; width: 44px; padding: 4px 0 2px; display: flex; flex-direction: column; gap: 6px; }
+#rail[hidden] { display: none; }
+#rail .key { flex: 0 1 48px; min-height: 0; width: 100%; margin: 0; padding: 0; font-size: 14px; }
+#rail i[hidden], #rail span[hidden] { display: none; }
+#rail span { flex: 1 1 0; min-height: 0; display: grid; place-items: center; text-align: center; white-space: pre; font: 500 14px/1.4 var(--sans); color: var(--muted); }
+#rail i { position: relative; flex: 1 1 0; width: 4px; margin: 0 auto; border-radius: 2px; background: var(--line); }
+#rail i::after { content: ""; position: absolute; left: 0; width: 100%; top: var(--from); height: var(--part); min-height: 8px; border-radius: 2px; background: var(--muted); }
 .item { border-top: 1px solid var(--line); padding: 9px 0; font-size: 18px; line-height: 1.35; }
 .item .when { display: block; font: 14px var(--sans); color: var(--muted); margin-top: 3px; }
 .item .typed { font-family: var(--mono); }

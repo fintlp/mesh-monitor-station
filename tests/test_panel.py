@@ -284,3 +284,10 @@ def test_a_radio_has_no_key_at_the_bottom_and_home_starts_it_again():
     code = PANEL[PANEL.index("  function screens() {"):]
     assert "!found.page.source" in code[:code.index("return list;")]  # no key at the bottom
     assert PANEL.count("startAgain();") == 3  # home, another source, and two minutes without a touch
+
+
+def test_the_keys_beside_a_list_tell_which_lines_are_in_sight():
+    lines = '[["k", -30], ["", -8], ["", 15], ["", 45], ["", 75], ["", 105], ["text", 140]].map(([className, top]) => ({ className, getBoundingClientRect: () => ({ top, bottom: top + 30 }) }))'
+    code = f"const node = (dataset) => ({{ dataset, children: {lines}, getBoundingClientRect: () => ({{ top: 0, bottom: 100 }}) }});"
+    out = subprocess.run(["node", "-e", f"{code}\n{part('function inSight(')}\nconsole.log(JSON.stringify([inSight(node({{ count: '' }})), inSight(node({{}}))]))"], capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == [[2, 4, 5], None]  # a line counts when three quarters of it are in sight, titles and hints never do
