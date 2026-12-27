@@ -251,6 +251,24 @@ def test_pages_on_the_radio(show, stations, way, size):
 
 
 @every_way
+def test_a_broadcast_station(show, stations, way, size):
+    station = stations(f"broadcast-{way}-{size}", meshes=())
+    hand, radio = show(station, way, size), station.radio
+    radio.mode, radio.along = "fm", '"A long text with <b>signs</b> and the name of a song, 64 letters." stereo=1 dbuv=48 snr=24'
+    hand.press(re.compile("^C, 100.500"))
+    for words in ("STEREO", "24 dB signal-to-noise", "48 dBµV", "<b>signs</b>"):
+        hand.sees(words)
+    radio.along = '"" stereo=0 dbuv=20 snr=9'
+    hand.sees("Mono")
+    hand.sees("No text from this station")
+    radio.screen = "Quick"
+    hand.page.get_by_text("while the radio shows its first page").wait_for(timeout=15000)  # what it has told counts for some seconds
+    radio.screen, radio.mode = None, "off"
+    hand.press(re.compile("^A, "))
+    hand.sees("Last minute")
+
+
+@every_way
 def test_a_radio_is_added_and_removed(show, stations, way, size):
     station = stations(f"adds-{way}-{size}", meshes=(), cable=True)
     hand = show(station, way, size)

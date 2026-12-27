@@ -403,6 +403,14 @@
       tools.el("p", "text", "Look at the radio before you transmit afterwards: a frequency without its channel has another tone and offset.")];
   }
 
+  /** A broadcast station has nobody to list. In place of the calls stands what it sends along. */
+  function sentAlong({ air }) {
+    const about = air ? [air.stereo ? tools.el("strong", "", "STEREO") : tools.el("span", "", "Mono"), tools.el("span", "", `${air.ratio} dB signal-to-noise`), tools.el("span", "", `${air.signal} dBµV`)]
+      : [tools.el("span", "", "Stereo and text come while the radio shows its first page.")];
+    return tools.el("div", "", box({ display: "flex", flexWrap: "wrap", gap: "2px 18px", borderTop: "1px solid var(--line)", paddingTop: "6px", ...MUTED }, ...about),
+      air ? box({ marginTop: "6px", fontSize: "19px", lineHeight: "1.3", overflowWrap: "anywhere", ...(air.text ? {} : MUTED) }, air.text ? said(air.text) : "No text from this station") : "");
+  }
+
   function single(s) {
     const why = hurdle(s);
     const calls = store.data.heard.filter((c) => c.receiver === s.number).slice(0, 3);
@@ -410,7 +418,7 @@
     const time = plan && new Date(plan.until * 1000).toTimeString().slice(0, 5);
     const where = plan && plan.receiver === s.number ? `Follows ${plan.name} until ${time}` : s.channel === null ? "Tuned by frequency" : `Channel ${s.channel + 1}${s.zoneName ? `, ${s.zoneName}` : ""}`;
     const signal = s.open && isNumber(s.signal);
-    const heard = tools.el("div", "", calls.map((c) => box({ display: "flex", gap: "10px", padding: "3px 0", borderTop: "1px solid var(--line)", fontSize: "16px" },
+    const heard = s.use === "Broadcast" ? sentAlong(s) : tools.el("div", "", calls.map((c) => box({ display: "flex", gap: "10px", padding: "3px 0", borderTop: "1px solid var(--line)", fontSize: "16px" },
       box({ flex: "1", minWidth: "0", ...cut }, said(c.name || mhz(c.frequency))), box({ width: "56px" }, isNumber(c.signal) ? strength(c.signal) : "–"), box({ width: "54px" }, long(c.lastS)), box({ width: "88px", textAlign: "right", color: "var(--muted)" }, c.on ? "now" : ago(c.ageS)))),
       calls.length ? "" : box({ ...MUTED, borderTop: "1px solid var(--line)", paddingTop: "6px" }, "Nobody heard yet"));
     Object.assign(heard.style, { marginTop: "9px", cursor: "pointer" });

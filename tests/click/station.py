@@ -125,6 +125,8 @@ class LiveRadio(ferrite.Pretend):
             c = ferrite.slot(None, 43802500, flags=16)
         elif not self.settings[304]:
             c = ferrite.slot(None, 14550000)
+        if self.mode == "fm":
+            c = ferrite.slot(None, 10050000, flags=32)
         return {"radio": ferrite.radio(self.active, flags=16 * pager), 0: one(0, -90 + count % 7 * 6), 1: one(1, None if count % 9 else -100), 2: c}
 
     def live(self):
