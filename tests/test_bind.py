@@ -1,3 +1,4 @@
+import contextlib
 import json
 import shutil
 import socket
@@ -12,13 +13,16 @@ pytestmark = pytest.mark.skipif(not shutil.which("ssh-keygen"), reason="needs ss
 @pytest.fixture
 def listening(admin, monkeypatch):
     with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
+        probe.bind(("", 0))  # on all addresses, as bind_listen does
         port = probe.getsockname()[1]
     monkeypatch.setattr(admin, "BIND_PORT", port)
     code = admin.bind_start()["code"]
     thread = threading.Thread(target=admin.bind_listen, daemon=True)
     thread.start()
-    time.sleep(0.2)
+    for _ in range(100):
+        with contextlib.suppress(ConnectionRefusedError), socket.create_connection(("127.0.0.1", port), timeout=5):
+            break
+        time.sleep(0.05)
     yield code, port, thread
 
 
