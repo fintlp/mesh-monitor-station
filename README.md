@@ -184,7 +184,7 @@ With little free memory, the station adds no more sources. A Raspberry Pi 3 give
 
 ## A radio beside the meshes
 
-![The station between a handheld amateur radio and a MeshCore node. A rendered picture with example values, the radio is simplified](docs/images/station-node-radio.jpg)
+![The station between a handheld amateur radio and a MeshCore node. A rendered picture with example values](docs/images/station-node-radio.jpg)
 
 With the add-on [Radio](addons/radio/README.md), a Radtel RT-950 Pro with the [Ferrite](https://github.com/FerriteFW/ferrite) firmware stands in the line at the top, beside the meshes. It is connected with its programming cable.
 
@@ -204,7 +204,7 @@ The add-on [Pager](addons/sdr/README.md) lists what DAPNET sends, the paging net
 
 The add-on [Satellites](addons/satellites/README.md) shows when the ISS and nine other amateur radio satellites pass over, and what to set on your radio. It needs no radio, and it is in trial, too. How to make a page of your own is in [docs/ADDONS.md](docs/ADDONS.md).
 
-The picture at the top of this section is drawn on a computer. The screen of the radio is drawn by the simulator of the Ferrite project, with invented channels. It belongs to that project and is not under the MIT licence.
+The picture at the top of this section is drawn on a computer. The radio follows photos of the RT-950 Pro, without the name of its maker. The screen of the radio is drawn by the simulator of the Ferrite project, with invented channels. It belongs to that project and is not under the MIT licence.
 
 ## Messages and tools on the display
 
