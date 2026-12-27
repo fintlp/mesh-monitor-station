@@ -126,6 +126,7 @@ window.stationDemo = (start = Date.now()) => {
   /** What the page would else read from the station. */
   function look(path) {
     const wanted = new URL(path, "http://station").searchParams;
+    if (path.startsWith("/gps.json")) return { radios: [], nodes: [{ mesh: "meshtastic", state: "on", stored: false, ageS: Math.round(secondsNow() - began) % 900, readS: 5, lat: 51.4779, lon: -0.0015, height: 46, speed: 0, course: null, spread: 1.4, used: 11, blurKm: 0 }] };
     if (path.startsWith("/tools.json")) return wanted.get("mesh") === "meshtastic" ? bench(wanted.get("station")) : { stations: [], samples: [], asked: null };
     const people = wanted.get("mesh") === "meshtastic" ? MESHTASTIC.filter(([, , hops, kind]) => kind === "client" && hops !== "MQTT") : [];
     return { people: people.map(([name, ageS, hops], i) => ({ id: slug(name), name, hops, ageS, star: i === 1, twin: false, usable: name !== "Camping Site" })) };

@@ -245,6 +245,8 @@ def test_through_a_pretend_meshcore_node(direct, tmp_path):
                 send(bytes([13, 3, 50, 1]) + bytes(4) + b"1 Dec 2026".ljust(12, b"\0") + b"Example board".ljust(40, b"\0") + b"v1.19.0".ljust(20, b"\0"))
             elif body[0] == 0x38:
                 send({0: struct.pack("<BBHIHB", 24, 0, 4120, 90000, 0, 2), 1: struct.pack("<BBhbbII", 24, 1, -112, -80, 20, 100, 900), 2: struct.pack("<BB7I", 24, 2, 500, 40, 30, 10, 450, 50, 7)}[body[1]])
+            elif body[0] in (0x27, 0x28):  # its GPS: an old firmware does not know the question
+                send(b"\x01\x01")
             elif body[0] == 0x14:
                 send(struct.pack("<BH", 12, 4120))
             elif body[0] == 0x1F:

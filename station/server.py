@@ -529,6 +529,23 @@ def positions():
     return found
 
 
+def nodes_gps():
+    """What each node that the station reads itself says about its GPS, for its page GPS. Of a node through OpenClaw nothing is known here."""
+    found = []
+    limits = {"height": (-1000, 100_000), "speed": (0, 5000), "course": (0, 360), "spread": (0, 100), "used": (0, 99), "blurKm": (0, 40_000), "lat": (-90, 90), "lon": (-180, 180)}
+    for mesh in configured()["direct"]:
+        file = TICKER / f"gps-{mesh}.json"
+        try:
+            age, told = max(0, time.time() - file.stat().st_mtime), json.loads(file.read_text())
+            one = {name: told[name] if is_number(told.get(name), *limit) else None for name, limit in limits.items()}
+            if one["lat"] is None or one["lon"] is None:
+                one["lat"] = one["lon"] = None
+            found.append({"mesh": mesh, "state": plain(told["state"], 10), "stored": told.get("stored") is True, "ageS": older(told.get("ageS"), age), "readS": round(age), **one})
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            continue
+    return found
+
+
 def own_map():
     """The station can load a street map itself: it reads a node, or the add-on Radio may use the map."""
     if configured()["direct"]:
@@ -912,7 +929,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
             if path == "/connection.json":
                 return self.answer(200, "application/json", json.dumps(CONNECTION.view()).encode())
             if path == "/gps.json":
-                return self.answer(200, "application/json", json.dumps({"radios": positions()}).encode())
+                return self.answer(200, "application/json", json.dumps({"radios": positions(), "nodes": nodes_gps()}).encode())
             if path == "/tools.json":
                 chosen = urllib.parse.parse_qs(self.path.partition("?")[2])
                 mesh, station = (chosen.get(name, [""])[0] for name in ("mesh", "station"))
