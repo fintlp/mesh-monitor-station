@@ -18,6 +18,8 @@ import json
 import math
 import os
 import re
+import socket
+import ssl
 import stat
 import struct
 import subprocess
@@ -183,6 +185,79 @@ class Network:
 
 
 NETWORK = Network()
+
+
+class Connection:
+    """For the page Connection: the cable and the WiFi with their addresses, and whether the internet answers. Looks only while somebody has the page open."""
+
+    HOST = "api.github.com"  # the station gets its updates there, so nobody new learns of it
+    AGAIN_S = 15
+
+    def __init__(self):
+        self.internet = self.asked = None
+        self.busy = threading.Lock()
+
+    @staticmethod
+    def run(*cmd):
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=20, check=True, env={**os.environ, "LC_ALL": "C"}).stdout.splitlines()
+
+    def answers(self):
+        """A full HTTPS greeting, because the login page of a hotel takes every connection, too."""
+        try:
+            with socket.create_connection((self.HOST, 443), timeout=5) as line, ssl.create_default_context().wrap_socket(line, server_hostname=self.HOST):
+                return True
+        except OSError:
+            return False
+
+    def ask(self):
+        try:
+            self.internet = self.answers()
+            self.asked = time.monotonic()
+        finally:
+            self.busy.release()
+
+    def used(self):
+        """The device this computer sends with. Without other settings, Linux prefers the cable."""
+        best = []
+        for line in self.run("ip", "-4", "route", "show", "default"):
+            words = line.split()
+            if "dev" in words[:-1]:
+                metric = words[words.index("metric") + 1] if "metric" in words[:-1] else "0"
+                best.append((int(metric) if metric.isdigit() else 0, words[words.index("dev") + 1]))
+        return min(best)[1] if best else None
+
+    def ways(self):
+        found = {}
+        used = self.used()
+        for line in self.run("nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device"):
+            device, kind, state = (line.split(":") + ["", ""])[:3]
+            way, on = {"ethernet": "cable", "wifi": "wifi"}.get(kind), state.startswith("connected")
+            if not way or state == "unmanaged" or (way in found and (found[way]["on"] or not on)):
+                continue
+            found[way] = {"on": on, "used": on and device == used}
+            if on:
+                facts = dict(row.partition(":")[::2] for row in self.run("nmcli", "-t", "-f", "IP4.ADDRESS,IP4.GATEWAY", "device", "show", device))
+                found[way].update(address=facts.get("IP4.ADDRESS[1]", "").partition("/")[0], router=facts.get("IP4.GATEWAY", ""))
+        if found.get("wifi", {}).get("on"):
+            for line in self.run("nmcli", "-t", "-f", "IN-USE,SIGNAL,SSID", "device", "wifi", "list", "--rescan", "no"):
+                mark, signal, name = (line.split(":", 2) + ["", ""])[:3]
+                if mark == "*":
+                    found["wifi"].update(name=re.sub(r"\\(.)", r"\1", name), signal=int(signal) if signal.isdigit() else None)
+        return found
+
+    def view(self):
+        try:
+            ways = self.ways()
+        except (OSError, ValueError, subprocess.SubprocessError):  # not NetworkManager
+            ways = {}
+        if (self.asked is None or time.monotonic() - self.asked >= self.AGAIN_S) and self.busy.acquire(blocking=False):
+            if self.asked is None or time.monotonic() - self.asked >= 4 * self.AGAIN_S:
+                self.internet = None  # what was true when somebody last looked is no answer for now
+            threading.Thread(target=self.ask, daemon=True).start()
+        return {"ways": tidy(ways), "internet": self.internet}
+
+
+CONNECTION = Connection()
 
 
 def part(name):
@@ -747,6 +822,8 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                          "addons": list(addons(addon_dir)), "events": tidy(events.view(ways(found, shown))) if events else [],
                          "health": HEALTH.view(), "network": NETWORK.view()}
                 return self.answer(200, "application/json", json.dumps(state).encode())
+            if path == "/connection.json":
+                return self.answer(200, "application/json", json.dumps(CONNECTION.view()).encode())
             if path == "/tools.json":
                 chosen = urllib.parse.parse_qs(self.path.partition("?")[2])
                 mesh, station = (chosen.get(name, [""])[0] for name in ("mesh", "station"))

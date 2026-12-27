@@ -17,25 +17,30 @@ Three questions, and each has one place on the display:
 
 | Question | Place |
 | --- | --- |
-| Which mesh? | The line at the top: Overview for all together, or one of them. |
+| From whom? | The line at the top: Overview for all together, or one source, a mesh or a radio. |
 | What do I see? | The bar at the bottom. The key of the page you are on is dark, or light on the dark display. |
-| How do I get out? | The home symbol at the lower left. It always leads to the overview of all meshes. |
+| How do I get out? | The home symbol at the lower left. It always leads to the overview of all sources, or to the only one. |
 
-- **A page in the bar answers one question.** Is everything fine? Home. What was said? Messages. Who is around me? Map. What went wrong? What happened. At most these four and the cog. Flash, or the page of an add-on, may join them while there is something to do. Then look at the bar upright, too. With two add-ons or more, the bar has two lines there.
-- **The bar at the bottom never names a network.** Meshtastic and MeshCore are two sources of the same answers, not two places. They are at the top, and the choice there stays when the page changes.
+- **A page in the bar answers one question.** Is everything fine? Home. What was said? Messages. Who is around me? Map. What went wrong? What happened. At most these four and the cog. Flash, or the page of an add-on that is no source, like Satellites, may join them while there is something to do. Then look at the bar upright, too. With two add-ons or more, the bar has two lines there.
+- **The bar at the bottom never names a source.** Meshtastic, MeshCore and a radio are sources of the same answers, not places. They are at the top, and the choice there stays when the page changes. What receives something itself is a source. It has a name of its own, so there can be two of a kind.
+- **A page answers for the chosen source.** With a radio, Messages shows its APRS messages and pages, and Map shows what it has heard. What happened is about the whole station.
+- **Only what is set up is at the top.** A source that is switched off is not there. One with a fault stays, with an orange dot.
 - **Both meshes together at first,** on every page.
 - **New messages have an envelope** at the top right, with their number. It counts all meshes, says never who wrote or what, and is there only while something is new. A tap opens Messages, which says it itself.
-- **The choice never hides that something is new or wrong.** The light at the top and the counts in the bar speak for all meshes. The mesh that is not shown has a number for its new messages and an orange dot for its warnings. On Messages, a channel that is not shown has such a number, too.
+- **The signs for cable and WiFi** open the page Connection. Most of the time somebody only wants to know if the station is online, so it asks for no PIN and changes nothing. Its key Change leads to the settings, and those ask for the PIN. Like every page it takes the whole display. Nothing ever floats above a page with a way of its own to close it.
+- **The choice never hides that something is new or wrong.** The light at the top and the counts in the bar speak for all meshes. The source that is not shown has a number for its new messages and an orange dot for its warnings. On Messages, a channel that is not shown has such a number, too.
 - **Each mesh has its colour and shape on the map:** a circle in the colour of the text and a brown diamond. A mark with both holds stations of both. What an add-on puts on the map has shapes of its own: a blue triangle for others on the air, a hollow grey square for what stands there. Squares lie below and never join a group of stations.
-- **Nothing to choose, nothing to see.** With one mesh there is no line at the top, and Back leads from its pages to the overview. A page without content is not in the bar.
-- **After two minutes without a touch** the display is as it was at first: the first page, both meshes, the settings locked. Only the signal finder stays for 15 minutes, because somebody is at the antenna meanwhile.
+- **Nothing to choose, nothing to see.** With one source there is no line at the top. If that is a mesh, Back leads from its pages to the overview. If it is a radio, its page is the first page. A page without content is not in the bar.
+- **After two minutes without a touch** the display is as it was at first: the first page, all sources, the settings locked. Only the signal finder stays for 15 minutes, because somebody is at the antenna meanwhile.
 
 ![The envelope at the top right: three new messages](images/new-mail.png)
+
+![The page Connection, with cable and WiFi at the same time](images/connection.png)
 
 What the display can show, and the way to it:
 
 ```
-home                    both meshes side by side, or one with more numbers
+home                    all sources side by side, one mesh with more numbers, or the page of the only radio
   a mesh                its pages, from its card or the line at the top
     Live                numbers, and the messages of this mesh or the latest stations, the newest on top
     Radio               noise and stations heard, 24 hours or 30 days
@@ -43,6 +48,7 @@ home                    both meshes side by side, or one with more numbers
     Stations            all stations: All, 1 h, Direct, Repeaters or Weather, latest first
     Node                the node itself, if it is read by the station
     Tools               trace route, who is around me, signal finder, for the same nodes
+  a radio               its receivers, tuning, who was heard, APRS. Messages and Map then show what this radio has heard
   the line below        the page Messages, or a warning in words
 Messages                the newest one large, of all meshes or one mesh: All, Direct or one channel, Read
   Reply to              quick answers, or Write your own with the keyboard, then the PIN if it is asked
@@ -50,6 +56,7 @@ Messages                the newest one large, of all meshes or one mesh: All, Di
   New message           who gets it: channels, favourites, then all others, Find, then the keyboard and the PIN
 Map                     both meshes or one: 1 h, 24 h, 7 d, zoom, All or Near, Rings, Map or Sat
   a station             distance, direction, when and how it was heard
+the signs at the top    Connection: cable or WiFi, network, signal, address, and if the internet works. Change, then the PIN
 What happened           what is wrong now, then everything before, the newest on top, of both meshes or one
 the cog                 settings with the PIN, Help without it
 ```
@@ -59,7 +66,7 @@ the cog                 settings with the PIN, Help without it
 For somebody without a node, invented meshes take the place of the real ones.
 
 - The mark **Example data** with **End** stands in the place of the status light, on every page. Where that line is missing, the word Example is in the title. Nobody may take the example for the truth.
-- What is wrong with this computer, such as No WiFi, stays visible next to it. The settings and the pages of add-ons are real, and the latter say so at the top.
+- What is wrong with this computer, such as No WiFi, stays visible next to it. The settings and the pages of add-ons are real, and the latter say so at the top. A radio stays in the line at the top, but not on the overview, which shows only invented meshes.
 - A new page or a new request about a mesh gets its example in `station/demo.js`. A new request also goes into the list `OF_THE_MESH` in `panel.js`, so that nothing leaves the page.
 
 ### The notice board
@@ -148,7 +155,7 @@ Everything else has no colour: warm grey, black and white. A page has at most on
 
 ## Privacy and safety
 
-- Everybody in the room can read the display. Passwords and keys are never shown without the PIN. A password you type is hidden until you switch on "Show password". Distance and direction of stations are shown only after somebody has switched on the map with the PIN, and coordinates never. The list of stations from OpenClaw needs its own switch with the PIN. A street map or a satellite picture shows where the station is, so it comes only after the owner has asked for it at the gateway. Messages are shown only from channels that somebody has switched on with the PIN, and direct messages never.
+- Everybody in the room can read the display. Passwords and keys are never shown without the PIN. A password you type is hidden until you switch on "Show password". Distance and direction of stations are shown only after somebody has switched on the map with the PIN, and coordinates never. The name of the WiFi and the address of the station are on the page Connection for everybody. They open nothing without the password. The list of stations from OpenClaw needs its own switch with the PIN. A street map or a satellite picture shows where the station is, so it comes only after the owner has asked for it at the gateway. Messages are shown only from channels that somebody has switched on with the PIN, and direct messages never.
 - Text from the mesh comes from strangers. It is shown as plain text and cut to a safe length. Every language and emoji stays readable, but control signs, signs that turn the direction and piles of accents are removed (`station/plain.py`). In the panel, put such text through `said()`, so that Arabic or Hebrew does not mix up the words around it.
 - After two minutes without a touch, the display goes back to the first page and the settings are locked.
 - A choice never moves the other lines of a page. A line that needs another setting stays in its place, grey, and says what it needs.

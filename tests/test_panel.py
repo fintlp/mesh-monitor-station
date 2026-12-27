@@ -241,3 +241,46 @@ def test_the_light_counts_a_radio_like_a_mesh():
     assert found == [" Not set up", " Not set up", "ok All OK", "bad Radio: not connected", "bad Radio: no data",
                      "ok All OK", "some Radio: not connected", "some Meshtastic: no link", "bad No data", "bad No data",
                      "some Meshtastic: no data", "some OpenClaw: no data", "bad No data"]
+
+
+SOURCES = ["const sources", "const several", "function heard(", "function tell(", "const inView"]
+
+
+def sources(expression, networks="[]", addons="{}", mesh=""):
+    """The display's own rules for the line at the top, with pretend meshes and add-ons."""
+    code = "\n".join([f'let mesh = "{mesh}"; const helpers = () => ({{}}), networks = () => {networks}, addons = new Map(Object.entries({addons})); console.error = () => {{}};',
+                      *(part(p) if p != "const sources" else re.search(r"^  const sources = .*?\)\)\];$", PANEL, re.M | re.S)[0] for p in SOURCES),
+                      f"console.log(JSON.stringify({expression}))"])
+    return json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+
+
+RADIOS = '{ "addon-satellites": { page: { label: "Satellites" } }, "addon-second": { page: { source: "radio", label: "Radio 2" } }, "addon-radio": { page: { source: "radio", label: "Radio" } } }'
+ONE_RADIO = '{ "addon-radio": { page: { source: "radio", label: "Radio" } } }'
+MESHES = '[{ id: "meshcore", label: "MeshCore" }, { id: "meshtastic", label: "Meshtastic" }]'
+
+
+def test_the_line_at_the_top_has_the_meshes_and_then_each_radio_under_its_own_name():
+    found = sources("sources().map((s) => [s.id, s.kind, s.label])", MESHES, RADIOS)
+    assert found == [["meshcore", "mesh", "MeshCore"], ["meshtastic", "mesh", "Meshtastic"], ["addon-radio", "radio", "Radio"], ["addon-second", "radio", "Radio 2"]]
+
+
+def test_a_single_radio_is_home_and_needs_no_line():
+    ask = "[several(), heard() && heard().id, inView('addon-radio')]"
+    assert sources(ask, "[]", ONE_RADIO) == [False, "addon-radio", True]
+    assert sources(ask, "[]", ONE_RADIO, "gone") == [False, "addon-radio", True]
+    assert sources(ask, "[]", RADIOS) == [True, None, True]  # two radios: the overview of both
+    assert sources(ask, MESHES, ONE_RADIO) == [True, None, True]
+    assert sources(ask, MESHES, ONE_RADIO, "meshcore") == [True, None, False]
+    assert sources(ask, MESHES, ONE_RADIO, "addon-radio") == [True, "addon-radio", True]
+    assert sources(ask) == [False, None, True]
+
+
+def test_a_mistake_in_a_radio_takes_away_only_what_it_was_asked_for():
+    page = '{ page: { news: () => { throw new Error("no"); }, card: () => null, label: "x" }, store: {} }'
+    assert sources(f"[tell({page}, 'news', 0), tell({page}, 'card', 'none'), tell({page}, 'reset')]") == [0, "none", None]
+
+
+def test_a_radio_has_no_key_at_the_bottom_and_home_starts_it_again():
+    code = PANEL[PANEL.index("  function screens() {"):]
+    assert "!found.page.source" in code[:code.index("return list;")]  # no key at the bottom
+    assert PANEL.count("startAgain();") == 3  # home, another source, and two minutes without a touch

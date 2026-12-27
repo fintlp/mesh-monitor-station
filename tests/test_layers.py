@@ -42,7 +42,7 @@ def look(expression):
 
 
 def checked(pages):
-    code = "\n".join(["const isNumber = Number.isFinite, demo = null; console.error = () => {};", part("function layers("),
+    code = "\n".join(["const isNumber = Number.isFinite, demo = null, inView = (id) => id !== 'other'; console.error = () => {};", part("function layers("),
                       f"const addons = new Map(Object.entries({pages}).map(([id, layers]) => [id, {{ page: {{ layers }}, store: {{ data: 5 }} }}]));", "console.log(JSON.stringify(layers()))"])
     return json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
 
@@ -121,3 +121,10 @@ def test_the_start_view_without_a_mesh_fits_the_marks():
     """166 pixels for 100 km, so the far one is right of the middle and not outside."""
     alone = '{ id: "", label: "", alone: true, map: { centre: "own", total: 0, stations: [] } }'
     assert "Far hut" in look(f"""open([{alone}], "", [{FAR_HUTS}]).tap(566, 200)""")
+
+
+def test_a_radio_that_is_not_chosen_has_no_marks_on_the_map():
+    code = "\n".join(['const isNumber = Number.isFinite, demo = null, inView = (id) => id !== "other"; const layers1 = () => [{ id: "x", marks: [] }];', part("function layers("),
+                      'const addons = new Map(["mine", "other", "huts"].map((id) => [id, { page: { layers: layers1, source: id === "huts" ? undefined : "radio" }, store: {} }]));',
+                      "console.log(JSON.stringify(layers().map((l) => l.id)))"])
+    assert json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout) == ["mine x", "huts x"]

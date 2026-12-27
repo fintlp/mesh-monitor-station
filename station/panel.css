@@ -108,11 +108,21 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .upright .pages button { flex: 1; padding: 0 5px; }
 .names { align-items: center; margin-top: -5px; padding-bottom: 6px; }
 .names .buttons { align-items: center; gap: 18px; }
+.upright .connection .buttons { gap: 8px; }
 .names .key.small { margin: 0; }
 .names .state { font-size: 15px; }
 .ticker { flex: none; width: 100%; background: none; border-width: 1px 0 0; color: var(--ink); font-family: inherit; text-align: left; min-height: 44px; }
 .ticker b { color: var(--muted); font: 400 16px var(--sans); }
 .card { cursor: pointer; }
+.cols.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 20px; }
+.three .big { gap: 10px; }
+.three .big .k { white-space: nowrap; }
+.three .big svg { flex: 0 1 auto; min-width: 0; width: 120px; }
+.upright .cols.three { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.upright .three .card > .row ~ .row ~ .row, .upright .three .card > .row:last-child:not(.row ~ .row) { display: none; } /* three cards have to fit */
+.upright .three .card .big { min-height: 0; padding: 4px 0; }
+.upright .three .big b { font-size: 44px; }
+.upright .three .big svg { height: 44px; }
 .more { font-style: normal; font-weight: 400; color: var(--muted); margin-left: 10px; }
 .live { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 0 28px; flex: 1; min-height: 0; margin-top: 12px; }
 .live section { display: flex; flex-direction: column; min-height: 0; }
@@ -269,6 +279,7 @@ svg text { font: 14px var(--sans); fill: var(--muted); }
 .secret .key { flex: none; display: flex; align-items: center; gap: 14px; width: auto; height: 44px; min-height: 0; margin: 10px 0 0; padding: 0 12px; font-size: 16px; }
 .entry.idle { border-color: var(--line); }
 .ips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; margin: 8px 0; }
+.dhcp { padding-top: 10px; } /* as in .list */
 .pinrow.ip { margin-top: 8px; }
 .pinrow.ip .pad { grid-template-columns: repeat(3, 60px); grid-auto-rows: 60px; gap: 9px 20px; }
 .pinrow.ip .ips .entry { font-size: 18px; min-height: 36px; margin: 2px 0 0; }

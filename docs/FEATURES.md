@@ -69,7 +69,7 @@ This page lists what the station can do. The way to each page on the display is 
 | Low power and Too hot for the Raspberry Pi | on | [What you need](../README.md#what-you-need) | `test_health` |
 | Envelope with the number of new messages, at the top of every page with a status light | on, with messages | [Design rules](DESIGN.md#finding-your-way) | - |
 | Status light and clock on every screen | on | [Design rules](DESIGN.md#the-idea) | - |
-| Signs for cable and WiFi, a tap opens the page Network | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
+| Signs for cable and WiFi. A tap opens the page Connection, without the PIN: network, signal, address, router, and if the internet works. Its key Change leads to the settings | on | [Design rules](DESIGN.md#finding-your-way) | `test_network`, `test_connection` |
 | WiFi sign next to the clock, and No WiFi as the cause | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
 | All languages and emojis, also from right to left | on | [Security design](SECURITY-DESIGN.md) | `test_plain` |
 | Quiet start with a progress bar | on | [Development](../README.md#development) | `test_start`, `test_admin` |
@@ -86,9 +86,9 @@ One node per network, and one way per network.
 | Directly over a USB cable | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct`, `test_admin` |
 | Tells USB devices with the same name apart, by their socket, and never opens another device in its place | on | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_usb` |
 | Never disturbs a node that OpenClaw uses | on | [System architecture](ARCHITECTURE.md#the-ways) | `test_direct`, `test_admin` |
-| Pages of your own, up to three add-ons with a name side by side | off, not installed | [Pages of your own](ADDONS.md) | `test_server` |
+| Pages of your own, up to three add-ons with a name side by side. One that hears something itself, like a radio, stands beside the meshes at the top and on the overview | off, not installed | [Pages of your own](ADDONS.md) | `test_server`, `test_panel` |
 | Marks of an add-on on the map, each layer with its own key, also without a mesh | off, needs an add-on that has some | [Pages of your own](ADDONS.md) | `test_layers` |
-| The receivers of an amateur radio: show, tune, who was heard, the APRS stations and messages, the pages of the radio amateurs' network, the last 20 pictures by SSTV, marks on the map, and tuning along with a satellite. It never transmits. An add-on in trial, not tried on a Raspberry Pi | off, not installed | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_server` |
+| The receivers of an amateur radio: show, tune, who was heard, the APRS stations and messages, the pages of the radio amateurs' network, the last 20 pictures by SSTV, marks on the map, and tuning along with a satellite. It never transmits. An add-on in trial | off, not installed | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_server` |
 | When amateur radio satellites pass over, their way across the sky, and both frequencies with the Doppler shift. An add-on in trial | off, not installed | [The page Satellites](../addons/satellites/README.md) | `test_satellites` |
 | Marks old numbers, and tries a lost node again more and more slowly. A USB node connects when you plug it in | on | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_direct` |
 

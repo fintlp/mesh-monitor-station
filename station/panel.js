@@ -21,6 +21,7 @@
   let store = real; // what the pages show: the same, or the example
   let demo = null; // while the example data of demo.js is shown: { over, look, act, empty, unread, before }
   const addons = new Map(); // the pages of the add-ons, by id: { page, store, wasActive, data, ask }
+  let connection = null; // the page behind the signs for cable and WiFi: { from, data, at }
   let lastTouch = Date.now();
   const unread = new Set(); // ids of messages that nobody has confirmed with a tap
   let before = { ids: new Set(), channels: new Set() }; // messages and channels of the last look
@@ -200,19 +201,88 @@
     return button;
   }
 
-  /** The signs and the clock. A tap on the signs opens the page Network, after the PIN. */
+  /** The signs and the clock. A tap on the signs opens the page Connection, without the PIN. */
   function barEnd() {
     const signs = networkSigns();
     let box = null;
-    if (signs.length && store.settings && !onlyBoard()) {
-      box = key("", () => { leaveSettings(); settings.goal = "network"; current = "settings"; lastTouch = Date.now(); draw(); }, "signs");
-      box.setAttribute("aria-label", "Network settings");
+    if (signs.length && !onlyBoard()) {
+      box = key("", openConnection, "signs");
+      box.setAttribute("aria-label", "Connection");
     } else if (signs.length) box = el("span", "signs");
     if (box) box.replaceChildren(...signs);
     return el("span", "end", mail(), box, el("span", "", timeOfDay()));
   }
 
-  const several = () => networks().length > 1;
+  function openConnection() {
+    if (current === "connection") return;
+    connection = { from: current, data: null, at: 0 };
+    current = "connection";
+    lastTouch = Date.now();
+    draw();
+    loadConnection();
+  }
+
+  async function loadConnection() {
+    const open = connection;
+    open.at = Date.now();
+    let found = { ways: {}, internet: null, failed: true };
+    try {
+      const response = await fetch("/connection.json", { cache: "no-store" });
+      if (response.ok) found = await response.json();
+    } catch { /* the page says that it does not know */ }
+    if (current !== "connection" || connection !== open) return;
+    open.data = found;
+    draw();
+  }
+
+  /** How this computer is connected, to look at only. Change leads to the settings, and those ask for the PIN. */
+  function connectionPage() {
+    const { data, from } = connection;
+    const ways = data ? [["cable", "Cable"], ["wifi", "WiFi"]].filter(([id]) => data.ways[id]).map(([id, label]) => ({ id, label, ...data.ways[id] })) : [];
+    const on = ways.filter((way) => way.on);
+    const light = !data || (on.length > 0 && data.internet === null) ? el("span", "state unknown", "Checking")
+      : data.failed || ways.length === 0 ? el("span", "state unknown", "Not known")
+      : on.length === 0 ? el("span", "state off", "Not connected")
+      : data.internet ? el("span", "state", "Internet works") : el("span", "state off", "No internet");
+    const buttons = el("div", "buttons", light,
+      store.settings ? key("Change", () => { leaveSettings(); settings.goal = "network"; current = "settings"; lastTouch = Date.now(); draw(); }, "small") : null,
+      key("Back", () => { current = from; draw(); }, "small"));
+    const fact = (label, text) => row(label, el("div", "v", text || "–"));
+    const word = (signal) => (signal >= 60 ? "strong" : signal >= 35 ? "good" : "weak"); // the same steps as the arcs
+    const cards = (on.length ? on : ways).map((way) => el("section", "",
+      head(way.label, on.length > 1 ? el("span", way.used ? "state" : "state unknown", way.used ? "In use" : "Stands by") : null),
+      way.on ? [way.id === "wifi" ? [fact("Network", way.name ? said(way.name) : ""), row("Signal", isNumber(way.signal) ? value(word(way.signal), `${way.signal} %`) : value(null))] : null,
+        fact("Address", way.address), fact("Router", way.router)]
+        : el("p", "hint", way.id === "wifi" ? "The station tries the saved networks again by itself." : "Plug in a network cable, and the station uses it by itself.")));
+    const hint = !data ? null : data.failed || ways.length === 0 ? "The station cannot tell how it is connected."
+      : on.length > 0 && data.internet === false ? "GitHub does not answer. The station gets its updates there, and asks it to see if the internet works." : null;
+    return [el("div", "head names connection", el("h2", "", "Connection"), buttons), cards.length ? el("div", "cols gap", cards) : null, hint ? el("p", "hint", hint) : null];
+  }
+
+  /** What this station listens to: the meshes, and the add-ons that hear something themselves, like a radio. Each has an id, a kind and a name of its own, so there can be more than one of a kind. */
+  const sources = () => [...networks().map((n) => ({ id: n.id, kind: "mesh", label: n.label, network: n })),
+    ...[...addons].filter(([, one]) => one.page.source).sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, one]) => ({ id, kind: String(one.page.source), label: String(one.page.label).slice(0, 16), one }))];
+  const several = () => sources().length > 1;
+
+  /** The add-on that the pages are about: chosen at the top, or the only thing that this station listens to. null while that is a mesh, or all together. */
+  function heard() {
+    const all = sources();
+    const [found] = all.length === 1 ? all : all.filter((s) => s.id === mesh);
+    return (found && found.one && found) || null;
+  }
+
+  /** Asks an add-on for something that it need not have. A mistake there takes away only this. */
+  function tell(one, what, otherwise) {
+    try {
+      return (one.page[what] && one.page[what](one.store, helpers(one))) ?? otherwise;
+    } catch (error) {
+      console.error(error);
+      return otherwise;
+    }
+  }
+
+  /** Every add-on is at its first page again. */
+  const startAgain = () => { for (const one of addons.values()) tell(one, "reset"); };
   const inView = (id) => !several() || !mesh || id === mesh;
 
   /** The choice at the top. While one mesh is shown, the others say here what is new or wrong there. */
@@ -220,10 +290,14 @@
     if (!several() || !["overview", "messages", "map", "happened"].includes(current) || onlyBoard()) return null;
     const tab = (id, label, ...marks) => {
       const button = el("button", id === mesh ? "on" : "", label, ...marks);
-      button.addEventListener("click", () => { mesh = id; reply = tool = null; draw(); });
+      button.addEventListener("click", () => { mesh = id; reply = tool = null; startAgain(); draw(); });
       return button;
     };
-    return el("div", "meshes", tab("", "Overview"), networks().map((n) => {
+    return el("div", "meshes", tab("", "Overview"), sources().map(({ id, label, network: n, one }) => {
+      if (one) {
+        const count = id === mesh ? 0 : Number(tell(one, "news", 0)) || 0;
+        return tab(id, label, count ? el("em", "", String(count)) : null, id !== mesh && one.seen && tell(one, "fault", "") ? el("i", "") : null);
+      }
       const news = inView(n.id) ? 0 : unreadIn(n.id);
       const wrong = !inView(n.id) && (trouble(n) || openWarnings(n).length > 0);
       return tab(n.id, n.label, news ? el("em", "", String(news)) : null, wrong ? el("i", "") : null);
@@ -250,7 +324,7 @@
     const tabs = meshTabs();
     const trouble = ownTrouble();
     bar.className = tabs ? "tabbed" : "";
-    bar.replaceChildren(...[tabs, el("span", "example", addons.has(current) ? "This page is real" : "Example data", key("End", () => { endDemo(); draw(); }, "end-example")),
+    bar.replaceChildren(...[tabs, el("span", "example", addons.has(current) || heard() || current === "connection" ? "This page is real" : "Example data", key("End", () => { endDemo(); draw(); }, "end-example")),
       trouble ? el("span", "light some", trouble) : null, barEnd()].filter(Boolean));
   }
 
@@ -290,7 +364,7 @@
     demo = null;
     store = real;
     fromTheStart();
-    if (current !== "settings" && !addons.has(current)) current = "overview";
+    if (!["settings", "connection"].includes(current) && !addons.has(current)) current = "overview";
     lookForNew();
   }
 
@@ -427,8 +501,10 @@
 
   function overview() {
     const list = networks();
+    if (heard()) return addonPage(heard().one);
     if (list.some((n) => n.id === mesh)) return detail(chosenMesh());
-    if (list.length === 0) {
+    const others = demo ? [] : sources().filter((s) => s.one);
+    if (list.length + others.length === 0) {
       return [head("Mesh status", null), el("p", "hint", store.settings ? "No data yet. The setup assistant helps you to connect your nodes. Without a node, you can look around with example data." : "Waiting for data from the gateway."),
         store.settings ? el("div", "choices gap", key("Show example data", startDemo, "word"), key("Set up", () => { leaveSettings(); settings.start = true; current = "settings"; draw(); }, "word main")) : null];
     }
@@ -448,11 +524,21 @@
       card.addEventListener("click", () => openMesh(network.id));
       return card;
     });
-    if (list.length === 1) columns.push(beside(list[0]));
-    return [el("div", "cols", columns), note(list)];
+    if (list.length + others.length === 1) columns.push(beside(list[0]));
+    columns.push(...others.map(sourceCard));
+    return [el("div", `cols${columns.length > 2 ? " three" : ""}`, columns), note(list)];
   }
 
   const chosenMesh = () => networks().find((n) => n.id === mesh) || networks()[0];
+
+  /** A radio beside the meshes: its name, how it is, and what it says about itself. */
+  function sourceCard({ id, label, one }) {
+    const fault = one.seen ? tell(one, "fault", "") : "";
+    const card = el("section", "card", head([label, el("i", "more", "›")], fault ? el("span", "state off", fault[0].toUpperCase() + fault.slice(1)) : el("span", "state", "Link OK")), tell(one, "card", null));
+    card.setAttribute("role", "button");
+    card.addEventListener("click", () => openMesh(id));
+    return card;
+  }
 
   /** The pages of one mesh, from the first one. They take the place of the overview. */
   function openMesh(id) {
@@ -1831,9 +1917,9 @@
     });
     const names = [["ip", "Address"], ["mask", "Network mask"], ["router", "Router"], ["dns", "Name server (DNS)"]];
     if (!s.manual) {
-      return [head(title, back("wifi")), message, el("div", "list", toggle,
+      return [head(title, back("wifi")), el("div", "list", toggle,
         el("div", "ips", names.map(([name, label]) => el("div", "", el("div", "k", label), el("div", "v", saved[name] || "–")))),
-        el("p", "text", "Tip: most routers can give this station the same address every time. Then nothing has to be set here."))];
+        el("p", "text", "Tip: most routers can give this station the same address every time. Then nothing has to be set here."), message)];
     }
     const press = (c) => () => { if (s.ip[s.field].length < 15) s.ip[s.field] += c; draw(); };
     const fields = names.map(([name, label]) => {
@@ -1843,7 +1929,7 @@
     });
     const pad = el("div", "pad", ["123", "456", "789"].map((l) => [...l].map((d) => key(d, press(d)))), key(".", press(".")), key("0", press("0")),
       key("Delete", () => { s.ip[s.field] = s.ip[s.field].slice(0, -1); draw(); }, "word"));
-    return [head(title, back("wifi")), toggle,
+    return [head(title, back("wifi")), el("div", "dhcp", toggle), // in the same place with and without DHCP
       el("div", "pinrow ip", el("div", "", el("div", "ips", fields), message, el("div", "keys", key("Save", () => { if (!s.waiting) setIp(true); }, "word main"))), pad)];
   }
 
@@ -2654,7 +2740,15 @@
   }
   const grounds = () => ({ streets: store.streets, satellite: store.satellite, "streets-own": store.streetsOwn });
 
+  /** The map of one add-on alone: its own marks around it, on the ground of the first mesh, because it stands there. */
+  function mapOf({ id, label }) {
+    if (!layers().length) return [head("Map", null), el("p", "hint", `There is no map of ${label}. It appears when the add-on knows where it stands.`)];
+    const base = mapped().find((n) => n.map.centre !== "middle");
+    return map.render(base ? [{ ...base, id, label, alone: true, ground: "here", map: { ...base.map, total: 0, stations: [] } }] : drawn(), several() ? id : "", grounds(), layers());
+  }
+
   function mapPage() {
+    if (heard()) return demo ? [head("Map", null), el("p", "hint", `The map of ${heard().label} is back when the example has ended.`)] : mapOf(heard());
     const found = drawn();
     if (!found.some((n) => n.alone || inView(n.id))) return [head("Map", null), el("p", "hint", `There is no map of ${chosenMesh().label}. It appears when stations around you share their position. Through OpenClaw, your agent must allow it.`)];
     return map.render(found, several() && !found[0].alone ? mesh : "", grounds(), layers());
@@ -2667,7 +2761,7 @@
     const km = (value) => isNumber(value) && Math.abs(value) < 2000;
     const mark = (m) => ({ id: m.id, name: words(m.name, 40) || "no name", east: m.east, north: m.north, ageS: isNumber(m.ageS) ? m.ageS : null, blurKm: isNumber(m.blurKm) && m.blurKm > 0 ? m.blurKm : 0, note: words(m.note, 20),
       lines: (m.lines || []).slice(0, 6).map(([label, text]) => [words(label, 20), words(text, 80)]), keys: (m.keys || []).slice(0, 3) });
-    return [...addons].flatMap(([id, one]) => {
+    return [...addons].filter(([id, one]) => !one.page.source || inView(id)).flatMap(([id, one]) => {
       try {
         return ((one.page.layers && one.page.layers(one.store)) || []).slice(0, 2).map((l) => ({ id: `${id} ${l.id}`, label: words(l.label, 12), word: words(l.word, 12), shape: l.shape === "square" ? "square" : "triangle", on: l.on === true,
           marks: l.marks.filter((m) => km(m.east) && km(m.north)).slice(0, 500).map(mark) }));
@@ -2686,7 +2780,12 @@
 
   function screens() {
     const list = [{ id: "overview", label: "Home", icon: house, render: overview }]; // always at the lower left
-    if (hasBoard()) {
+    const own = heard();
+    const post = own && own.one.page.messages;
+    if (post) {
+      const count = Number(tell(own.one, "news", 0)) || 0;
+      list.push({ id: "messages", label: count ? `Messages ${count}` : "Messages", render: () => addonPage(own.one, "messages") });
+    } else if (hasBoard()) {
       const count = unreadHere();
       list.push({ id: "messages", label: count ? `Messages ${count}` : "Messages", render: messagesPage });
     }
@@ -2697,7 +2796,7 @@
     }
     if (flashShown && flash.data) list.push({ id: "flash", label: "Flash", alert: true, render: flashProgress });
     if (jobShown && job.data) list.push({ id: "job", label: "Update", alert: true, render: jobProgress });
-    for (const [id, one] of [...addons].sort(([a], [b]) => (a < b ? -1 : 1))) list.push({ id, label: one.page.label, render: () => addonPage(one) });
+    for (const [id, one] of [...addons].filter(([, found]) => !found.page.source).sort(([a], [b]) => (a < b ? -1 : 1))) list.push({ id, label: one.page.label, render: () => addonPage(one) });
     if (store.settings) list.push({ id: "settings", label: "Settings", icon: cog, render: settingsScreen });
     return list;
   }
@@ -2739,8 +2838,8 @@
   function drawAll() {
     store = chosenStore();
     const list = screens();
-    if (!list.some((s) => s.id === current)) current = firstPage();
-    const screen = list.find((s) => s.id === current);
+    if (current !== "connection" && !list.some((s) => s.id === current)) current = firstPage();
+    const screen = current === "connection" ? { render: connectionPage } : list.find((s) => s.id === current); // behind the signs at the top, so it has no key in the bar
     const scroll = document.querySelector(".list");
     // A new message comes in on top. Whoever has scrolled down to read an older one keeps it in view.
     const aside = (document.querySelector(".threads") || {}).scrollLeft || 0;
@@ -2768,7 +2867,7 @@
       button.addEventListener("click", () => {
         if (current === "settings" && s.id !== "settings") leaveSettings();
         reply = tool = null;
-        if (s.id === "overview") mesh = thread = ""; // home is the way out of everything
+        if (s.id === "overview") { mesh = thread = ""; startAgain(); } // home is the way out of everything
         current = s.id;
         draw();
       });
@@ -2825,6 +2924,7 @@
       menuOpen = false;
       mesh = thread = "";
       only = "all";
+      startAgain();
     }
     closeBind();
     applyLook();
@@ -2836,10 +2936,12 @@
     if (current !== "settings" || settings.guide === "check" || waitsForStreets) draw(); // a redraw must not swallow a tap on the keyboard
   }
 
+  const helpers = (one) => ({ el, head, row, value, steady, data: one.data, ask: one.ask });
+
   /** A mistake in one add-on must not take the rest of the display with it. */
-  function addonPage(one) {
+  function addonPage(one, page = "render") {
     try {
-      return one.page.render(one.store, { el, head, row, value, steady, data: one.data, ask: one.ask });
+      return one.page[page](one.store, helpers(one));
     } catch (error) {
       console.error(error);
       return [head(one.page.label, null), el("p", "hint", "This page does not work. The other pages are not affected.")];
@@ -2853,14 +2955,16 @@
     one.seen = true;
     let active = false;
     try { active = Boolean(one.page.isActive && one.page.isActive(one.store)); } catch (error) { console.error(error); }
-    if (active && !one.wasActive) { leaveSettings(); current = id; }
+    const source = Boolean(one.page.source);
+    if (active && !one.wasActive) { leaveSettings(); current = source ? "overview" : id; if (source) mesh = id; }
     if (!active && Date.now() - lastTouch > HOME_AFTER_MS && current === id && !one.wasActive) current = "overview";
     if (active !== one.wasActive) lastTouch = Date.now();
     one.wasActive = active;
-    if (current === id || (current === "map" && one.page.layers && map.asks())) draw(); // an open card on the map tells what a tap has done
+    const shown = source ? (current === "overview" && !tool && (!demo || heard())) || (current === "messages" && heard() && heard().id === id) : current === id;
+    if (shown || (current === "map" && one.page.layers && map.asks())) draw(); // an open card on the map tells what a tap has done
   }
 
-  /** For addon.js: { label, render(store, helpers) => nodes, isActive?(store), layers?(store) }, see docs/ADDONS.md. helpers has el, head, row and value, and the
+  /** For addon.js: { label, render(store, helpers) => nodes, isActive?(store), layers?(store), source?, card?, messages?, news?, reset? }, see docs/ADDONS.md. helpers has el, head, row and value, and the
       addresses of this add-on: data to read its numbers, ask to hand its program what somebody has tapped. */
   window.statusPanelAddon = (page) => {
     const name = ((document.currentScript && document.currentScript.src) || "").match(/\/addons\/([a-z0-9-]+)\/addon\.js$/);
@@ -2879,6 +2983,7 @@
       if (id === "addon" || names.includes(id.slice(6))) continue;
       clearInterval(one.timer);
       addons.delete(id);
+      if (mesh === id) mesh = "";
       loaded.delete(id.slice(6));
     }
     for (const name of names.filter((n) => !loaded.has(n))) {
@@ -2936,5 +3041,8 @@
     await loadBench();
     if (current === "overview" && tool && tool.step === "work" && Date.now() - lastTouch > 1000) draw(); // a redraw must not swallow a tap
   }, 2000);
+  setInterval(() => { // often until the internet has answered, then now and then
+    if (current === "connection" && connection.at && Date.now() - connection.at > (connection.data && connection.data.internet === null && !connection.data.failed ? 1500 : 10_000)) loadConnection();
+  }, 1000);
   setInterval(() => { if (store.settings) { refreshFlash(); refreshJob(); } }, 2000);
 })();
