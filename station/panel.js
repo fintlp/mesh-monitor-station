@@ -1458,7 +1458,8 @@
   };
   let settings = {};
 
-  const leaveSettings = () => { settings = { view: "pin", pin: "", message: "" }; };
+  /** `asked` has the pages that wait for an answer, each by its view. A page waits only for what was asked on it: the station may need seconds, and somebody who has gone on meanwhile can tap at once. */
+  const leaveSettings = () => { settings = { view: "pin", pin: "", message: "", asked: [], get waiting() { return this.asked.includes(this.view); } }; };
   leaveSettings();
   // While the setup assistant runs, the other screens lead back to it.
   const home = (view) => (settings.guide ? "guide" : view);
@@ -1489,17 +1490,22 @@
     }
   }
 
+  /** Asks the station, and the page waits. `away`: somebody has gone to another page of the settings meanwhile, so the answer must not lead them elsewhere. */
   async function ask(action, extra = {}) {
     const session = settings;
-    session.waiting = true;
+    const page = session.view;
+    session.asked.push(page);
     draw();
     await saved; // what somebody has just changed comes first
     const answer = await post({ action, pin: session.pin, ...extra });
-    session.waiting = false;
-    session.message = answer.message || "";
+    session.asked.splice(session.asked.indexOf(page), 1);
+    const away = session.view !== page;
+    if (!away || !ONLY_READ.includes(action)) session.message = answer.message || "";
     lastTouch = Date.now();
-    return settings === session ? answer : { ok: false, left: true };
+    return settings === session ? { ...answer, away } : { ok: false, left: true };
   }
+
+  const ONLY_READ = ["info", "wifi-list", "usb-list", "zone-list", "station-check", "security-check"];
 
   let saved = Promise.resolve();
 
@@ -1509,6 +1515,7 @@
     const s = settings;
     if (!s.open) s.before = structuredClone(s.info);
     s.open = (s.open || 0) + 1;
+    s.changes = (s.changes || 0) + 1;
     s.message = "";
     now(s.info);
     store.show = s.info.show;
@@ -1562,10 +1569,25 @@
     draw();
   }
 
-  async function reloadInfo() {
-    const answer = await ask("info");
-    if (answer.ok) settings.info = answer;
-    draw();
+  /** Reads the settings again. No page waits for it, and what somebody changes meanwhile counts more than an answer from before. */
+  function reloadInfo() {
+    const s = settings;
+    s.old = true;
+    s.reading = s.reading || (async () => {
+      while (s.old && settings === s) {
+        s.old = false;
+        await saved;
+        const { changes } = s;
+        const answer = await post({ action: "info", pin: s.pin });
+        lastTouch = Date.now();
+        if (s.changes !== changes) s.old = true;
+        else if (answer.ok) s.info = answer;
+        else s.message = answer.message || "";
+      }
+      s.reading = null;
+      if (settings === s) draw();
+    })();
+    return s.reading;
   }
 
   async function openWifi() {
@@ -1579,29 +1601,31 @@
   async function rejoinWifi(ssid) {
     const answer = await ask("wifi-join", { ssid });
     if (answer.left) return;
-    Object.assign(settings, answer.ok ? { view: home("menu") } : { view: "password", ssid, password: "", showPassword: false, layer: "lower" });
-    const message = settings.message;
-    if (answer.ok) await reloadInfo();
-    settings.message = message;
+    if (!answer.away) Object.assign(settings, answer.ok ? { view: home("menu") } : { view: "password", ssid, password: "", showPassword: false, layer: "lower" });
     draw();
+    if (answer.ok) reloadInfo();
   }
 
   async function joinWifi(ssid, password) {
     const answer = await ask("wifi-set", { ssid, password });
     if (answer.left) return;
-    Object.assign(settings, { password: "", view: answer.ok ? home("menu") : "wifi" });
-    const message = settings.message;
-    if (answer.ok) await reloadInfo();
-    settings.message = message;
+    if (!answer.away) Object.assign(settings, { password: "", view: answer.ok ? home("menu") : "wifi" });
     draw();
+    if (answer.ok) reloadInfo();
   }
 
   async function runJob(action, extra, view) {
-    settings.view = view;
-    const answer = await ask(action, extra);
+    const s = settings;
+    Object.assign(s, { view, message: "Working…" });
+    draw();
+    await saved;
+    const answer = await post({ action, pin: s.pin, ...extra }); // the key for it was on the page before, so nothing here has to wait
+    lastTouch = Date.now();
+    if (settings !== s) return;
+    s.message = answer.message || "";
     if (answer.ok && (action === "ticker-set" || action === "private-set")) store = await loadNetworks(); // the page Messages comes or goes with a channel
     if (answer.ok && action === "shut-down") settings.view = "off";
-    else if (answer.ok && action !== "restart") await reloadInfo();
+    else if (answer.ok && action !== "restart") reloadInfo();
     draw();
   }
 
@@ -1680,15 +1704,14 @@
     const { adding } = settings;
     const answer = await ask(adding ? "source-add" : "source-set", { mesh, mode, ...more });
     if (answer.left) return;
-    const message = settings.message;
-    if (answer.ok) {
+    if (answer.ok && !answer.away) {
       settings.view = home("mesh");
-      await reloadInfo();
       if (adding) Object.assign(settings, { adding: false, mesh: answer.mesh, ...naming("") });
       if (settings.guide) settings.guide = guideStep(1);
     }
-    settings.message = adding && message === "Saved" ? "" : message; // else the page for the name has no room for its hint
+    if (adding && settings.message === "Saved") settings.message = ""; // else the page for the name has no room for its hint
     draw();
+    if (answer.ok) reloadInfo();
   }
 
   /** The binding made with the code that this page showed. An older one does not count. */
@@ -1712,16 +1735,16 @@
     const answer = await ask("bind-start");
     if (answer.left) return;
     if (answer.ok) Object.assign(settings, { view: "bind", code: answer.code, boundBefore: before ? before.since : null });
-    await reloadInfo();
+    draw();
+    reloadInfo();
   }
 
   async function stopBind(action) {
-    await ask(action);
-    const message = settings.message;
-    Object.assign(settings, { view: home("mesh"), code: "" });
-    await reloadInfo();
-    settings.message = message;
+    const answer = await ask(action);
+    if (answer.left) return;
+    Object.assign(settings, { code: "" }, answer.away ? {} : { view: home("mesh") });
     draw();
+    reloadInfo();
   }
 
   /** The page where a node gets its name. */
@@ -1757,7 +1780,8 @@
     const save = async () => {
       const answer = await ask("source-name", { mesh: s.mesh, name: s.name });
       if (answer.left || !answer.ok) return void draw();
-      s.view = "mesh";
+      if (!answer.away) s.view = "mesh";
+      draw();
       await reloadInfo();
       store = await loadNetworks(); // the line at the top has the name, too
       draw();
@@ -1789,9 +1813,9 @@
   function showScreen(s, back, message) {
     const on = shownIn(s);
     const plan = s.info.show;
-    const go = (view) => () => { Object.assign(s, { view, message: "" }); reloadInfo(); };
+    const go = (view) => () => { Object.assign(s, { view, message: "" }); draw(); reloadInfo(); };
     const first = (id, label, off = false) => {
-      const button = key(label, () => { if (!s.waiting) setShow({ first: id }); }, `word${plan.first === id ? " main" : ""}`);
+      const button = key(label, () => setShow({ first: id }), `word${plan.first === id ? " main" : ""}`);
       button.disabled = off;
       return button;
     };
@@ -1821,8 +1845,8 @@
       readHere(s).length ? wideKey(s, "Tools", s.info.tools.on ? "requests on the air" : "only listening", go("tools")) : null,
       meshes.length === 0 ? null : hide,
       switchKey(s, "Show example data", Boolean(demo), () => { if (demo) { endDemo(); draw(); } else startDemo(); }),
-      el("p", "text", "After two minutes without a touch, the display goes back to the first page.", meshes.length === 0 ? "" : " Messages shows the newest message large, for example as a notice board for the family. Without the menu, only Read and Menu are left there. That is no lock: Menu opens the other pages."),
-      el("p", "text", "Example data shows invented meshes, so that you can try every page. Nothing is stored or sent. It ends with End, after a restart, or after two minutes without a touch. While no node is set up, it goes on until you set one up."),
+      meshes.length === 0 ? null : el("p", "text", "After two minutes without a touch, the display goes back to the first page. Messages shows the newest message large, for example as a notice board for the family. Without the menu, only Read and Menu are left there. That is no lock: Menu opens the other pages."),
+      el("p", "text", "Example data shows invented meshes, so that you can try every page. Nothing is stored or sent. It ends with End, after a restart, ", isEmpty(real) ? "or when you set up a node." : "or after two minutes without a touch."),
       plan.map ? null : el("p", "text", "Map can be the first page as soon as the map is on."))];
   }
 
@@ -1862,7 +1886,8 @@
     const answer = await ask("own-map", ask_);
     if (answer.left) return;
     if (answer.ok) {
-      settings.view = view;
+      if (!answer.away) settings.view = view;
+      draw();
       await new Promise((done) => { setTimeout(done, 2500); }); // direct.py looks every two seconds
       store = await loadNetworks();
     }
@@ -2483,11 +2508,9 @@
     const answer = await ask(action, extra);
     if (answer.left) return;
     if (answer.ok) {
-      settings.view = "time";
-      const message = settings.message;
+      if (!answer.away) settings.view = "time";
+      reloadInfo();
       store = await loadNetworks();
-      await reloadInfo();
-      settings.message = message;
     }
     draw();
   }
@@ -2640,7 +2663,7 @@
   async function endGuide() {
     const answer = await ask("setup-done");
     if (answer.left) return;
-    if (answer.ok) { Object.assign(settings, { guide: null, view: "menu" }); await reloadInfo(); }
+    if (answer.ok) { Object.assign(settings, { guide: null, view: "menu" }); reloadInfo(); }
     draw();
   }
 
