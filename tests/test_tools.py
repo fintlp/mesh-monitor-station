@@ -331,6 +331,8 @@ def test_requests_through_a_pretend_meshcore_node(direct, tmp_path, case):
                 send(bytes([13, 3, 50, 0]) + bytes(4) + b"1 Dec 2026".ljust(12, b"\0") + b"Example board".ljust(40, b"\0") + b"v1.19.0".ljust(20, b"\0"))
             elif body[0] == 0x38:
                 send({0: struct.pack("<BBHIHB", 24, 0, 4120, 90000, 0, 2), 1: struct.pack("<BBhbbII", 24, 1, -112, -80, 20, 100, 900), 2: struct.pack("<BB7I", 24, 2, 500, 40, 30, 10, 450, 50, 7)}[body[1]])
+            elif body[0] in (0x27, 0x28):  # its GPS: an old firmware does not know the question
+                send(b"\x01\x01")
             elif body[0] == 0x14:
                 send(struct.pack("<BH", 12, 4120))
             elif body[0] == 0x04:
@@ -382,3 +384,16 @@ def test_requests_through_a_pretend_meshcore_node(direct, tmp_path, case):
         assert (asked["there"], asked["back"]) == ([["Hill", 9]], [["Example node", 8]])
     else:
         assert body[1] & 0xF0 == 0x80 and asked["found"] == [["Hill", "repeater", 6.5, -3]]
+
+
+def test_the_experimental_features_are_off_and_only_for_a_radio(admin):
+    assert admin.experimental() is None
+    with pytest.raises(admin.Problem):
+        admin.experimental_set(True)
+    (admin.ETC / "radio.json").write_text('{"device": "usb-Example"}')
+    assert admin.experimental() == {"acars": False}
+    for wrong in (1, "yes", None):
+        with pytest.raises(admin.Problem):
+            admin.experimental_set(wrong)
+    assert admin.experimental_set(True)["experimental"] == {"acars": True} and admin.experimental() == {"acars": True}
+    assert admin.experimental_set(False)["experimental"] == {"acars": False}

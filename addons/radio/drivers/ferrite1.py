@@ -14,7 +14,7 @@ NAME = "Ferrite, link protocol 1"
 BAUD = 115200
 
 HELLO, INFO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT, HEARD, MSGS, LOG_READ, PHONE_POS, DATA_READ = 0x01, 0x02, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51, 0x52, 0x53, 0x40, 0x37, 0x61
-READ, MORE = 0x10, 0x32
+READ, MORE, ACARS = 0x10, 0x32, 0x39
 PROTOCOL = 1
 UNIT = 12
 OK, BUSY, INVALID = 0, 7, 9
@@ -42,6 +42,8 @@ AMATEUR_PAGING = 438_02500, 439_98750  # in steps: Austria, and most other count
 PAGES_S = 10
 PAGES_LOOKS = 12  # answers for one look into the log
 NEWEST = 0xFFFFFFFF
+AIR_S = 3
+AIR_MOST, AIR_TEXT = 16, 1760  # messages that the radio holds, and signs of the longest one
 PLACE_S = 30  # the radio forgets a place after 2 minutes
 FIX = 2
 GPS = {0: "off", 1: "searching", FIX: "fix"}
@@ -69,6 +71,7 @@ DAY_WITH_PICTURES = struct.pack("<HB", 24 * 60, 1)  # no older than this, in min
 # What the page may offer with this radio.
 CAN = {"step": True, "zone": True, "channel": True, "scan": True, "mute": True, "off": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
        "pictures": "On the radio, open SSTV with Menu 0 3 7, on a receiver that is tuned to the pictures.",
+       "acars": "On the radio, open ACARS with Menu 0 3 8. While it is open, the receivers A, B and C pause, and APRS, too.",
        "screen": ["Height, speed, direction: Menu 0 6 2", "Satellites: Menu 0 6 2, then right arrow"],
        "gps": "On the radio: Menu 0 6 1. On Auto, the GPS sleeps while the radio does not need it.",
        "rest": "The transmit key on the radio works again after 10 seconds.", "help": "Switch the radio on. It needs the Ferrite firmware, and KISS must not be on the cable."}
@@ -89,6 +92,7 @@ ALLOWED = {
     READ_MANY: lambda p: len(p) == 5 and p[0] in (CHANNELS, ZONES, PLACES),
     HEARD: lambda p: len(p) == 4 and p[0] < HEARD_MOST and p[1:] == DAY_WITH_PICTURES,
     MSGS: lambda p: len(p) == 2 and int.from_bytes(p, "little") < MESSAGES_MOST,  # reading marks nothing as read
+    ACARS: lambda p: p == b"" or len(p) == 3 and p[0] < AIR_MOST and int.from_bytes(p[1:], "little") < AIR_TEXT,  # asked only while the owner has it switched on
     LOG_READ: lambda p: len(p) == 5 and p[4] == 0,
     PHONE_POS: lambda p: len(p) == 14 and abs(int.from_bytes(p[:4], "little", signed=True)) <= 900_000_000 and abs(int.from_bytes(p[4:8], "little", signed=True)) <= 1_800_000_000,
     DATA_READ: lambda p: len(p) == 6 and p[0] == 0 and p[5] > 0 and any(start <= int.from_bytes(p[1:5], "little") <= start + PICTURE_ROOM - p[5] for start in PICTURES),
@@ -180,6 +184,10 @@ def messages(first):
 
 def log(before):
     return LOG_READ, struct.pack("<IB", before, 0)
+
+
+def air(index, at):
+    return ACARS, struct.pack("<BH", index, at)
 
 
 def memory(address, length):
@@ -459,6 +467,20 @@ def read_log(payload, now):
     return oldest, found
 
 
+def read_air(payload):
+    """The first part of every answer about ACARS: does the radio listen, where, how many messages it holds, and the version of its list."""
+    flags, frequency, count, version = struct.unpack("<BIBI", payload[:10])
+    return {"listens": bool(flags & 1), "frequency": frequency * STEP or None}, min(count, AIR_MOST), version
+
+
+def read_air_message(payload, now):
+    """One message of an aircraft or its ground station, how long its text is, and the piece of it that is in this answer."""
+    age, flags, label, _, _, _, _, times, _, frequency, craft, flight, _, length = struct.unpack("<IB2sBBBBBBI7s6s4sH", payload[:36])
+    plain = [part.decode("ascii", "ignore") for part in (label, craft, flight)]
+    return {"at": now - age, "broken": bool(flags & 1), "ground": bool(flags & 2), "short": bool(flags & 12), "data": bool(flags & 16), "label": plain[0], "times": times,
+            "frequency": frequency * STEP, "craft": plain[1].strip(". \0"), "flight": plain[2].strip(" \0")}, min(length, AIR_TEXT), payload[36:].decode("ascii", "ignore")
+
+
 def read_picture(head):
     """What stands at the beginning of a place for pictures. None if there is no received picture, and `lines` is None while one comes in."""
     magic, form, kind, code, flags, width, lines, at, frequency, _, number = struct.unpack("<4sBBBBHHII16sI", head[:40])
@@ -492,6 +514,7 @@ class Driver:
         self.fixed = self.rough = False
         self.gps, self.fix, self.looked_up, self.answered = None, (None, None), -math.inf, None
         self.told, self.detail, self.sky, self.peeked = ("", None, None), None, None, -math.inf
+        self.acars, self.air, self.listened, self.air_version = False, None, -math.inf, None  # radio.py says whether the owner wants ACARS
         self.wants, self.pictures = lambda key: True, collections.deque()  # radio.py says which pictures it has, and takes the new ones
         self.looked_in, self.place_now, self.picture, self.got, self.coming = -math.inf, 1, None, bytearray(), None
         self.asked = self.stayed = self.said = self.read = -math.inf
@@ -532,6 +555,9 @@ class Driver:
         elif self.radio.get("holds") == "Pager" and now - self.paged >= PAGES_S:
             self.paged = now
             self.request(log(NEWEST), self.logged([], 1), now)
+        elif self.acars and now - self.listened >= AIR_S:
+            self.listened = now
+            self.request((ACARS, b""), self.aired, now)
         elif self.home and self.radio and not self.fixed and now - self.placed >= PLACE_S:
             self.placed = now
             self.request(is_at(self.home), None, now)
@@ -546,6 +572,48 @@ class Driver:
         elif now - self.looked_in >= PICTURES_S:
             self.looked_in, self.place_now = now, 1 - self.place_now
             self.request(memory(PICTURES[self.place_now], PICTURE_HEAD), self.pictured, now)
+
+    def hear_air(self, on):
+        """The owner has switched ACARS on or off. Off, nothing of it is asked, and what was there is gone."""
+        if on != self.acars:
+            self.acars, self.air, self.listened, self.air_version = on, None, -math.inf, None
+
+    def aired(self, status, payload, now):
+        """Only the head. The messages are read when the list has changed."""
+        if not self.acars:
+            return
+        if status != OK:
+            if status != BUSY:
+                self.air, self.listened = {"old": True}, math.inf  # the firmware does not know this
+            return
+        head, count, version = read_air(payload)
+        self.air = {**head, "old": False, "messages": (self.air or {}).get("messages", [])}
+        if version != self.air_version:
+            if count:
+                self.queue.append((air(0, 0), self.airing(version, [], None, "")))
+            else:
+                self.air_version, self.air["messages"] = version, []
+
+    def airing(self, version, before, one, text):
+        """One message after the other, a long one in pieces. A list that has changed meanwhile is read again from its beginning, with the next look."""
+        def then(status, payload, now):
+            if status != OK or not self.acars or not self.air:
+                return
+            _, count, still = read_air(payload)
+            message, length, piece = read_air_message(payload[10:], now)
+            if still != version:
+                self.listened = -math.inf
+                return
+            whole = text + piece
+            if piece and len(whole) < length:
+                self.queue.append((air(len(before), len(whole)), self.airing(version, before, message, whole)))
+                return
+            every = [*before, {**(one or message), "text": whole}]
+            if len(every) < count:
+                self.queue.append((air(len(every), 0), self.airing(version, every, None, "")))
+            else:
+                self.air["messages"], self.air_version = every, version
+        return then
 
     def located(self, status, payload, now):
         if status == OK:

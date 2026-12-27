@@ -1,4 +1,4 @@
-"""The APRS stations that a radio has heard, ready for the page: what kind, how far away, over whom, and the weather.
+"""The APRS stations that a radio has heard, ready for the page: what kind, how far away, over whom, and the weather. The messages of ACARS, too.
 
 It takes what a driver has read (DRIVERS.md) and knows no radio. Every station is a stranger, so each text is cleaned.
 Written from the public description of APRS 1.0.1.
@@ -109,3 +109,12 @@ def letters(messages, now, plain):
     """The messages to and from the owner of the radio, for the page, newest first."""
     return [{"name": plain(m["name"], 12), "text": plain(m["text"], 80), "incoming": m["incoming"], "state": m["state"], "tries": m["tries"],
              "ageS": None if m["at"] is None else max(0, round(now - m["at"]))} for m in messages]
+
+
+def air(told, now, plain):
+    """ACARS, for the page: whether the radio listens, and the messages that it holds. Every aircraft is a stranger, too."""
+    if told is None or told["old"]:
+        return {"old": bool(told), "listens": False, "frequency": None, "messages": []}
+    return {"old": False, "listens": told["listens"], "frequency": told["frequency"],
+            "messages": [{**{key: m[key] for key in ("broken", "ground", "short", "data", "times", "frequency")}, **{key: plain(m[key], 8) for key in ("label", "craft", "flight")},
+                          "lines": [line for line in (plain(line, 220) for line in m["text"].splitlines()) if line][:60], "ageS": max(0, round(now - m["at"]))} for m in told["messages"]]}

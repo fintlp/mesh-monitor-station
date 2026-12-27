@@ -529,6 +529,23 @@ def positions():
     return found
 
 
+def nodes_gps():
+    """What each node that the station reads itself says about its GPS, for its page GPS. Of a node through OpenClaw nothing is known here."""
+    found = []
+    limits = {"height": (-1000, 100_000), "speed": (0, 5000), "course": (0, 360), "spread": (0, 100), "used": (0, 99), "blurKm": (0, 40_000), "lat": (-90, 90), "lon": (-180, 180)}
+    for mesh in configured()["direct"]:
+        file = TICKER / f"gps-{mesh}.json"
+        try:
+            age, told = max(0, time.time() - file.stat().st_mtime), json.loads(file.read_text())
+            one = {name: told[name] if is_number(told.get(name), *limit) else None for name, limit in limits.items()}
+            if one["lat"] is None or one["lon"] is None:
+                one["lat"] = one["lon"] = None
+            found.append({"mesh": mesh, "state": plain(told["state"], 10), "stored": told.get("stored") is True, "ageS": older(told.get("ageS"), age), "readS": round(age), **one})
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            continue
+    return found
+
+
 def own_map():
     """The station can load a street map itself: it reads a node, or the add-on Radio may use the map."""
     if configured()["direct"]:
@@ -541,11 +558,11 @@ def own_map():
 
 
 def streets_near(file):
-    """Whether the street map that this station has loaded has the small streets, too. Before 2026.12.10 it had only the larger roads."""
+    """What the street map that this station has loaded has around it: 0 only the larger roads, 1 also the small streets, 2 those with all their names."""
     try:
-        return json.loads(file.read_text()).get("near") is True
-    except (OSError, ValueError, AttributeError):
-        return False
+        return int(json.loads(file.read_text()).get("near", 0))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return 0
 
 
 def streets_job():
@@ -671,8 +688,10 @@ def streets_level(level):
     if fine and not is_number(level["perKm"], 100, 1000):
         raise ValueError("steps")
     if fine:
-        out.update(perKm=level["perKm"], signs=[[plain(name, 60), *numbers] for name, *numbers in level["signs"][:2000]
-                                                if plain(name, 60) and len(numbers) == 4 and all(is_number(one, -MAP_KM, MAP_KM) for one in numbers)])
+        titles, titled = level["titles"][:5000], {key: level["titled"][key] for key in ("motor", "road", "street")}
+        if any(len(some) > len(level[key]) or not all(type(one) is int and 0 <= one < len(titles) for one in some) for key, some in titled.items()):
+            raise ValueError("titles")
+        out.update(perKm=level["perKm"], titles=[plain(name, 60) for name in titles], titled=titled)
     for key in (*STREETS_LINES, "street") if fine else STREETS_LINES:
         for line in level[key]:
             if not isinstance(line, list) or len(line) % 2 or not all(type(step) is int and abs(step) <= 1_000_000 for step in line):
@@ -910,7 +929,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
             if path == "/connection.json":
                 return self.answer(200, "application/json", json.dumps(CONNECTION.view()).encode())
             if path == "/gps.json":
-                return self.answer(200, "application/json", json.dumps({"radios": positions()}).encode())
+                return self.answer(200, "application/json", json.dumps({"radios": positions(), "nodes": nodes_gps()}).encode())
             if path == "/tools.json":
                 chosen = urllib.parse.parse_qs(self.path.partition("?")[2])
                 mesh, station = (chosen.get(name, [""])[0] for name in ("mesh", "station"))

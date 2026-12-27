@@ -138,7 +138,13 @@ def test_a_change_in_the_settings_shows_at_once(show, stations):
     for name in ("Messages", "Map"):  # the second one while the first one is still on its way
         hand.press(hand.page.locator("#main .which button", has_text=name))
         expect(chosen).to_have_text(name, timeout=500)
-    station.wait(lambda: json.loads((station.etc / "show.json").read_text())["first"] == "map", "both changes")
+    stored = station.etc / "show.json"
+    for _ in range(100):  # the page has to go on meanwhile, or the second change never leaves it
+        if stored.exists() and json.loads(stored.read_text())["first"] == "map":
+            break
+        hand.page.wait_for_timeout(200)
+    else:
+        raise AssertionError("the station has not stored both changes")
     hand.page.wait_for_timeout(500)
     expect(chosen).to_have_text("Map")
 

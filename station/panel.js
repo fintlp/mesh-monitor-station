@@ -1054,6 +1054,7 @@
     if (open === "live") return [...parts, livePage(network)];
     if (open === "stations") return [...parts, ...stationsPage(network)];
     if (open === "node") return [...parts, nodePage(network)];
+    if (open === "gps") return [...parts, nodeGpsPage(network)];
     if (open === "tools") return [...(tool && tool.mesh === network.id ? [] : parts), ...toolsPage(network)]; // an open tool needs the whole page
     const traffic = open === "traffic";
     if (traffic && !network.packets) return [...parts, kindsList(network)]; // through OpenClaw
@@ -1095,7 +1096,7 @@
 
   function nodePages(network) {
     const live = lastHeard(network).length > 0 || messagesOf(network).length > 0;
-    return [live && ["live", "Live"], ["radio", "Radio"], (network.packets || network.kinds) && ["traffic", "Traffic"], everybody(network).length > 0 && ["stations", "Stations"], network.node && ["node", "Node"], network.direct && ["tools", "Tools"]].filter(Boolean);
+    return [live && ["live", "Live"], ["radio", "Radio"], (network.packets || network.kinds) && ["traffic", "Traffic"], everybody(network).length > 0 && ["stations", "Stations"], network.node && ["node", "Node"], network.direct && ["gps", "GPS"], network.direct && ["tools", "Tools"]].filter(Boolean);
   }
 
   const whole = (count) => (isNumber(count) ? count.toLocaleString("en-GB") : null);
@@ -1185,6 +1186,57 @@
         line("Coding rate", isNumber(n.codingRate) ? `4/${n.codingRate}` : null), line("Power", n.powerDbm, "dBm"), line("Hop limit", n.hopLimit),
         line("Last signal", n.lastRssi, isNumber(n.lastSnr) ? ["dBm,", n.lastSnr, "dB", strength(n.lastSnr, network)].join(" ").trim() : "dBm"))),
       battery ? el("div", "cols charts", el("div", "", el("div", "k", `Battery, ${isNumber(network.battery.volts) ? "V" : "%"}, 24 h`), chart(rows, 5, "line", { span: "hours", limits: isNumber(network.battery.volts) ? [3, 4.4] : [0, 100] }))) : null);
+  }
+
+  let nodeGps = { at: 0, mesh: "", data: null }; // only while the page GPS of a node is open
+  const nodeGpsOpen = () => current === "overview" && page === "gps" && Boolean(nodeGps.mesh) && $("main").querySelector("[data-node-gps]") !== null;
+
+  async function loadNodeGps(of = nodeGps.mesh) {
+    nodeGps = { at: Date.now(), mesh: of, data: nodeGps.mesh === of ? nodeGps.data : null };
+    let data = {};
+    try {
+      data = ((await peek("/gps.json")).nodes || []).find((one) => one.mesh === of) || {};
+    } catch { /* the page says that nothing is known */ }
+    if (nodeGps.mesh !== of) return;
+    nodeGps.data = data;
+    if (nodeGpsOpen()) draw();
+  }
+
+  /** The locator of the radio amateurs, six signs. */
+  function locatorOf(lat, lon) {
+    const [east, north] = [Math.min(lon + 180, 359.99), Math.min(lat + 90, 179.99)]; // at 180° and at the pole
+    const letter = (n, first) => String.fromCharCode(first.charCodeAt(0) + Math.floor(n));
+    return `${letter(east / 20, "A")}${letter(north / 10, "A")}${Math.floor((east % 20) / 2)}${Math.floor(north % 10)}${letter((east % 2) * 12, "A")}${letter((north % 1) * 24, "A")}`;
+  }
+
+  /** Where the node is, as far as it tells. It decides itself when it says more, and nothing goes on the air for this page. */
+  function nodeGpsPage(network) {
+    const ours = (node) => { node.dataset.nodeGps = ""; return node; };
+    const one = nodeGps.mesh === network.id ? nodeGps.data : null;
+    if (!one) { if (Date.now() - nodeGps.at > 1900 || nodeGps.mesh !== network.id) loadNodeGps(network.id); return ours(el("div", "list", el("p", "hint", "One moment…"))); }
+    if (!("state" in one)) return ours(el("div", "list", el("p", "hint", "The node has not said anything about its GPS yet.")));
+    const since = (seconds) => (seconds < 60 ? "now" : `${duration(seconds)} ago`);
+    const line = (label, text, more) => row(label, el("div", "v", text, more ? el("small", "", ` ${more}`) : null));
+    const meshcore = kindOf(network.id) === "meshcore";
+    const known = isNumber(one.lat) && isNumber(one.lon);
+    const rough = isNumber(one.blurKm) && one.blurKm >= 0.05;
+    const degrees = (value, signs) => `${Math.abs(value).toFixed(rough ? 2 : 4)}° ${signs[value < 0 ? 1 : 0]}`;
+    const winds = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
+    const state = { on: known && !one.stored ? "On" : "On, no fix yet", off: "Off", none: meshcore ? "No GPS found" : "Not in this node", fixed: "Fixed place" }[one.state] || "Not known";
+    const hint = one.readS > 180 ? `The node does not answer now. This is from ${since(one.readS)}.`
+      : one.state === "on" && !known ? "The node looks for satellites. That can take minutes and needs a free view of the sky."
+        : one.state === "off" ? "GPS is off in the settings of the node. You can switch it on in the app."
+          : one.state === "fixed" ? "Somebody has set this place in the node."
+            : meshcore ? "MeshCore nodes tell the place and the height, but not the satellites, the speed or the direction."
+              : one.state === "on" && !isNumber(one.ageS) ? "Satellites, speed and direction come only with a position that the node sends to the mesh. The station does not ask for one." : "";
+    const height = line("Height", isNumber(one.height) ? `${Math.round(one.height)} m` : "–");
+    return ours(el("div", "list gap", el("div", "cols",
+      el("section", "", line("GPS", state), meshcore ? height : line("Satellites", isNumber(one.used) ? String(one.used) : "–"), meshcore ? null : line("Spread (PDOP)", isNumber(one.spread) ? one.spread.toFixed(1) : "–", isNumber(one.spread) ? (one.spread <= 2 ? "very good" : one.spread <= 5 ? "good" : "poor") : ""),
+        meshcore ? null : line("Last sent", isNumber(one.ageS) ? since(one.ageS) : "–")),
+      el("section", "", line("Position", known ? `${degrees(one.lat, "NS")}, ${degrees(one.lon, "EW")}` : "–", known && rough ? `± ${one.blurKm < 1 ? `${Math.round(one.blurKm * 1000)} m` : `${one.blurKm.toFixed(1)} km`}` : ""),
+        line("Locator", known ? locatorOf(one.lat, one.lon).slice(0, rough && one.blurKm > 2 ? 4 : 6) : "–"), known && one.stored ? line("From", "stored in the node") : null, meshcore ? null : height,
+        meshcore ? null : line("Speed", isNumber(one.speed) ? `${one.speed} km/h` : "–", one.speed > 0 && isNumber(one.course) ? `${one.course}° ${winds[Math.round(one.course / 45) % 8]}` : ""))),
+    hint ? el("p", "text", hint) : null));
   }
 
   const CHECKS = { off: "off", waiting: "still collecting history", "low-traffic": "too little traffic to judge", ok: "ok", warning: "warning" };
@@ -1826,7 +1878,7 @@
     if (store.streetsOwn) {
       return [head("Street map", back("map")), s.message ? message : failed, el("div", "list gap",
         store.mapPlace && store.mapPlace.away ? el("p", "text warn", `This street map belongs to another place: its middle is ${store.mapPlace.away} km away. Load it again for the place where the station is now.`) : null,
-        store.streetsNear ? null : el("p", "text warn", "This street map has only the larger roads. Load it again, and it has every street within 5 km, with its name."),
+        store.streetsNear > 1 ? null : el("p", "text warn", store.streetsNear ? "Load this street map again, and more streets show their name." : "This street map has only the larger roads. Load it again, and it has every street within 5 km, with its name."),
         el("p", "text", "The street map is on this station and needs no internet. If your node has moved or you want newer roads, load it again: 10 to 15 MB."), from),
       el("div", "choices low", key("Delete", () => ownMap({ do: "forget-streets" }, "map"), "word"), key("Load again", () => ownMap({ do: "load" }, "streets"), "word"))];
     }
@@ -2027,6 +2079,26 @@
       plan.on ? switchKey(s, "Ask for the PIN each time", plan.pin, () => setTools({ pinEach: !plan.pin })) : null,
       el("p", "text", "For Trace route and Who is around me, on the page Tools of a mesh that this station reads itself. Everybody at the display can then send a request, unless you ask for the PIN. Each tap sends one, at most 1 in 35 seconds and 10 in an hour for each node. The other nodes answer on the air, too."),
       el("p", "text", "The signal finder is always there. It listens, and without this switch it sends nothing."))];
+  }
+
+  const setAcars = (on) => change("experimental-set", { acars: on }, ({ experimental }) => { experimental.acars = on; });
+
+  /** What is not for everybody and not everywhere allowed. Off until somebody has read the note and switches it on. */
+  function experimentalScreen(s, back, message) {
+    const on = s.info.experimental.acars;
+    return [head("Experimental features", back("menu")), s.message ? message : null, el("div", "list gap",
+      el("p", "text", "At your own risk. Check the law of your country first, and switch on only what is allowed there."),
+      switchKey(s, "ACARS: messages of aircraft", on, () => { if (on) setAcars(false); else { Object.assign(s, { view: "acars", message: "" }); draw(); } }),
+      el("p", "text", "The radio decodes the short messages between aircraft and their airlines, and the page Radio shows them. The station keeps none of them: they are gone when you switch this off, and with the power of the radio."),
+      on ? el("p", "text", "On the page Radio there is now a key ACARS. If it does not come within ten seconds, the add-on is older than the station: run its installer again.") : null)];
+  }
+
+  function acarsScreen(s) {
+    const leave = (on) => () => { if (s.waiting) return; s.view = "experimental"; if (on) setAcars(true); else draw(); };
+    return [head("Switch on ACARS?", null),
+      el("p", "text", "These messages are not meant for you. In many countries you may not listen to them, write them down, pass them on or use them, and showing them to others can count as passing on. The rules differ, so look up yours."),
+      el("p", "text", "Everybody at the display and in its browser page can read them. You switch this on at your own risk."),
+      el("div", "choices gap", key("Cancel", leave(false), "word"), key("I have checked, switch on", leave(true), "word main"))];
   }
 
   function quickScreen(s, back, message) {
@@ -2686,6 +2758,7 @@
       "The radio then stands in the line at the top and has a card on the overview. While it is chosen, Messages shows its APRS messages and pages, and Map what it has heard.",
       "Everybody at the display can tune it, unless it was installed only to show. The station never transmits with it.",
       "While the station is connected, the transmit key of the radio does not work. Let go ends the connection, and 10 seconds later the key works again. Look at the frequency on the radio before you send.",
+      "ACARS, the messages between aircraft and their airlines, is under Experimental in the settings. It is off at first and at your own risk: check the law of your country before you switch it on. Then open ACARS on the radio with Menu 0 3 8.",
       "Not connected: check the cable, if the radio is on, and that KISS is off or not on the cable.",
       "More zones than fit into the line: tap an arrow, or hold the line and pull.",
       "Up to three radios can stand side by side, each with a name. If two of them have changed cables, nothing is tuned until the cables are back or you tap It belongs here.",
@@ -2837,6 +2910,8 @@
     if (s.view === "reply") return replyScreen(s, back, message);
     if (s.view === "private") return privateScreen(s, back, message);
     if (s.view === "tools") return toolsScreen(s, back, message);
+    if (s.view === "experimental") return experimentalScreen(s, back, message);
+    if (s.view === "acars") return acarsScreen(s);
     if (s.view === "quick" || s.view === "quick-edit") return quickScreen(s, back, message);
     if (s.view === "board") return boardScreen(s, back, message);
     if (s.view === "ticker") return tickerScreen(s, back, message);
@@ -2907,7 +2982,7 @@
     const names = { ...JOBS, flash: "Flash nodes" };
     const jobLine = job ? `${names[job.name] || job.name}: ${job.message}` : "";
     return [head("Settings", el("div", "buttons", key("Help", () => openInfo("help"), "small"), key("Lock", () => { leaveSettings(); draw(); }, "small"))),
-      el("div", info.flash ? "menu many" : "menu",
+      el("div", info.flash || info.experimental ? "menu many" : "menu",
         choice("Setup assistant", "step by step", () => { Object.assign(s, { view: "guide", guide: "welcome", message: "" }); draw(); }),
         choice("Mesh setup", "OpenClaw, node address", () => { Object.assign(s, { view: "mesh", message: "" }); draw(); }),
         choice("What to show", "numbers, messages, map", () => { Object.assign(s, { view: "show", message: "" }); draw(); }),
@@ -2917,7 +2992,8 @@
         choice("Security check", "look for weak settings", openSecurity),
         choice("Time", `${store.clock.synced ? timeOfDay() : "not set yet"}, ${cityName(store.clock.zone)}`, () => { Object.assign(s, { view: "time", message: "" }); draw(); }),
         choice("Display, restart", s.info.brightness ? "appearance, brightness" : "appearance, turn", () => { Object.assign(s, { view: "display", message: "" }); draw(); }),
-        info.flash ? choice("Flash nodes", "backup, firmware, restore", () => { Object.assign(s, { view: "flash", message: "" }); draw(); }) : null),
+        info.flash ? choice("Flash nodes", "backup, firmware, restore", () => { Object.assign(s, { view: "flash", message: "" }); draw(); }) : null,
+        info.experimental ? choice("Experimental", info.experimental.acars ? "ACARS is on" : "off", () => { Object.assign(s, { view: "experimental", message: "" }); draw(); }) : null),
       el("div", "facts", el("div", "", "Address ", el("b", "", (info.address || [])[0] || "–")), el("div", "", "Free ", el("b", "", `${info.freeGb ?? "–"} GB`)), power()),
       el("p", `message${job && !job.busy && !job.ok ? " warn" : ""}`, s.waiting ? "Working…" : s.message || jobLine)];
   }
@@ -3337,6 +3413,7 @@
   setInterval(() => { // often until the internet has answered, then now and then
     if (current === "connection" && connection.at && Date.now() - connection.at > (connection.data && connection.data.internet === null && !connection.data.failed ? 1500 : 10_000)) loadConnection();
     if (gpsOpen() && Date.now() - radioGps.at > 1900) loadRadioGps();
+    if (nodeGpsOpen() && Date.now() - nodeGps.at > 4900) loadNodeGps();
   }, 1000);
   setInterval(() => { if (store.settings) { refreshFlash(); refreshJob(); } }, 2000);
 })();

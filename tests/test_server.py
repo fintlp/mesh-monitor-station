@@ -278,3 +278,17 @@ def test_receive_stores_panel_data_only(server, monkeypatch, tmp_path):
     assert not (tmp_path / "in").exists()
     receive(server, monkeypatch, tmp_path, b'{"version": 1, "networks": []}')
     assert (tmp_path / "in" / "data.json").stat().st_mode & 0o777 == 0o600
+
+
+def test_what_the_nodes_say_about_their_gps(site, server, monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "TICKER", tmp_path)
+    monkeypatch.setattr(server, "configured", lambda: {"direct": ["meshtastic", "meshcore", "meshcore-2"], "off": [], "gateway": False, "names": {}})
+    ask = lambda: json.loads(site.call("GET", "/gps.json")[1])["nodes"]  # noqa: E731
+    assert ask() == []
+    told = {"state": "on", "stored": False, "ageS": 4, "lat": 51.4779, "lon": -0.0015, "height": 46, "speed": 54, "course": 225, "spread": 1.4, "used": 11, "blurKm": 0}
+    odd = {**told, "state": "<b>" * 9, "lat": 91, "course": "x", "used": True, "ageS": None}
+    for mesh, one in (("meshtastic", told), ("meshcore", odd), ("meshcore-2", [])):
+        (tmp_path / f"gps-{mesh}.json").write_text(json.dumps(one))
+    first, second = ask()
+    assert first == {**told, "mesh": "meshtastic", "readS": 0}
+    assert (second["mesh"], second["lat"], second["lon"], second["course"], second["used"], len(second["state"])) == ("meshcore", None, None, None, None, 10)

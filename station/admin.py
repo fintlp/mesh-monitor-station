@@ -1066,6 +1066,25 @@ def tools_set(on=None, pin=None):
     return {"message": "", "tools": now}
 
 
+def experimental():
+    """What somebody has switched on at their own risk, or None while nothing here could use it. The add-on Radio reads the same file."""
+    if not radio_settings():
+        return None
+    try:
+        return {"acars": json.loads((ETC / "experimental.json").read_text())["acars"] is True}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"acars": False}
+
+
+def experimental_set(acars):
+    if not isinstance(acars, bool):
+        raise Problem("Bad request")
+    if experimental() is None:
+        raise Problem("This needs the add-on Radio.")
+    save(ETC / "experimental.json", json.dumps({"acars": acars}), 0o644)
+    return {"message": "", "experimental": experimental()}
+
+
 def tool(ask):
     """One request on the air: the way to a station, or who is around. The answers come later, in the file of direct.py."""
     rules, mesh, station = tools(), ask.get("mesh"), ask.get("station")
@@ -1711,6 +1730,7 @@ def info():
         "reply": replies(),
         "private": private(),
         "tools": tools(),
+        "experimental": experimental(),
         "flash": flash_info(),
         "autoUpdates": auto_updates(),
         "timeServer": time_server(),
@@ -1961,6 +1981,8 @@ def request(raw):
         return private_set(ask.get("on"), ask.get("hide"), ask.get("reply"), ask.get("first"), ask.get("pinEach"))
     if action == "tools-set":
         return tools_set(ask.get("on"), ask.get("pinEach"))
+    if action == "experimental-set":
+        return experimental_set(ask.get("acars"))
     if action == "setup-done":
         return setup_done()
     raise Problem("Unknown action")

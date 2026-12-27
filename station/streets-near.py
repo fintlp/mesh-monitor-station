@@ -1,6 +1,7 @@
 """Mesh monitor station: the small streets around the station, for the close view of the map.
 
-street-map.py has the roads between towns, up to 16 km. This adds one level that reaches 5 km, with every street and its name.
+street-map.py has the roads between towns, up to 16 km. This adds one level that reaches 5 km, with every street and its name. The display puts the names
+along the streets, wherever there is room in the part that it shows.
 Both read the same OpenStreetMap file, and this one uses the functions of street-map.py for that.
 """
 import math
@@ -9,9 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 ZOOM, REACH_KM, OFF_KM = 14, 5, 0.003  # zoom of the source, km to each side, how far a line may be off
 PER_KM = 500  # the lines are in steps of 2 m, because here a pixel can be that small
 SMALLEST_KM = 0.02
-SIGNS = 1500  # names of streets
-SIGN_KM = 0.8  # a long street has its name again after this
-AROUND_KM = 0.04  # a name lies along the street as it runs so far to each side
+SHARP = 1.2  # radians. A name does not go around such a corner
+JOIN_KM = 0.003  # pieces of one street that end so close to each other belong together
 LINES = ("water", "river", "motor", "road", "street")
 KINDS = {"highway": "motor", "major_road": "road", "minor_road": "street"}
 
@@ -26,21 +26,49 @@ def what(layer, tags, kind):
     return "names" if layer == "places" and kind == 1 and sort in ("locality", "neighbourhood") else None
 
 
-def sign(line):
-    """How long a street is, the place in its middle, and its direction there in degrees, so that its name is never upside down."""
-    ways = [math.dist(a, b) for a, b in zip(line, line[1:])]
-    whole = sum(ways)
+def inside(path, extent):
+    """The parts of a line that lie in its tile. The file has a little more at each side, and there a street would be in two tiles."""
+    part = []
+    for (ax, ay), (bx, by) in zip(path, path[1:]):
+        begin, end = 0, 1
+        for at, way in ((ax, bx - ax), (ay, by - ay)):
+            if way:
+                first, last = sorted((-at / way, (extent - at) / way))
+                begin, end = max(begin, first), min(end, last)
+            elif not 0 <= at <= extent:
+                end = -1
+        if begin < end:
+            part = part or [(ax + (bx - ax) * begin, ay + (by - ay) * begin)]
+            part.append((ax + (bx - ax) * end, ay + (by - ay) * end))
+        if part and (begin >= end or end < 1):
+            yield part
+            part = []
+    if part:
+        yield part
 
-    def at(way):
-        for (ax, ay), (bx, by), length in zip(line, line[1:], ways):
-            if way <= length and length:
-                return ax + (bx - ax) * way / length, ay + (by - ay) * way / length
-            way -= length
-        return line[-1]
 
-    (ax, ay), (bx, by) = at(max(0, whole / 2 - AROUND_KM)), at(min(whole, whole / 2 + AROUND_KM))
-    turn = math.degrees(math.atan2(by - ay, bx - ax))
-    return whole, at(whole / 2), round(turn - 180 if turn > 90 else turn + 180 if turn <= -90 else turn)
+def joined(lines):
+    """The pieces of one street as few long lines, because the file cuts it at crossings and at the edge of each tile. Where it forks, it goes on as straight as it can."""
+    left = sorted(lines, key=lambda line: sum(map(math.dist, line, line[1:])))
+    while left:
+        line = left.pop()
+        for _ in range(2):  # first at one end, then at the other
+            while True:
+                (ax, ay), (bx, by) = line[-2:]
+                best = None
+                for number, other in enumerate(left):
+                    for piece in (other, other[::-1]):
+                        if math.dist(piece[0], line[-1]) <= JOIN_KM:
+                            (cx, cy), (dx, dy) = piece[:2]
+                            turn = abs(math.remainder(math.atan2(dy - cy, dx - cx) - math.atan2(by - ay, bx - ax), math.tau))
+                            if turn < SHARP and (best is None or turn < best[0]):
+                                best = turn, number, piece
+                if not best:
+                    break
+                line = line + best[2][1:]
+                del left[best[1]]
+            line = line[::-1]
+        yield line
 
 
 def steps(line):
@@ -69,7 +97,7 @@ def level(cutter, lat, lon, source):
     if len(wanted) > 400:
         raise ValueError("this is too close to a pole for a map")
     spots = [tiles.find(cutter.tile_number(ZOOM, x % side, y)) for x, y in wanted]
-    found, names, signs = {key: [] for key in LINES}, {}, []
+    found, names, called = {key: [] for key in LINES}, {}, {}
     with ThreadPoolExecutor(6) as many:
         for (tx, ty), raw in zip(wanted, many.map(tiles.tile, spots)):
             for layer, tags, kind, shape, extent in cutter.features(raw):
@@ -77,7 +105,7 @@ def level(cutter, lat, lon, source):
                 if not key:
                     continue
                 name = str(tags.get("name") or "")[:60]
-                for path in cutter.paths(shape):
+                for path in (part for whole in cutter.paths(shape) for part in (inside(whole, extent) if key in ("river", *KINDS.values()) else [whole])):
                     line = [km(tx + x / extent, ty + y / extent) for x, y in path]
                     if key == "names":
                         east, north = line[0]
@@ -89,17 +117,14 @@ def level(cutter, lat, lon, source):
                         continue
                     if key in ("water", "river") and max(easts) - min(easts) + max(norths) - min(norths) < SMALLEST_KM:
                         continue
-                    line = cutter.simpler(line, OFF_KM)
-                    if len(line) < 2:
-                        continue
-                    found[key].append(steps(line))
-                    if name and key in KINDS.values():
-                        signs.append((name, *sign(line)))
-    places, chosen, count = sorted(names.values(), key=lambda n: -n[3])[:cutter.LEVELS[-1][3]], {}, 0
-    for name, long, at, turn in sorted(signs, key=lambda one: -one[1]):
-        same = chosen.setdefault(name, [])
-        if count < SIGNS and max(map(abs, at)) <= REACH_KM and all(math.dist(at, one[1:3]) > SIGN_KM for one in same):
-            same.append([name, round(at[0], 3), round(at[1], 3), turn, round(long, 2)])
-            count += 1
-    return {"km": REACH_KM, "perKm": PER_KM, **found, "border": [], "names": [n[:3] for n in places],
-            "signs": sorted((one for same in chosen.values() for one in same), key=lambda one: -one[4])}
+                    if len(line) > 1:
+                        (called.setdefault((key, name), []) if name and key in KINDS.values() else found[key]).append(line)
+    places = sorted(names.values(), key=lambda n: -n[3])[:cutter.LEVELS[-1][3]]
+    titles, titled = sorted({name for _, name in called}), {}
+    numbers = {name: number for number, name in enumerate(titles)}
+    for key in KINDS.values():  # the streets with a name come first, and titled has the number of the name for each of them
+        lines = [(numbers[name], line) for (kind, name), pieces in called.items() if kind == key for line in joined(pieces)]
+        titled[key] = [number for number, _ in lines]
+        found[key] = [line for _, line in lines] + found[key]
+    lines = {key: [steps(cutter.simpler(line, OFF_KM)) for line in some] for key, some in found.items()}
+    return {"km": REACH_KM, "perKm": PER_KM, **lines, "border": [], "names": [n[:3] for n in places], "titles": titles, "titled": titled}

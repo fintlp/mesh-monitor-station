@@ -105,13 +105,46 @@ def test_the_settings_behind_the_pin(show, full, way, size):
 
 
 @every_way
+def test_acars_only_after_the_note(show, stations, way, size):
+    hand = show(stations(f"acars-{way}-{size}", meshes=()), way, size)
+    hand.sees("Last minute")
+    expect(hand.key("ACARS, listening")).to_have_count(0)
+
+    def settings():
+        hand.press("Settings")
+        hand.enter(PIN)
+        hand.press("OK")
+        hand.press("Experimental")
+        hand.sees("At your own risk")
+    settings()
+    switch = hand.page.get_by_role("switch")
+    hand.press(switch)
+    hand.sees("not meant for you")
+    hand.press("Cancel")
+    expect(switch).to_have_attribute("aria-checked", "false")
+    hand.press(switch)
+    hand.press("I have checked")
+    expect(switch).to_have_attribute("aria-checked", "true")
+    hand.press("Home")
+    hand.press("ACARS, listening")
+    for words in ("ZZ0123", "ETA 1840 FUEL 042", "Link test", "Damaged on the way", "131.550"):
+        hand.sees(words)
+    settings()
+    hand.press(switch)
+    expect(switch).to_have_attribute("aria-checked", "false")
+    hand.press("Home")
+    hand.sees("Last minute")
+    expect(hand.page.locator("#main")).not_to_contain_text("ACARS")
+
+
+@every_way
 def test_the_example_data(show, stations, way, size):
     hand = show(stations("empty", meshes=(), radio=False), way, size)
     expect(hand.light()).to_have_text("Not set up")
     hand.press("Show example data")
     expect(hand.page.locator("#bar")).to_contain_text("Example data")
     hand.press("Meshtastic")
-    for page, words in (("Node", "Example board"), ("Tools", "Trace route"), ("Stations", "Hilltop Router")):
+    for page, words in (("Node", "Example board"), ("GPS", "IO91XL"), ("Tools", "Trace route"), ("Stations", "Hilltop Router")):
         hand.press(hand.page.locator(".pages").get_by_role("button", name=page, exact=True))
         hand.sees(words)
     hand.press("Messages")
