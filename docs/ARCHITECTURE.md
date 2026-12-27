@@ -72,6 +72,7 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 | --- | --- |
 | `mesh-station-server`, `-direct`, `-kiosk` | always |
 | `mesh-station-radio`, and `mesh-station-radio-2` and `-3` for more radios, only with the [add-on Radio](../addons/radio/README.md) | always |
+| `mesh-station-sdr`, only with the [add-on Pager](../addons/sdr/README.md) | always |
 | `mesh-station-satellites`, only with the [add-on Satellites](../addons/satellites/README.md) | always |
 | `mesh-station-firewall`, `-starting` | at the start |
 | `mesh-station-update.timer` | in the night to Sunday |
