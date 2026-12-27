@@ -95,12 +95,13 @@ def test_the_empty_page_says_what_a_restart_does():
     assert both == private and "starts empty, and those through OpenClaw" in both
 
 
-def test_no_line_moves_when_the_first_page_changes():
-    setup = """
+def what_to_show(pages, meshes='["a"]', addons="{}"):
+    """The page What to show as its lines, for each call of page(first, map, on)."""
+    setup = f"const meshesIn = () => {meshes}, addons = new Map(Object.entries({addons}));" + """
       const demo = null, NUMBERS = [1, 2], MESHES = { a: "A" }, store = { mapSent: true };
       const el = (tag, name, ...children) => ({ name, text: children.flat().filter((c) => typeof c === "string").join(""), children: children.flat().filter(Boolean) });
       const key = (label, action, name) => ({ name, text: label }), wideKey = (s, label, detail) => ({ name: "wide", text: label, detail }), switchKey = (s, label) => ({ name: "switch", text: label });
-      const head = () => null, back = () => null, meshesIn = () => ["a"], readHere = () => ["a"], writeOn = () => [], throughOpenClaw = () => true, said = (text) => text, setShow = () => {};
+      const head = () => null, back = () => null, readHere = meshesIn, writeOn = () => [], throughOpenClaw = () => true, said = (text) => text, setShow = () => {};
       const page = (first, map, on) => {
         const info = { ticker: { a: [{ id: "f", name: "Family", on }] }, show: { first, map, numbers: { a: [1] }, channel: "" }, reply: {}, private: {}, tools: {} };
         const lines = showScreen({ info }, back, null)[2].children;
@@ -109,8 +110,12 @@ def test_no_line_moves_when_the_first_page_changes():
                  says: title.children[1].text, keys: keys.children.map((k) => [k.text, !!k.disabled]) };
       };
     """
-    code = "\n".join([setup, part("function showScreen("), 'console.log(JSON.stringify([page("numbers", true, true), page("messages", true, true), page("map", true, true), page("messages", false, false)]))'])
-    numbers, messages, on_map, empty = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+    code = "\n".join([setup, part("function showScreen("), f"console.log(JSON.stringify([{pages}]))"])
+    return json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+
+
+def test_no_line_moves_when_the_first_page_changes():
+    numbers, messages, on_map, empty = what_to_show('page("numbers", true, true), page("messages", true, true), page("map", true, true), page("messages", false, false)')
     assert numbers["lines"] == messages["lines"] == on_map["lines"] == empty["lines"] and "Hide the menu on Messages" in numbers["lines"]
     assert numbers["off"] == on_map["off"] == ["Hide the menu on Messages"] and messages["off"] == []
     assert numbers["says"] == messages["says"] == on_map["says"] == "The display returns here after two minutes"
@@ -291,3 +296,27 @@ def test_the_keys_beside_a_list_tell_which_lines_are_in_sight():
     code = f"const node = (dataset) => ({{ dataset, children: {lines}, getBoundingClientRect: () => ({{ top: 0, bottom: 100 }}) }});"
     out = subprocess.run(["node", "-e", f"{code}\n{part('function inSight(')}\nconsole.log(JSON.stringify([inSight(node({{ count: '' }})), inSight(node({{}}))]))"], capture_output=True, text=True, check=True)
     assert json.loads(out.stdout) == [[2, 4, 5], None]  # a line counts when three quarters of it are in sight, titles and hints never do
+
+
+FIRST = re.search(r"^  const firstPage = .*?^  };$", PANEL, re.M | re.S)[0]
+
+
+def test_messages_of_a_radio_can_be_the_first_page_of_a_station_without_a_mesh():
+    code = "\n".join(["let one = null, board = false; const store = { show: { first: 'messages' } }, heard = () => one, hasBoard = () => board, drawn = () => [];",
+                      part("const hasPost"), FIRST,
+                      "const found = [firstPage()]; one = { one: { page: { source: 'radio' } } }; found.push(firstPage());",
+                      "one.one.page.messages = () => null; found.push(firstPage()); one = null; board = true; found.push(firstPage()); console.log(JSON.stringify(found))"])
+    out = subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == ["overview", "overview", "messages", "messages"]
+    idle = PANEL[PANEL.index("  async function refresh()"):]
+    assert idle.index('mesh = thread = "";') < idle.index("current = firstPage();")  # else a radio that was chosen would still count
+
+
+def test_the_settings_for_meshes_wait_for_a_mesh():
+    radio = '{ "addon-radio": { page: { source: "radio", label: "Radio", messages: () => null } } }'
+    with_radio, on_messages, with_mesh = *what_to_show('page("numbers", true), page("messages", true)', "[]", radio), *what_to_show('page("numbers", true)', addons=radio)
+    for line in ("Numbers on the overview", "Channels", "Hide the menu on Messages"):
+        assert line in with_mesh["lines"] and line not in with_radio["lines"]
+    assert [name for name, _ in with_radio["keys"]] == ["Radio", "Messages", "Map"] and with_mesh["keys"][0][0] == "Numbers"
+    assert on_messages["says"] == "The display returns here after two minutes"
+    assert what_to_show('page("messages", true)', "[]")[0]["says"] == "No messages here, so you see the overview"
