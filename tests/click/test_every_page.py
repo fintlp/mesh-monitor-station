@@ -14,6 +14,7 @@ LONG_LIST = 14
 BACK = ("Back", "Cancel")
 MOST_KEYS = 1500
 MOST_WAYS = 4  # to one page. A changed setting can close one of them
+LAST = "Let go"  # the page of the radio is away after it, until the radio has answered again
 SETTINGS = [["tabs", "Settings"]]
 
 LOOK = """window.look = () => {
@@ -108,7 +109,7 @@ class Walk:
         now, steps, lost = self.look(), 0, set()
         while len(self.pressed) < MOST_KEYS:
             if keys := self.open(now):
-                key = min(keys, key=lambda one: (one[1] in BACK, one[0] != "main"))
+                key = min(keys, key=lambda one: (one[1] == LAST, one[1] in BACK, one[0] != "main"))
                 self.pressed.add(self.name(now, key))
                 now, steps = self.press(now, key), 0
                 continue
