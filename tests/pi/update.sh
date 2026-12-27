@@ -19,6 +19,8 @@ same() {
 }
 remember() { files > /tmp/files-before; seen remember; }
 
+second() { ! test -e $etc/more-sources.json || check "the page shows the second node" timeout 60 sh -c 'until curl --silent --fail http://127.0.0.1:8137/data.json | grep -q "\"meshtastic-2\""; do sleep 1; done'; }
+
 setup earlier
 check "a PIN" ask '{"action": "pin-first", "pin": "123456"}'
 # Nobody listens there. The station shows the nodes all the same, with their history.
@@ -41,6 +43,7 @@ check "no file for more nodes" test ! -e $etc/more-sources.json
 if grep -q '"source-add"' /root/station/station/admin.py; then
   check "a second Meshtastic node" pin '"action": "source-add", "mesh": "meshtastic", "mode": "direct", "host": "127.0.0.1", "port": 11'
   check "it has a file of its own" grep -q '"meshtastic-2"' $etc/more-sources.json
+  second
   files > /tmp/files-before
 fi
 
@@ -50,6 +53,7 @@ same
 
 setup station
 same
+second
 
 echo "== The same through OpenClaw"
 rm -f $etc/more-sources.json
