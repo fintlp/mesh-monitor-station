@@ -13,7 +13,10 @@ import time
 
 import pytest
 from conftest import ROOT, load
-from ferrite_example import AIR, APRS, CHANNELS, NO_PICTURE, PLACE, SKY, Pretend, air_message, aprs_settings, event, message, picture, radio, record, screen_position, screen_sky, settings, slot, station
+from ferrite_example import (
+    AIR, APRS, CHANNELS, NO_PICTURE, PLACE, SKY, Pretend, air_message, aprs_settings, event, message, picture, radio, record,
+    screen_position, screen_sky, screen_squelch, settings, slot, station,
+)
 
 ADDON = ROOT / "station"
 KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD, MSG_DELETE, MSG_READ = 0x30, 0x31, 0x21, 0x36, 0x3B, 0x54, 0x55, 0x59, 0x5A
@@ -639,17 +642,18 @@ def test_the_gps_pages_of_the_radio(program, talk):
 
 
 def test_the_sky_from_the_drawing(talk):
-    for colours in (("4d1f", "b4ff"), ("07e0", "f800")):  # another theme of the radio
-        found = {one[0]: one[1:] for one in talk.read_sky(screen_sky(colours))["satellites"]}
+    for colours, words in ((("4d1f", "b4ff"), True), (("02b8", "69fa"), True), (("07e0", "f800"), False)):  # other themes of the radio
+        found = {one[0]: one[1:] for one in talk.read_sky(screen_sky(colours, words))["satellites"]}
         for number, system, used, signal, azimuth, height in SKY:
             assert found[number][:2] == [system if used else "", signal]
             if found[number][2] is not None:
                 assert abs(found[number][2] - azimuth) <= 4 and abs(found[number][3] - height) <= 3
         assert found[9][2] is not None and found[30][2:] == [None, None]  # near the edge, the number can be on either side of a ring that is not told
-    assert talk.read_sky(screen_sky().split('"Used:"')[0]) is None  # half a drawing
+    assert talk.read_sky(screen_sky().split('"Used:')[0]) is None  # half a drawing
+    assert talk.read_sky(screen_sky(("f800", "f800"))) is None and talk.read_sky(screen_sky(("4d1f", "ffe0"))) is None  # a theme without blue or violet
     for wrong in ("", "screen Gps", screen_position(), "t 1,2,3", screen_sky().replace("1", "9")):
         talk.read_sky(wrong)
-    assert talk.read_position("") is None and talk.read_position('gps "Searching · 4 in view" age=""')["seen"] == 4
+    assert talk.read_position("") is None and talk.read_position(screen_position("Searching · 4 in view"))["seen"] == 4
     assert talk.read_position(screen_position().replace("36 m", "118 ft").replace("54 km/h", "30 kn").replace("SW 225°", "stopped")) == {
         "seen": 14, "accuracy": 7, "height": 36, "speed": 56, "course": None, "still": True}
 
@@ -1777,7 +1781,7 @@ def test_a_receiver_that_leaves_its_channel_meanwhile(table):
 def test_something_over_the_first_page_gets_no_key(table, over):
     """In the quick menu of the radio, SIDE1 switches the GPS and the knob the light."""
     table.pretend.over = over
-    assert "over its first page" in at_squelch(table)["why"]
+    assert f"over its first page ({over.split()[0]})" in at_squelch(table)["why"]
     assert set(table.pretend.keys) <= {SIDE1_UP}
     table.wish(do="squelch", receiver=A, on=False)
     table.pretend.over = 'toast "Do not say"\n'
@@ -1900,7 +1904,12 @@ def test_who_may_not_change_the_squelch(program, talk, table):
     assert at_squelch(table, A) is None and at_squelch(table, B) is None and table.pretend.keys == []
 
 
-@pytest.mark.parametrize("text", ["", 'screen Msgs "Messages"\nsquelch level=4 open=0 s="S1" floor=""\n', 'screen Squelch "Squelch"\n',
-                                  'screen Squelch "Squelch"\nsquelch level=12 open=0 s="S1" floor=""\n'])
+def test_the_drawing_of_the_squelch_page(talk):
+    assert talk.read_squelch(screen_squelch(0, True, None, "S9+20")) == {"level": 0, "open": True, "signal": "S9+20", "noise": None}
+    assert talk.read_squelch(screen_squelch(9, True, -97)) == {"level": 9, "open": True, "signal": "S1", "noise": -97}
+
+
+@pytest.mark.parametrize("text", ["", screen_squelch().replace("screen Squelch", "screen Msgs"), "".join(screen_squelch().splitlines(keepends=True)[:7]), screen_squelch(level=12), screen_squelch(level="A"),
+                                  screen_squelch().replace("Closed", "Something new"), 'screen Squelch "Squelch"\nsquelch level=4 open=0 s="S1" floor=""\n'])
 def test_only_the_squelch_page_is_read(talk, text):
     assert talk.read_squelch(text) is None
