@@ -1,6 +1,6 @@
 # Mesh Monitor Station
 
-A small touch display on the wall that shows how your LoRa mesh is doing: one [Meshtastic](https://meshtastic.org) node and one [MeshCore](https://meshcore.io) node, on a Raspberry Pi.
+A small touch display on the wall that shows how your LoRa mesh is doing: one [Meshtastic](https://meshtastic.org) node and one [MeshCore](https://meshcore.io) node, on a Raspberry Pi. If you like, an amateur radio stands beside them.
 
 ![The station in its black case, a rendered picture with example values](docs/images/case-black.jpg)
 
@@ -11,10 +11,12 @@ A small touch display on the wall that shows how your LoRa mesh is doing: one [M
 | You want to | Go to |
 | --- | --- |
 | see it first | [What it looks like](#what-it-looks-like), [What it can do](#what-it-can-do) |
+| try it without a node | [Look around without a node](#look-around-without-a-node) |
 | build one | [What you need](#what-you-need), [Install](#install), [Cases](#cases) |
 | connect your nodes | [Three ways to get the numbers](#three-ways-to-get-the-numbers), [Connect to OpenClaw](docs/OPENCLAW.md), [What to switch on, and where](docs/WHAT-TO-SWITCH-ON.md) |
 | read and write messages | [Reply](#reply-from-the-display), [Direct messages](#direct-messages), [New message](#new-message), [Write Chinese](#write-chinese), [A notice board at home](#a-notice-board-at-home) |
 | check your mesh | [Tools](#tools): trace route, who is around me, signal finder |
+| see an amateur radio, too | [A radio beside the meshes](#a-radio-beside-the-meshes), [Pages of your own](docs/ADDONS.md) |
 | look after it | [Updates](#updates), [Before you unplug it](#before-you-unplug-it), [Nodes on USB: backup and firmware](#nodes-on-usb-backup-and-firmware) |
 | know how it is made | [How it works](#how-it-works), [Security](#security), [Development](#development), [All features with their defaults](docs/FEATURES.md) |
 | read the terms, or say thanks | [Licence](#licence), [No warranty](#no-warranty), [Support](#support) |
@@ -46,15 +48,17 @@ By day the display is bright, at night dark, or always one of them if you like t
 - **Replies:** if you want, answer on a channel from the display, with a quick answer or your own text. Only for nodes that the station reads directly, and off at first.
 - **Direct messages:** if you want, also the messages to your node, with the text hidden until somebody enters the PIN, and answers to them. For the same nodes, and off at first.
 - **Write first:** New message starts a message, on a channel or to a person that your node knows. To a person it is off at first and asks for the PIN.
-- **Map:** if you want, the stations around your radio with distance and direction. The display gets no coordinates. A street map from OpenStreetMap can lie behind them. It is loaded once, by your gateway or by the station, and then needs no internet. Through OpenClaw there is also a satellite picture for it.
+- **Map:** if you want, the stations around your radio with distance and direction. The display gets no coordinates. A street map from OpenStreetMap can lie behind them. It is loaded once, by your gateway or by the station, and then needs no internet. Through OpenClaw there is also a satellite picture for it. If your node does not know where it is, search for your town and street, or type your locator. The search needs no address service.
 - **List of stations:** every station that your radio knows, with its kind, signal, battery and hops, and when it was heard. A word next to the signal says if it is strong, good or weak. Filters for the last hour, direct contacts and repeaters, and the weather from stations with a sensor.
 - **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic by kind of packet, and the node itself. For nodes that the station reads directly.
 - **Tools:** trace the route to a station, see who hears you directly, and find the best place for an antenna. For the same nodes. What sends is off at first.
 - **History:** the last 24 hours and 30 days, per network.
 - **What happened:** one list with the newest on top, also after a restart: a node or the WiFi that was gone and is back, low power, heat, a restart, an update, and stations that are new. When the numbers come through OpenClaw, the open and past radio warnings are in it, too.
+- **An amateur radio beside the meshes,** as an add-on in trial: its receivers, who was heard, APRS and the channels, on a page of its own and on the map. Another add-on shows when amateur radio satellites pass over. More in [A radio beside the meshes](#a-radio-beside-the-meshes).
+- **Example data:** try every page with two invented meshes, before you have a node.
 - **All languages and emojis**, also from right to left. Text from strangers is cleaned first.
 - **Settings behind a PIN:** WiFi, automatic (DHCP) or manual address, node addresses, pairing with OpenClaw, system updates, station updates, a security check, time zone and time server, a bright or dark display, brightness, restart, shut down.
-- **Status light and clock** on every screen: green all fine, orange some trouble, red no data, grey not set up.
+- **Status light and clock** on every screen: green all fine, orange some trouble, red no data, grey not set up. A tap on the sign for WiFi or cable shows the connection: network, signal, address, router, and if the internet works.
 - **Setup assistant, help and licences** on the display itself.
 
 **Status: early version.** Installation, display and touch are tested on a Raspberry Pi 3B with the official 7 inch display. The connection to a node also works with a real T-Deck. In addition, the connections to nodes and to OpenClaw are tested with automated tests, pretend nodes and a real SSH login.
@@ -163,6 +167,27 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 One node per network is supported.
 
 Meshtastic devices with the colour screen, for example a T-Deck, refuse the network connection. USB works, but the screen and the station share the messages, so some are missing on the screen.
+
+## A radio beside the meshes
+
+![The station between a handheld amateur radio and a MeshCore node. A rendered picture with example values, the radio is simplified](docs/images/station-node-radio.jpg)
+
+With the add-on [Radio](addons/radio/README.md), a Radtel RT-950 Pro with the [Ferrite](https://github.com/FerriteFW/ferrite) firmware stands in the line at the top, beside the meshes. It is connected with its programming cable.
+
+![The overview with both meshes and the radio. All values are invented](docs/images/radio-overview.png)
+
+- **At a glance:** the overview shows what each receiver is tuned to, with a green light on the one that hears something.
+- **Who was heard** while nobody was in the room, with name, signal and length. No sound is recorded.
+- **Tune it with a tap:** a channel, a zone, or a frequency that you type.
+- **APRS:** the stations with distance and direction, also on the map, and the messages to read.
+- **It never transmits.** Only a short list of requests may go to the radio, and none of them presses the transmit key.
+- **Without a mesh, too:** a station with only a radio works, with the street map.
+
+It is in trial and not part of a release: you install it with SSH, from a copy of this repository. What is tried with a real radio, and what is not, is in [its guide](addons/radio/README.md).
+
+The add-on [Satellites](addons/satellites/README.md) shows when the ISS and nine other amateur radio satellites pass over, and what to set on your radio. It needs no radio, and it is in trial, too. How to make a page of your own is in [docs/ADDONS.md](docs/ADDONS.md).
+
+The picture at the top of this section is drawn on a computer. The screen of the radio is drawn by the simulator of the Ferrite project, with invented channels. It belongs to that project and is not under the MIT licence.
 
 ## Messages and tools on the display
 
@@ -314,7 +339,7 @@ Run `python3 scripts/make-manifest.py` after a change in `station/`. The Raspber
 
 ## Licence
 
-[MIT](LICENSE). The fonts, libraries and programs it uses keep their own licences, all listed in [docs/LICENCES.md](docs/LICENCES.md). The installer downloads the [Meshtastic library](https://pypi.org/project/meshtastic/), which is under GPL-3.0. That matters only if you pass on a finished station or a memory card. This is an independent project, not made or endorsed by Meshtastic or MeshCore.
+[MIT](LICENSE). The fonts, libraries and programs it uses keep their own licences, all listed in [docs/LICENCES.md](docs/LICENCES.md). The installer downloads the [Meshtastic library](https://pypi.org/project/meshtastic/), which is under GPL-3.0. That matters only if you pass on a finished station or a memory card. The add-ons use data and programs of others, too, and they are in the same list. This is an independent project, not made or endorsed by Meshtastic, MeshCore, OpenClaw, Raspberry Pi, Radtel or Ferrite. The names belong to their owners.
 
 ## No warranty
 
