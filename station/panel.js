@@ -1878,7 +1878,7 @@
     if (store.streetsOwn) {
       return [head("Street map", back("map")), s.message ? message : failed, el("div", "list gap",
         store.mapPlace && store.mapPlace.away ? el("p", "text warn", `This street map belongs to another place: its middle is ${store.mapPlace.away} km away. Load it again for the place where the station is now.`) : null,
-        store.streetsNear ? null : el("p", "text warn", "This street map has only the larger roads. Load it again, and it has every street within 5 km, with its name."),
+        store.streetsNear > 1 ? null : el("p", "text warn", store.streetsNear ? "Load this street map again, and more streets show their name." : "This street map has only the larger roads. Load it again, and it has every street within 5 km, with its name."),
         el("p", "text", "The street map is on this station and needs no internet. If your node has moved or you want newer roads, load it again: 10 to 15 MB."), from),
       el("div", "choices low", key("Delete", () => ownMap({ do: "forget-streets" }, "map"), "word"), key("Load again", () => ownMap({ do: "load" }, "streets"), "word"))];
     }
