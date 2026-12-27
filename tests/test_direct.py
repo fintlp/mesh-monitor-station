@@ -269,7 +269,7 @@ def test_meshcore_library_against_a_pretend_node(direct, over, shown, tmp_path):
             elif body[0] == 0x28:
                 send(b"\x15gps:1,gps_interval:1")
             elif body[0] == 0x27:  # voltage, then the GPS: 0.0001 degrees and cm
-                send(bytes([0x8B, 0]) + b"K" * 6 + bytes([1, 116, 1, 156, 1, 136]) + b"".join(n.to_bytes(3, "big", signed=True) for n in (514780, -16, 4610)))
+                send(bytes([0x8B, 0]) + b"K" * 6 + bytes([1, 116, 1, 156, 1, 136]) + b"".join(n.to_bytes(3, "big", signed=True) for n in (514779, -15, 4610)))
             elif body[0] == 0x1F:
                 name, secret = channels[body[1]]
                 send(bytes([18, body[1]]) + name.ljust(32, b"\0") + secret)
@@ -301,7 +301,7 @@ def test_meshcore_library_against_a_pretend_node(direct, over, shown, tmp_path):
     told = json.loads((tmp_path / "ticker-meshcore.json").read_text())
     assert told["channels"] == [{"id": "0:Public:public", "name": "Public", "public": True}, {"id": "1:Family:private", "name": "Family", "public": False}]
     assert [(m["name"], m["text"]) for m in told["messages"]] == [("Hill", "Good morning")] * shown
-    assert direct.told_gps(heard.gps, 0) == {**dict.fromkeys(("speed", "course", "spread", "used", "blurKm", "ageS")), "state": "on", "height": 46.1, "stored": False, "lat": 51.478, "lon": -0.0016}
+    assert direct.told_gps(heard.gps, 0) == {**dict.fromkeys(("speed", "course", "spread", "used", "blurKm", "ageS")), "state": "on", "height": 46.1, "stored": False, "lat": 51.4779, "lon": -0.0015}
     questions = {0x01, 0x16, 0x38, 0x14, 0x04, 0x1F, 0x27, 0x28}  # nothing that sends or changes
     assert set(commands) == questions | ({0x0A} if shown else set())  # taking the messages only when a channel is on
     assert len(queue) == (0 if shown else 3)

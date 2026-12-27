@@ -1106,6 +1106,9 @@ def about_meshcore(own, device, core, radio):
     })
 
 
+GPS_S = 3  # so long the station waits for both answers. A node that does not know the question says so at once
+
+
 async def gps_meshcore(node, own):
     """What the own node says about its GPS. Both questions stay between the node and the station, nothing goes on the air.
     A height of exactly 0 is how the firmware says that there was no fix since the start. The place can then still be the stored one."""
@@ -1144,7 +1147,7 @@ async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
         answer = await ask()
         return answer.payload if answer.type == kind else {}
 
-    sent, busy, traffic, since, book = Load(), Load(), Load(), 0, {}
+    sent, busy, traffic, since, book, tells_gps = Load(), Load(), Load(), 0, {}, True
     waiting = asyncio.Event()
     waiting.set()  # there can be messages from before
     try:
@@ -1178,7 +1181,11 @@ async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
                 heard.spots = spots_meshcore(book, heard.everybody)
                 ticker.tools.know([(key, row[0], row[3], row[2], row[1]) for key, row in zip(book, heard.everybody, strict=True)])
                 ticker.private.people.know(people_meshcore(book, heard.last))
-            heard.gps = await gps_meshcore(node, node.self_info or {})
+            if tells_gps:
+                try:
+                    heard.gps = await asyncio.wait_for(gps_meshcore(node, node.self_info or {}), GPS_S)
+                except TimeoutError:  # a reply of somebody at the display must not wait for this every minute
+                    tells_gps = False
             core = await stats(node.commands.get_stats_core, EventType.STATS_CORE)
             counts = await stats(node.commands.get_stats_packets, EventType.STATS_PACKETS)
             now = time.time()

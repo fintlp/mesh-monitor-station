@@ -1204,7 +1204,7 @@
 
   /** The locator of the radio amateurs, six signs. */
   function locatorOf(lat, lon) {
-    const [east, north] = [Math.min(lon + 180, 359.9999), Math.min(lat + 90, 179.9999)];
+    const [east, north] = [Math.min(lon + 180, 359.99), Math.min(lat + 90, 179.99)]; // at 180° and at the pole
     const letter = (n, first) => String.fromCharCode(first.charCodeAt(0) + Math.floor(n));
     return `${letter(east / 20, "A")}${letter(north / 10, "A")}${Math.floor((east % 20) / 2)}${Math.floor(north % 10)}${letter((east % 2) * 12, "A")}${letter((north % 1) * 24, "A")}`;
   }
