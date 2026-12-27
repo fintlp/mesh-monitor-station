@@ -16,7 +16,7 @@ MAP_STATIONS = 500
 HOME_FILE = "map-place.json"  # the place that somebody has shown on the map, for a node that does not know its own
 REGION_FILE = "streets-own-place.json"  # the middle of the street map that this station has loaded, and the number of that map
 REGION_STEP = 0.02  # degrees, about 2 km: the server of the map need not know it better
-RADIO_FILE = Path(os.environ.get("MESH_STATION_RADIO", "/run/mesh-station-radio")) / "place.json"  # where the add-on Radio is, and whether its GPS says so
+RADIO_FILE = Path(os.environ.get("MESH_STATION_RADIO", "/run/mesh-station-radio")) / "place.json"  # where the add-on Radio is, and whether its GPS says so. More radios: folders with a number at the end
 AWAY_KM = 10  # further from the middle of the street map, the small roads soon end
 AHEAD_S = 5 * 60  # a clock that runs ahead tells nothing, but this much counts as now
 
@@ -49,6 +49,11 @@ def km_to(centre, east, north):
     return centre[0] + north / 110.574, (centre[1] + east / (111.32 * math.cos(math.radians(centre[0]))) + 540) % 360 - 180
 
 
+def in_order(mesh):
+    """The same order as in nodes.py: the page takes its first mesh as the centre, too."""
+    return not mesh.startswith("meshtastic"), mesh
+
+
 def middle(stations):
     """The middle of the stations with a usable position. Half of them are further north, half further east."""
     spots = [s[1] for s in stations]
@@ -70,6 +75,13 @@ def stored(file):
     return spot and (str(told.get("id", "")), *spot)
 
 
+def radio_place():
+    """The radios stand together, so one place is enough: the first one with a GPS that knows it, else the first one with any place."""
+    folder = RADIO_FILE.parent
+    known = [told for told in map(told_in, [RADIO_FILE, *sorted(folder.parent.glob(f"{folder.name}-[2-9]/{RADIO_FILE.name}"))]) if place(told.get("lat"), told.get("lon"))]
+    return next((told for told in known if told.get("fixed") is True), known[0] if known else {})
+
+
 class Around:
     """The maps of all nodes that this program reads. Positions stay in here."""
 
@@ -80,7 +92,7 @@ class Around:
 
     def look(self, folder):
         """What is on the card: the place that somebody has shown, and the region of the street map. admin.py can delete both."""
-        radio, name = told_in(RADIO_FILE), told_in(folder / HOME_FILE).get("name")
+        radio, name = radio_place(), told_in(folder / HOME_FILE).get("name")
         spot = place(radio.get("lat"), radio.get("lon"))
         found = [stored(folder / HOME_FILE), stored(folder / REGION_FILE), spot, name if isinstance(name, str) else "", bool(spot) and radio.get("fixed") is True]
         with self.lock:
@@ -107,7 +119,7 @@ class Around:
     def cut_here(self):
         """The middle of a new street map: an own radio first, else the middle of the stations. Rounded."""
         with self.lock:
-            order = sorted(self.meshes, reverse=True)
+            order = sorted(self.meshes, key=in_order)
             known = [mesh for mesh in order if self.meshes[mesh]["home"] or self.hand]
             own = next(filter(None, map(self.centre, known)), None)
             spot = own or (self.radio if self.fixed else None) or (self.hand and self.hand[1:]) or next(filter(None, map(self.centre, order)), None) or self.radio
@@ -138,7 +150,7 @@ class Around:
         """What the display gets. With two nodes, first says how far the centre of the first mesh is from each centre, so that both fit on one map.
         streets says the same for the middle of the street map."""
         with self.lock:
-            centres = {mesh: self.centre(mesh) for mesh in sorted(self.meshes, reverse=True)}
+            centres = {mesh: self.centre(mesh) for mesh in sorted(self.meshes, key=in_order)}
             first, out = next(filter(None, centres.values()), None), {}
             for mesh, one in self.meshes.items():
                 if not one["total"]:

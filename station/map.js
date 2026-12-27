@@ -6,8 +6,11 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   const SPANS = [[1, "1 h"], [24, "24 h"], [168, "7 d"]];
   const TOGETHER = 36; // pixels. Stations closer than this become one group, so that a finger can hit it
   const BESIDE = 32; // the own radio stays visible, so what is right at it moves this far to the side
+  const APART = 5; // km. A station with the same name in the lists of two nodes, and not further away, is one that has moved or tells its place less exactly
   const REACH = 28; // how far beside a mark a finger may land
   const CLOSEST = 200; // pixels per km. Positions come in steps of 100 m, so more would only look exact
+  const CLOSEST_STREETS = 600; // with every street on the map. There it is the streets that somebody wants to see
+  const SIGNS = 150; // pixels per km. From here on, the streets have their names
   const NAMED = 40; // with more squares than this on the picture, their names would only be in the way
   const LIMITS = [300, 500]; // stations of one mesh that the skill sends, before version 1.4.0 and since
   const WINDS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
@@ -41,41 +44,69 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   const own = (s) => ({ east: s.east - s.home[0], north: s.north - s.home[1] }); // from the radio that has heard it
   const near = (km) => (km < 0.1 ? "under 0.1 km" : `${km < 10 ? km.toFixed(1) : Math.round(km)} km`);
   const wind = (s) => WINDS[Math.round(((Math.atan2(s.east, s.north) * 180) / Math.PI + 360) / 45) % 8];
-  const same = (a, b) => a.layer || b.layer ? a.mesh === b.mesh && a.id === b.id : a.name === b.name && a.mesh === b.mesh && a.east === b.east && a.north === b.north;
+  const meshOf = (id) => id.split("-")[0]; // meshtastic-2 is one more node of meshtastic
+  const same = (a, b) => a.layer || b.layer ? a.mesh === b.mesh && a.id === b.id : a.name === b.name && meshOf(a.mesh) === meshOf(b.mesh) && a.east === b.east && a.north === b.north;
 
   const network = () => networks.find((n) => n.id === mesh) || both || networks[0];
-  const second = (s) => networks.length > 1 && !s.layer && s.mesh !== networks[0].id; // its colour and shape
+  const second = (s) => networks.length > 1 && !s.layer && meshOf(s.mesh) !== meshOf(networks[0].id); // its colour and shape
 
-  /** All meshes around the centre of one of them, or null when nobody knows how far the centres are apart. */
-  function together() {
-    if (networks.length < 2) return null;
-    const base = networks.find((n) => n.map.centre !== "middle") || networks[0];
-    const meshes = networks.map((n) => {
+  /** The meshes that fit on one map with this one, and how far away their centres are. */
+  function around(base) {
+    return networks.map((n) => {
+      if (n === base) return { n, east: 0, north: 0 };
       // Both know how far the same point is away: the centre of the first mesh, or the middle of the street map.
-      const kind = ["first", "streets", "satellite"].find((k) => base.map[k] && n.map[k] && (k === "first" || base.map[k][0] === n.map[k][0]));
-      const [a, b] = kind ? [base, n].map((one) => one.map[kind].slice(-2)) : [];
-      return n === base ? { n, east: 0, north: 0 } : kind ? { n, east: a[0] - b[0], north: a[1] - b[1] } : null;
-    });
-    if (meshes.some((m) => !m)) return null;
-    const stations = meshes.flatMap(({ n, east, north }) => n.map.stations.map(([name, x, y, ageS, ...more]) => [name, x + east, y + north, ageS === null ? null : ageS + (n.map.ageS || 0), more[0], more[1], n.id, east, north]));
-    return { id: "", offsets: new Map(meshes.map(({ n, east, north }) => [n.id, [east, north]])), map: { ...base.map, ageS: 0, stations, total: networks.reduce((sum, n) => sum + n.map.total, 0),
+      const point = ["first", "streets", "satellite"].find((k) => base.map[k] && n.map[k] && (k === "first" || base.map[k][0] === n.map[k][0]));
+      const [a, b] = point ? [base, n].map((one) => one.map[point].slice(-2)) : [];
+      return point ? { n, east: a[0] - b[0], north: a[1] - b[1] } : null;
+    }).filter(Boolean);
+  }
+
+  /** As many meshes as possible around the centre of one of them, or null when nobody knows how far the centres are apart. */
+  function together() {
+    const bases = [...networks.filter((n) => n.map.centre !== "middle"), ...networks.filter((n) => n.map.centre === "middle")];
+    const best = bases.map((base) => ({ base, meshes: around(base) })).reduce((a, b) => (b.meshes.length > a.meshes.length ? b : a), { meshes: [] });
+    const { base, meshes } = best;
+    if (meshes.length < 2) return null;
+    const lists = meshes.map(({ n, east, north }) => n.map.stations.map(([name, x, y, ageS, hops, blurKm]) => [name, x + east, y + north, ageS === null ? null : ageS + (n.map.ageS || 0), hops, blurKm, n.id, east, north]));
+    const list = meshes.map(({ n }) => n);
+    return { id: "", networks: list, offsets: new Map(meshes.map(({ n, east, north }) => [n.id, [east, north]])), map: { ...base.map, ageS: 0, stations: joined(lists), total: list.reduce((sum, n) => sum + n.map.total, 0),
       homes: meshes.filter(({ n }) => n.map.centre !== "middle").map(({ east, north }) => [east, north]) } };
+  }
+
+  const shownNow = () => (network() === both ? both.networks : [network()]);
+
+  /** One mark for a station that two nodes of a mesh know: as the node tells it that has heard it last. The others stay with it, for its card. lists: the stations of each node. */
+  function joined(lists) {
+    const marks = [];
+    for (const list of lists) {
+      const before = marks.slice(); // two stations with the same name at one node are two stations
+      for (const s of list) {
+        const away = ([, east, north]) => Math.hypot(east - s[1], north - s[2]);
+        const [twin] = before.filter((m) => m[0] === s[0] && meshOf(m[6]) === meshOf(s[6]) && away(m) <= (s[0] ? APART : 0.2)).sort((a, b) => away(a) - away(b));
+        if (!twin) { marks.push([...s, [s]]); continue; }
+        before.splice(before.indexOf(twin), 1);
+        const all = [...twin[9], s];
+        twin.splice(0, 10, ...all.reduce((last, one) => ((one[3] ?? Infinity) < (last[3] ?? Infinity) ? one : last)), all);
+      }
+    }
+    return marks;
   }
 
   function stations() {
     const from = network();
-    return from.map.stations.map(([name, east, north, ageS, hops, blurKm, id = from.id, homeEast = 0, homeNorth = 0]) => ({ name: name || "no name", mesh: id, home: [homeEast, homeNorth], east, north, ageS: ageS === null ? Infinity : ageS + (from.map.ageS || 0), hops, blurKm }))
-      .filter((s) => s.ageS <= hours * 3600).sort((a, b) => (b.hops === 0) - (a.hops === 0) || a.ageS - b.ageS);
+    return from.map.stations.map(([name, east, north, ageS, hops, blurKm, id = from.id, homeEast = 0, homeNorth = 0, all = []]) => ({ name: name || "no name", mesh: id, by: all.length ? all.map((one) => one[6]) : [id],
+      direct: hops === 0 || all.some((one) => one[4] === 0), home: [homeEast, homeNorth], east, north, ageS: ageS === null ? Infinity : ageS + (from.map.ageS || 0), hops, blurKm }))
+      .filter((s) => s.ageS <= hours * 3600).sort((a, b) => b.direct - a.direct || a.ageS - b.ageS);
   }
 
   /** Where the add-ons stand on this map: beside the node of the first mesh that knows its place. null when that is unknown. */
   function beside() {
-    const first = networks.find((n) => n.map.centre !== "middle");
     const from = network();
+    const first = (from === both ? both.networks : networks).find((n) => n.map.centre !== "middle");
     if (!first || from.map.centre === "middle") return null;
-    if (from === both || from === first) return [0, 0];
-    const [east, north] = (both && both.offsets.get(from.id)) || [];
-    return east === undefined ? null : [-east, -north];
+    if (from === first) return [0, 0];
+    const [a, b] = [first, from].map((n) => (n === both ? [0, 0] : both && both.offsets.get(n.id)));
+    return a && b ? [a[0] - b[0], a[1] - b[1]] : null;
   }
 
   const isOn = (layer) => switched.get(layer.id) ?? layer.on;
@@ -97,13 +128,13 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   }
 
   /** The meshes that ALL goes through, one after the other. */
-  const turns = () => (network() === both ? networks : [network()]);
+  const turns = shownNow;
 
   /** Every station of one mesh and its radio, however far, and none of them under a button. The marks of the add-ons that are switched on belong to the first one. */
   function allView(list) {
     const { id, map: { centre } } = turns()[whole - 1] || turns()[0];
-    const mine = [...list.filter((s) => s.mesh === id), ...(whole === 1 ? [...extras(false), ...extras(true)] : [])];
-    const [homeEast, homeNorth] = mine.length ? mine[0].home : [0, 0];
+    const mine = [...list.filter((s) => s.by.includes(id)), ...(whole === 1 ? [...extras(false), ...extras(true)] : [])];
+    const [homeEast, homeNorth] = (network() === both && both.offsets.get(id)) || [0, 0];
     const spots = centre === "middle" && mine.length ? mine : [...mine, { east: homeEast, north: homeNorth }];
     const upright = canvas.clientHeight > canvas.clientWidth;
     const [left, right, top, bottom] = [92, 34, layers.length ? 124 : 76, upright ? 100 : 80]; // room for the buttons at the edges
@@ -162,7 +193,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     return [1, 2, 5, 10].map((m) => m * power).find((s) => s >= raw);
   }
 
-  const streets = () => cuts[(network() === both ? networks[0] : network()).direct ? "streets-own" : "streets"];
+  const streets = () => cuts[shownNow()[0].direct ? "streets-own" : "streets"];
 
   /** How far the street map or the picture is moved against the centre of this mesh, or null if it does not belong here. */
   const shift = (ground, kind) => {
@@ -208,19 +239,21 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   const unpackStreets = (kind) => (found) => {
     if (!found) return void (cuts[kind] = null);
     const { id, levels } = found;
-    const line = (steps) => {
+    const line = (perKm) => (steps) => {
       const points = new Float32Array(steps.length);
       const box = [Infinity, Infinity, -Infinity, -Infinity];
       for (let i = 0; i < steps.length; i++) {
-        points[i] = steps[i] / 100 + (i > 1 ? points[i - 2] : 0);
+        points[i] = steps[i] / perKm + (i > 1 ? points[i - 2] : 0);
         box[i % 2] = Math.min(box[i % 2], points[i]);
         box[(i % 2) + 2] = Math.max(box[(i % 2) + 2], points[i]);
       }
       return { points, box };
     };
-    const clean = levels.map(({ km, names, ...kinds }) => ({ km, names, ...Object.fromEntries(Object.entries(kinds).map(([kind, lines]) => [kind, lines.map(line)])) }));
+    const clean = levels.map(({ km, names, perKm = 100, signs = [], ...kinds }) => ({ km, names, signs, ...Object.fromEntries(Object.entries(kinds).map(([kind, lines]) => [kind, lines.map(line(perKm))])) }));
     cuts[kind] = { id, levels: clean.sort((a, b) => a.km - b.km) };
   };
+
+  const between = (low, value, high) => Math.min(high, Math.max(low, value));
 
   /** Draws the street map or the satellite picture once for the place that is shown, half a page larger than the page. */
   function lay(W, H, sharp, x, y, scale, name, key) {
@@ -239,7 +272,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       }
     }
     const moved = shift(streets(), "streets");
-    sheet = { paper, x, y, scale, sharp, W, H, key, names: [], moved };
+    sheet = { paper, x, y, scale, sharp, W, H, key, names: [], signs: [], moved };
     if (!moved) return;
     const [cx, cy] = [x - moved[0], y - moved[1]]; // the middle of the picture on the street map
     const [halfW, halfH] = [wide / 2 / scale, high / 2 / scale];
@@ -259,14 +292,16 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       pen.fillStyle = colours.water;
       pen.fill();
     }
-    for (const [kind, colour, width, dash] of [["river", "water", 1.5, []], ["road", "road", 1, []], ["motor", "motorway", 2, []], ["border", "border", 1, [6, 5]]].slice(photo ? 2 : 0)) {
+    const roads = level.street ? [["street", "motorway", between(0.5, scale / 200, 2), []], ["road", "motorway", between(1.5, scale / 70, 5), []], ["motor", "motorway", between(2, scale / 50, 7), []]]
+      : [["road", "road", 1, []], ["motor", "motorway", 2, []]];
+    for (const [kind, colour, width, dash] of [...(photo ? [] : [["river", "water", 1.5, []], ...roads.slice(0, -1)]), roads[roads.length - 1], ["border", "border", 1, [6, 5]]]) {
       trace(level[kind]);
       pen.strokeStyle = photo ? onPhoto.muted : colours[colour];
       pen.lineWidth = photo ? 1 : width;
       pen.setLineDash(dash);
       pen.stroke();
     }
-    sheet.names = level.names;
+    Object.assign(sheet, { names: level.names, signs: level.signs });
   }
 
   /** Puts that picture under the stations. While fingers zoom, the finished picture is stretched. */
@@ -283,7 +318,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const zoomed = scale / sheet.scale;
     const [wide, high] = [W * 1.5 * zoomed, H * 1.5 * zoomed];
     pen.drawImage(sheet.paper, W / 2 + (sheet.x - x) * scale - wide / 2, H / 2 - (sheet.y - y) * scale - high / 2, wide, high);
-    return { names: sheet.names, moved: sheet.moved, photo: name === "Sat" };
+    return { names: sheet.names, signs: sheet.signs, moved: sheet.moved, photo: name === "Sat" };
   }
 
   function later() {
@@ -416,7 +451,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       const diamond = others === members.length;
       const kind = single ? single.shape : diamond ? "diamond" : "";
       const colour = single ? tone.third : diamond ? tone.second : tone.accent;
-      const ring = members.some((s) => s.hops === 0) || (one && members.some((s) => same(s, one)));
+      const ring = members.some((s) => s.direct) || (one && members.some((s) => same(s, one)));
       if (photo) { // a dark edge, like the words
         shape(gx, gy, size + (ring ? 4.5 : 0), kind);
         Object.assign(pen, { strokeStyle: tone.bg, lineWidth: 6 });
@@ -493,13 +528,35 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
         left--;
       }
     }
+    if (ground && ground.moved && !photo && scale >= SIGNS) {
+      pen.font = '12px Inter, "DejaVu Sans", sans-serif';
+      Object.assign(pen, { fillStyle: tone.ink, strokeStyle: tone.bg, lineWidth: 4, lineJoin: "round" });
+      for (const [name, east, north, turn, long] of ground.signs) {
+        const [tx, ty] = at({ east: east + ground.moved[0], north: north + ground.moved[1] });
+        if (tx < 0 || ty < 0 || tx > W || ty > H) continue;
+        const wide = pen.measureText(name).width;
+        if (wide > long * scale * 1.2) continue; // longer than its street
+        const angle = (-turn * Math.PI) / 180;
+        const [dx, dy] = [(wide * Math.abs(Math.cos(angle)) + 16 * Math.abs(Math.sin(angle))) / 2, (wide * Math.abs(Math.sin(angle)) + 16 * Math.abs(Math.cos(angle))) / 2];
+        const box = [tx - dx, ty - dy, tx + dx, ty + dy];
+        if (!free(box)) continue;
+        taken.push(box);
+        pen.save();
+        pen.translate(tx, ty);
+        pen.rotate(angle);
+        pen.strokeText(name, 0, 0);
+        pen.fillText(name, 0, 0);
+        pen.restore();
+      }
+    }
     pen.lineWidth = 1;
   }
 
   /** Keeps the place under the finger where it is. */
   function zoom(factor, px = canvas.clientWidth / 2, py = canvas.clientHeight / 2) {
     const old = current(stations());
-    const scale = Math.min(CLOSEST, Math.max(Math.min(0.15, old.scale), old.scale * factor));
+    const near = look() === "Map" && streets().levels.some((level) => level.street);
+    const scale = Math.min(near ? CLOSEST_STREETS : CLOSEST, Math.max(Math.min(0.15, old.scale), old.scale * factor));
     const [dx, dy] = [px - canvas.clientWidth / 2, py - canvas.clientHeight / 2];
     moveTo({ x: old.x + dx / old.scale - dx / scale, y: old.y - dy / old.scale + dy / scale, scale });
     later();
@@ -601,7 +658,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const from = networks.find((n) => n.id === chosen.mesh) || network();
     const middle = from.map.centre === "middle";
     return el("section", "over place", el("div", "head", el("h2", "", said(chosen.name)), close),
-      networks.length > 1 ? line("Mesh", from.label) : null,
+      networks.length > 1 ? line(chosen.by.length > 1 ? "Heard by" : "Mesh", networks.filter((n) => chosen.by.includes(n.id)).map((n) => n.label).join(", ")) : null,
       line(middle ? "From middle" : "Distance", near(distance(own(chosen)))), line("Direction", distance(own(chosen)) < 0.1 ? "–" : wind(own(chosen))), line("Heard", heard(chosen)), line("Way", way(chosen)),
       line("Position", chosen.blurKm === null ? "–" : chosen.blurKm ? `± ${near(chosen.blurKm)}` : "as reported"));
   }
@@ -613,7 +670,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
 
   /** Says that no station of a mesh was heard in the chosen time, and when the last one was. Else an empty map looks like a fault. */
   function silence(from) {
-    const all = (from === both ? networks : [from]).filter((n) => n.map.stations.length)
+    const all = (from === both ? both.networks : [from]).filter((n) => n.map.stations.length)
       .map((n) => ({ n, last: Math.min(...n.map.stations.map((s) => s[3] ?? Infinity)) + (n.map.ageS || 0) }));
     const quiet = all.filter(({ last }) => last > hours * 3600);
     if (!quiet.length) return null;
@@ -624,8 +681,11 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
 
   /** Why the gateway knows more stations than it has sent: no position, or more than it sends for one mesh. */
   function leftOut(from) {
-    const full = Math.max(...(from === both ? networks : [from]).map((n) => n.map.stations.length).filter((n) => LIMITS.includes(n)));
-    return `${from.map.total - from.map.stations.length} ${full > 0 ? `left out, ${full} at most for a mesh` : "without a usable position"}`;
+    const full = Math.max(...(from === both ? both.networks : [from]).map((n) => n.map.stations.length).filter((n) => LIMITS.includes(n)));
+    // Two nodes of a mesh know mostly the same stations, so the one that lacks more counts for both.
+    const lacks = new Map();
+    for (const { id, map } of from === both ? both.networks : [from]) lacks.set(meshOf(id), Math.max(lacks.get(meshOf(id)) || 0, map.total - map.stations.length));
+    return `${[...lacks.values()].reduce((sum, count) => sum + count, 0)} ${full > 0 ? `left out, ${full} at most for a mesh` : "without a usable position"}`;
   }
 
   /** What is missing to join the two maps: the centre of one mesh, or a skill that sends how far they are apart. */
@@ -655,8 +715,9 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const change = (action) => () => { action(); redraw(); };
     const shown = stations().length;
     const quiet = silence(from);
+    const apartFrom = from === both ? networks.filter((n) => !both.networks.includes(n)).map((n) => n.label) : [];
     const centred = whole && from === both ? turns()[whole - 1] : null;
-    const facts = from.alone ? { far: "The street map belongs to another place. Settings, What to show, Map", none: "No street map yet. Settings, What to show, Map" }[from.ground] || "The station is in the middle" : (centred && silence(centred) ? [quiet] : [centred ? `${centred.label} in the centre` : null, `${shown} on the map`, whole ? null : quiet || leftOut(from)]).filter(Boolean).join(", ");
+    const facts = from.alone ? { far: "The street map belongs to another place. Settings, What to show, Map", none: "No street map yet. Settings, What to show, Map" }[from.ground] || "The station is in the middle" : (centred && silence(centred) ? [quiet] : [centred ? `${centred.label} in the centre` : null, `${shown} on the map`, whole ? null : quiet || (apartFrom.length ? `${apartFrom.join(", ")} on a map of its own` : leftOut(from))]).filter(Boolean).join(", ");
     const after = looks()[(looks().indexOf(look()) + 1) % looks().length]; // the button names what the next tap shows
     const credit = look() === "Rings" ? [] : [shift(streets(), "streets") && "© OpenStreetMap", look() === "Sat" && "ESA WorldCover, Sentinel Hub"].filter(Boolean);
     allKey = key(whole < turns().length ? "All" : "Near", change(() => { const next = whole < turns().length ? whole + 1 : 0; reset(); whole = next; }), "word"); // names what the next tap shows
@@ -668,7 +729,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       el("div", "over zoom", key("+", () => zoom(1.6)), key("−", () => zoom(1 / 1.6)), allKey,
         looks().length > 1 ? key(after, change(() => { wanted = after; }), "word") : null),
       ...(credit.length ? [el("div", "over credit", credit.join(", "))] : []),
-      el("div", "over facts", from === both ? networks.map((n) => [el("i", second({ mesh: n.id }) ? "second" : ""), n.label]) : null, from.alone ? "north is up" : [el("i", "fresh"), "last hour", from === both ? null : [el("i", ""), "earlier"], el("i", "direct"), from === both || choices.some(isOn) ? "direct" : "direct, north is up"], upright ? null : legend),
+      el("div", "over facts", from === both ? [...new Set(both.networks.map((n) => meshOf(n.id)))].map((one) => [el("i", second({ mesh: one }) ? "second" : ""), both.networks.filter((n) => meshOf(n.id) === one).map((n) => n.label).join(", ")]) : null, from.alone ? "north is up" : [el("i", "fresh"), "last hour", from === both ? null : [el("i", ""), "earlier"], el("i", "direct"), from === both || choices.some(isOn) ? "direct" : "direct, north is up"], upright ? null : legend),
       upright && legend.length ? el("div", "over facts more", legend) : null,
       el("div", "over facts below", !mesh && !both && networks.length > 1 ? apart(from)
         : from.map.centre === "middle" && !quiet ? (from.direct ? "Your node has no position. Show it under Settings, What to show, Map" : "No own position, ask your agent to set the centre") : facts),

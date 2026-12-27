@@ -34,7 +34,7 @@ An add-on in trial. It shows the receivers of an amateur radio on the display of
 
 ## What you need
 
-- An installed Mesh Monitor Station, 2026.12.8 or newer.
+- An installed Mesh Monitor Station, 2026.12.10 or newer.
 - A Radtel RT-950 Pro with the [Ferrite](https://github.com/FerriteFW/ferrite) firmware, and its cable with a serial chip. KISS must be off, or not on the cable. The add-on is written from the published description of the protocol, and nothing of that firmware is in this repository.
 - Other radios need [a driver of their own](DRIVERS.md).
 
@@ -46,6 +46,7 @@ Over the same cable, a program could also press the transmit key. So this add-on
 - Before each tuning, the station looks at the radio. It does not tune while the radio transmits, works as a repeater, or somebody is in its menu.
 - The firmware says about these requests that they never press the transmit key.
 - If the cable is set to KISS, a radio puts on air what it gets between two certain bytes. Until the radio has answered in the right language, nothing that the station sends has such a byte.
+- When the connection begins, it asks once what the radio is: firmware, call sign, and the number of its processor. That only reads, too.
 - For APRS it asks for two things: the list of the stations and the list of the messages. Both requests change nothing in the radio. It does not take over the APRS of the radio and cannot send a beacon or a message. What the radio sends on its own, for example a beacon, is a setting of the radio.
 - If you give it your locator, the radio gets the middle of that square as its place, every 30 seconds while its GPS has none. The radio forgets it after 2 minutes and uses it only for itself. The firmware can also put such a place into its beacons, but only with one byte more, and the list refuses that.
 - The places of the radio, the APRS stations and the channels do not go to the page, only the distances, for the map in steps of 100 m. With the word `beside`, that is no secret: the places of repeaters are public, and a few distances tell where the radio stands.
@@ -72,6 +73,8 @@ sudo bash addons/radio/install.sh
 sudo bash addons/radio/install.sh usb-NAME
 ```
 
+Many programming cables have no serial number. The station then knows the cable by its USB socket, and the script says so. Leave it in this socket, or run the script again after you have moved it. If two cables have the same name, the script lists both, each with its socket.
+
 To show the radio only, and never tune it:
 
 ```bash
@@ -94,11 +97,29 @@ On that map you can also have streets: **Map**, **Street map**, **Load it**. The
 
 The words can stand together, like `usb-NAME show beside locator IO91WM`. With a locator, a mark can be some km off, and its card says so.
 
-To remove the page, its settings and the pictures:
+To remove the page, its settings and the pictures (of the first radio, if there are several):
 
 ```bash
 sudo bash addons/radio/install.sh remove
 ```
+
+## Several radios
+
+A second and a third radio get a page, settings and a program of their own. The first one goes on as it is:
+
+```bash
+sudo bash addons/radio/install.sh usb-NAME number 2 name "Shack"
+```
+
+- `name` is what the display calls the radio, at most 16 letters, digits, spaces, dots and hyphens. It works for the first one, too. Without it, they are called Radio, Radio 2 and Radio 3.
+- Run the script again to change something, with the same number and all the words, because it forgets the old ones.
+- All of them can work at the same time, for example one on APRS and one on the pager.
+- **Changed cables:** the station remembers which radio was on which cable. If two have changed places, both pages say so, and nothing is tuned until you put the cables back or tap **It belongs here**. For this, the program asks the radio for the number of its processor. It stores only a mark made of it. The answer holds your call sign, too, and that is dropped.
+- With two radios on the map, a station that both hear has a mark from each.
+- The page Satellites follows a pass with the first radio only.
+- Each radio needs some 15 MB of memory. The script adds no other one when less than 150 MB are free. A Raspberry Pi 3 gives 1.2 A for all its USB sockets together, so use a hub with a power supply of its own when the radios also charge from them.
+
+To remove one of them: `sudo bash addons/radio/install.sh remove 2`
 
 ## Later
 

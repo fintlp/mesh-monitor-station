@@ -36,11 +36,9 @@ import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
-USB = Path("/dev/serial/by-id")
 MAP_FILE = "map-direct.json"  # server.py reads it
 CUT_BYTES = 300 * 1024 * 1024  # memory for loading a street map. It needs about 90 MB
 STREETS_FILE = "streets-own.json"  # the street map that this station has loaded itself
-LABELS = {"meshtastic": "Meshtastic", "meshcore": "MeshCore"}
 HOUR = 3600
 KEEP_DAYS = 90
 READ_EVERY_S = 60
@@ -59,6 +57,9 @@ def part(name):
 
 
 plain = part("plain").plain
+usb = part("usb")
+nodes = part("nodes")
+NOT_THIS = {"other": "another device is in its USB socket", "twins": "two USB devices have this name. Choose the right one in the settings"}
 around = part("around")
 towns = part("towns")
 
@@ -252,8 +253,13 @@ class Ticker:
 
     def save(self):
         if self.file:
-            shown = [{k: v for k, v in message.items() if k not in ("sender", "packet")} for message in self.messages]
+            shown = [{k: v for k, v in message.items() if k not in ("sender", "packet")} | ({"mark": fingerprint(message["packet"])} if message["packet"] is not None else {}) for message in self.messages]
             write(self.file, json.dumps({"channels": list(self.channels.values()), "messages": shown, "send": self.outbox.about}))
+
+
+def fingerprint(packet):
+    """Another node of the same mesh gives a message the same number. server.py needs to know only whether two are the same."""
+    return hashlib.sha256(f"message {packet}".encode()).hexdigest()[:16]
 
 
 def sensible(sent):
@@ -316,7 +322,7 @@ class Private:
         self.people.tick()
         with self.lock:
             kept = [m for m in self.messages if m["at"] > now - 24 * HOUR] if self.messages and self.wanted() else []
-            late = [m for m in kept if self.mesh == "meshcore" and m["state"] == "sent" and m["at"] < now - self.CONFIRM_S]
+            late = [m for m in kept if nodes.kind(self.mesh) == "meshcore" and m["state"] == "sent" and m["at"] < now - self.CONFIRM_S]
             for message in late:
                 message["state"] = "unheard"
             if late or len(kept) != len(self.messages):
@@ -1203,7 +1209,7 @@ class StreetMap:
         worker = subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve()), "--cut", "--folder", str(self.folder)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         worker.stdin.write(json.dumps({"id": number, "lat": centre[0], "lon": centre[1]}))  # not as an argument, every program could read that
         worker.stdin.close()
-        self.worker = worker, {"id": number, "lat": centre[0], "lon": centre[1]}, time.time()
+        self.worker = worker, {"id": number, "lat": centre[0], "lon": centre[1], "near": True}, time.time()
         self.tell("loading")
 
     def look_for_streets(self, number):
@@ -1301,6 +1307,7 @@ def cut_streets(folder, source=None):
     try:
         cutter = part("street-map")
         levels = cutter.cut(told["lat"], told["lon"], source or cutter.SOURCE)
+        levels.append(part("streets-near").level(cutter, told["lat"], told["lon"], source or cutter.SOURCE))
         part("server").receive_ground("streets", {"id": told["id"], "levels": levels}, folder / STREETS_FILE)
     except ValueError as error:
         return f"The street map does not work: {error}"
@@ -1324,7 +1331,7 @@ class Station:
 
     def save(self, mesh, network):
         with self.lock:
-            self.networks[mesh] = {"id": mesh, "label": LABELS[mesh], "direct": True, "readAt": time.time(), **network}
+            self.networks[mesh] = {"id": mesh, "label": nodes.label(mesh), "direct": True, "readAt": time.time(), **network}
             write(self.folder / "direct.json", json.dumps({"version": 1, "networks": list(self.networks.values())}))
 
     def tell_map(self):
@@ -1344,14 +1351,14 @@ class Station:
 
     def used_by_gateway(self, mesh):
         try:
-            if time.time() - self.gateway_file.stat().st_mtime > 24 * HOUR:
+            if not nodes.first(mesh) or time.time() - self.gateway_file.stat().st_mtime > 24 * HOUR:
                 return False
             return any(n.get("id") == mesh for n in json.loads(self.gateway_file.read_text())["networks"])
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return False
 
-    def watch(self, mesh, host, port, read=None, sleep=time.sleep):
-        read = read or READERS[mesh]
+    def watch(self, mesh, host, port, read=None, sleep=time.sleep, trouble=lambda: ""):
+        read = read or READERS[nodes.kind(mesh)]
         heard, history = Heard(), History(self.folder / f"history-{mesh}.jsonl")
         ticker = Ticker(mesh, self.memory, self.choice)
         failures = 0
@@ -1365,6 +1372,10 @@ class Station:
                 self.save(mesh, {"link": {"connected": False}, "error": "the node is not plugged in", "history": history.view(time.time())})
                 plugged_in(host, WAITS_S[-1], 0, sleep)
                 failures = 0
+                continue
+            if port is None and (wrong := trouble()):  # it is not opened: whatever is there gets no word from here
+                self.save(mesh, {"link": {"connected": False}, "error": NOT_THIS[wrong], "history": history.view(time.time())})
+                sleep(AWAY_S)
                 continue
             started = time.time()
 
@@ -1392,7 +1403,7 @@ class Station:
             short = time.time() - started < SHORT_S * 2
             failures = failures + 1 if short else 1
             reason = "cannot reach the node"
-            if failures >= 3 and port is None and mesh == "meshcore":
+            if failures >= 3 and port is None and nodes.kind(mesh) == "meshcore":
                 reason = "no answer on USB, only the USB build of the MeshCore firmware can do that"
             elif refused:
                 reason = "the node refuses the network connection. Try USB or another port"
@@ -1441,19 +1452,15 @@ def main():
         print(problem or "", end="")
         return 1 if problem else 0
     quiet_libraries()
-    try:
-        sources = json.loads(Path(args.sources).read_text())
-    except (OSError, ValueError):
-        sources = {}
     folder = Path(args.folder)
     memory = os.environ.get("RUNTIME_DIRECTORY")  # from systemd
     station = Station(folder, folder / "data.json", Path(memory) if memory else None)
     write(folder / "direct.json", json.dumps({"version": 1, "networks": []}))
-    for mesh in READERS:
-        source = sources.get(mesh) or {}
-        where = {"direct": (source.get("host"), source.get("port")), "usb": (str(USB / source.get("device", "")), None)}.get(source.get("mode"))
+    for mesh, source in nodes.stored(Path(args.sources)).items():
+        device = source.get("device") or ""
+        where = {"direct": (source.get("host"), source.get("port")), "usb": (usb.path(device), None)}.get(source.get("mode"))
         if where:
-            threading.Thread(target=station.watch, args=(mesh, *where), daemon=True).start()
+            threading.Thread(target=station.watch, args=(mesh, *where), kwargs={"trouble": lambda device=device: usb.trouble(device)}, daemon=True).start()
     streets = StreetMap(folder, station.memory, station.around)
     while True:  # settings restart the service, but not the switch of the map
         if station.memory:

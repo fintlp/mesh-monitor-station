@@ -162,12 +162,13 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | [Direct messages](#direct-messages), also [written first](#new-message) | no: they never leave the gateway | yes, off at first | yes, off at first |
 | [Tools](#tools) | no: the station has no way to send through OpenClaw, on purpose | yes, sending off at first | yes, sending off at first |
 | [An amateur radio](addons/radio/README.md), an add-on in trial | no: OpenClaw does not read this radio | not yet: only the programming cable of the radio is tried | yes, with a radio of its own |
+| [Pages of the radio amateurs with an RTL-SDR stick](addons/sdr/README.md), an add-on in trial | yes | yes | yes |
 | [Passes of amateur radio satellites](addons/satellites/README.md), an add-on in trial | yes | yes | yes |
 | History | yes, if the station history of the plugin is on | yes, starts with the first full hour | yes, starts with the first full hour |
 
 **A node serves one connection at a time.** Over the network the station never changes a node. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports ([how to give it a node of its own](docs/OPENCLAW.md#a-node-of-its-own-for-one-mesh)), and it tries again only slowly when it loses a node.
 
-One node per network is supported.
+Several nodes of one network are possible: **Mesh setup**, **Add**. One of each network can come through OpenClaw, and the station reads the others itself. What two of them hear appears once: a message says **Heard by** and the names of the nodes, and a station has one mark on the map.
 
 Meshtastic devices with the colour screen, for example a T-Deck, refuse the network connection. USB works, but the screen and the station share the messages, so some are missing on the screen.
 

@@ -37,11 +37,12 @@ ETC = Path(os.environ.get("MESH_STATION_ETC", "/etc/mesh-station"))  # admin.py 
 BOOT = Path("/proc/sys/kernel/random/boot_id")  # another one after each start of the computer
 SYNCED = Path("/run/systemd/timesync/synchronized")  # there once the clock was set from the network
 TICKER = Path(os.environ.get("MESH_STATION_TICKER", "/run/mesh-station-direct"))  # direct.py writes there
-MESHES = ("meshtastic", "meshcore")
+MESHES = ("meshtastic", "meshcore")  # through OpenClaw one node each. All nodes: configured()["names"]
 OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message")  # what a card on the overview can show
 MAP_FILE = "map-gateway.json"  # receive writes it into the same folder, so it is never on the card
 OWN_MAP_FILE = "map-direct.json"  # the same from direct.py, for the nodes that the station reads itself
 STATIONS_FILE = "stations-gateway.json"  # the same for the list of all stations
+TWIN_S = 2 * 60  # so much later can the second node hear a message, or its clock be wrong
 MAP_LASTS_S = 15 * 60  # both are forgotten after this time
 SENT = ("sent", "heard", "delivered", "unheard", "failed", "unsure")  # what is known about a reply from this station
 KINDS = ("client", "router", "repeater", "room", "tracker", "sensor")
@@ -83,14 +84,10 @@ def version():
 
 
 def configured():
-    """The nodes that must show up: the ones read directly, and whether a gateway is bound."""
-    try:
-        stored = json.loads((ETC / "sources.json").read_text())
-        direct = [mesh for mesh, source in stored.items() if source["mode"] in ("direct", "usb")]
-        off = [mesh for mesh, source in stored.items() if source["mode"] == "off"]
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        direct = off = []
-    return {"direct": direct, "off": off, "gateway": (ETC / "binding.json").exists()}
+    """The nodes that must show up: the ones read directly, and whether a gateway is bound. names: what the display calls each node."""
+    stored = nodes.stored(ETC / "sources.json")
+    return {"direct": [mesh for mesh, source in stored.items() if source.get("mode") in nodes.READ_HERE], "off": [mesh for mesh, source in stored.items() if source.get("mode") == "off"],
+            "gateway": (ETC / "binding.json").exists(), "names": {mesh: plain(nodes.label(mesh, stored.get(mesh))) for mesh in sorted({*MESHES, *stored}, key=nodes.order)}}
 
 
 def updates():
@@ -271,6 +268,7 @@ def part(name):
 
 
 plain, tidy, Events = part("plain").plain, part("plain").tidy, part("events").Events
+nodes = part("nodes")
 
 
 def heard(off=()):
@@ -290,8 +288,34 @@ def heard(off=()):
                               if m["channel"] in ids and m["at"] > time.time() - 24 * 3600]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return [], []
-    return channels, [{**{k: m[k] for k in ("id", "mesh", "channel", "channelName", "name", "text", "at")}, **({"state": m["state"]} if m["state"] in SENT else {})}
-                      for m in sorted(found, key=lambda m: m["at"], reverse=True)]
+    shown = []
+    for copies in joined(found):
+        m = next((m for m in copies if m["state"] in SENT), copies[0])
+        shown.append({**{k: m[k] for k in ("id", "mesh", "channel", "channelName", "name", "text")}, "at": min(c["at"] for c in copies), **({"state": m["state"]} if m["state"] in SENT else {}),
+                      **({"copies": [{k: c[k] for k in ("id", "mesh", "channel")} for c in copies]} if len(copies) > 1 else {})})
+    return channels, sorted(shown, key=lambda m: m["at"], reverse=True)
+
+
+def twins(a, b):
+    """Is it the same message, heard by two nodes of one mesh? The words always count, so that nobody can hide a message behind the number of another one.
+    Meshtastic has such a number. MeshCore and OpenClaw have none, so there the sender and about the same time decide."""
+    if a["mesh"] == b["mesh"] or nodes.kind(a["mesh"]) != nodes.kind(b["mesh"]) or (a["channelName"], a["text"]) != (b["channelName"], b["text"]):
+        return False
+    if a.get("mark") and b.get("mark"):
+        return a["mark"] == b["mark"]
+    return abs(a["at"] - b["at"]) <= TWIN_S and (a["name"] == b["name"] or "Unknown" in (a["name"], b["name"]))
+
+
+def joined(messages):
+    """Groups of the same message, at most one of each node. The nodes come in their usual order. The nearest in time belong together when somebody writes the same thing twice."""
+    groups = []
+    for m in sorted(messages, key=lambda m: (nodes.order(m["mesh"]), m["at"])):
+        fitting = [g for g in groups if all(m["mesh"] != c["mesh"] for c in g) and any(twins(m, c) for c in g)]
+        if fitting:
+            min(fitting, key=lambda g: abs(g[0]["at"] - m["at"])).append(m)
+        else:
+            groups.append([m])
+    return groups
 
 
 def private():
@@ -301,7 +325,7 @@ def private():
         if rules["on"] is not True:
             return None
         hide, found, send = rules["hide"] is not False, [], {}
-        for mesh in MESHES:
+        for mesh in configured()["names"]:
             with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
                 kept = json.loads((TICKER / f"private-{mesh}.json").read_text())
                 for m in kept["messages"]:
@@ -326,7 +350,7 @@ def replies():
         if stored["on"] is not True:
             return None
         send = {}
-        for mesh in MESHES:
+        for mesh in configured()["names"]:
             with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
                 about = json.loads((TICKER / f"ticker-{mesh}.json").read_text())["send"]
                 send[mesh] = {"name": plain(about["name"]), "limit": about["limit"], "channels": stored["channels"][mesh]}
@@ -350,7 +374,7 @@ def people(mesh):
         rules = json.loads((ETC / "private.json").read_text())
         if not all(rules.get(what) is True for what in ("on", "reply", "first")):
             return {"people": []}
-        file = {name: TICKER / f"people-{name}.json" for name in MESHES}[mesh]  # the name comes from the page, so it never becomes part of a path
+        file = {name: TICKER / f"people-{name}.json" for name in configured()["names"]}[mesh]  # the name comes from the page, so it never becomes part of a path
         now = time.time()
         return tidy({"people": [{"id": key, "name": name, "hops": hops, "ageS": None if heard is None else max(0, round(now - heard)), "star": star, "twin": twin, "usable": usable}
                                 for key, name, hops, heard, star, twin, usable in json.loads(file.read_text())["people"]]})
@@ -361,7 +385,7 @@ def people(mesh):
 def workshop(mesh, station):
     """For the page Tools: the stations to choose from, how the chosen one came in, and the last request with its answers. The names come from strangers."""
     try:
-        file = {name: TICKER / f"tools-{name}.json" for name in MESHES}[mesh]  # the name comes from the page, so it never becomes part of a path
+        file = {name: TICKER / f"tools-{name}.json" for name in configured()["names"]}[mesh]  # the name comes from the page, so it never becomes part of a path
         kept, now = json.loads(file.read_text()), time.time()
         age = lambda when: None if when is None else max(0, round(now - when))  # noqa: E731
         asked = kept["asked"]
@@ -382,7 +406,8 @@ def show():
         stored, now = {}, {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "quiet": False, "chinese": False}
     # Before 2026.12.6 there was one list for both meshes.
     now["look"] = stored["look"] if stored.get("look") in ("bright", "dark") else "auto"
-    return {**now, "numbers": stored.get("numbers") or {mesh: [part for part in now["overview"] if part != "message"] for mesh in MESHES}}
+    numbers = stored.get("numbers") if isinstance(stored.get("numbers"), dict) else {}
+    return {**now, "numbers": {mesh: numbers[mesh] if mesh in numbers else [part for part in now["overview"] if part != "message"] for mesh in configured()["names"]}}
 
 
 CLOCK = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
@@ -468,8 +493,19 @@ def map_place():
 
 def own_map():
     """The station can load a street map itself: it reads a node, or the add-on Radio may use the map."""
+    if configured()["direct"]:
+        return True
+    for file in (ETC / "radio.json", *ETC.glob("radio-[2-9].json")):
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            if json.loads(file.read_text()).get("here") is True:
+                return True
+    return False
+
+
+def streets_near(file):
+    """Whether the street map that this station has loaded has the small streets, too. Before 2026.12.10 it had only the larger roads."""
     try:
-        return bool(configured()["direct"]) or json.loads((ETC / "radio.json").read_text()).get("here") is True
+        return json.loads(file.read_text()).get("near") is True
     except (OSError, ValueError, AttributeError):
         return False
 
@@ -588,11 +624,18 @@ def receive_messages(told, choose=False):
 
 
 def streets_level(level):
-    """One level of the street map: lines as steps of 10 m, and names of towns with their place in km."""
+    """One level of the street map: lines as steps of 10 m, and names of towns with their place in km.
+    The level with the small streets (streets-near.py) has finer steps, and the names of the streets with their direction and length."""
     if not is_number(level["km"], 1, MAP_KM):
         raise ValueError("size")
     out = {"km": level["km"], "names": []}
-    for key in STREETS_LINES:
+    fine = "street" in level
+    if fine and not is_number(level["perKm"], 100, 1000):
+        raise ValueError("steps")
+    if fine:
+        out.update(perKm=level["perKm"], signs=[[plain(name, 60), *numbers] for name, *numbers in level["signs"][:2000]
+                                                if plain(name, 60) and len(numbers) == 4 and all(is_number(one, -MAP_KM, MAP_KM) for one in numbers)])
+    for key in (*STREETS_LINES, "street") if fine else STREETS_LINES:
         for line in level[key]:
             if not isinstance(line, list) or len(line) % 2 or not all(type(step) is int and abs(step) <= 1_000_000 for step in line):
                 raise ValueError("line")
@@ -682,17 +725,19 @@ def ask_admin(raw):
 
 
 def networks(gateway, direct):
-    """The gateway's networks plus the ones read directly, each with its own age."""
-    now = time.time()
+    """The gateway's networks plus the ones read directly, each with its own age and the name that somebody has given it."""
+    now, names, stored = time.time(), configured()["names"], nodes.stored(ETC / "sources.json")
+    named = lambda mesh: bool(stored.get(mesh, {}).get("name"))  # noqa: E731
     found = []
     if gateway["data"]:
-        found = [{**n, "ageS": gateway["ageS"]} for n in gateway["data"]["networks"] if isinstance(n, dict)]
+        found = [{**n, "ageS": gateway["ageS"]} for n in gateway["data"]["networks"] if isinstance(n, dict) and (not nodes.right(n.get("id")) or nodes.first(n["id"]))]
     known = {n.get("id") for n in found}
     for n in (direct["data"] or {}).get("networks", []):
         if n["id"] not in known or gateway["ageS"] > 24 * 3600:
             found = [f for f in found if f.get("id") != n["id"]]
             found.append({**n, "ageS": max(0, round(now - n["readAt"]))})
-    return sorted(found, key=lambda n: n.get("id") != "meshtastic")
+    place = {mesh: at for at, mesh in enumerate(names)}
+    return sorted([{**n, "label": names[n["id"]]} if named(n.get("id")) else n for n in found], key=lambda n: place.get(n.get("id"), len(place)))
 
 
 def wrong(network):
@@ -707,14 +752,14 @@ def wrong(network):
 
 def ways(found, shown):
     """The lists of stations that the display may show: of a node that is read here, and through OpenClaw only when somebody has switched them on."""
-    return {f"{n['id']} direct" if n.get("direct") else f"{n['id']} openclaw": n for n in found if n.get("id") in MESHES and (n.get("direct") or shown["stations"])}
+    return {f"{n['id']} direct" if n.get("direct") else f"{n['id']} openclaw": n for n in found if nodes.right(n.get("id")) and (n.get("direct") or shown["stations"])}
 
 
 def look_around(data_file):
     """What events.py wants to know."""
-    nodes, health, network = configured(), HEALTH.view(), NETWORK.view()["state"]
-    found = [n for n in networks(json_file(data_file), json_file(data_file.with_name("direct.json"))) if n.get("id") in MESHES and n["id"] not in nodes["off"]]
-    meshes = {mesh: (None, "no data") for mesh in nodes["direct"] if mesh in MESHES}
+    known, health, network = configured(), HEALTH.view(), NETWORK.view()["state"]
+    found = [n for n in networks(json_file(data_file), json_file(data_file.with_name("direct.json"))) if nodes.right(n.get("id")) and n["id"] not in known["off"]]
+    meshes = {mesh: (None, "no data") for mesh in known["direct"]}
     meshes.update({n["id"]: (time.time() - n["ageS"] if is_number(n.get("ageS"), 0, 1e10) else None, wrong(n)) for n in found})
     sent, lists = everybody(), {}
     for way, n in ways(found, show()).items():
@@ -743,7 +788,7 @@ def remember(events, data_file):
 ADDON = re.compile(r"/addons/([a-z][a-z0-9-]{0,19})/(addon\.js|addon\.json|ask|pictures/[0-9]{1,6})")
 PICTURE = re.compile(r"/addon/(pictures/[0-9]{1,6})")
 PICTURE_MOST = 1_000_000
-ADDONS = 3  # more pages have no room in the bar
+ADDONS = 6  # the bar at the bottom has room for three, the others are radios at the top
 
 
 def addons(folder):
@@ -806,9 +851,9 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 return self.answer(200, kind, body)
             if path == "/data.json":
                 found = networks(json_file(data_file), json_file(data_file.with_name("direct.json")))
-                nodes = configured()
-                found = [n for n in found if n.get("id") not in nodes["off"]]
-                channels, texts = heard(nodes["off"])
+                known = configured()
+                found = [n for n in found if n.get("id") not in known["off"]]
+                channels, texts = heard(known["off"])
                 around, shown = all_maps(found), show()
                 found = [{**{k: v for k, v in n.items() if k != "map"}, **({"map": around[n["id"]]} if shown["map"] and n.get("id") in around else {})} for n in found]
                 # A node that the station reads itself shows its stations anyway. Through OpenClaw somebody has to switch them on here, too.
@@ -816,10 +861,10 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 lists = {n.get("id"): (everybody(n["id"]) if n.get("direct") else sent if shown["stations"] else {}).get(n.get("id")) for n in found}
                 found = [{**{k: v for k, v in n.items() if k != "stations"}, **({"stations": lists[n.get("id")]} if lists[n.get("id")] else {})} for n in found]
                 state = {"networks": tidy(found), "settings": settings, "pinSet": (ETC / "pin.json").exists(), "version": version(), "turned": (ETC / "display-turned").exists(),
-                         "configured": nodes, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
+                         "configured": known, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
                          "reply": tidy(replies()), "private": tidy(private()), "tools": tools(), "wakes": wakes(), "night": night(),
                          "mapSent": bool(around), "stationsSent": bool(sent), **{kind: ground_sent(data_file.with_name(f"{kind}.json")) if shown["map"] else None for kind in GROUNDS},
-                         "streetsOwn": ground_sent(data_file.with_name("streets-own.json")), "streetsJob": streets_job(),
+                         "streetsOwn": ground_sent(data_file.with_name("streets-own.json")), "streetsNear": streets_near(data_file.with_name("streets-own-place.json")), "streetsJob": streets_job(),
                          "ownMap": own_map(), "mapPlace": map_place(),
                          "addons": list(addons(addon_dir)), "events": tidy(events.view(ways(found, shown))) if events else [],
                          "health": HEALTH.view(), "network": NETWORK.view()}
