@@ -95,7 +95,7 @@ def test_the_time_and_a_rough_place():
 def test_marks_have_a_map_without_any_mesh():
     page = look("""open([{ id: "", label: "", alone: true, map: { centre: "own", total: 0, stations: [] } }], "", [layer()]).draw()""")
     assert "Huts" in page and "hut" in page and "north is up" in page and "last hour" not in page
-    assert "No mesh, the station is in the middle" in page
+    assert "The station is in the middle" in page
 
 
 def test_the_map_without_a_mesh_needs_the_switch_and_an_add_on():

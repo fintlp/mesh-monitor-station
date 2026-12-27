@@ -56,6 +56,8 @@ This page lists what the station can do. The way to each page on the display is 
 | Page Map: stations with distance and direction | off. Through OpenClaw two locks | [The map](OPENCLAW.md#the-map) | `test_map` |
 | The map for a node that the station reads itself | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_map`, `test_direct` |
 | Street map for a node that the station reads itself, and This is my place for a node without a position | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_streets` |
+| Middle of the map by name: a town from a list on the station, then a street, or the locator. No address service. Not through OpenClaw | with the map, a tap each time | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_towns` |
+| Street map for a station with only the add-on Radio, and a note when it has moved | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_towns`, `test_radio` |
 | Street map behind the stations | off | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets` |
 | Satellite picture behind the stations. Only through OpenClaw | off | [Satellite picture](OPENCLAW.md#a-satellite-picture) | `test_satellite` |
 | List of all stations: name, kind, signal, battery, way, last heard | on for a node that the station reads. Through OpenClaw off, two locks | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations`, `test_server` |

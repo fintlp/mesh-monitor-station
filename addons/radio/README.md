@@ -46,6 +46,7 @@ Over the same cable, a program could also press the transmit key. So this add-on
 - For APRS it asks for two things: the list of the stations and the list of the messages. Both requests change nothing in the radio. It does not take over the APRS of the radio and cannot send a beacon or a message. What the radio sends on its own, for example a beacon, is a setting of the radio.
 - If you give it your locator, the radio gets the middle of that square as its place, every 30 seconds while its GPS has none. The radio forgets it after 2 minutes and uses it only for itself. The firmware can also put such a place into its beacons, but only with one byte more, and the list refuses that.
 - The places of the radio, the APRS stations and the channels do not go to the page, only the distances, for the map in steps of 100 m. With the word `beside`, that is no secret: the places of repeaters are public, and a few distances tell where the radio stands.
+- With `beside`, the program also leaves the place of the radio, exact to 100 m, in memory for the station, which needs it to load the right street map. Only the user of the station can read it. The other way round, the station gives it the place that you have chosen on the display. The radio gets that one like a locator, for itself only.
 - For the pictures, it may read the memory of the radio, but only the two places where received pictures lie. The rest of that memory, with messages and keys, is refused, and so is every way to write there.
 - A picture comes from strangers. The station takes it only in the exact form and size, stores its plain points, and draws them one by one. No program for picture files opens it. Whoever sends a picture on the frequency decides what is on it, so look before you leave it on a display for the family. **Delete** removes it for good from the station.
 - The program runs without a network and without the rights to anything but USB serial devices.
@@ -85,6 +86,8 @@ Show the APRS stations and the channels with a place on the map, if the radio st
 ```bash
 sudo bash addons/radio/install.sh usb-NAME beside
 ```
+
+On that map you can also have streets: **Map**, **Street map**, **Load it**. The middle is where the GPS of the radio says. Without reception, choose it under **Middle of the map**: by the name of the town and the street, or with your locator. What you choose there counts more than the word `locator`.
 
 The words can stand together, like `usb-NAME show beside locator IO91WM`. With a locator, a mark can be some km off, and its card says so.
 

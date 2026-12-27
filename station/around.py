@@ -5,7 +5,9 @@ at the gateway (mesh-station.py), with the same rules, so both ways give the sam
 """
 import json
 import math
+import os
 import threading
+from pathlib import Path
 
 MAP_KM = 1000
 MAP_BLUR_KM = 50  # a position less exact than this says nothing
@@ -14,6 +16,8 @@ MAP_STATIONS = 500
 HOME_FILE = "map-place.json"  # the place that somebody has shown on the map, for a node that does not know its own
 REGION_FILE = "streets-own-place.json"  # the middle of the street map that this station has loaded, and the number of that map
 REGION_STEP = 0.02  # degrees, about 2 km: the server of the map need not know it better
+RADIO_FILE = Path(os.environ.get("MESH_STATION_RADIO", "/run/mesh-station-radio")) / "place.json"  # where the add-on Radio is, and whether its GPS says so
+AWAY_KM = 10  # further from the middle of the street map, the small roads soon end
 AHEAD_S = 5 * 60  # a clock that runs ahead tells nothing, but this much counts as now
 
 
@@ -51,14 +55,19 @@ def middle(stations):
     return tuple(sorted(spot[axis] for spot in spots)[len(spots) // 2] for axis in (0, 1)) if spots else None
 
 
-def stored(file):
-    """A place from the card, or None. direct.py has written it."""
+def told_in(file):
     try:
         told = json.loads(file.read_text())
-        spot = place(told["lat"], told["lon"])
-        return spot and (str(told.get("id", "")), *spot)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return None
+        return told if isinstance(told, dict) else {}
+    except (OSError, ValueError, RecursionError):
+        return {}
+
+
+def stored(file):
+    """A place from the card, or None. direct.py has written it."""
+    told = told_in(file)
+    spot = place(told.get("lat"), told.get("lon"))
+    return spot and (str(told.get("id", "")), *spot)
 
 
 class Around:
@@ -66,14 +75,17 @@ class Around:
 
     def __init__(self):
         self.meshes, self.lock, self.changed = {}, threading.Lock(), 0
-        self.hand = self.region = None
+        self.hand = self.region = self.radio = None
+        self.name, self.fixed = "", False
 
     def look(self, folder):
         """What is on the card: the place that somebody has shown, and the region of the street map. admin.py can delete both."""
-        found = [stored(folder / name) for name in (HOME_FILE, REGION_FILE)]
+        radio, name = told_in(RADIO_FILE), told_in(folder / HOME_FILE).get("name")
+        spot = place(radio.get("lat"), radio.get("lon"))
+        found = [stored(folder / HOME_FILE), stored(folder / REGION_FILE), spot, name if isinstance(name, str) else "", bool(spot) and radio.get("fixed") is True]
         with self.lock:
-            if found != [self.hand, self.region]:
-                self.hand, self.region = found
+            if found != [self.hand, self.region, self.radio, self.name, self.fixed]:
+                self.hand, self.region, self.radio, self.name, self.fixed = found
                 self.changed += 1
 
     def set(self, mesh, home, stations, now):
@@ -97,8 +109,15 @@ class Around:
         with self.lock:
             order = sorted(self.meshes, reverse=True)
             known = [mesh for mesh in order if self.meshes[mesh]["home"] or self.hand]
-            spot = next(filter(None, map(self.centre, known + order)), None)
+            own = next(filter(None, map(self.centre, known)), None)
+            spot = own or (self.radio if self.fixed else None) or (self.hand and self.hand[1:]) or next(filter(None, map(self.centre, order)), None) or self.radio
         return spot and tuple(round(round(degrees / REGION_STEP) * REGION_STEP, 2) for degrees in spot)
+
+    def far(self):
+        """There is no street map, or it belongs to another place."""
+        here = self.cut_here()
+        with self.lock:
+            return not self.region or bool(here) and math.hypot(*km_from(here, self.region[1:])) > AWAY_KM
 
     def shown(self, region, east, north):
         """The place that somebody has shown on the street map with this number, or None if there is another one now."""
@@ -132,4 +151,13 @@ class Around:
                     shift = [round(km, 2) for km in km_from(centre, spot)] if centre and spot else None
                     if shift and math.hypot(*shift) <= MAP_SHIFT_KM:
                         out[mesh][key] = [self.region[0], *shift] if key == "streets" else shift
-            return {"version": 1, "maps": out}
+            return {"version": 1, "maps": out, "station": self.station()}
+
+    def station(self):
+        """The same for the marks of the add-on Radio when there is no mesh: they count from the place of the radio."""
+        here = self.radio or (self.hand and self.hand[1:])
+        shift = km_from(here, self.region[1:]) if here and self.region else None
+        away = math.hypot(*shift) if shift else 0
+        return {"place": "radio" if self.fixed else "hand" if self.hand else "square" if self.radio else "none", "name": self.name,
+                "away": round(away) if away > AWAY_KM else None,
+                "streets": [self.region[0], *(round(km, 2) for km in shift)] if shift and self.radio and away <= MAP_SHIFT_KM else None}

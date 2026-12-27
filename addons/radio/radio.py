@@ -31,6 +31,8 @@ TELL_S = 0.4
 WISH_S = 5  # an older wish is not carried out any more
 PAGES = 50
 PLACED = 500  # channels on the map
+CHOSEN = SETTINGS.with_name("radio-place.json")  # the place that somebody has chosen on the display. admin.py of the station writes it
+CHOSEN_S = 5
 ROUGH_KM = 5  # how far off a place from a locator can be
 SHOWN = 256  # channels of one zone
 KEPT = 400  # times that somebody was heard
@@ -164,6 +166,7 @@ class Desk:
 
     def __init__(self, driver, write, tune=True, home=None, here=False, album=None):
         self.module, self.write, self.may_tune, self.home, self.here = driver, write, tune, home, here
+        self.rough_km = ROUGH_KM
         self.near = None, []
         self.activity, self.minute, self.resting, self.zone = Activity(), Minute(), False, None
         self.state, self.driver = "unplugged", None
@@ -182,6 +185,14 @@ class Desk:
     def connect(self):
         self.state, self.driver = "silent", self.module.Driver(self.send, self.activity.look, self.home)
         self.driver.wants = lambda key: bool(self.album.folder) and key not in self.tried and not self.album.has(key)
+
+    def stand(self, chosen, locator):
+        """The place for a radio without a fix."""
+        spot, self.rough_km = chosen or (locator, ROUGH_KM)
+        if self.home != spot:
+            self.home = spot
+            if self.driver:
+                self.driver.stand(self.home)
 
     def lost(self, now, state):
         self.activity.finish(now)
@@ -364,7 +375,7 @@ class Desk:
         found["aprs"] = None if stations is None else aprs.rows(stations, self.driver.place, now, plain, self.here)
         found["messages"] = None if self.driver.messages is None else aprs.letters(self.driver.messages, now, plain)
         if self.here and aprs.sound(self.driver.place):
-            found["map"] = {"blurKm": ROUGH_KM if self.driver.rough else 0, "channels": self.repeaters()}
+            found["map"] = {"blurKm": self.rough_km if self.driver.rough else 0, "channels": self.repeaters()}
         if self.driver.pages is not None:
             found["pages"] = [{"number": page["number"], "text": plain(page["text"], 240), "ageS": max(0, round(now - page["at"]))} for page in self.driver.pages if now - page["at"] < KEEP_S][:PAGES]
         message = self.driver.message or (self.note[0] if now < self.note[1] else "")
@@ -414,6 +425,27 @@ def settings():
     raise SystemExit("radio.json is missing or wrong. Run install.sh of the add-on again.")
 
 
+def chosen_place():
+    """What somebody has chosen in the settings of the map, and how many km it can be off, or None. It is better than the locator of the installation, and the GPS is better than both."""
+    try:
+        told = json.loads(CHOSEN.read_text())
+        spot = float(told["lat"]), float(told["lon"])
+        return (spot, max(0, min(ROUGH_KM, float(told.get("blurKm", 0))))) if aprs.sound(spot) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def tell_place(driver, told):
+    """The place of the radio, for the street map of the station. In memory only, and not for the page. Returns what the file says."""
+    known = driver and aprs.sound(driver.place)
+    now = {"lat": round(driver.place[0], 3), "lon": round(driver.place[1], 3), "fixed": not driver.rough} if known else told
+    if now != told:
+        new = RUN / "place.new"
+        new.write_text(json.dumps(now))
+        new.replace(RUN / "place.json")
+    return now
+
+
 def tell(view):
     new = RUN / "radio.new"
     new.write_text(json.dumps(view))
@@ -442,9 +474,14 @@ def main():
         with contextlib.suppress(OSError):  # the reading side notices a pulled cable
             os.write(port, data)
 
+    looked, place = -math.inf, None
     desk, opened, told = Desk(driver, write, tune, home, here, pictures.Album(STATE)), -math.inf, -math.inf
     while True:
         now = time.monotonic()
+        if now - looked >= CHOSEN_S:
+            looked = now
+            desk.stand(chosen_place(), home)
+            place = tell_place(desk.driver, place) if here else None
         if port is None and now - opened >= AGAIN_S:
             opened = now
             try:

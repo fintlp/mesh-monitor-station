@@ -35,7 +35,7 @@ fi
 if [ "${1:-}" = "remove" ]; then
   systemctl disable --now "$UNIT" 2> /dev/null || true
   rm -rf "$PLACE"
-  rm -f "/etc/systemd/system/$UNIT" "$SETTINGS" "$PAGE/addon.js" "$PAGE/addon.json" "$PAGE/ask" "$PAGE/pictures"
+  rm -f "/etc/systemd/system/$UNIT" "$SETTINGS" /etc/mesh-station/radio-place.json "$PAGE/addon.js" "$PAGE/addon.json" "$PAGE/ask" "$PAGE/pictures"
   rm -rf "$ALBUM"
   systemctl daemon-reload
   systemctl restart mesh-station-kiosk.service
