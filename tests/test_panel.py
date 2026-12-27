@@ -199,3 +199,17 @@ def test_the_limit_comes_from_the_open_warning_about_the_own_radio():
     code = "\n".join(["const isNumber = Number.isFinite;", setup, *map(part, ["const openWarnings", "const warned", "const limitOf"]), """console.log(JSON.stringify([
       network([noise()]), network([]), network([noise()], false), network([noise({ limit: null })]), network([noise({ node: true })]), {}].map((n) => limitOf(n, "noise") ?? null)))"""])
     assert json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout) == [-100, None, None, None, None, None]
+
+
+def test_the_focus_of_a_keyboard_stays_when_the_page_is_drawn_again():
+    setup = """
+      let page = [];
+      const node = (name, keyboard = true) => ({ textContent: name, isConnected: true, getAttribute: () => null, matches: () => keyboard, focus() { document.activeElement = this; } });
+      const document = { body: {}, activeElement: null, querySelectorAll: () => page };
+      const after = (names, at, next, keyboard) => { page = names.map((name) => node(name, keyboard)); document.activeElement = page[at];
+        steady(() => { page = next.map((name) => node(name)); document.activeElement = document.body; }); return page.indexOf(document.activeElement); };
+    """
+    code = "\n".join([setup, part("function steady("), """console.log(JSON.stringify([after(["Back", "A", "B"], 2, ["Back", "A", "New", "B"]), after(["Back", "145.600"], 1, ["Back", "145.625"]),
+      after(["Back", "On", "On"], 2, ["Back", "On", "On"]), after(["Back", "A"], 1, ["Back"]), after(["Back", "A"], 1, ["Back", "A"], false)]));"""])
+    found = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert found == [3, 1, 2, -1, -1]  # the last one was a finger or a mouse, so no key gets a frame

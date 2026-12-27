@@ -313,7 +313,7 @@
   }
 
   /** A line of keys that can be wider than the display. The arrows show that there is more, and move it for a mouse, too. */
-  function sideways(keys) {
+  function sideways(keys, fresh) {
     const strip = styled(tools.el("div", "range threads", keys), { flex: "1", margin: "0", padding: "2px", order: "0" });
     const arrow = (sign, name, way) => {
       const button = styled(key(sign, () => strip.scrollBy({ left: way * strip.clientWidth * 0.8, behavior: "smooth" }), "small"), { flex: "none", minWidth: "44px", height: "40px", margin: "0" });
@@ -338,7 +338,7 @@
     }, { passive: false });
     requestAnimationFrame(() => { // now it is on the page
       const on = strip.querySelector(".on");
-      if (on && !strip.scrollLeft) strip.scrollLeft = on.offsetLeft + on.offsetWidth / 2 - strip.offsetLeft - strip.clientWidth / 2;
+      if (on && fresh) strip.scrollLeft = on.offsetLeft + on.offsetWidth / 2 - strip.offsetLeft - strip.clientWidth / 2;
       look();
     });
     return box({ display: "flex", alignItems: "center", gap: "8px", margin: "10px 0 8px", flex: "none" }, back, strip, more);
@@ -356,7 +356,7 @@
     const list = found.map(([number, name, frequency]) => styled(key([said(name || `Channel ${number + 1}`), styled(tools.el("small", "", mhz(frequency)), { color: "inherit", opacity: ".7" })],
       () => { ask({ do: "channel", receiver, channel: number }); go("receiver")(); }, `wide${number === s.channel ? " on" : ""}`, locked), { height: "50px", fontSize: "17px", minWidth: "0" }));
     return [title(`Channel for ${s.label}`, key("Back", go("receiver"), "small")),
-      sideways(groups),
+      sideways(groups, root.dataset.page !== pageName()),
       list.length ? tools.el("div", "list", box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: "6px 10px", padding: "2px" }, ...list)) : tools.el("p", "hint", complete ? "Choose a zone above." : "The channels are being read.")];
   }
 
@@ -376,6 +376,8 @@
       tools.el("div", "pad", ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "←"].map((sign) => key(sign, press(sign))))), { marginTop: "8px" })];
   }
 
+  const pageName = () => `${view}${view === "station" ? station : ""}${receiver}${store.data && store.data.zone}`;
+
   function paint(now = false) {
     if (!tools || (touching && !now)) return;
     const wrong = view === "pictures" && store.data ? null : trouble(); // the pictures are there without the radio, too
@@ -389,8 +391,8 @@
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
       : { receiver: page, channels, type, log, pictures, station: about, messages }[view]();
-    const shown = `${view}${view === "station" ? station : ""}${receiver}${store.data && store.data.zone}`;
-    root.replaceChildren(...nodes.filter(Boolean));
+    const shown = pageName();
+    (tools.steady || ((change) => change()))(() => root.replaceChildren(...nodes.filter(Boolean))); // an older station has no `steady`
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;
     root.dataset.page = shown;
   }

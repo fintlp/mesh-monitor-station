@@ -2552,7 +2552,26 @@
     return list;
   }
 
-  function draw() {
+  /** Draws again, and whoever walks through the keys with Tab stays where they are. */
+  function steady(change) {
+    const held = document.activeElement;
+    if (!held || held === document.body || !held.matches(":focus-visible")) return void change();
+    const keys = () => [...document.querySelectorAll("button, input, [tabindex]")];
+    const name = (node) => `${node.getAttribute("aria-label") || ""} ${node.textContent}`;
+    const [before, called] = [keys(), name(held)];
+    const at = before.indexOf(held);
+    change();
+    const now = keys();
+    const near = (a, b) => (Math.abs(now.indexOf(a) - at) <= Math.abs(now.indexOf(b) - at) ? a : b);
+    const same = now.filter((node) => name(node) === called);
+    // The same key, or the one in its place when only its words have changed.
+    const next = held.isConnected ? held : same.length ? same.reduce(near) : now.length === before.length ? now[at] : null;
+    if (next) next.focus({ preventScroll: true });
+  }
+
+  const draw = () => steady(drawAll);
+
+  function drawAll() {
     const list = screens();
     if (!list.some((s) => s.id === current)) current = firstPage();
     const screen = list.find((s) => s.id === current);
@@ -2649,7 +2668,7 @@
   /** A mistake in one add-on must not take the rest of the display with it. */
   function addonPage(one) {
     try {
-      return one.page.render(one.store, { el, head, row, value, data: one.data, ask: one.ask });
+      return one.page.render(one.store, { el, head, row, value, steady, data: one.data, ask: one.ask });
     } catch (error) {
       console.error(error);
       return [head(one.page.label, null), el("p", "hint", "This page does not work. The other pages are not affected.")];
@@ -2711,6 +2730,27 @@
   }
 
   addEventListener("pointerdown", () => { lastTouch = Date.now(); });
+  /* A mouse without a wheel moves a list as a finger does: hold and pull. The browser does that for fingers only. */
+  const PULL_FROM = 8; // pixels, less is a click
+  let pull = null;
+  let pulled = false;
+  addEventListener("pointerdown", (event) => {
+    const node = event.pointerType === "mouse" && event.button === 0 ? event.target.closest(".list, .threads") : null;
+    if (!node || (event.target === node && event.offsetX >= node.clientWidth)) return; // the bar at the right moves by itself
+    pull = { node, x: event.clientX, y: event.clientY, left: node.scrollLeft, top: node.scrollTop, scale: node.getBoundingClientRect().width / node.offsetWidth || 1 };
+  });
+  addEventListener("pointermove", (event) => {
+    if (!pull) return;
+    const [x, y] = [event.clientX - pull.x, event.clientY - pull.y];
+    if (!event.buttons || !pull.node.isConnected) pull = null;
+    else if (pulled || Math.hypot(x, y) >= PULL_FROM) {
+      pulled = true;
+      pull.node.scrollLeft = pull.left - x / pull.scale;
+      pull.node.scrollTop = pull.top - y / pull.scale;
+    }
+  });
+  addEventListener("pointerup", () => { pull = null; setTimeout(() => { pulled = false; }); });
+  addEventListener("click", (event) => { if (pulled) event.stopPropagation(); }, true); // whoever has pulled did not mean the key under the mouse
   addEventListener("contextmenu", (event) => event.preventDefault());
   addEventListener("resize", fit);
   fit();

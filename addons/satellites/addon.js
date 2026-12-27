@@ -180,7 +180,7 @@
     if (!tools || (touching && !tapped)) return;
     const list = root.querySelector(".list");
     const scrolled = list ? list.scrollTop : 0;
-    root.replaceChildren(...page().filter(Boolean));
+    (tools.steady || ((change) => change()))(() => root.replaceChildren(...page().filter(Boolean)));
     if (root.querySelector(".list")) root.querySelector(".list").scrollTop = scrolled;
   }
 

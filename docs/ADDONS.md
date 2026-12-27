@@ -32,7 +32,7 @@ statusPanelAddon({
 ```
 
 - `store` is `{ ageS, data }`: the content of `addon.json`, and how many seconds ago it was written. The display reads it every two seconds.
-- `render` gives back a list of elements. The helpers are `el`, `head`, `row` and `value`, as in `station/panel.js`, and the addresses `data` and `ask` of this add-on, for a page that reads faster or has something to tap.
+- `render` gives back a list of elements. The helpers are `el`, `head`, `row` and `value`, as in `station/panel.js`, `steady(change)`, which keeps the focus of a keyboard while `change` puts new keys on the page, and the addresses `data` and `ask` of this add-on, for a page that reads faster or has something to tap.
 - `isActive(store)` is optional. While it says true, the display stays on this page, for example while a program is doing something that must not be interrupted.
 
 - `layers(store)` is optional. It puts marks on the page Map, each layer with a key that switches it on and off:
