@@ -12,11 +12,11 @@ The station's own code is under the [MIT licence](../LICENSE). This page lists e
 | pypinyin 0.56.0 (how these words are pronounced) | MIT, [text](../station/chinese-licence.txt) |
 | GeoNames (towns for the search of the map) | CC BY 4.0, geonames.org, shortened |
 
-`station/towns-1.xz` to `towns-3.xz` hold only names, places to 0.01 degrees and a rough size. They are made by `scripts/make-towns.py` from geonamescache 3.0.2 and cities.json 1.1.67, which carry the data of GeoNames. `station/chinese.txt` is made from jieba and pypinyin by `scripts/make-chinese.py`. There is no other code from third parties in it. The panel uses no JavaScript library.
+The towns are from [GeoNames](https://www.geonames.org), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They are changed: `station/towns-1.xz` to `towns-3.xz` hold only names, places to 0.01 degrees and a rough size. They are made by `scripts/make-towns.py` from geonamescache 3.0.2 (MIT) and cities.json 1.1.67 (CC BY 4.0), which carry the data of GeoNames. `station/chinese.txt` is made from jieba and pypinyin by `scripts/make-chinese.py`. There is no other code from third parties in it. The panel uses no JavaScript library.
 
 ## The street map and the satellite picture, only after you ask for them
 
-Nothing of them is in this repository, except in the example pictures of the guides. `mesh-station.py map streets on` and `map satellite on` load one region and store it on your station. It is made smaller and darker there.
+Nothing of them is in this repository, except in the example pictures of the guides. The station loads the street map of one region itself, or your gateway does with `mesh-station.py map streets on`. The satellite picture comes only from the gateway, with `map satellite on`. Both are stored on your station. The names of streets for the search come from the same file. It is made smaller and darker there.
 
 | Name | Licence |
 | --- | --- |
@@ -72,6 +72,15 @@ Only with `install.sh --flash`:
 | setuptools | MIT |
 | websockets | BSD-3-Clause |
 
+## Add-ons, only if you install them
+
+| Name | Licence |
+| --- | --- |
+| sgp4 (orbits, only with the add-on Satellites) | MIT |
+
+- **Satellites:** the orbits come from [CelesTrak](https://celestrak.org) once a day, under its [usage policy](https://celestrak.org/usage-policy.php). They are not in this repository. The frequencies are taken from the lists of [AMSAT](https://www.amsat.org).
+- **Radio:** it uses no library. It is written from the published description of the protocol of [Ferrite](https://github.com/FerriteFW/ferrite), a firmware by its own project under the PolyForm Noncommercial License 1.0.0. No code of Ferrite is in this repository, and the add-on does not install it. If you use Ferrite, its terms apply to you: they allow only noncommercial use.
+
 ## System packages
 
 `install.sh` installs them from Debian and Raspberry Pi. The most visible ones:
@@ -110,4 +119,4 @@ pytest, ruff, iniconfig, pluggy (MIT), packaging (Apache-2.0 or BSD-2-Clause) an
 
 ## Names
 
-This is an independent project, not made or endorsed by Meshtastic, MeshCore, OpenClaw or Raspberry Pi. The names belong to their owners.
+This is an independent project, not made or endorsed by Meshtastic, MeshCore, OpenClaw, Raspberry Pi, Radtel, Ferrite, DAPNET, AMSAT or CelesTrak. These names, and also APRS, belong to their owners, and are used here only to say what the station works with.

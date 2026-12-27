@@ -2452,6 +2452,10 @@
   const REPO_QR = ["1fde487f","10430341","174ae55d","17468b5d","1747165d","104a8941","1fd5557f","19c700","1b491841","1e84e2b6","bc92d34","9906fe9","fd1761","125bc7f","1bc52bd5","1e352235","7df8388","15376616","1863aa19","1f02d24c","196359fe","1a6518","1fce7b58","104c4b10","175913f8","175ea081","1748fdb7","1051506d","1fd58350"];
 
   const HELP = [
+    ["Look around without a node", [
+      "Show example data, on the first page of a new station, shows two invented meshes, so that you can try every page. With a node, the switch is in Settings, What to show.",
+      "Example data stands at the top as long as it is on. You can write messages and use the tools, but nothing is sent or stored.",
+      "It ends with End, after a restart, and when you set up a node or OpenClaw. On a station with nodes also after two minutes without a touch."]],
     ["What the numbers mean", [
       "Heard 1 h and 24 h: how many different stations your node received.",
       "Noise: the background level at your antenna, in dBm. Lower is better: -115 is quiet, -95 is loud.",
@@ -2465,8 +2469,9 @@
       "By flood: packets sent to everybody and repeated by every node, because no direct way was known.",
       "Hops: how many nodes passed a message on before you heard it. The dB value is the signal compared with the noise, higher is better.",
       "Strong, good or weak: how much of the signal is left before your radio could no longer read it. Weak is less than 6 dB, strong 15 dB or more. The settings of the radio count, so the same dB value can be weak in one mesh and good in the other."]],
-    ["The status light and the clock", [
-      "Green: all nodes are fine. Orange: some trouble or an open warning. Red: no node gives data. Grey: not set up yet.",
+    ["The status light, the connection and the clock", [
+      "Green: all is fine. Orange: some trouble or an open warning. Red: no node gives data. Grey: not set up yet. A radio beside the meshes counts, too.",
+      "A tap on the sign for WiFi or cable, next to the clock, opens Connection: network, signal, address, router, and if the internet works. To look needs no PIN, Change does.",
       "The clock shows --:-- until the time came from the network. Time zone and time server: Settings, Time."]],
     ["Old data, no link, link down, link unknown", [
       "Old data: no new numbers for five minutes. Check that the gateway computer and the network are running.",
@@ -2484,17 +2489,32 @@
       "USB: plug the node in here, then choose USB cable. MeshCore needs the USB build of its firmware for this.",
       "A node serves one connection at a time. Close the app on your phone, or both push each other off.",
       "Meshtastic with the colour screen, for example on a T-Deck, refuses the network. USB works, but the screen and the station share the messages, so some are missing on the screen."]],
+    ["A radio beside the meshes", [
+      "The add-on Radio shows an amateur radio on its programming cable, for now the RT-950 Pro with the Ferrite firmware. It is in trial and not part of a release. How to install it with SSH is in the repository, in the folder addons/radio.",
+      "The radio then stands in the line at the top and has a card on the overview. While it is chosen, Messages shows its APRS messages and pages, and Map what it has heard.",
+      "Everybody at the display can tune it, unless it was installed only to show. The station never transmits with it.",
+      "While the station is connected, the transmit key of the radio does not work. Let go ends the connection, and 10 seconds later the key works again. Look at the frequency on the radio before you send.",
+      "Not connected: check the cable, if the radio is on, and that KISS is off or not on the cable.",
+      "More zones than fit into the line: tap an arrow, or hold the line and pull.",
+      "The add-on Satellites, in the folder addons/satellites, shows when amateur radio satellites pass over. It needs no radio."]],
     ["Messages on the display", [
       "Settings, What to show, Channels. One switch per channel, public or private. All are off at first.",
       "Through OpenClaw, you permit this there first. Ask your agent: Let me choose the channels at my mesh station. A new message takes about a minute.",
       "As a notice board for the family: make a private channel on your nodes, switch it on here, and choose Messages as the first page. What you send on that channel appears large, and stays marked as new until somebody taps Read.",
       "With several channels or direct messages, the buttons at the top of Messages choose what you see: All, Direct or one channel. A number shows new messages in the others.",
       "Hide the menu on Messages, under What to show, leaves only the messages, Read and Menu. Menu brings the other pages back until nobody has touched the display for two minutes.",
-      "The display keeps messages for a day and stores nothing on the card. When the station reads the node itself, it can also show direct messages, and you can reply: What to show, Direct messages and Replies. Both are off at first."]],
+      "The display keeps messages for a day and stores nothing on the card. When the station reads the node itself, it can also show direct messages, and you can reply: What to show, Direct messages and Replies. Both are off at first.",
+      "New message, on the page Messages, starts one yourself: on a channel that is switched on for replies, or to a person, if you allow that under Direct messages. Only for a node that the station reads itself."]],
+    ["Tools: trace, around, signal", [
+      "Tap a mesh, then Tools. Only for a node that this station reads itself.",
+      "Trace route shows each radio on the way to a station and back. Who is around me asks who hears your node directly. Signal finder shows the signal of one station large, while you move an antenna.",
+      "What sends is off at first: Settings, What to show, Tools. No answer does not prove that a station is off."]],
     ["The map", [
       "It shows how far away stations are and in which direction. North is up, and the house is your radio. Turn it on in Settings, What to show, Map. For a mesh through OpenClaw, your agent must allow it, too: Show the map on my mesh station.",
       "With two meshes, Overview at the top shows both: the first one as circles, the second one as diamonds. Each tap on All shows all stations of the next mesh, then Near goes back.",
-      "With a street map, the button Map shows roads, waters and towns, and Rings hides them. For a node that this station reads itself, load it in Settings, What to show, Map. Through OpenClaw, ask your agent: Show streets on the map of my mesh station. It is loaded once and then lies on this station. © OpenStreetMap contributors, openstreetmap.org/copyright.",
+      "With a street map, the button Map shows roads, waters and towns, and Rings hides them. For a node that this station reads itself, load it in Settings, What to show, Map. Through OpenClaw, ask your agent: Show streets on the map of my mesh station. With only a radio, this station loads it, too. It is loaded once and then lies on this station. © OpenStreetMap contributors, openstreetmap.org/copyright.",
+      "If your node or radio does not know where it is: Settings, What to show, Map, Middle of the map or Centre of the map. Search by the name of the town, then the street if you want, or type your locator. What you type stays on this station. Towns: GeoNames, geonames.org, CC BY 4.0, shortened.",
+      "An add-on can put its own marks on the map, for example repeaters or APRS stations. Each kind has a key that switches it on and off.",
       "Sat shows a satellite picture, also only after you ask your agent for it. Near you, one pixel is about 25 m, so you see woods, fields and towns, but no houses. © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), and Sentinel-2 mosaic, contains modified Copernicus data 2020 processed by Sentinel Hub, both CC BY 4.0.",
       "A number is a group of stations close together. Tap it to zoom in. If they are all at one place, you get a list.",
       "Many stations send no position or a rough one. ± tells how rough. Such stations often seem to stand at the same place."]],
@@ -2571,9 +2591,9 @@
     } else if (s.tab === "about") {
       body = el("div", "list about", el("div", "",
         el("p", "text", "Mesh Monitor Station ", el("b", "", store.version || "development version")),
-        el("p", "text", "Shows how your LoRa mesh is doing. It sends nothing on the radio, except what you start here after you have switched it on: a reply, or a request of the page Tools. No numbers leave your network."),
+        el("p", "text", "Shows how your LoRa mesh is doing. It sends nothing on the radio, except what you start here after you have switched it on: a message, or a request of the page Tools. An amateur radio beside the meshes is only heard and tuned, never used to transmit. No numbers leave your network."),
         el("p", "text", "A new version installs only if the maintainer signed it: when you tap Station update, or in the night to Sunday if you switch on \"Install automatically\" there."),
-        el("p", "text", "Independent, not made or endorsed by Meshtastic or MeshCore. The names belong to their owners."),
+        el("p", "text", "Independent, not made or endorsed by Meshtastic, MeshCore, OpenClaw, Raspberry Pi, Radtel or Ferrite. The names belong to their owners."),
         el("p", "text", "Free software as it is, without any warranty or guarantee, and without liability, to the maximum extent permitted by applicable law. What counts is the MIT licence.")),
       el("div", "codes", el("div", "", qrCode(REPO_QR), el("div", "k", "Guide and help")),
         el("div", "", qrCode(DONATE_QR), el("div", "k", "Buy me a beer")), el("div", "address", REPO, el("div", "gap", "© 2026 fintlp, MIT licence, no warranty"))));
