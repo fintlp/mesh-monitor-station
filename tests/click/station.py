@@ -1,0 +1,245 @@
+"""A whole station for the click tests: the real server, the real settings helper and the real program of the radio.
+
+Invented are only the mesh, which "OpenClaw" sends every second, and the radio at the other end of its cable.
+Every folder is a temporary one, and the programs find no command of this computer, so a wrong tap can switch nothing off.
+"""
+import contextlib
+import importlib.util
+import json
+import os
+import pty
+import select
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+import tty
+import urllib.request
+from pathlib import Path
+
+import ferrite_example as ferrite
+
+ROOT = Path(__file__).resolve().parents[2]
+PIN = "123456"
+MINUTE, HOUR, DAY = 60, 3600, 86400
+RADIO = "usb-Example_Radio-if00-port0"
+
+# Name, seconds since it was heard, hops, kind, signal, battery, km to the east and to the north.
+STATIONS = {
+    "meshtastic": [("Hilltop Router", 40, 0, "router", 6.5, 101, 3.2, 4.4), ("Harbour", 300, 1, "client", None, 88, -6.4, -1.4), ("Garden Weather", 420, 0, "sensor", 4.25, 64, 0.8, -1.9),
+                   ("Quarry", 900, 2, "repeater", None, 97, 1.6, -6.9), ("Red Bike", 1100, 0, "tracker", -3.5, 55, -1.7, 1.2), ("Lake House", 1500, 1, "client", None, 73, 5.1, -2.6),
+                   ("Old Mill", 1900, 3, "client", None, 42, -3, 5.5), ("Lighthouse", 2900, 2, "router", None, 100, 7.7, -3.3), ("Far Ridge", 41000, 4, "router", None, 100, 34.6, 29.7)],
+    "meshcore": [("Summit Repeater", 120, 0, "repeater", None, None, -2.4, 6.1), ("Valley Room", 1500, 1, "room", None, None, 5.8, 1.2), ("Allotment", 3300, 1, "client", None, None, -0.9, -3.4),
+                 ("Water Tower", 9800, 1, "repeater", None, None, -5.6, -5.2)]}
+CHANNELS = {"meshtastic": [(0, "LongFast"), (1, "Family")], "meshcore": [(0, "Public")]}
+MESSAGES = {"meshtastic": [(3 * MINUTE, 1, "Sam", "Dinner is ready!"), (9 * MINUTE, 0, "Harbour", "Good reception down here today"), (21 * MINUTE, 1, "Alex", "Train is late"),
+                           *((HOUR + n * MINUTE, 0, "Old Mill", f"Test number {n}") for n in range(12))],
+            "meshcore": [(34 * MINUTE, 0, "Allotment", "Blue sky up here")]}
+
+# More zones than fit into the line, so that the last ones have to be reached. All invented.
+MORE_ZONES = {10 + n: name for n, name in enumerate(("Mountain Huts", "Lake District", "North Coast", "South Coast", "Islands", "Old Railway", "River Valley", "Last Zone"))}
+MORE_CHANNELS = {100 + n: (zone, 14500000 + 2500 * n, f"{name[:11]} 1") for n, (zone, name) in enumerate(MORE_ZONES.items())}
+
+NMCLI = """#!/bin/sh
+case "$*" in
+  *"DEVICE,TYPE,STATE,CON-UUID device") echo wlan0:wifi:connected:00000000-0000-4000-8000-000000000001 ;;
+  *"DEVICE,TYPE,STATE device") echo wlan0:wifi:connected ;;
+  *"DEVICE,TYPE,CONNECTION device") echo wlan0:wifi:Example ;;
+  *"TYPE,STATE device") echo wifi:connected ;;
+  *"UUID,TYPE connection") echo 00000000-0000-4000-8000-000000000001:802-11-wireless ;;
+  *"IN-USE,SIGNAL device wifi list"*) echo "*:72" ;;
+  *"IN-USE,SIGNAL,SSID device wifi list"*) echo "*:72:Example WiFi" ;;
+  *"IN-USE,SIGNAL,SECURITY,SSID device wifi list"*) echo "*:72:WPA2:Example WiFi" ;;
+  *"IP4.ADDRESS,IP4.GATEWAY,IP4.DNS device show"*) printf '192.0.2.10/24\\n192.0.2.1\\n192.0.2.1\\n' ;;
+  *"IP4.ADDRESS,IP4.GATEWAY device show"*) echo "IP4.ADDRESS[1]:192.0.2.10/24"; echo "IP4.GATEWAY:192.0.2.1" ;;
+  *"802-11-wireless.ssid"*) echo "Example WiFi" ;;
+  *"ipv4.method"*) echo auto ;;
+esac
+"""
+COMMANDS = {"sudo": '#!/bin/sh\nshift\nexec "$@"\n', "nmcli": NMCLI, "ip": '#!/bin/sh\necho "default via 192.0.2.1 dev wlan0"\n', "hostname": "#!/bin/sh\necho 192.0.2.10\n",
+            "systemctl": '#!/bin/sh\necho "$@" >> "$MESH_STATION_ETC/systemctl.log"\n'}
+
+
+def driver():
+    spec = importlib.util.spec_from_file_location("click_driver", ROOT / "addons/radio/drivers/ferrite1.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class LiveRadio(ferrite.Pretend):
+    """The pretend radio of the other tests on a cable of its own. Its signals change all the time, and it can be tuned."""
+
+    def __init__(self, folder):
+        super().__init__(driver())
+        self.zones, self.channels = {**ferrite.ZONES, **MORE_ZONES}, {**ferrite.CHANNELS, **MORE_CHANNELS}
+        self.at = {0: 0, 1: 11}
+        self.cable, port = pty.openpty()
+        tty.setraw(port)
+        folder.mkdir()
+        (folder / RADIO).symlink_to(os.ttyname(port))
+        self.port = port  # held open, or the cable counts as pulled whenever the program is not there
+        self.on = True
+        self.thread = threading.Thread(target=self.live, daemon=True)
+        self.thread.start()
+
+    def answer(self, kind, payload):
+        if kind == 0x35 and payload[1] == 1:
+            self.at[payload[0]] = struct.unpack("<H", payload[2:])[0]
+        return super().answer(kind, payload)
+
+    def now(self, count):
+        def one(number, signal):
+            zone, frequency, name = self.channels[self.at[number]]
+            head = struct.pack("<BHHIBBh", 1 | 4 * (signal is not None), self.at[number], zone, frequency, 1, 0, -32768 if signal is None else signal)
+            return head + ferrite.name(name)
+        return {"radio": ferrite.radio(), 0: one(0, -90 + count % 7 * 6), 1: one(1, None if count % 9 else -100), 2: ferrite.slot(None, 14480000, flags=16)}
+
+    def live(self):
+        count, last = 0, 0
+        while self.on:
+            if select.select([self.cable], [], [], 0.05)[0]:
+                os.write(self.cable, self.feed(os.read(self.cable, 4096)))
+            if self.heard and time.monotonic() - last > 0.25:
+                count, last = count + 1, time.monotonic()
+                os.write(self.cable, self.tell(self.now(count)))
+
+    def close(self):
+        self.on = False
+        self.thread.join()
+        os.close(self.cable)
+        os.close(self.port)
+
+
+class Station:
+    """`meshes` and `radio`: what is connected. `new`: nobody has chosen a PIN yet."""
+
+    def __init__(self, folder, meshes=("meshtastic", "meshcore"), radio=True, new=False):
+        self.folder, self.meshes, self.count, self.extra = folder, meshes, 0, []
+        self.programs, self.radio, self.running = [], None, True
+        self.etc, self.ticker, self.run = (folder / name for name in ("etc", "ticker", "run"))
+        commands = folder / "commands"
+        for place in (self.etc, self.ticker, self.run, commands):
+            place.mkdir()
+        self.log = open(folder / "programs.log", "wb")
+        self.env = {"PATH": str(commands), "LANG": "C.UTF-8", "RUNTIME_DIRECTORY": str(self.run), "STATE_DIRECTORY": str(folder), "MESH_STATION_ADMIN": str(commands / "admin"),
+                    "https_proxy": "http://127.0.0.1:9"}  # nobody listens there, so the page Connection gets a quick no instead of asking GitHub
+        for name in ("etc", "ticker", "serial", "opt", "state", "nm", "flash", "backlight"):
+            self.env[f"MESH_STATION_{name.upper()}"] = str(folder / name)
+        for name in ("progress", "sshd", "timesync", "night"):
+            self.env[f"MESH_STATION_{name.upper()}"] = str(folder / "unused" / name)
+        self.env["MESH_STATION_DATA"] = str(folder / "data" / "data.json")
+        for name, text in {**COMMANDS, "admin": f'#!/bin/sh\nexec "{sys.executable}" "{ROOT}/station/admin.py" "$@"\n'}.items():
+            (commands / name).write_text(text)
+            (commands / name).chmod(0o755)
+        if not new:
+            assert self.admin(action="pin-first", pin=PIN)["ok"]
+            self.settings("setup-done", "")
+        if meshes:
+            self.settings("binding.json", {"name": "Example computer", "since": "2026-12-01T12:00:00+00:00"})
+            self.settings("ticker.json", {mesh: [f"{index}:{name}:openclaw" for index, name in CHANNELS[mesh]] for mesh in meshes})
+        parts = ["day", "hour", "noise", "channel", "airtime"]
+        self.settings("show.json", {"first": "numbers", "overview": [*parts, "message"], "channel": "", "map": True, "stations": True, "quiet": False, "look": "bright",
+                                    "numbers": dict.fromkeys(("meshtastic", "meshcore"), parts)})
+        self.addon = self.etc / "addon"
+        self.addon.mkdir()
+        if radio:
+            self.connect_radio()
+        self.send()
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            self.port = free.getsockname()[1]
+        self.address = f"http://127.0.0.1:{self.port}"
+        self.start("station/server.py", "serve", "--settings", "--data", self.env["MESH_STATION_DATA"], "--addon-dir", self.addon, "--port", self.port)
+        self.wait(lambda: self.read("/data.json"), "the server")
+        self.thread = threading.Thread(target=self.keep_sending, daemon=True)
+        self.thread.start()
+
+    def settings(self, name, content):
+        (self.etc / name).write_text(content if isinstance(content, str) else json.dumps(content))
+
+    def start(self, program, *args):
+        self.programs.append(subprocess.Popen([sys.executable, str(ROOT / program), *map(str, args)], env=self.env, stdout=self.log, stderr=self.log))
+
+    def admin(self, **ask):
+        done = subprocess.run([self.env["MESH_STATION_ADMIN"], "request"], input=json.dumps(ask), env=self.env, capture_output=True, text=True, check=True)
+        return json.loads(done.stdout)
+
+    def read(self, path):
+        with contextlib.suppress(OSError), urllib.request.urlopen(self.address + path, timeout=5) as answer:
+            return json.load(answer)
+
+    def wait(self, ready, what):
+        end = time.monotonic() + 20
+        while time.monotonic() < end:
+            if found := ready():
+                return found
+            time.sleep(0.05)
+        raise AssertionError(f"{what} does not start: {Path(self.log.name).read_text()[-2000:]}")
+
+    def connect_radio(self):
+        self.radio = LiveRadio(self.folder / "serial")
+        self.settings("radio.json", {"device": RADIO, "driver": "ferrite1", "tune": True, "locator": "", "here": True})
+        for name, target in {"addon.js": ROOT / "addons/radio/addon.js", "addon.json": self.run / "radio.json", "ask": self.run}.items():
+            (self.addon / name).symlink_to(target)
+        self.start("addons/radio/radio.py")
+        self.wait(lambda: (self.run / "radio.json").exists() and json.loads((self.run / "radio.json").read_text())["complete"], "the radio")
+
+    # What "OpenClaw" sends, over the same way as the real one: the program that its SSH key may start.
+
+    def receive(self, **told):
+        subprocess.run([sys.executable, str(ROOT / "station/server.py"), "receive", "--data", self.env["MESH_STATION_DATA"]], input=json.dumps({"version": 1, **told}).encode(),
+                       env=self.env, stdout=self.log, stderr=self.log, check=True)
+
+    def say(self, text, name="Sam"):
+        self.extra.append((time.time(), 1, name, text))
+        self.send_messages()
+
+    def send_messages(self):
+        now = time.time()
+        told = {}
+        for mesh in self.meshes:
+            messages = [(now - ago, *rest) for ago, *rest in MESSAGES[mesh]] + (self.extra if mesh == "meshtastic" else [])
+            told[mesh] = {"channels": [{"index": index, "name": name} for index, name in CHANNELS[mesh]],
+                          "messages": [{"id": f"{mesh}-{text}", "channel": channel, "name": name, "text": text, "at": at} for at, channel, name, text in messages]}
+        self.receive(messages=told)
+
+    def network(self, mesh):
+        now = time.time()
+        iso = lambda at: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))  # noqa: E731
+        stations = STATIONS[mesh]
+        rows = lambda many, step: [[iso((now // step - left) * step), -112 + left % 5, 3 + left % 4, 1.5 + left % 3] for left in reversed(range(many))]  # noqa: E731
+        noise = {"kind": "noise", "node": False, "since": iso(now - 3 * HOUR), "limit": -105, "text": "Noise is higher than usual"}
+        return {"id": mesh, "label": {"meshtastic": "Meshtastic", "meshcore": "MeshCore"}[mesh], "heard1h": sum(s[1] < HOUR for s in stations), "heard24h": len(stations), "noiseDbm": -98 - self.count % 5,
+                "channelPercent": round(3 + self.count % 7 / 10, 1), "botPercent": 0.2, "botLimitPercent": 9, "battery": {"usb": True}, "link": {"connected": True, "since": iso(now - DAY)},
+                "latest": [{"name": name, "ageS": age, "hops": hops, "snr": snr} for name, age, hops, _, snr, *_ in stations[:5]], "history": {"hours": rows(24, HOUR), "days": rows(30, DAY)},
+                "kinds": {"sinceS": DAY, "counts": {"position": 120, "name": 96, "text": 22 + self.count}},
+                "warnings": {"enabled": True, "checks": {}, "checkedAt": iso(now), "nodes": [], "open": [noise] if mesh == "meshcore" else [], "past": []}}
+
+    def send(self):
+        if not self.meshes:
+            return
+        self.count += 1
+        self.receive(networks=[self.network(mesh) for mesh in self.meshes])
+        if self.count % 60 == 1:
+            self.send_messages()
+            self.receive(maps={mesh: {"centre": "own", "first": [0, 0], "total": len(STATIONS[mesh]),
+                                      "stations": [[name, east, north, age, hops, 0] for name, age, hops, *_, east, north in STATIONS[mesh]]} for mesh in self.meshes})
+            self.receive(stations={mesh: {"total": len(STATIONS[mesh]), "list": [list(one[:6]) for one in STATIONS[mesh]]} for mesh in self.meshes})
+
+    def keep_sending(self):
+        while self.running:
+            time.sleep(1)
+            self.send()
+
+    def close(self):
+        self.running = False
+        self.thread.join()
+        for program in reversed(self.programs):
+            program.terminate()
+            program.wait(10)
+        if self.radio:
+            self.radio.close()
+        self.log.close()
