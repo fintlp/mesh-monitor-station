@@ -123,7 +123,7 @@ One node per network, and one way per network.
 | Cable and WiFi at the same time, each with its own address | - | [Settings](../README.md) | `test_address` |
 | Address from the router (DHCP), or entered by hand | DHCP | [Settings](../README.md) | `test_address` |
 | Choose the source of each mesh, pair with OpenClaw or undo it | - | [OpenClaw](OPENCLAW.md) | `test_admin`, `test_bind` |
-| What to show: first page (numbers, messages or map), numbers of each mesh, channels, map, list of stations, menu | all numbers, no channel, no map, no list through OpenClaw, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
+| What to show: first page (numbers, or the radio on a station without a mesh, messages or map), numbers of each mesh, channels, map, list of stations, menu | all numbers, no channel, no map, no list through OpenClaw, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
 | Appearance: bright, dark, or auto, which is bright by day and dark at night. Also a step of the setup assistant | auto | [Design rules](DESIGN.md#colour) | `test_admin`, `test_messages`, `test_panel` |
 | Brightness for day and night | - | [Design rules](DESIGN.md) | `test_admin` |
 | Brighter for a new message at night, half a minute | off | [Notice board](../README.md#a-notice-board-at-home) | `test_admin`, `test_server` |
