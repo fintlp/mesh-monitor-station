@@ -126,8 +126,7 @@ if [ "${1:-}" = "remove" ]; then
   fi
   rm -rf "$ALBUM"
   if [ -z "$(installed)" ]; then
-    rm -rf "$PLACE"
-    rm -f "$ETC/radio-place.json"
+    rm -rf "$PLACE"  # the middle of the map that somebody has chosen stays, in radio-place.json, too. It is not of this radio
   fi
   systemctl daemon-reload
   restart_display
