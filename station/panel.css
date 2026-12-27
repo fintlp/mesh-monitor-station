@@ -184,7 +184,7 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .ticks { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 12px; }
 .ticks .k { margin-top: 0; }
 .ticks .key, .ticks + .key { height: 40px; margin-bottom: 5px; }
-.upright .menu.many { grid-auto-rows: 50px; }
+.upright .menu.many { grid-auto-rows: 49px; }
 .upright .words.short { font-size: 38px; }
 .upright .words.middle { font-size: 30px; }
 .station span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; }
@@ -381,7 +381,7 @@ svg text { font: 14px var(--sans); fill: var(--muted); }
 .upright .card:has(> :nth-child(7)) .big { min-height: 66px; padding: 3px 0; }
 .upright .share > span { flex-basis: 128px; }
 .upright .tiles { grid-template-columns: 1fr 1fr; }
-.upright .menu { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 60px; gap: 8px; }
+.upright .menu { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 55px; gap: 8px; }
 .upright .menu.two { grid-auto-rows: 78px; }
 .upright .about { grid-template-columns: minmax(0, 1fr); }
 .upright .live { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 14px 0; }

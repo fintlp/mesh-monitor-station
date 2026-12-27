@@ -22,6 +22,16 @@ To replace the key, add the new line to `station/release-signers` and sign that 
 
 After a change in `station/`, `system/`, `install.sh` or the `requirements-*.txt` files, run `python3 scripts/make-manifest.py`. An update runs the installer only if `station/setup-files.txt` has changed.
 
+## Click tests
+
+`tests/click` starts the real station with a pretend radio and invented nodes, and a real browser goes through the pages with a mouse, a finger and a keyboard, while new numbers keep coming in. Nothing on your computer is changed. They run on every pull request, and with Docker on your own computer, in the folder of this repository:
+
+```
+docker run --rm -v "$PWD":/w -w /w python:3.13 bash tests/click/run.sh
+```
+
+What follows `run.sh` goes to pytest, for example `-k map`. A failed test leaves a picture in `click-pictures/`. If somebody finds a fault by hand, add a test for it to `test_found_by_hand.py`.
+
 ## Privacy guard
 
 The `privacy-guard` workflow checks every pull request and every push to `main`: added lines, commit messages, and the pull request title and body. It fails on real-looking phone numbers, IPv4 addresses outside the documentation ranges, precise coordinates other than the examples above, personal home paths and email addresses. It also checks a private denylist (names, numbers, places) that is stored in the `PRIVACY_DENYLIST` Actions secret and never in the repository. Findings name the file, line and rule, never the matched text.
