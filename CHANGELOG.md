@@ -2,6 +2,7 @@
 
 ## 2026.12.10
 
+- **Look around without a node:** **Show example data** on the first page of a new station shows two invented meshes, so that you can try every page. It is always marked, nothing is sent or stored, and it ends as soon as you set up a node or OpenClaw. On a station with nodes, the switch is under **What to show**. More in [Look around without a node](README.md#look-around-without-a-node).
 - **Several add-ons side by side,** each with its own tab. Until now there was room for one. An add-on that is already installed goes on as before. How to make a page of your own: [docs/ADDONS.md](docs/ADDONS.md).
 - **An add-on can put marks on the map,** for example repeaters or APRS stations. Each kind has a key that switches it on and off, and a tap on a mark tells more. The map then also appears without a mesh, with the station in the middle. Without such an add-on, the map is as before.
 - **Add-on Satellites, in trial:** when the ISS and nine other amateur radio satellites pass over, their way across the sky, and what to set on your radio for both directions, with the Doppler shift. It is not part of the release: [addons/satellites](addons/satellites/README.md).

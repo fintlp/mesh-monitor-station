@@ -36,6 +36,12 @@ button { font-feature-settings: inherit; }
 #bar .signs .wifi path:first-child.lit { fill: var(--ink); }
 #bar .signs .cross { stroke: var(--warn); }
 #bar:not([hidden]) + #main { padding-top: 10px; }
+#bar .example, h2 .example { display: inline-flex; align-items: center; flex: none; background: var(--chosen); color: var(--chosen-ink); border-radius: 9px; font: 600 15px var(--sans); }
+#bar .example { height: 34px; padding-left: 14px; }
+#bar:not(.tabbed) .example, .upright #bar .example { height: 28px; }
+#bar .end-example { all: unset; position: relative; display: flex; align-items: center; height: 100%; margin-left: 12px; padding: 0 16px; border-left: 1px solid color-mix(in srgb, var(--chosen-ink) 35%, transparent); font-weight: 500; cursor: pointer; }
+#bar .end-example::after { content: ""; position: absolute; inset: -6px -10px; } /* easier to hit */
+h2 .example { height: 26px; padding: 0 10px; margin-right: 10px; vertical-align: 3px; }
 .light { overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 .light::before { content: ""; display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: currentColor; margin-right: 9px; }
 .light.ok { color: var(--ink); }
@@ -353,6 +359,7 @@ svg text { font: 14px var(--sans); fill: var(--muted); }
 .upright #tabs.many button.icon:last-child { grid-column: 4; margin-left: 0; }
 .upright #bar.tabbed { height: 76px; flex-wrap: wrap; gap: 0; padding: 0; }
 .upright #bar.tabbed .light, .upright #bar.tabbed .waiting { padding-left: 18px; }
+.upright #bar.tabbed .example { margin-left: 18px; }
 .upright #bar.tabbed .end { padding-right: 18px; }
 .upright #bar .meshes { order: 1; flex: 0 0 100%; height: 45px; }
 .upright #bar .meshes button { flex: 1; }

@@ -33,6 +33,7 @@ Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serv
 | `station/plain.py` | Raspberry Pi | makes text from strangers safe to show, in every language |
 | `station/panel.html`, `panel.js`, `panel.css` | Chromium | the whole display. Plain JavaScript, no framework, no build step |
 | `station/map.js` | Chromium | the page Map: distance and direction, and the street map or satellite picture if there is one, drawn on this computer. It loads nothing from the internet |
+| `station/demo.js` | Chromium | the example data: invented meshes in the place of the real ones. Only the page knows about it, so nothing is stored, and no request of it reaches the station |
 | `station/chinese.js`, `station/chinese.txt` | Chromium | the Chinese keys: letters to characters, on this computer. The words load when somebody opens these keys |
 | `station/admin.py` | Raspberry Pi, root | settings, pairing, updates, restart, shut down |
 | `station/audit.py` | Raspberry Pi, root | the security check |

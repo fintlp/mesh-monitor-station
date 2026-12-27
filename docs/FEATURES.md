@@ -27,6 +27,7 @@ This page lists what the station can do. The way to each page on the display is 
 | --- | --- | --- | --- |
 | First setup with the file `vendor-data` on the memory card, without SSH: it checks the signature, shows the steps on the display, and goes on after a power cut | - | [Install](../README.md#install) | `test_first_start` |
 | Choose the first PIN on the display | on, only while there is no PIN | [Install](../README.md#install) | `test_admin` |
+| Example data: two invented meshes to try every page without a node. Nothing of it is sent or stored | off. A key on the first page of a new station, and a switch under What to show | [Look around without a node](../README.md#look-around-without-a-node) | `test_demo` |
 | By hand with `install.sh`, on a system that is already running | - | [On a running system](../README.md#on-a-system-that-is-already-running) | `test_files` |
 
 ## What the display shows

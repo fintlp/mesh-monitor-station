@@ -42,7 +42,7 @@ def look(expression):
 
 
 def checked(pages):
-    code = "\n".join(["const isNumber = Number.isFinite; console.error = () => {};", part("function layers("),
+    code = "\n".join(["const isNumber = Number.isFinite, demo = null; console.error = () => {};", part("function layers("),
                       f"const addons = new Map(Object.entries({pages}).map(([id, layers]) => [id, {{ page: {{ layers }}, store: {{ data: 5 }} }}]));", "console.log(JSON.stringify(layers()))"])
     return json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
 
