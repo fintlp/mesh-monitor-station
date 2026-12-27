@@ -25,12 +25,15 @@ Three questions, and each has one place on the display:
 - **The bar at the bottom never names a network.** Meshtastic and MeshCore are two sources of the same answers, not two places. They are at the top, and the choice there stays when the page changes.
 - **Both meshes together at first,** on every page.
 - **New messages have an envelope** at the top right, with their number. It counts all meshes, says never who wrote or what, and is there only while something is new. A tap opens Messages, which says it itself.
+- **The signs for cable and WiFi** open the page Connection. Most of the time somebody only wants to know if the station is online, so it asks for no PIN and changes nothing. Its key Change leads to the settings, and those ask for the PIN. Like every page it takes the whole display. Nothing ever floats above a page with a way of its own to close it.
 - **The choice never hides that something is new or wrong.** The light at the top and the counts in the bar speak for all meshes. The mesh that is not shown has a number for its new messages and an orange dot for its warnings. On Messages, a channel that is not shown has such a number, too.
 - **Each mesh has its colour and shape on the map:** a circle in the colour of the text and a brown diamond. A mark with both holds stations of both. What an add-on puts on the map has shapes of its own: a blue triangle for others on the air, a hollow grey square for what stands there. Squares lie below and never join a group of stations.
 - **Nothing to choose, nothing to see.** With one mesh there is no line at the top, and Back leads from its pages to the overview. A page without content is not in the bar.
 - **After two minutes without a touch** the display is as it was at first: the first page, both meshes, the settings locked. Only the signal finder stays for 15 minutes, because somebody is at the antenna meanwhile.
 
 ![The envelope at the top right: three new messages](images/new-mail.png)
+
+![The page Connection, with cable and WiFi at the same time](images/connection.png)
 
 What the display can show, and the way to it:
 
@@ -50,6 +53,7 @@ Messages                the newest one large, of all meshes or one mesh: All, Di
   New message           who gets it: channels, favourites, then all others, Find, then the keyboard and the PIN
 Map                     both meshes or one: 1 h, 24 h, 7 d, zoom, All or Near, Rings, Map or Sat
   a station             distance, direction, when and how it was heard
+the signs at the top    Connection: cable or WiFi, network, signal, address, and if the internet works. Change, then the PIN
 What happened           what is wrong now, then everything before, the newest on top, of both meshes or one
 the cog                 settings with the PIN, Help without it
 ```
@@ -148,7 +152,7 @@ Everything else has no colour: warm grey, black and white. A page has at most on
 
 ## Privacy and safety
 
-- Everybody in the room can read the display. Passwords and keys are never shown without the PIN. A password you type is hidden until you switch on "Show password". Distance and direction of stations are shown only after somebody has switched on the map with the PIN, and coordinates never. The list of stations from OpenClaw needs its own switch with the PIN. A street map or a satellite picture shows where the station is, so it comes only after the owner has asked for it at the gateway. Messages are shown only from channels that somebody has switched on with the PIN, and direct messages never.
+- Everybody in the room can read the display. Passwords and keys are never shown without the PIN. A password you type is hidden until you switch on "Show password". Distance and direction of stations are shown only after somebody has switched on the map with the PIN, and coordinates never. The name of the WiFi and the address of the station are on the page Connection for everybody. They open nothing without the password. The list of stations from OpenClaw needs its own switch with the PIN. A street map or a satellite picture shows where the station is, so it comes only after the owner has asked for it at the gateway. Messages are shown only from channels that somebody has switched on with the PIN, and direct messages never.
 - Text from the mesh comes from strangers. It is shown as plain text and cut to a safe length. Every language and emoji stays readable, but control signs, signs that turn the direction and piles of accents are removed (`station/plain.py`). In the panel, put such text through `said()`, so that Arabic or Hebrew does not mix up the words around it.
 - After two minutes without a touch, the display goes back to the first page and the settings are locked.
 - A choice never moves the other lines of a page. A line that needs another setting stays in its place, grey, and says what it needs.
