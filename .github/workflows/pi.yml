@@ -12,11 +12,16 @@ permissions:
   contents: read
 
 jobs:
-  install:
+  simulated:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [install, update]
     runs-on: ubuntu-24.04-arm  # the kind of processor of a Raspberry Pi
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: bash tests/pi/run.sh
+          fetch-depth: 0  # with the releases, for the update
+      - run: bash tests/pi/run.sh ${{ matrix.what }}
