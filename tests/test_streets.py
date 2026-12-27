@@ -242,8 +242,9 @@ def test_the_station_loads_the_streets_itself_when_somebody_asks(direct, server,
     own.streets.tick()
     assert own.state()["state"] == "done"
     streets = json.loads((own.card / "streets-own.json").read_text())
-    assert "51.4" not in json.dumps(streets) and [one["km"] for one in streets["levels"]] == [500, 130, 45, 16]
-    assert json.loads((own.card / "streets-own-place.json").read_text()) == {"id": streets["id"], "lat": 51.48, "lon": 0.0}  # rounded
+    assert "51.4" not in json.dumps(streets) and [one["km"] for one in streets["levels"]] == [500, 130, 45, 16, 5]
+    assert json.loads((own.card / "streets-own-place.json").read_text()) == {"id": streets["id"], "lat": 51.48, "lon": 0.0, "near": True}  # rounded
+    assert server.streets_near(own.card / "streets-own-place.json")
     assert own.around.view()["maps"]["meshtastic"]["streets"] == [streets["id"], 0.1, 0.23]
     Path(source).write_text("<html>" * 99)
     own.ask(do="load")
@@ -253,6 +254,31 @@ def test_the_station_loads_the_streets_itself_when_somebody_asks(direct, server,
     assert json.loads((own.card / "streets-own.json").read_text()) == streets  # the old one stays
     monkeypatch.setattr(server, "TICKER", own.card.parent / "run")
     assert server.streets_job()["state"] == "failed"
+
+
+def test_the_small_streets_around_the_station(streets, server, tmp_path):
+    near = load("station/streets-near.py", "near")
+    roads = [("kind", "minor_road"), ("name", "Example Lane"), ("kind", "path"), ("kind_detail", "pedestrian"), ("kind_detail", "footway"), ("name", "Market"), ("name", "SECRET")]
+    tile = layer("roads", roads, feature(2, [0, 0, 1, 1], (0, 100), (4096, 100)), feature(2, [2, 2, 3, 3, 5, 5], (100, 4000), (100, 1000)), feature(2, [2, 2, 4, 4, 6, 6], (0, 0), (4096, 4096)))
+    one = near.level(streets, *HOME, pmtiles(tmp_path / "map", tile))
+    assert set(one) == {"km", "perKm", "names", "signs", *streets.LINES, "street"} and one["street"] and not one["road"]
+    assert {name for name, *_ in one["signs"]} == {"Example Lane", "Market"} and "SECRET" not in json.dumps(one)  # footpaths stay out
+    assert {turn for name, _, _, turn, _ in one["signs"] if name == "Example Lane"} == {0} and {turn for name, _, _, turn, _ in one["signs"] if name == "Market"} == {90}
+    lane = [s for s in one["signs"] if s[0] == "Example Lane"]
+    assert all(abs(a[1] - b[1]) > near.SIGN_KM or abs(a[2] - b[2]) > near.SIGN_KM or a is b for a in lane for b in lane)
+    first = max(one["street"], key=lambda line: abs(line[2]))
+    assert abs(first[2]) / one["perKm"] == pytest.approx(40075 / 2 ** 14 * 0.6228, abs=0.02)  # as wide as a tile there
+    assert server.streets_level(json.loads(json.dumps(one))) == one
+    for odd in ({"perKm": 0}, {"perKm": None}, {"street": [[1, 2, 3]]}, {"signs": 5}):
+        with pytest.raises((ValueError, TypeError)):
+            server.streets_level({**one, **odd})
+    assert server.streets_level({**one, "signs": [["Lane", 1, 2, "x", 3], ["Lane", 1, 2]]})["signs"] == []
+
+
+def test_a_name_is_never_upside_down():
+    sign = load("station/streets-near.py", "near").sign
+    assert [sign([(0, 0), end])[2] for end in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (-1, 1))] == [0, 0, 90, 90, 45, 45, -45]
+    assert sign([(0, 0), (0, 0)])[0] == 0
 
 
 def test_an_old_or_odd_request_is_dropped(own):
