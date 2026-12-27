@@ -5,6 +5,7 @@ An add-on brings a page of its own to the display. It is not part of a release, 
 | Add-on | What it shows |
 | --- | --- |
 | [Radio](../addons/radio/README.md) | the receivers of an amateur radio, in trial |
+| [Pager](../addons/sdr/README.md) | the pages of the radio amateurs' network DAPNET, with an RTL-SDR stick, in trial |
 | [Satellites](../addons/satellites/README.md) | when amateur radio satellites pass over, in trial |
 
 ## What it consists of
@@ -36,6 +37,7 @@ statusPanelAddon({
 - `isActive(store)` is optional. While it says true, the display stays on this page, for example while a program is doing something that must not be interrupted.
 
 - `fault(store)` is optional, for an add-on that hears something itself, like a radio. The light at the top then counts it like a mesh: `""` while all is well, else what is wrong in two or three words, for example `not connected`.
+- `label` is the name of the page, at most 16 signs. It can also be a function of `(store, helpers)`, if the name comes from your data.
 - A list with the class `list` gets keys for up and down beside it as soon as it is longer than its place. With `node.dataset.count = ""`, they also tell which of how many lines are in sight.
 - `source` is optional: one word for the kind, for example `"radio"`. The add-on then hears something itself, so it stands in the line at the top beside the meshes and has no key at the bottom. If it is the only source, its page is the first page. These go with it, all optional, and each gets `(store, helpers)`:
 
@@ -72,6 +74,6 @@ It arrives as the file `ask.json` in the folder behind the link. The station doe
 - **Only what root has installed.** A page can do on the display whatever the display itself can do. Install only what you trust.
 - **Text from others** goes in with `textContent`, never as HTML.
 - A page follows the [design rules](DESIGN.md), and a mistake in it does not take the other pages with it.
-- At the bottom, at most three pages have room, in the order of their names.
+- At most six add-ons with a folder of their own are shown, in the order of their names. At the bottom, three of them have room. Those with `source` stand at the top and do not count there.
 - A new add-on appears within ten seconds, and a removed one goes as fast. After you have changed an `addon.js`, restart the display: `sudo systemctl restart mesh-station-kiosk.service`.
 - The folder `/etc/mesh-station/addon`, for one page without a name, works as before.

@@ -80,18 +80,22 @@ This page lists what the station can do. The way to each page on the display is 
 
 ## Where the numbers come from
 
-One node per network, and one way per network.
+Up to six sources together: nodes, radios and sticks. OpenClaw delivers at most one node of each network. All others are read here, over the network or USB.
 
 | Feature | Default | More | Tests |
 | --- | --- | --- | --- |
 | Through OpenClaw, with the plugin for Meshtastic or MeshCore | off | [OpenClaw](OPENCLAW.md) | `test_gateway` |
 | Directly over the network. It changes nothing on the node | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
 | Directly over a USB cable | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct`, `test_admin` |
+| Several nodes of one network, each with a name, its own entry at the top, history, channels and warnings | one of each network, through OpenClaw | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_nodes` |
+| What several nodes of one network hear appears once: a message with **Heard by**, one mark for a station on the map, and a new station only when none of them knew it. An answer goes out through one node | on, with several nodes | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_joined` |
+| Tells USB devices with the same name apart, by their socket, and never opens another device in its place | on | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_usb` |
 | Never disturbs a node that OpenClaw uses | on | [System architecture](ARCHITECTURE.md#the-ways) | `test_direct`, `test_admin` |
 | Pages of your own, up to three add-ons with a name side by side. One that hears something itself, like a radio, stands beside the meshes at the top and on the overview | off, not installed | [Pages of your own](ADDONS.md) | `test_server`, `test_panel` |
 | Keys for up and down beside every list that goes on, with the lines in sight | on | [Finding your way](DESIGN.md#finding-your-way) | `test_panel` |
 | Marks of an add-on on the map, each layer with its own key, also without a mesh | off, needs an add-on that has some | [Pages of your own](ADDONS.md) | `test_layers` |
-| The receivers of an amateur radio: show, tune, who was heard, the APRS stations and messages, the pages of the radio amateurs' network, the last 20 pictures by SSTV, marks on the map, and tuning along with a satellite. It never transmits. An add-on in trial | off, not installed | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_server` |
+| The receivers of an amateur radio: show, tune, who was heard, the APRS stations and messages, the pages of the radio amateurs' network, the last 20 pictures by SSTV, marks on the map, and tuning along with a satellite. Up to three radios, each with a name. It never transmits. An add-on in trial | off, not installed | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_server` |
+| The pages of the radio amateurs' network DAPNET, received with an RTL-SDR stick. It receives only and stores no page. An add-on in trial | off, not installed | [The page Pager](../addons/sdr/README.md) | `test_sdr` |
 | When amateur radio satellites pass over, their way across the sky, and both frequencies with the Doppler shift. An add-on in trial | off, not installed | [The page Satellites](../addons/satellites/README.md) | `test_satellites` |
 | Marks old numbers, and tries a lost node again more and more slowly. A USB node connects when you plug it in | on | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_direct` |
 
@@ -183,7 +187,7 @@ On the Raspberry Pi, as `sudo mesh-station-admin` and the command.
 - Show direct messages from OpenClaw, send one that others can read, or show node ids, keys or coordinates.
 - Give OpenClaw a way back: the station has no login on that computer.
 - Load anything from the internet except updates, firmware, and the street map when somebody with the PIN asks for it.
-- Read more than one node per network.
+- Take more than one node of a network from OpenClaw.
 
 ## Keeping this page right
 

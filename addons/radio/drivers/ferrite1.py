@@ -13,9 +13,10 @@ import struct
 NAME = "Ferrite, link protocol 1"
 BAUD = 115200
 
-HELLO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT, HEARD, MSGS, LOG_READ, PHONE_POS, DATA_READ = 0x01, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51, 0x52, 0x53, 0x40, 0x37, 0x61
+HELLO, INFO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT, HEARD, MSGS, LOG_READ, PHONE_POS, DATA_READ = 0x01, 0x02, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51, 0x52, 0x53, 0x40, 0x37, 0x61
 READ, MORE = 0x10, 0x32
 PROTOCOL = 1
+UNIT = 12
 OK, BUSY, INVALID = 0, 7, 9
 NONE16, NONE32 = 0xFFFF, 0x7FFFFFFF
 CHANNELS, ZONES, PLACES = 2, 3, 7  # PLACES: where a channel stands, if the owner has stored that
@@ -81,6 +82,7 @@ CAN = {"step": True, "zone": True, "channel": True, "scan": True, "mute": True, 
 # but the state: one bit there would hand the APRS transmitter to the station.
 ALLOWED = {
     HELLO: lambda p: p[:9] == bytes([PROTOCOL]) + bytes(8) and p[9:].isalpha() and len(p) <= 24,
+    INFO: lambda p: p == b"",  # what the radio is. It only reads
     STATUS: lambda p: p in (b"\x02", SCREEN_WORDS, SCREEN_DRAWN),  # what the radio is doing, and what its screen shows
     MORE: lambda p: p == b"",  # the rest of that text
     READ: lambda p: p == GPS_RECORD,
@@ -383,6 +385,18 @@ def read_list(what, payload):
     return following, found
 
 
+def read_unit(payload):
+    """The number that the maker of the processor has given to it, 12 bytes, or None. The call sign before it is skipped.
+    It counts only if the answer ends where it should, so that nothing else is taken for it when the firmware changes."""
+    for zones in (1, 2):  # bytes for the number of zones, by the version of the firmware
+        at = 1 + payload[0] + 2 + zones + 1 + 2 + 1
+        at += 1 + payload[at] + 1 if at < len(payload) else 0
+        unit = payload[at:at + UNIT]
+        if len(payload) - at in (UNIT, UNIT + 2) and len(set(unit)) > 1:
+            return unit
+    return None
+
+
 def read_stations(payload, now):
     """How many there are, and the APRS stations of this answer, newest first."""
     at, found = 1, []
@@ -481,7 +495,7 @@ class Driver:
         self.wants, self.pictures = lambda key: True, collections.deque()  # radio.py says which pictures it has, and takes the new ones
         self.looked_in, self.place_now, self.picture, self.got, self.coming = -math.inf, 1, None, bytearray(), None
         self.asked = self.stayed = self.said = self.read = -math.inf
-        self.message = ""
+        self.message, self.unit = "", None
 
     def request(self, request, then, now, tries=1):
         self.number = self.send(*request, self.number + 1)
@@ -671,9 +685,14 @@ class Driver:
             self.state = "other"
         elif about["open"]:
             self.state, self.about = "ready", about["firmware"]
+            self.queue.append(((INFO, b""), self.known))
             self.queue.append((many(ZONES, 0), self.listed(ZONES, 0)))
             self.queue.append((many(CHANNELS, 0), self.listed(CHANNELS, 0)))
             self.queue.append((many(PLACES, 0), self.listed(PLACES, 0)))
+
+    def known(self, status, payload, _now):
+        if status == OK:
+            self.unit = read_unit(payload)
 
     def listed(self, what, first):
         found, most = {CHANNELS: self.channels, ZONES: self.zones, PLACES: self.places}[what], LISTS[what]

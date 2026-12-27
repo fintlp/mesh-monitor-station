@@ -62,6 +62,8 @@ class Events:
             for event in self.kept["events"]:
                 if event["kind"] == "lost" and event["until"] is None and event["mesh"] not in seen["meshes"]:
                     event.update(until=now, end="removed")
+            for way in [way for way in self.kept["known"] if "-" in way and way.split()[0] not in seen["meshes"]]:
+                del self.kept["known"][way]  # one more node was taken away, and the next one with its id is another one
             learned = self.stations(seen["stations"], now)
             if seen["synced"]:
                 self.kept["events"] = [e for e in self.kept["events"] if e["until"] is None or e.get("guess") or e["until"] > now - KEEP_S]
@@ -168,8 +170,10 @@ class Events:
             self.state(key, "lost", True, text, now, min(began, max(self.started, since)) if since else began, mesh=mesh)
 
     def stations(self, lists, now):
-        """lists: per way the names and the seconds since each was heard. Returns whether a fingerprint is new."""
+        """lists: per way the names and the seconds since each was heard. Returns whether a fingerprint is new.
+        A station that another node of the same mesh knows is not new, only for this node."""
         learned = False
+        mesh = lambda way: way.split()[0].split("-")[0]  # noqa: E731
         for way, rows in lists.items():
             known = self.kept["known"].get(way)
             if known is None:
@@ -179,7 +183,8 @@ class Events:
                 mark = hashlib.sha256(f"{self.kept['salt']} {name}".encode()).hexdigest()[:12]
                 if mark not in known["seen"]:
                     learned = True
-                    if now - known["since"] >= LEARN_S and age is not None and age < FRESH_S:
+                    others = (one["seen"] for other, one in self.kept["known"].items() if other != way and mesh(other) == mesh(way))
+                    if now - known["since"] >= LEARN_S and age is not None and age < FRESH_S and not any(mark in seen for seen in others):
                         fresh.append(name)
                 known["seen"].pop(mark, None)
                 known["seen"][mark] = None

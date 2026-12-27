@@ -38,6 +38,8 @@ Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serv
 | `station/chinese.js`, `station/chinese.txt` | Chromium | the Chinese keys: letters to characters, on this computer. The words load when somebody opens these keys |
 | `station/admin.py` | Raspberry Pi, root | settings, pairing, updates, restart, shut down |
 | `station/audit.py` | Raspberry Pi, root | the security check |
+| `station/nodes.py` | Raspberry Pi | the ids and the names of the nodes, and where their settings are, for `admin.py`, `direct.py` and `server.py` |
+| `station/usb.py` | Raspberry Pi | a name for each USB device that stays the same, for `admin.py`, `direct.py` and add-ons |
 | `station/flash.py` | Raspberry Pi, optional | works on a node on USB, with `esptool` as a separate program |
 | `card/vendor-data` | memory card, first start only | downloads the latest release, checks its signature and runs `install.sh`. cloud-init of Raspberry Pi OS starts it. It removes itself |
 | `install.sh`, `system/` | Raspberry Pi, at first and when an update changes them | packages, users, services, firewall, SSH rules, quiet start |
@@ -71,7 +73,8 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 | Service | Runs |
 | --- | --- |
 | `mesh-station-server`, `-direct`, `-kiosk` | always |
-| `mesh-station-radio`, only with the [add-on Radio](../addons/radio/README.md) | always |
+| `mesh-station-radio`, and `mesh-station-radio-2` and `-3` for more radios, only with the [add-on Radio](../addons/radio/README.md) | always |
+| `mesh-station-sdr`, only with the [add-on Pager](../addons/sdr/README.md) | always |
 | `mesh-station-satellites`, only with the [add-on Satellites](../addons/satellites/README.md) | always |
 | `mesh-station-firewall`, `-starting` | at the start |
 | `mesh-station-update.timer` | in the night to Sunday |
@@ -82,6 +85,9 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 
 - **No new numbers for five minutes:** the display says Old data. It never shows old numbers as new.
 - **A node is gone:** `direct.py` tries again after 30 seconds, then more and more slowly, up to 10 minutes. The other mesh goes on. A node on USB that is not plugged in is read a few seconds after somebody plugs it in, `direct.py` looks for its device every 2 seconds. A node that only restarts does not count as plugged in again, so that opening it cannot restart it over and over.
+- **Several nodes of one network:** the first one has the name of the network as its id, `meshtastic`, as in the time when there was only one. More are `meshtastic-2` and so on, and stand in `more-sources.json` beside `sources.json`. An earlier version does not know this file, so it still starts with the first nodes. The id is also a part of the names of the files: each node has its own history, messages and list of stations. Numbers from OpenClaw count only for a first node. Without 150 MB of free memory, the station takes no more nodes.
+- **What two nodes of one network hear:** `direct.py` writes a fingerprint of the packet number with each message. Two messages with the same fingerprint and the same text, on a channel with the same name, are one. Through OpenClaw and with MeshCore there is no such number: then the text, the channel, the sender and a time within two minutes decide, so a wrong guess can join two equal messages from two nodes, but never two of one node. An answer goes out through one node that may send there and is connected. On the map, two stations are one when both nodes give the same name and the places are at most 5 km apart. Two stations with the same name closer than that, each heard by only one of the nodes, become one mark.
+- **Two USB devices with the same name:** Linux names a device after its serial number, and many cables have none, or the same one. `usb.py` then takes the name of the socket, together with the maker and the product. Such a device has to stay in its socket. If another kind of device is in there, the station does not open it and says so. It cannot notice when two devices of the same kind have changed places. A setting from before 2026.12.10 has only the old name: it works while one device has it, and with two of them the station asks you to choose again.
 - **USB on a Raspberry Pi 3 or Zero 2 W:** their USB driver can lose track of a transfer, and others report that the computer then hangs or starts again and again. The installer adds `dwc_otg.fiq_fsm_enable=0` to `/boot/firmware/cmdline.txt`, only on these computers. It works from the next restart on. In a test with a node on USB, the warnings of the driver went from 58 in 15 hours to none in 23 hours. That it prevents every hang is not proven. To keep the driver as it was, write `=1` there, the installer leaves that alone.
 - **A program stops:** systemd starts it again.
 - **An update does not start:** the station goes back to the version before.

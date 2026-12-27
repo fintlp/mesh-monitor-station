@@ -8,30 +8,33 @@ What may be said to the radio at all is the list ALLOWED of the driver, and the 
 import collections
 import contextlib
 import fcntl
+import hashlib
 import importlib.util
 import json
 import math
 import os
 import re
 import select
+import sys
 import termios
 import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SETTINGS = Path(os.environ.get("MESH_STATION_ETC", "/etc/mesh-station")) / "radio.json"
-SERIAL = Path(os.environ.get("MESH_STATION_SERIAL", "/dev/serial/by-id"))
+ETC = Path(os.environ.get("MESH_STATION_ETC", "/etc/mesh-station"))
+NUMBER = sys.argv[1] if __name__ == "__main__" and len(sys.argv) > 1 else ""  # nothing for the first radio, 2 for the second one
+SETTINGS = ETC / (f"radio-{int(NUMBER)}.json" if NUMBER else "radio.json")
 DRIVERS = ("ferrite1",)
 RUN = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/mesh-station-radio"))
 STATE = Path(os.environ.get("STATE_DIRECTORY", "/var/lib/mesh-station-radio"))
-USB_NAME = re.compile(r"usb-[A-Za-z0-9_.:+-]{1,200}")
 LOCATOR = re.compile(r"[A-R]{2}[0-9]{2}[A-X]{2}")
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,15}")
 AGAIN_S = 5
 TELL_S = 0.4
 WISH_S = 5  # an older wish is not carried out any more
 PAGES = 50
 PLACED = 500  # channels on the map
-CHOSEN = SETTINGS.with_name("radio-place.json")  # the place that somebody has chosen on the display. admin.py of the station writes it
+CHOSEN = ETC / "radio-place.json"  # the place that somebody has chosen on the display. admin.py of the station writes it
 CHOSEN_S = 5
 ROUGH_KM = 5  # how far off a place from a locator can be
 SHOWN = 256  # channels of one zone
@@ -65,6 +68,7 @@ def part(name):
 
 
 plain = part("plain").plain
+usb = part("usb")
 aprs = part("aprs")
 pictures = part("pictures")
 
@@ -158,6 +162,37 @@ def stands(one, place):
     return one["channel"] == value if kind == "channel" else one["channel"] is None and abs(one["frequency"] - value) < SAME_HZ
 
 
+class Unit:
+    """Notices when this cable leads to another radio than before. The number of the radio itself is not kept, only a mark made of it."""
+
+    def __init__(self, folder, alone=lambda: False):
+        self.file, self.alone = folder / pictures.UNIT, alone
+
+    def mark(self, unit, salt):
+        return hashlib.sha256(salt.encode() + unit).hexdigest()
+
+    def same(self, unit):
+        """With a single radio there is nothing to mix up, so a new one is just taken."""
+        try:
+            stored = json.loads(self.file.read_text())
+            if stored["mark"] == self.mark(unit, stored["salt"]):
+                return True
+            known = isinstance(stored["mark"], str)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            known = False
+        if known and not self.alone():
+            return False
+        self.keep(unit)
+        return True
+
+    def keep(self, unit):
+        salt = os.urandom(16).hex()
+        with contextlib.suppress(OSError):  # a full card. The next start tries again
+            new = self.file.with_name("new")
+            new.write_text(json.dumps({"salt": salt, "mark": self.mark(unit, salt)}))
+            new.replace(self.file)
+
+
 class Refused(Exception):
     """This request is not on the list of the driver."""
 
@@ -165,7 +200,7 @@ class Refused(Exception):
 class Desk:
     """Between the page and one driver. It knows no protocol: what a driver has to offer is written in DRIVERS.md."""
 
-    def __init__(self, driver, write, tune=True, home=None, here=False, album=None):
+    def __init__(self, driver, write, tune=True, home=None, here=False, album=None, unit=None):
         self.module, self.write, self.may_tune, self.home, self.here = driver, write, tune, home, here
         self.rough_km = ROUGH_KM
         self.near = None, []
@@ -173,6 +208,7 @@ class Desk:
         self.state, self.driver = "unplugged", None
         self.follows, self.free, self.leaving, self.note = {}, -math.inf, None, ("", -math.inf)
         self.album, self.tried = album or pictures.Album(None), set()
+        self.unit, self.swapped = unit, None  # None: the radio has not said yet which one it is
 
     def send(self, kind, payload, number):
         """The one way to the radio, for every driver. What is not on its list does not get out."""
@@ -184,8 +220,9 @@ class Desk:
         return number
 
     def connect(self):
+        self.swapped = None
         self.state, self.driver = "silent", self.module.Driver(self.send, self.activity.look, self.home)
-        self.driver.wants = lambda key: bool(self.album.folder) and key not in self.tried and not self.album.has(key)
+        self.driver.wants = lambda key: not self.swapped and bool(self.album.folder) and key not in self.tried and not self.album.has(key)
 
     def stand(self, chosen, locator):
         """The place for a radio without a fix."""
@@ -209,10 +246,19 @@ class Desk:
             if self.driver.state == "lost":
                 self.lost(now, "silent")
                 self.connect()
-            self.along(now)
-            self.collect()
+            self.recognise()
+            if not self.swapped:
+                self.along(now)
+                self.collect()
         if self.leaving is not None and (not self.follows or now >= self.leaving):
             self.rest(True, now)
+
+    def recognise(self):
+        """Another radio on this cable: nothing is tuned and stored until somebody says that this is right."""
+        if self.unit and self.swapped is None and (unit := getattr(self.driver, "unit", None)):
+            self.swapped = not self.unit.same(unit)
+            if self.swapped:
+                self.follows.clear()
 
     def collect(self):
         """New pictures of the driver go into the album. One that cannot be stored is not read again and again."""
@@ -242,6 +288,12 @@ class Desk:
             return
         if do == "picture-delete" and whole(asked.get("id"), 1, 999_999):
             self.album.drop(asked["id"])
+            return
+        if do == "keep" and self.swapped and self.driver and self.driver.state == "ready":
+            self.unit.keep(self.driver.unit)
+            self.swapped = False
+            return
+        if self.swapped:
             return
         receiver = asked.get("receiver")
         if do == "follow" and asked.get("steps") == [] and whole(receiver, 0, 7) and receiver in self.follows:
@@ -370,6 +422,8 @@ class Desk:
                  "follows": {"receiver": plan.receiver, "name": plan.name, "until": plan.until} if plan else None}
         if self.resting or not self.driver:
             return found
+        if self.swapped and self.driver.state == "ready":
+            return {**found, "state": "swapped"}
         zones, channels = self.driver.zones, self.driver.channels
         counts = collections.Counter(zone for zone, *_ in channels.values())
         stations = self.driver.stations
@@ -413,17 +467,26 @@ def open_port(path, baud=115200):
         raise
 
 
+def called(name):
+    """The name that stands at the top of the display."""
+    return name if isinstance(name, str) and NAME.fullmatch(name) else f"Radio {NUMBER}".strip()
+
+
+def alone():
+    return len(list(ETC.glob("radio-[2-9].json"))) + (ETC / "radio.json").exists() < 2
+
+
 def settings():
     try:
         stored = json.loads(SETTINGS.read_text())
-        if USB_NAME.fullmatch(stored["device"]):
+        if usb.right(stored["device"]):
             if stored["driver"] in DRIVERS:
                 locator = stored.get("locator") or ""
                 if not locator or LOCATOR.fullmatch(locator):
-                    return stored["device"], stored["driver"], stored.get("tune") is True, aprs.centre(locator) if locator else None, stored.get("here") is True
+                    return stored["device"], stored["driver"], stored.get("tune") is True, aprs.centre(locator) if locator else None, stored.get("here") is True, called(stored.get("name"))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
-    raise SystemExit("radio.json is missing or wrong. Run install.sh of the add-on again.")
+    raise SystemExit(f"{SETTINGS.name} is missing or wrong. Run install.sh of the add-on again.")
 
 
 def chosen_place():
@@ -492,7 +555,7 @@ def wished():
 
 
 def main():
-    device, driver, tune, home, here = settings()
+    device, driver, tune, home, here, name = settings()
     driver = part(driver)
     port = None
 
@@ -501,7 +564,7 @@ def main():
             os.write(port, data)
 
     looked, place = -math.inf, None
-    desk, opened, told = Desk(driver, write, tune, home, here, pictures.Album(STATE)), -math.inf, -math.inf
+    desk, opened, told = Desk(driver, write, tune, home, here, pictures.Album(STATE), Unit(STATE, alone)), -math.inf, -math.inf
     while True:
         now = time.monotonic()
         if now - looked >= CHOSEN_S:
@@ -511,8 +574,11 @@ def main():
         if port is None and now - opened >= AGAIN_S:
             opened = now
             try:
-                port = open_port(SERIAL / device, driver.BAUD)
-                desk.connect()
+                if os.path.exists(usb.path(device)) and (wrong := usb.trouble(device)):  # not a word to a device that may be something else
+                    desk.state = f"usb-{wrong}"
+                else:
+                    port = open_port(usb.path(device), driver.BAUD)
+                    desk.connect()
             except FileNotFoundError:
                 desk.state = "unplugged"
             except (OSError, termios.error):
@@ -522,7 +588,7 @@ def main():
         if port is not None:
             desk.turn(now)
         if now - told >= TELL_S:
-            tell(desk.view(now))
+            tell({**desk.view(now), "name": name})
             tell(position(desk, now), "gps")
             told = now
         if port is None:
