@@ -7,7 +7,7 @@ together with the maker and the product, so that something else in this socket i
 
   python3 -I usb.py               lists the names
   python3 -I usb.py pick NAME     says under which name to remember a device, or why that is not possible.
-                                  With the files sources.json and radio.json behind it, a device that is in use is not possible
+                                  With the files sources.json, more-sources.json and radio.json behind it, a device that is in use is not possible
 """
 import collections
 import json
