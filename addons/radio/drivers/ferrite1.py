@@ -1057,10 +1057,8 @@ class Driver:
         if not ready or read_status(payload).get("scr") != "Home":
             self.squelch = {"receiver": self.hold["receiver"], "level": None, "why": self.message or "The radio scans. Stop that first."}
             self.finish(now)
-        elif self.hold["before"] != self.hold["receiver"]:
+        else:  # also if it seems to be the active one already: what the radio has told can be a moment old
             self.queue.appendleft((active(self.hold["receiver"]), self.sure(self.press)))
-        else:
-            self.press(now)
 
     def sure(self, then):
         """Goes on only if the radio has done it."""
@@ -1136,7 +1134,7 @@ class Driver:
             return
 
         def up(_status, _payload, now):
-            if hold["before"] not in (None, hold["receiver"]) and self.radio.get("active") == hold["receiver"]:
+            if hold["before"] not in (None, hold["receiver"]) and self.radio.get("active") in (hold["before"], hold["receiver"]):  # not if somebody has chosen a third one
                 self.queue.appendleft((active(hold["before"]), lambda _status, _payload, now: self.finish(now)))
             else:
                 self.finish(now)

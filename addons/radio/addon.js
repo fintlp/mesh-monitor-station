@@ -76,9 +76,10 @@
 
   /** While the page about the squelch is open, the radio is told every 2 seconds. It lets go of its key as soon as this stops. */
   function keepSquelch(open = view === "squelch" && !post) {
-    if (open && (holding !== receiver || Date.now() - told > 1900)) {
+    if (open && (holding !== receiver || Date.now() - told > (aim ? 900 : 1900))) {
+      if (holding !== receiver) aim = null;
       [holding, told] = [receiver, Date.now()];
-      ask({ do: "squelch", receiver, on: true });
+      ask({ do: "squelch", receiver, on: true, ...(aim ? { level: aim.level } : {}) }); // a tap that got lost is said again
     } else if (!open && holding !== null) {
       ask({ do: "squelch", receiver: holding, on: false });
       [holding, aim] = [null, null];
@@ -240,7 +241,7 @@
     const { can, squelch: found, message } = store.data;
     const now = found && found.receiver === s.number ? found : null;
     const ready = Boolean(now && isNumber(now.level));
-    if (aim && ((ready && now.level === aim.level) || Date.now() - aim.at > 3000)) aim = null;
+    if (aim && ((ready && now.level === aim.level) || Date.now() - aim.at > 4000)) aim = null;
     const level = aim ? aim.level : ready ? now.level : null;
     const set = (i) => () => { [aim, told] = [{ level: i, at: Date.now() }, Date.now()]; ask({ do: "squelch", receiver: s.number, on: true, level: i }); paint(true); };
     const levels = Array.from({ length: can.squelch || 0 }, (_, i) => {
