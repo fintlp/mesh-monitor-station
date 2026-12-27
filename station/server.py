@@ -502,6 +502,14 @@ def own_map():
     return False
 
 
+def streets_near(file):
+    """Whether the street map that this station has loaded has the small streets, too. Before 2026.12.10 it had only the larger roads."""
+    try:
+        return json.loads(file.read_text()).get("near") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def streets_job():
     """How far direct.py is with loading a street map."""
     try:
@@ -616,11 +624,18 @@ def receive_messages(told, choose=False):
 
 
 def streets_level(level):
-    """One level of the street map: lines as steps of 10 m, and names of towns with their place in km."""
+    """One level of the street map: lines as steps of 10 m, and names of towns with their place in km.
+    The level with the small streets (streets-near.py) has finer steps, and the names of the streets with their direction and length."""
     if not is_number(level["km"], 1, MAP_KM):
         raise ValueError("size")
     out = {"km": level["km"], "names": []}
-    for key in STREETS_LINES:
+    fine = "street" in level
+    if fine and not is_number(level["perKm"], 100, 1000):
+        raise ValueError("steps")
+    if fine:
+        out.update(perKm=level["perKm"], signs=[[plain(name, 60), *numbers] for name, *numbers in level["signs"][:2000]
+                                                if plain(name, 60) and len(numbers) == 4 and all(is_number(one, -MAP_KM, MAP_KM) for one in numbers)])
+    for key in (*STREETS_LINES, "street") if fine else STREETS_LINES:
         for line in level[key]:
             if not isinstance(line, list) or len(line) % 2 or not all(type(step) is int and abs(step) <= 1_000_000 for step in line):
                 raise ValueError("line")
@@ -849,7 +864,7 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                          "configured": known, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
                          "reply": tidy(replies()), "private": tidy(private()), "tools": tools(), "wakes": wakes(), "night": night(),
                          "mapSent": bool(around), "stationsSent": bool(sent), **{kind: ground_sent(data_file.with_name(f"{kind}.json")) if shown["map"] else None for kind in GROUNDS},
-                         "streetsOwn": ground_sent(data_file.with_name("streets-own.json")), "streetsJob": streets_job(),
+                         "streetsOwn": ground_sent(data_file.with_name("streets-own.json")), "streetsNear": streets_near(data_file.with_name("streets-own-place.json")), "streetsJob": streets_job(),
                          "ownMap": own_map(), "mapPlace": map_place(),
                          "addons": list(addons(addon_dir)), "events": tidy(events.view(ways(found, shown))) if events else [],
                          "health": HEALTH.view(), "network": NETWORK.view()}

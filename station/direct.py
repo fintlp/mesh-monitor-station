@@ -1209,7 +1209,7 @@ class StreetMap:
         worker = subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve()), "--cut", "--folder", str(self.folder)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         worker.stdin.write(json.dumps({"id": number, "lat": centre[0], "lon": centre[1]}))  # not as an argument, every program could read that
         worker.stdin.close()
-        self.worker = worker, {"id": number, "lat": centre[0], "lon": centre[1]}, time.time()
+        self.worker = worker, {"id": number, "lat": centre[0], "lon": centre[1], "near": True}, time.time()
         self.tell("loading")
 
     def look_for_streets(self, number):
@@ -1307,6 +1307,7 @@ def cut_streets(folder, source=None):
     try:
         cutter = part("street-map")
         levels = cutter.cut(told["lat"], told["lon"], source or cutter.SOURCE)
+        levels.append(part("streets-near").level(cutter, told["lat"], told["lon"], source or cutter.SOURCE))
         part("server").receive_ground("streets", {"id": told["id"], "levels": levels}, folder / STREETS_FILE)
     except ValueError as error:
         return f"The street map does not work: {error}"

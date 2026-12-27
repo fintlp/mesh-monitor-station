@@ -9,6 +9,8 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   const APART = 5; // km. A station with the same name in the lists of two nodes, and not further away, is one that has moved or tells its place less exactly
   const REACH = 28; // how far beside a mark a finger may land
   const CLOSEST = 200; // pixels per km. Positions come in steps of 100 m, so more would only look exact
+  const CLOSEST_STREETS = 600; // with every street on the map. There it is the streets that somebody wants to see
+  const SIGNS = 150; // pixels per km. From here on, the streets have their names
   const NAMED = 40; // with more squares than this on the picture, their names would only be in the way
   const LIMITS = [300, 500]; // stations of one mesh that the skill sends, before version 1.4.0 and since
   const WINDS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
@@ -237,19 +239,21 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   const unpackStreets = (kind) => (found) => {
     if (!found) return void (cuts[kind] = null);
     const { id, levels } = found;
-    const line = (steps) => {
+    const line = (perKm) => (steps) => {
       const points = new Float32Array(steps.length);
       const box = [Infinity, Infinity, -Infinity, -Infinity];
       for (let i = 0; i < steps.length; i++) {
-        points[i] = steps[i] / 100 + (i > 1 ? points[i - 2] : 0);
+        points[i] = steps[i] / perKm + (i > 1 ? points[i - 2] : 0);
         box[i % 2] = Math.min(box[i % 2], points[i]);
         box[(i % 2) + 2] = Math.max(box[(i % 2) + 2], points[i]);
       }
       return { points, box };
     };
-    const clean = levels.map(({ km, names, ...kinds }) => ({ km, names, ...Object.fromEntries(Object.entries(kinds).map(([kind, lines]) => [kind, lines.map(line)])) }));
+    const clean = levels.map(({ km, names, perKm = 100, signs = [], ...kinds }) => ({ km, names, signs, ...Object.fromEntries(Object.entries(kinds).map(([kind, lines]) => [kind, lines.map(line(perKm))])) }));
     cuts[kind] = { id, levels: clean.sort((a, b) => a.km - b.km) };
   };
+
+  const between = (low, value, high) => Math.min(high, Math.max(low, value));
 
   /** Draws the street map or the satellite picture once for the place that is shown, half a page larger than the page. */
   function lay(W, H, sharp, x, y, scale, name, key) {
@@ -268,7 +272,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       }
     }
     const moved = shift(streets(), "streets");
-    sheet = { paper, x, y, scale, sharp, W, H, key, names: [], moved };
+    sheet = { paper, x, y, scale, sharp, W, H, key, names: [], signs: [], moved };
     if (!moved) return;
     const [cx, cy] = [x - moved[0], y - moved[1]]; // the middle of the picture on the street map
     const [halfW, halfH] = [wide / 2 / scale, high / 2 / scale];
@@ -288,14 +292,16 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       pen.fillStyle = colours.water;
       pen.fill();
     }
-    for (const [kind, colour, width, dash] of [["river", "water", 1.5, []], ["road", "road", 1, []], ["motor", "motorway", 2, []], ["border", "border", 1, [6, 5]]].slice(photo ? 2 : 0)) {
+    const roads = level.street ? [["street", "motorway", between(0.5, scale / 200, 2), []], ["road", "motorway", between(1.5, scale / 70, 5), []], ["motor", "motorway", between(2, scale / 50, 7), []]]
+      : [["road", "road", 1, []], ["motor", "motorway", 2, []]];
+    for (const [kind, colour, width, dash] of [...(photo ? [] : [["river", "water", 1.5, []], ...roads.slice(0, -1)]), roads[roads.length - 1], ["border", "border", 1, [6, 5]]]) {
       trace(level[kind]);
       pen.strokeStyle = photo ? onPhoto.muted : colours[colour];
       pen.lineWidth = photo ? 1 : width;
       pen.setLineDash(dash);
       pen.stroke();
     }
-    sheet.names = level.names;
+    Object.assign(sheet, { names: level.names, signs: level.signs });
   }
 
   /** Puts that picture under the stations. While fingers zoom, the finished picture is stretched. */
@@ -312,7 +318,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const zoomed = scale / sheet.scale;
     const [wide, high] = [W * 1.5 * zoomed, H * 1.5 * zoomed];
     pen.drawImage(sheet.paper, W / 2 + (sheet.x - x) * scale - wide / 2, H / 2 - (sheet.y - y) * scale - high / 2, wide, high);
-    return { names: sheet.names, moved: sheet.moved, photo: name === "Sat" };
+    return { names: sheet.names, signs: sheet.signs, moved: sheet.moved, photo: name === "Sat" };
   }
 
   function later() {
@@ -522,13 +528,35 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
         left--;
       }
     }
+    if (ground && ground.moved && !photo && scale >= SIGNS) {
+      pen.font = '12px Inter, "DejaVu Sans", sans-serif';
+      Object.assign(pen, { fillStyle: tone.ink, strokeStyle: tone.bg, lineWidth: 4, lineJoin: "round" });
+      for (const [name, east, north, turn, long] of ground.signs) {
+        const [tx, ty] = at({ east: east + ground.moved[0], north: north + ground.moved[1] });
+        if (tx < 0 || ty < 0 || tx > W || ty > H) continue;
+        const wide = pen.measureText(name).width;
+        if (wide > long * scale * 1.2) continue; // longer than its street
+        const angle = (-turn * Math.PI) / 180;
+        const [dx, dy] = [(wide * Math.abs(Math.cos(angle)) + 16 * Math.abs(Math.sin(angle))) / 2, (wide * Math.abs(Math.sin(angle)) + 16 * Math.abs(Math.cos(angle))) / 2];
+        const box = [tx - dx, ty - dy, tx + dx, ty + dy];
+        if (!free(box)) continue;
+        taken.push(box);
+        pen.save();
+        pen.translate(tx, ty);
+        pen.rotate(angle);
+        pen.strokeText(name, 0, 0);
+        pen.fillText(name, 0, 0);
+        pen.restore();
+      }
+    }
     pen.lineWidth = 1;
   }
 
   /** Keeps the place under the finger where it is. */
   function zoom(factor, px = canvas.clientWidth / 2, py = canvas.clientHeight / 2) {
     const old = current(stations());
-    const scale = Math.min(CLOSEST, Math.max(Math.min(0.15, old.scale), old.scale * factor));
+    const near = look() === "Map" && streets().levels.some((level) => level.street);
+    const scale = Math.min(near ? CLOSEST_STREETS : CLOSEST, Math.max(Math.min(0.15, old.scale), old.scale * factor));
     const [dx, dy] = [px - canvas.clientWidth / 2, py - canvas.clientHeight / 2];
     moveTo({ x: old.x + dx / old.scale - dx / scale, y: old.y - dy / old.scale + dy / scale, scale });
     later();
