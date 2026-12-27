@@ -1,4 +1,6 @@
+import contextlib
 import json
+import random
 import shutil
 import socket
 import threading
@@ -11,14 +13,19 @@ pytestmark = pytest.mark.skipif(not shutil.which("ssh-keygen"), reason="needs ss
 
 @pytest.fixture
 def listening(admin, monkeypatch):
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
+    # Below the ports that systems hand out themselves: bind_listen needs one that is free on every address.
+    for port in random.sample(range(20000, 30000), 20):
+        with contextlib.suppress(OSError), socket.socket() as probe:
+            probe.bind(("127.0.0.1", port))
+            break
     monkeypatch.setattr(admin, "BIND_PORT", port)
     code = admin.bind_start()["code"]
     thread = threading.Thread(target=admin.bind_listen, daemon=True)
     thread.start()
-    time.sleep(0.2)
+    for _ in range(100):
+        with contextlib.suppress(ConnectionRefusedError), socket.create_connection(("127.0.0.1", port), timeout=5):
+            break
+        time.sleep(0.05)
     yield code, port, thread
 
 
