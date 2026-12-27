@@ -243,8 +243,8 @@ def test_the_station_loads_the_streets_itself_when_somebody_asks(direct, server,
     assert own.state()["state"] == "done"
     streets = json.loads((own.card / "streets-own.json").read_text())
     assert "51.4" not in json.dumps(streets) and [one["km"] for one in streets["levels"]] == [500, 130, 45, 16, 5]
-    assert json.loads((own.card / "streets-own-place.json").read_text()) == {"id": streets["id"], "lat": 51.48, "lon": 0.0, "near": True}  # rounded
-    assert server.streets_near(own.card / "streets-own-place.json")
+    assert json.loads((own.card / "streets-own-place.json").read_text()) == {"id": streets["id"], "lat": 51.48, "lon": 0.0, "near": 2}  # rounded
+    assert server.streets_near(own.card / "streets-own-place.json") == 2
     assert own.around.view()["maps"]["meshtastic"]["streets"] == [streets["id"], 0.1, 0.23]
     Path(source).write_text("<html>" * 99)
     own.ask(do="load")
@@ -261,24 +261,36 @@ def test_the_small_streets_around_the_station(streets, server, tmp_path):
     roads = [("kind", "minor_road"), ("name", "Example Lane"), ("kind", "path"), ("kind_detail", "pedestrian"), ("kind_detail", "footway"), ("name", "Market"), ("name", "SECRET")]
     tile = layer("roads", roads, feature(2, [0, 0, 1, 1], (0, 100), (4096, 100)), feature(2, [2, 2, 3, 3, 5, 5], (100, 4000), (100, 1000)), feature(2, [2, 2, 4, 4, 6, 6], (0, 0), (4096, 4096)))
     one = near.level(streets, *HOME, pmtiles(tmp_path / "map", tile))
-    assert set(one) == {"km", "perKm", "names", "signs", *streets.LINES, "street"} and one["street"] and not one["road"]
-    assert {name for name, *_ in one["signs"]} == {"Example Lane", "Market"} and "SECRET" not in json.dumps(one)  # footpaths stay out
-    assert {turn for name, _, _, turn, _ in one["signs"] if name == "Example Lane"} == {0} and {turn for name, _, _, turn, _ in one["signs"] if name == "Market"} == {90}
-    lane = [s for s in one["signs"] if s[0] == "Example Lane"]
-    assert all(abs(a[1] - b[1]) > near.SIGN_KM or abs(a[2] - b[2]) > near.SIGN_KM or a is b for a in lane for b in lane)
-    first = max(one["street"], key=lambda line: abs(line[2]))
-    assert abs(first[2]) / one["perKm"] == pytest.approx(40075 / 2 ** 14 * 0.6228, abs=0.02)  # as wide as a tile there
+    assert set(one) == {"km", "perKm", "names", "titles", "titled", *streets.LINES, "street"} and one["street"] and not one["road"]
+    assert one["titles"] == ["Example Lane", "Market"] and "SECRET" not in json.dumps(one)  # footpaths stay out
+    called = [one["titles"][number] for number in one["titled"]["street"]]
+    assert set(called) == {"Example Lane", "Market"} and called == sorted(called) and len(called) == len(one["street"])
+    tiles_wide = 2 * near.REACH_KM / (40075 / 2 ** 14 * 0.6228)
+    lane = one["street"][0]
+    assert len(lane) == 4 and abs(lane[2]) / one["perKm"] > 0.9 * 2 * near.REACH_KM and called.count("Example Lane") <= tiles_wide + 2  # one line through all tiles
     assert server.streets_level(json.loads(json.dumps(one))) == one
-    for odd in ({"perKm": 0}, {"perKm": None}, {"street": [[1, 2, 3]]}, {"signs": 5}):
-        with pytest.raises((ValueError, TypeError)):
+    for odd in ({"perKm": 0}, {"perKm": None}, {"street": [[1, 2, 3]]}, {"titles": 5}, {"titles": []}, {"titled": {}}, {"titled": {"motor": [], "road": [0], "street": []}},
+                {"titled": {"motor": [], "road": [], "street": [True]}}):
+        with pytest.raises((ValueError, TypeError, KeyError)):
             server.streets_level({**one, **odd})
-    assert server.streets_level({**one, "signs": [["Lane", 1, 2, "x", 3], ["Lane", 1, 2]]})["signs"] == []
 
 
-def test_a_name_is_never_upside_down():
-    sign = load("station/streets-near.py", "near").sign
-    assert [sign([(0, 0), end])[2] for end in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (-1, 1))] == [0, 0, 90, 90, 45, 45, -45]
-    assert sign([(0, 0), (0, 0)])[0] == 0
+def test_the_pieces_of_a_street_become_one_line():
+    near = load("station/streets-near.py", "near")
+    assert list(near.inside([(-50, 10), (50, 10), (150, 10)], 100)) == [[(0, 10), (50, 10), (100, 10)]]
+    assert list(near.inside([(10, 10), (10, 150), (60, 150), (60, 10)], 100)) == [[(10, 10), (10, 100)], [(60, 100), (60, 10)]]
+    assert list(near.inside([(-9, -9), (-5, -5)], 100)) == []
+    pieces = [[(1, 0), (2, 0.1)], [(1, 0), (0, 0)], [(2, 0.1), (3, 0)], [(2, 0.1), (2, 1)], [(7, 7), (8, 8)]]  # one forks off, one lies elsewhere
+    found = sorted((sorted(line) for line in near.joined(pieces)), key=lambda line: (len(line), line))
+    assert found == [[(2, 0.1), (2, 1)], [(7, 7), (8, 8)], [(0, 0), (1, 0), (2, 0.1), (3, 0)]]
+    assert [len(line) for line in near.joined([[(0, 0), (1, 0), (1, 1), (0, 0)]])] == [4]  # a round one ends
+
+
+def test_a_street_map_from_before_the_names(server, tmp_path):
+    file = tmp_path / "place.json"
+    for told, near in (('{"near": true}', 1), ('{"near": 2}', 2), ("{}", 0), ("[]", 0), ('{"near": "x"}', 0)):
+        file.write_text(told)
+        assert server.streets_near(file) == near
 
 
 def test_an_old_or_odd_request_is_dropped(own):
