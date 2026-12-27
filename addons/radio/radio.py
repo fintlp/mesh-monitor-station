@@ -36,6 +36,7 @@ PAGES = 50
 PLACED = 500  # channels on the map
 CHOSEN = ETC / "radio-place.json"  # the place that somebody has chosen on the display. admin.py of the station writes it
 CHOSEN_S = 5
+TRIAL = ETC / "experimental.json"  # what somebody has switched on under Experimental features. Without this file, nothing
 ROUGH_KM = 5  # how far off a place from a locator can be
 SHOWN = 256  # channels of one zone
 KEPT = 400  # times that somebody was heard
@@ -208,6 +209,7 @@ class Desk:
         self.state, self.driver = "unplugged", None
         self.follows, self.free, self.leaving, self.note = {}, -math.inf, None, ("", -math.inf)
         self.album, self.tried = album or pictures.Album(None), set()
+        self.acars = False
         self.unit, self.swapped = unit, None  # None: the radio has not said yet which one it is
 
     def send(self, kind, payload, number):
@@ -222,7 +224,17 @@ class Desk:
     def connect(self):
         self.swapped = None
         self.state, self.driver = "silent", self.module.Driver(self.send, self.activity.look, self.home)
+        self.hear_air()
         self.driver.wants = lambda key: not self.swapped and bool(self.album.folder) and key not in self.tried and not self.album.has(key)
+
+    def experiment(self, acars):
+        """ACARS is off until the owner switches it on. A driver without it has no `hear_air`."""
+        self.acars = acars
+        self.hear_air()
+
+    def hear_air(self):
+        if self.driver and "acars" in self.module.CAN:
+            self.driver.hear_air(self.acars and not self.swapped)
 
     def stand(self, chosen, locator):
         """The place for a radio without a fix."""
@@ -259,6 +271,7 @@ class Desk:
             self.swapped = not self.unit.same(unit)
             if self.swapped:
                 self.follows.clear()
+                self.hear_air()
 
     def collect(self):
         """New pictures of the driver go into the album. One that cannot be stored is not read again and again."""
@@ -292,6 +305,7 @@ class Desk:
         if do == "keep" and self.swapped and self.driver and self.driver.state == "ready":
             self.unit.keep(self.driver.unit)
             self.swapped = False
+            self.hear_air()
             return
         if self.swapped:
             return
@@ -418,7 +432,7 @@ class Desk:
         plan = next((plan for plan in self.follows.values() if plan.back is None), None)
         found = {"state": "resting" if self.resting else self.state, "tune": self.may_tune, "can": {**can, "follow": self.may_tune and bool(can.get("frequency"))}, "heard": self.activity.view(now),
                  "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None, "messages": None, "pages": None, "map": None,
-                 "pictures": self.album.view(), "receiving": False,
+                 "pictures": self.album.view(), "receiving": False, "acars": None,
                  "follows": {"receiver": plan.receiver, "name": plan.name, "until": plan.until} if plan else None}
         if self.resting or not self.driver:
             return found
@@ -433,6 +447,8 @@ class Desk:
             found["map"] = {"blurKm": self.rough_km if self.driver.rough else 0, "channels": self.repeaters()}
         if self.driver.pages is not None:
             found["pages"] = [{"number": page["number"], "text": plain(page["text"], 240), "ageS": max(0, round(now - page["at"]))} for page in self.driver.pages if now - page["at"] < KEEP_S][:PAGES]
+        if self.acars and "acars" in can:
+            found["acars"] = aprs.air(self.driver.air, now, plain)
         message = self.driver.message or (self.note[0] if now < self.note[1] else "")
         return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16), "radio": self.driver.radio, "complete": self.driver.complete, "message": plain(message, 100),
                 "receiving": "pictures" in self.driver.can and self.driver.receiving(now),
@@ -497,6 +513,13 @@ def chosen_place():
         return (spot, max(0, min(ROUGH_KM, float(told.get("blurKm", 0))))) if aprs.sound(spot) else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def wants_acars():
+    try:
+        return json.loads(TRIAL.read_text())["acars"] is True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def tell_place(driver, told):
@@ -570,6 +593,7 @@ def main():
         if now - looked >= CHOSEN_S:
             looked = now
             desk.stand(chosen_place(), home)
+            desk.experiment(wants_acars())
             place = tell_place(desk.driver, place) if here else None
         if port is None and now - opened >= AGAIN_S:
             opened = now

@@ -382,3 +382,16 @@ def test_requests_through_a_pretend_meshcore_node(direct, tmp_path, case):
         assert (asked["there"], asked["back"]) == ([["Hill", 9]], [["Example node", 8]])
     else:
         assert body[1] & 0xF0 == 0x80 and asked["found"] == [["Hill", "repeater", 6.5, -3]]
+
+
+def test_the_experimental_features_are_off_and_only_for_a_radio(admin):
+    assert admin.experimental() is None
+    with pytest.raises(admin.Problem):
+        admin.experimental_set(True)
+    (admin.ETC / "radio.json").write_text('{"device": "usb-Example"}')
+    assert admin.experimental() == {"acars": False}
+    for wrong in (1, "yes", None):
+        with pytest.raises(admin.Problem):
+            admin.experimental_set(wrong)
+    assert admin.experimental_set(True)["experimental"] == {"acars": True} and admin.experimental() == {"acars": True}
+    assert admin.experimental_set(False)["experimental"] == {"acars": False}
