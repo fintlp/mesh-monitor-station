@@ -1334,6 +1334,28 @@ def test_a_radio_that_keeps_its_use_is_noticed(table):
     assert "has not taken this" in table.view["message"]
 
 
+@pytest.mark.parametrize("at", [0, 199, 200, 374, 377, 481])
+def test_another_byte_that_the_radio_has_changed_is_noticed(talk, table, at):
+    right = table.pretend.answer
+
+    def answer(kind, payload):
+        found = right(kind, payload)
+        if kind == WRITE and table.pretend.written:
+            table.pretend.settings = bytes(byte ^ (i == at) for i, byte in enumerate(table.pretend.settings))
+        return found
+
+    table.pretend.answer = answer
+    assert used(table, "Pager") == [settings("Pager")]
+    assert "is different now, too (1 byte)" in table.view["message"] and not talk.CHANGING
+
+
+def test_a_radio_that_does_not_tell_what_it_has_kept(talk, table):
+    right = table.pretend.answer
+    table.pretend.answer = lambda kind, payload: (3, b"") if kind == 0x10 and table.pretend.written else right(kind, payload)
+    assert used(table, "Pager") == [settings("Pager")]
+    assert "does not say what it has kept" in table.view["message"] and not talk.CHANGING
+
+
 def test_a_station_that_only_shows_changes_no_use_and_no_mode(program, talk):
     table = Table(program, talk, tune=False)
     assert [table.wish(receiver=C, **wish) for wish in ({"do": "uses"}, {"do": "use", "use": "APRS", "sure": True}, {"do": "mode", "mode": "AM"})] == [[], [], []]
