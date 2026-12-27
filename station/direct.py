@@ -1260,7 +1260,7 @@ class StreetMap:
         worker = subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve()), "--cut", "--folder", str(self.folder)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         worker.stdin.write(json.dumps({"id": number, "lat": centre[0], "lon": centre[1]}))  # not as an argument, every program could read that
         worker.stdin.close()
-        self.worker = worker, {"id": number, "lat": centre[0], "lon": centre[1], "near": True}, time.time()
+        self.worker = worker, {"id": number, "lat": centre[0], "lon": centre[1], "near": 2}, time.time()
         self.tell("loading")
 
     def look_for_streets(self, number):
