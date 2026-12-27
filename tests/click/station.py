@@ -95,7 +95,12 @@ class LiveRadio(ferrite.Pretend):
             zone, frequency, name = self.channels[self.at[number]]
             head = struct.pack("<BHHIBBh", 1 | 4 * (signal is not None), self.at[number], zone, frequency, 1, 0, -32768 if signal is None else signal)
             return head + ferrite.name(name)
-        return {"radio": ferrite.radio(), 0: one(0, -90 + count % 7 * 6), 1: one(1, None if count % 9 else -100), 2: ferrite.slot(None, 14480000, flags=16)}
+        c, pager = ferrite.slot(None, 14480000, flags=16), self.settings[376]
+        if pager:
+            c = ferrite.slot(None, 43802500, flags=16)
+        elif not self.settings[304]:
+            c = ferrite.slot(None, 14550000)
+        return {"radio": ferrite.radio(flags=16 * pager), 0: one(0, -90 + count % 7 * 6), 1: one(1, None if count % 9 else -100), 2: c}
 
     def live(self):
         count, last = 0, 0

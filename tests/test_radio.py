@@ -13,7 +13,7 @@ import time
 
 import pytest
 from conftest import ROOT, load
-from ferrite_example import AIR, APRS, CHANNELS, NO_PICTURE, PLACE, SKY, Pretend, air_message, event, message, picture, radio, record, screen_position, screen_sky, slot, station
+from ferrite_example import AIR, APRS, CHANNELS, NO_PICTURE, PLACE, SKY, Pretend, air_message, aprs_settings, event, message, picture, radio, record, screen_position, screen_sky, settings, slot, station
 
 ADDON = ROOT / "addons" / "radio"
 KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD, MSG_DELETE, MSG_READ = 0x30, 0x31, 0x21, 0x36, 0x3B, 0x54, 0x55, 0x59, 0x5A
@@ -91,7 +91,7 @@ def test_only_the_list_leaves_the_program(program, path):
 
 
 def test_ferrite_can_not_be_asked_to_transmit(program, talk):
-    assert set(talk.ALLOWED) == {0x01, 0x02, 0x10, 0x16, 0x17, 0x32, 0x33, 0x35, 0x37, 0x39, 0x40, 0x50, 0x52, 0x53, 0x61}
+    assert set(talk.ALLOWED) == {0x01, 0x02, 0x10, 0x11, 0x16, 0x17, 0x32, 0x33, 0x35, 0x37, 0x39, 0x40, 0x50, 0x52, 0x53, 0x61}
     assert not set(talk.ALLOWED) & {KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD, MSG_DELETE, MSG_READ}
     sent = []
     desk = program.Desk(talk, sent.append)
@@ -110,7 +110,8 @@ def test_ferrite_can_not_be_asked_to_transmit(program, talk):
         (talk.ACARS, b"\x00"), (talk.ACARS, bytes(2)), (talk.ACARS, bytes(4)), (talk.ACARS, bytes([16, 0, 0])), (talk.ACARS, struct.pack("<BH", 0, 1760)), (talk.SUBSCRIBE, bytes([64, 3, 0])),
         (talk.LOG_READ, b""), (talk.LOG_READ, bytes(6)), (talk.LOG_READ, bytes([255, 255, 255, 255, 1])),
         *((talk.DATA_READ, struct.pack("<BIB", *one)) for one in ((1, 0x1AF000, 64), (0, 0x1AF000, 0), (0, 0x1AEFFF, 64), (0, 0x201000 - 63, 64), (0, 0, 64), (0, 0x15D000, 64), (0, 0xFFFFFFFF, 1))),
-        (talk.MORE, b"\x00"), (talk.READ, b""), (talk.READ, struct.pack("<BHHB", 1, 0, 0, 14)), (talk.READ, struct.pack("<BHHB", 14, 0, 0, 14) + b"\x00"), (0x11, struct.pack("<BHB", 14, 0, 1)),
+        (talk.MORE, b"\x00"), (talk.READ, b""), (talk.READ, struct.pack("<BHHB", 1, 0, 0, 14)), (talk.READ, struct.pack("<BHHB", 5, 0, 0, 129)),
+        (talk.WRITE, struct.pack("<BHHH", 1, 0, 0, 482) + bytes(200)), (talk.READ, struct.pack("<BHHB", 14, 0, 0, 14) + b"\x00"), (0x11, struct.pack("<BHB", 14, 0, 1)),
         (talk.MSGS, b""), (talk.MSGS, b"\x00"), (talk.MSGS, b"\x00\x00\x00"), (talk.MSGS, b"\x32\x00"),
         (talk.DATA_READ, struct.pack("<BIB", 0, 0x1AF000, 64) + b"\x00"), (talk.DATA_READ, struct.pack("<BII", 1, 0x1AF000, 64)), (0x62, struct.pack("<BI", 0, 0x1AF000)),
         (talk.HEARD, b""), (talk.HEARD, b"\x00"), (talk.HEARD, bytes([192]) + talk.DAY_WITH_PICTURES), (talk.HEARD, bytes([0]) + talk.DAY_WITH_PICTURES + b"\x01"),
@@ -903,7 +904,7 @@ def test_every_driver_offers_what_the_page_needs(program, path):
     assert set(program.DRIVERS) == {p.stem for p in DRIVERS}
     driver = load(path.relative_to(ROOT), path.stem)
     assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}")
-    assert set(driver.CAN) <= {"mode", "step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures", "gps", "screen", "acars"}
+    assert set(driver.CAN) <= {"mode", "step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures", "gps", "screen", "acars", "use"}
     one = driver.Driver(lambda *_: 0, lambda *_: None)
     assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "messages", "pages",
                                              "place", "places", "rough", "unit", "stand", "turn", "feed", "do"))
@@ -1189,3 +1190,166 @@ def test_only_yes_in_the_file_switches_acars_on(program, tmp_path):
     for text, wanted in (('{"acars": true}', True), ('{"acars": 1}', False), ('{"acars": false}', False), ("[]", False), ("", False), ("null", False)):
         program.TRIAL.write_text(text)
         assert program.wants_acars() is wanted
+
+
+# What receiver C is used for
+
+WRITE = 0x11
+
+
+def used(table, name, look=True, **more):
+    """Somebody opens the page and chooses. What was written."""
+    if look:
+        table.wish(do="uses", receiver=C)
+    table.wish(do="use", receiver=C, use=name, **more)
+    table.run(2)
+    written, table.pretend.written = table.pretend.written, []
+    return written
+
+
+def test_what_a_receiver_is_used_for(table):
+    assert table.view["uses"] is None
+    table.wish(do="uses", receiver=C)
+    assert table.view["uses"] == {"now": "APRS", "pager": 438025000, "sends": ["Beacons with your position, every 10 min", "A receipt for each message to you"],
+                                  "off": ["digipeater", "automatic reply"], "power": "low"}
+    assert "Do not say" not in json.dumps(table.view)
+    for name, more in (("Pager", {}), ("Channel", {}), ("APRS", {"sure": True})):
+        assert used(table, name, **more) == [settings(name)] and table.view["message"] == ""
+        table.wish(do="uses", receiver=C)
+        assert table.view["uses"]["now"] == name
+
+
+@pytest.mark.parametrize("before", ["KISS", "Tracker"])
+def test_what_somebody_has_chosen_on_the_radio(table, before):
+    table.pretend.settings = settings(before)
+    table.wish(do="uses", receiver=C)
+    assert table.view["uses"]["now"] == before
+    assert used(table, "Channel") == [settings("Channel")]
+
+
+def test_what_the_radio_sends_in_aprs(talk):
+    def told(**what):
+        found = talk.read_sends(struct.pack("<H", 129) + aprs_settings(**what)[:73])
+        return found["sends"], found["off"], found["power"]
+
+    receipt = "A receipt for each message to you"
+    for quiet in (0, 1, 0x85):  # off, by hand, paused
+        assert told(beacon=quiet) == ([receipt], ["beacons", "digipeater", "automatic reply"], "low")
+    assert told(beacon=9, power=2)[::2] == (["Beacons with your position, every 60 min", receipt], "high")
+    assert "more often while you move" in told(beacon=17)[0][0] and "more often while you move" in told(beacon=99)[0][0]
+    assert told(beacon=0, digipeater=3, voice=1, reply=1)[:2] == ([receipt, "Your position each time you have talked", "Digipeater, it repeats what others send", "Automatic reply to messages"], ["beacons"])
+
+
+def test_aprs_needs_a_yes_to_what_the_page_has_shown(table):
+    table.pretend.settings = settings("Pager")
+    for wrong in ({}, {"sure": False}, {"sure": 1}, {"sure": "yes"}):
+        assert used(table, "APRS", **wrong) == []
+    assert used(table, "APRS", look=False, sure=True) != []
+    table.pretend.settings = settings("Pager")
+    assert used(table, "APRS", look=False, sure=True) == [] and "not told yet" in table.view["message"]  # asked for without a look at the page
+    table.wish(do="uses", receiver=C)
+    table.pretend.aprs_settings = aprs_settings(digipeater=1)  # changed on the radio while the question was open
+    assert used(table, "APRS", look=False, sure=True) == [] and "have changed" in table.view["message"]
+    assert used(table, "APRS", sure=True) == [settings("APRS")]
+
+
+def test_strange_uses_do_nothing(program, talk, table):
+    table.wish(do="uses", receiver=C)
+    for asked in ({"use": "KISS"}, {"use": "Tracker", "sure": True}, {"use": None}, {"use": ["Pager"]}, {"use": "Pager", "receiver": A}, {"use": "Pager", "receiver": True}):
+        table.wish(**{"do": "use", "receiver": C, **asked})
+    assert WRITE not in {kind for kind, _ in table.pretend.heard}
+    only = Table(program, talk, tune=False)
+    only.wish(do="uses", receiver=C)
+    assert used(only, "Pager") == [] and only.view["uses"] is None
+
+
+@pytest.mark.parametrize("status", ["st scr=Home keyed=A xb=0", "st scr=Home keyed=- xb=1", "st scr=Menu keyed=- xb=0"])
+def test_a_busy_radio_keeps_its_use(table, status):
+    table.pretend.status = status
+    assert used(table, "Pager") == [] and table.view["message"]
+
+
+def test_another_firmware_has_other_settings(program, talk):
+    table = Table(program, talk, connect=False)
+    right = table.pretend.answer
+    table.pretend.answer = lambda kind, payload: (0, bytes([1, 240, 1, 7]) + b"v0.9.19" + bytes(11)) if kind == 0x01 else right(kind, payload)
+    table.run(3)
+    table.tell({"radio": radio(), C: slot(30)})
+    assert "use" not in table.view["can"] and used(table, "Pager") == [] and {WRITE, 0x35} & {kind for kind, _ in table.pretend.heard} == set()
+
+
+@pytest.mark.parametrize("change", [lambda whole: whole[:-1], lambda whole: whole + b"x", lambda whole: whole[:375] + b"\x02" + whole[376:]], ids=["short", "long", "strange"])
+def test_unknown_settings_are_left_alone(table, change):
+    table.wish(do="uses", receiver=C)
+    table.pretend.settings = change(settings("APRS"))
+    assert used(table, "Pager", look=False) == [] and "nothing was changed" in table.view["message"]
+
+
+def test_a_setting_that_changes_meanwhile_stays(table):
+    table.wish(do="uses", receiver=C)
+    new = bytearray(settings("APRS"))
+    new[10] ^= 1
+    table.pretend.settings = bytes(new)
+    new[304], new[376] = 0, 1
+    assert used(table, "Pager", look=False) == [bytes(new)]
+
+
+@pytest.mark.parametrize("part", [0, 200, 400])
+@pytest.mark.parametrize("fault, why", [((7, b""), "busy"), ((9, b"Not now"), "Not now"), ((3, b""), "refused"), (None, "did not answer")])
+def test_a_change_that_stops_half_way(talk, table, part, fault, why):
+    right = table.pretend.answer
+    count = []
+
+    def answer(kind, payload):
+        if kind == WRITE and struct.unpack("<H", payload[3:5])[0] == part:
+            count.append(1)
+            table.pretend.silent = fault is None
+            return fault or (0, b"")
+        return right(kind, payload)
+
+    table.pretend.answer = answer
+    pack = table.pretend.pack
+    table.pretend.pack = lambda *what: b"" if table.pretend.silent else pack(*what)
+    table.wish(do="uses", receiver=C)
+    table.wish(do="use", receiver=C, use="Pager")
+    table.run(3)
+    table.pretend.silent = False
+    assert why in table.view["message"] and len(count) == 1 and table.pretend.written == []
+    assert not talk.CHANGING and table.view["uses"] is None
+    table.pretend.answer = right
+    assert used(table, "Pager") == [settings("Pager")]
+
+
+def test_only_what_the_radio_has_told_can_be_written(program, talk):
+    """The list itself holds the settings against what the radio has said, whatever a driver does."""
+    sent = []
+    desk = program.Desk(talk, sent.append)
+    whole = settings("Pager")
+
+    def part(at, record=whole, what=1, index=0, length=482, size=200):
+        return struct.pack("<BHHH", what, index, at, length) + record[at:at + size]
+
+    def goes(payload):
+        try:
+            desk.send(WRITE, payload, 1)
+        except program.Refused:
+            return False
+        return True
+
+    assert not any(goes(part(at)) for at in (0, 200, 400))
+    talk.CHANGING[:] = whole
+    for name in ("Pager", "APRS", "Channel"):
+        assert all(goes(part(at, settings(name))) for at in (0, 200, 400))
+    for name, at in (("KISS", 200), ("Tracker", 400)):
+        assert not goes(part(at, settings(name)))
+    both = bytearray(whole)
+    both[304] = 1
+    assert not goes(part(200, bytes(both)))
+    for i in range(482):
+        other = bytearray(whole)
+        other[i] ^= 2
+        assert not goes(part(i // 200 * 200, bytes(other))), i
+    for wrong in (part(0, what=5), part(0, what=14), part(0, index=1), part(0, length=481), part(100), part(0, size=199), part(0, size=0), part(400) + b"\0", part(600), b"", b"\1", part(0)[:7]):
+        assert not goes(wrong)
+    talk.CHANGING.clear()
+    assert not goes(part(0))

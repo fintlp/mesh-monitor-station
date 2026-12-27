@@ -14,7 +14,7 @@ NAME = "Ferrite, link protocol 1"
 BAUD = 115200
 
 HELLO, INFO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT, HEARD, MSGS, LOG_READ, PHONE_POS, DATA_READ = 0x01, 0x02, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51, 0x52, 0x53, 0x40, 0x37, 0x61
-READ, MORE, ACARS = 0x10, 0x32, 0x39
+READ, WRITE, MORE, ACARS = 0x10, 0x11, 0x32, 0x39
 PROTOCOL = 1
 UNIT = 12
 OK, BUSY, INVALID = 0, 7, 9
@@ -67,9 +67,22 @@ PICTURES_S = 3
 PICTURE_LONGEST_S = 180
 PIECE = 232  # bytes of one answer, the most that the radio gives
 DAY_WITH_PICTURES = struct.pack("<HB", 24 * 60, 1)  # no older than this, in minutes, and with the symbol of each station
+# What receiver C is used for stands in the settings of the radio, and only the whole record of them can be written. Where the
+# four switches are in it was found by trying, so this counts for one version of the firmware only.
+SETTINGS, APRS_SETTINGS = 1, 5
+SETTINGS_OF, SETTINGS_LONG, PART = "0.9.18", 482, 200
+APRS_ON, KISS_ON, PAGER_ON, TRACKER_ON = SWITCHES = 304, 375, 376, 418
+PAGER_AT = 377
+USES = {"Channel": None, "APRS": APRS_ON, "Pager": PAGER_ON}  # Tracker and KISS transmit always, or for an app, so they are not offered
+USES_NOW = struct.pack("<BHHB", SETTINGS, 0, APRS_ON, TRACKER_ON + 1 - APRS_ON)
+APRS_SENDS = struct.pack("<BHHB", APRS_SETTINGS, 0, 0, 73)  # up to the switch of the automatic reply
+SETTINGS_PARTS = [struct.pack("<BHHB", SETTINGS, 0, at, PART) for at in range(0, SETTINGS_LONG, PART)]
+EVERY = (1, 2, 5, 10, 15, 20, 30, 60)  # minutes between two beacons
+CHANGING = bytearray()  # the settings that the radio has just told, only while they are written back
 
 # What the page may offer with this radio.
 CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wide"], ["NAM", "narrow, for the airband"]],
+       "use": {"receiver": 2, "as": list(USES), "asks": ["APRS"]},
        "step": True, "zone": True, "channel": True, "scan": True, "mute": True, "off": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
        "pictures": "On the radio, open SSTV with Menu 0 3 7, on a receiver that is tuned to the pictures.",
        "acars": "On the radio, open ACARS with Menu 0 3 8. While it is open, the receivers A, B and C pause, and APRS, too.",
@@ -82,14 +95,28 @@ CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wid
 # would let its beacons send it, so the length is exact.
 # DATA_READ can look at the whole memory of the radio, with its messages and keys. Only the two places for received pictures are open.
 # STATUS can also give what stands on the screen. That is asked only after the radio has said that it shows its GPS, and any other page is dropped.
-# Left out on purpose: KEY (keys and the transmit key), CMD, BEACON, MSG_SEND, FRAME, every WRITE (DATA_WRITE, too), and subscribing to anything
+# WRITE goes out only as the settings that the radio has just told, byte for byte, with nothing changed but what C is used for. See `written_back`.
+# Left out on purpose: KEY (keys and the transmit key), CMD, BEACON, MSG_SEND, FRAME, every other WRITE (DATA_WRITE, too), and subscribing to anything
 # but the state: one bit there would hand the APRS transmitter to the station.
+def written_back(p):
+    """One part of the settings. All of them, except the four switches, have to be what the radio itself has just told."""
+    if len(p) < 7 or len(CHANGING) != SETTINGS_LONG:
+        return False
+    what, index, at, whole = struct.unpack("<BHHH", p[:7])
+    if (what, index, whole) != (SETTINGS, 0, SETTINGS_LONG) or at % PART or p[7:] == b"" or len(p) - 7 != min(PART, SETTINGS_LONG - at):
+        return False
+    new = {at + i: byte for i, byte in enumerate(p[7:])}
+    return (all(byte == CHANGING[i] for i, byte in new.items() if i not in SWITCHES) and new.get(KISS_ON, 0) == new.get(TRACKER_ON, 0) == 0
+            and (new.get(APRS_ON, 0), new.get(PAGER_ON, 0)) in ((0, 0), (0, 1), (1, 0)))
+
+
 ALLOWED = {
     HELLO: lambda p: p[:9] == bytes([PROTOCOL]) + bytes(8) and p[9:].isalpha() and len(p) <= 24,
     INFO: lambda p: p == b"",  # what the radio is. It only reads
     STATUS: lambda p: p in (b"\x02", SCREEN_WORDS, SCREEN_DRAWN),  # what the radio is doing, and what its screen shows
     MORE: lambda p: p == b"",  # the rest of that text
-    READ: lambda p: p == GPS_RECORD,
+    READ: lambda p: p in (GPS_RECORD, USES_NOW, APRS_SENDS, *SETTINGS_PARTS),
+    WRITE: written_back,
     READ_MANY: lambda p: len(p) == 5 and p[0] in (CHANNELS, ZONES, PLACES),
     HEARD: lambda p: len(p) == 4 and p[0] < HEARD_MOST and p[1:] == DAY_WITH_PICTURES,
     MSGS: lambda p: len(p) == 2 and int.from_bytes(p, "little") < MESSAGES_MOST,  # reading marks nothing as read
@@ -171,6 +198,37 @@ class Frames:
 
 def hello(name=b"station"):
     return HELLO, bytes([PROTOCOL]) + bytes(8) + name
+
+
+def read_uses(payload):
+    """What C is used for now, and the frequency of the pager. None if this is not the record that this program knows."""
+    length, part = struct.unpack("<H", payload[:2])[0], payload[2:]
+    on = [part[i - APRS_ON] for i in SWITCHES] if len(part) == TRACKER_ON + 1 - APRS_ON else []
+    if length != SETTINGS_LONG or not on or max(on) > 1:
+        return None
+    pager = struct.unpack_from("<I", part, PAGER_AT - APRS_ON)[0]
+    return {"now": next((name for name, switch in zip(("KISS", "Pager", "APRS", "Tracker"), (on[1], on[2], on[0], on[3]), strict=True) if switch), "Channel"),
+            "pager": pager * STEP if LOWEST <= pager <= HIGHEST else None}
+
+
+def read_sends(payload):
+    """What the radio transmits by itself in APRS, in words, and what of it is off."""
+    part = payload[2:]
+    if len(part) != 73:
+        raise ValueError
+    mode, after, sends, off = part[2], part[6], ["A receipt for each message to you"], []
+    if mode & 0x80 or mode < 2:
+        off.append("beacons")
+    else:
+        sends.insert(0, "Beacons with your position, " + (f"every {EVERY[mode - 2]} min" if mode < 10 else "more often while you move"))
+    if after:
+        sends.append("Your position each time you have talked")
+    for name, on in (("Digipeater, it repeats what others send", part[5] & 1), ("Automatic reply to messages", part[72] & 1)):
+        if on:
+            sends.append(name)
+        else:
+            off.append(name.split(",")[0].split(" to ")[0].lower())
+    return {"sends": sends, "off": off, "power": {0: "low", 1: "middle", 2: "high"}.get(part[3], "")}
 
 
 def many(what, first):
@@ -527,6 +585,8 @@ class Driver:
         self.looked_in, self.place_now, self.picture, self.got, self.coming = -math.inf, 1, None, bytearray(), None
         self.asked = self.stayed = self.said = self.read = -math.inf
         self.message, self.unit = "", None
+        self.uses, self.changing = None, False  # what C is used for, once somebody has asked
+        CHANGING.clear()
 
     def request(self, request, then, now, tries=1):
         self.number = self.send(*request, self.number + 1)
@@ -541,6 +601,9 @@ class Driver:
             again, self.waiting = self.waiting, None
             if self.state != "ready" or again["tries"] >= TRIES:
                 self.state = "lost"
+                return
+            if again["kind"] == WRITE:  # the radio takes the parts in order, once
+                self.unchanged("The radio did not answer. Look what C is used for now.", now)
                 return
             if again["kind"] not in (SLOT, TUNE) or len(again["request"][1]) == 1:
                 self.request(again["request"], again["then"], now, again["tries"] + 1)
@@ -761,6 +824,7 @@ class Driver:
             self.state = "other"
         elif about["open"]:
             self.state, self.about = "ready", about["firmware"]
+            self.can = {name: what for name, what in CAN.items() if name != "use" or self.about.lstrip("v") == SETTINGS_OF}
             self.queue.append(((INFO, b""), self.known))
             self.queue.append((many(ZONES, 0), self.listed(ZONES, 0)))
             self.queue.append((many(CHANNELS, 0), self.listed(CHANNELS, 0)))
@@ -830,9 +894,9 @@ class Driver:
                    "step": lambda: turned(receiver, BY_STEP, value), "zone": lambda: turned(receiver, BY_ZONE, value),
                    "scan": lambda: turned(receiver, SCAN, int(value)), "mute": lambda: turned(receiver, SOUND, int(value)), "off": lambda: turned(receiver, SOUND, 2 if value else 0)}[wish]()
         self.queue = collections.deque(entry for entry in self.queue if entry[0][0] not in (STATUS, MORE))  # the newest tap counts
-        self.queue.appendleft(((STATUS, b"\x02"), self.looked(request)))
+        self.queue.appendleft(((STATUS, b"\x02"), self.looked(lambda: self.queue.appendleft((request, self.done)))))
 
-    def looked(self, request):
+    def looked(self, then_do):
         """The radio could be repeating what it hears, or somebody holds it and is in a menu. Then nothing is tuned."""
         def then(status, payload, now):
             doing = read_status(payload) if status == OK else {}
@@ -843,7 +907,80 @@ class Driver:
             elif doing.get("scr") not in ("Home", "Scan"):
                 self.say("The radio shows another page. Go back to its first page.", now)
             else:
-                self.queue.appendleft((request, self.done))
+                then_do()
+        return then
+
+    def look_uses(self):
+        """For the page that asks what C is used for. Nothing changes."""
+        def switches(status, payload, _now):
+            self.uses = read_uses(payload) if status == OK else None
+            if self.uses:
+                self.queue.appendleft(((READ, APRS_SENDS), sends))
+
+        def sends(status, payload, _now):
+            self.uses = {**self.uses, **read_sends(payload)} if status == OK and self.uses else None
+
+        if not self.changing:
+            self.queue.appendleft(((READ, USES_NOW), switches))
+
+    def use(self, name, now):
+        """C as a channel, for APRS or as a pager. APRS only if the radio would transmit just what the page has shown before the question."""
+        if self.changing:
+            return
+        shown = self.uses
+        if not shown or "sends" not in shown:
+            self.say("The radio has not told yet what C is used for. Try again.", now)
+            return
+        self.queue = collections.deque(entry for entry in self.queue if entry[0][0] not in (STATUS, MORE))
+        self.queue.appendleft(((STATUS, b"\x02"), self.looked(lambda: self.begin(name, shown))))
+
+    def begin(self, name, shown):
+        def still(status, payload, now):
+            if status != OK or any(shown[key] != value for key, value in read_sends(payload).items()):
+                self.unchanged("The APRS settings of the radio have changed. Look at them again.", now)
+            else:
+                self.queue.appendleft(((READ, SETTINGS_PARTS[0]), self.gathered(name, b"")))
+        self.changing = True
+        self.queue.appendleft(((READ, APRS_SENDS), still))
+
+    def unchanged(self, why, now):
+        CHANGING.clear()
+        self.changing, self.uses = False, None
+        self.say(why, now)
+
+    def gathered(self, name, before):
+        """The settings as they are right now, so that nothing that somebody has just changed on the radio is lost."""
+        def then(status, payload, now):
+            whole = before + payload[2:]
+            if status != OK or payload[:2] != struct.pack("<H", SETTINGS_LONG) or len(whole) != min(len(before) + PART, SETTINGS_LONG):
+                self.unchanged("The radio is busy. Try again." if status == BUSY else "The settings of the radio are not as expected, so nothing was changed.", now)
+            elif len(whole) < SETTINGS_LONG:
+                self.queue.appendleft(((READ, SETTINGS_PARTS[len(whole) // PART]), self.gathered(name, whole)))
+            elif max(whole[i] for i in SWITCHES) > 1:
+                self.unchanged("The settings of the radio are not as expected, so nothing was changed.", now)
+            else:
+                CHANGING[:] = whole
+                new = bytearray(whole)
+                for i in SWITCHES:
+                    new[i] = int(i == USES[name])
+                self.write(name, bytes(new), 0)
+        return then
+
+    def write(self, name, new, at):
+        def then(status, payload, now):
+            if status != OK:
+                self.unchanged("The radio is busy. Try again." if status == BUSY else payload.decode("ascii", "ignore") if status == INVALID and payload else "The radio has refused this.", now)
+            elif at + PART < SETTINGS_LONG:
+                self.write(name, new, at + PART)
+            else:
+                CHANGING.clear()
+                self.queue.appendleft(((READ, USES_NOW), self.compared(name)))
+        self.queue.appendleft(((WRITE, struct.pack("<BHHH", SETTINGS, 0, at, SETTINGS_LONG) + new[at:at + PART]), then))
+
+    def compared(self, name):
+        def then(status, payload, now):
+            found = read_uses(payload) if status == OK else None
+            self.unchanged("" if found and found["now"] == name else "The radio has not taken this. Look what C is used for now.", now)
         return then
 
     def done(self, status, payload, now):

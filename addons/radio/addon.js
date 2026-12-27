@@ -12,7 +12,7 @@
   let store = { ageS: null, data: null };
   let where = null; // what the radio says about its GPS, only while that page is open
   let looked = 0;
-  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "acars", "mode"
+  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "acars", "mode", "use", "sure"
   let station = null; // the APRS station that somebody has opened, by its name
   let post = false; // the page Messages of the station shows what this radio has read
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
@@ -198,10 +198,51 @@
   function sort(s) {
     const { can, tune: may } = store.data;
     const tone = s.tone ? `tone ${s.tone}` : "";
-    if (!can.mode || !s.mode || !may || s.locked || s.sends || s.scans || s.off) return styled(tools.el("span", "", [s.mode, tone].filter(Boolean).join(", ")), { flex: "none" });
+    const other = purpose(s, "small", { height: "38px", margin: "-6px 0", padding: "0 14px" });
+    if (!can.mode || !s.mode || !may || s.locked || s.sends || s.scans || s.off) return box({ display: "flex", alignItems: "center", gap: "10px", flex: "none" }, [s.mode, tone].filter(Boolean).join(", "), other);
     const button = styled(key(`${s.mode} ▾`, go("mode"), "small"), { height: "38px", margin: "-6px 0", padding: "0 14px" });
     button.setAttribute("aria-label", `Mode, ${s.mode}`);
-    return box({ display: "flex", alignItems: "center", gap: "10px", flex: "none" }, tone, button);
+    return box({ display: "flex", alignItems: "center", gap: "10px", flex: "none" }, tone, button, other);
+  }
+
+  /** The key to what a receiver is used for, only at the one that can change it. */
+  function purpose(s, className, style) {
+    const { can, tune: may } = store.data;
+    if (!may || !can.use || can.use.receiver !== s.number) return "";
+    const button = styled(key("Use ▾", () => { ask({ do: "uses", receiver: s.number }); go("use")(); }, className, s.sends), style);
+    button.setAttribute("aria-label", `Use receiver ${s.label} for`);
+    return button;
+  }
+
+  /** A channel, APRS or the pager. */
+  function use() {
+    const s = chosen();
+    const { can, uses } = store.data;
+    const back = key("Back", go("receiver"), "small");
+    if (!can.use || can.use.receiver !== s.number) return [title("Use", back), tools.el("p", "hint", "The radio cannot change this from here.")];
+    if (!uses || !uses.sends) return [title(`Use receiver ${s.label} for`, back), tools.el("p", "hint", store.data.message || "One moment.")];
+    const about = { Channel: "tune it like the others", APRS: "stations and messages", Pager: isNumber(uses.pager) ? `${mhz(uses.pager)} MHz` : "" };
+    const list = can.use.as.map((name) => styled(key([name, styled(tools.el("small", "", about[name] || ""), { color: "inherit", opacity: ".7" })], () => {
+      if (name === uses.now) go("receiver")();
+      else if (can.use.asks.includes(name)) go("sure")();
+      else { ask({ do: "use", receiver: s.number, use: name }); go("receiver")(); }
+    }, `wide${name === uses.now ? " on" : ""}`, s.sends), { height: "54px" }));
+    return [title(`Use receiver ${s.label} for`, back), box({ display: "grid", gap: "8px", padding: "2px", marginTop: "10px" }, ...list),
+      tools.el("p", "text", can.use.as.includes(uses.now) ? "One at a time. Channel and Pager never send by themselves. APRS can, and the settings of the radio decide what." : `Now it is used for ${uses.now}, which somebody has chosen on the radio.`)];
+  }
+
+  /** The question before APRS, with what the radio itself says that it will send. */
+  function sure() {
+    const s = chosen();
+    const { uses } = store.data;
+    if (!uses || !uses.sends) return use();
+    const yes = () => { ask({ do: "use", receiver: s.number, use: "APRS", sure: true }); go("receiver")(); };
+    const line = (text) => box({ fontSize: "18px", padding: "4px 0" }, text);
+    return [title("Switch the radio to APRS?", key("Back", go("use"), "small")),
+      tools.el("div", "list", styled(tools.el("b", "", "The radio then sends by itself:"), { display: "block", padding: "8px 0 4px", fontSize: "18px" }), ...uses.sends.map(line),
+        uses.off.length ? line(`Off: ${uses.off.join(", ")}`) : "", uses.power ? line(`Power: ${uses.power}`) : "",
+        box({ ...MUTED, padding: "6px 0" }, "This is set on the radio, and the station changes none of it. Sending needs a licence.")),
+      box({ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", padding: "8px 2px 2px", flex: "none" }, styled(key("No", go("use"), "word"), { height: "54px" }), styled(key("Yes, APRS", yes, "word main", s.sends), { height: "54px" }))];
   }
 
   /** FM, AM and the like for one receiver. */
@@ -330,12 +371,14 @@
   function used(s, lines, empty, count, extra = "") {
     const { can, tune: may } = store.data;
     const why = hurdle(s);
-    const small = (name, action, off) => styled(key(name, action, "word", off), { height: "50px", padding: "0", width: "88px", fontSize: "16px" });
+    const narrow = upright() ? "74px" : "88px";
+    if (extra) extra.style.width = narrow;
+    const small = (name, action, off) => styled(key(name, action, "word", off), { height: "50px", padding: "0", width: narrow, fontSize: "16px" });
     return [line(),
-      box({ display: "flex", gap: "14px", alignItems: "center", marginTop: "10px", paddingBottom: "8px", borderBottom: "1px solid var(--ink)", flex: "none" },
+      box({ display: "flex", gap: upright() ? "8px" : "14px", alignItems: "center", marginTop: "10px", paddingBottom: "8px", borderBottom: "1px solid var(--ink)", flex: "none" },
         box({ lineHeight: "1.2", flex: "none" }, box({ fontSize: "28px", fontWeight: "600" }, mhz(s.frequency)), box({ fontSize: "14px", color: "var(--muted)" }, [s.mode, s.use].filter(Boolean).join(", "))),
         box({ flex: "1", minWidth: "0", visibility: upright() ? "hidden" : "visible" }, minute(s, 28), box({ display: "flex", justifyContent: "space-between", fontSize: "13px", color: "var(--muted)" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now"))),
-        extra, can.mute ? small(s.muted ? "Sound" : "Mute", () => ask({ do: "mute", receiver, on: !s.muted }), !may || s.sends) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : ""),
+        purpose(s, "word", { height: "50px", padding: "0", width: narrow, fontSize: "16px" }), extra, can.mute ? small(s.muted ? "Sound" : "Mute", () => ask({ do: "mute", receiver, on: !s.muted }), !may || s.sends) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : ""),
       lines.length ? many(lines) : tools.el("p", "hint", empty),
       tools.el("p", "note", why ? tools.el("span", "warn", why) : count)];
   }
@@ -560,7 +603,7 @@
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && store.data.state === "swapped" ? styled(key("It belongs here", () => ask({ do: "keep" }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
-      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, acars, mode }[view]();
+      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, acars, mode, use, sure }[view]();
     const shown = pageName();
     (tools.steady || ((change) => change()))(() => root.replaceChildren(...nodes.filter(Boolean))); // an older station has no `steady`
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;

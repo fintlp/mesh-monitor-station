@@ -76,6 +76,31 @@ def test_the_pages_of_the_radio(show, full, way, size):
 
 
 @every_way
+def test_what_a_receiver_is_used_for(show, full, way, size):
+    hand = show(full, way, size)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.press(re.compile("^C, 144.800"))
+    hand.press("Use receiver C for")
+    hand.sees("438.025 MHz")
+    hand.press(hand.page.locator("#main").get_by_role("button", name="Pager"))
+    hand.sees("No page yet")
+    hand.press("Use receiver C for")
+    hand.press(hand.page.locator("#main").get_by_role("button", name="Channel"))
+    hand.sees("Tuned by frequency")
+    hand.press("Use receiver C for")
+    hand.press(hand.page.locator("#main").get_by_role("button", name="APRS"))
+    hand.sees("Beacons with your position, every 10 min")
+    hand.sees("Off: digipeater, automatic reply")
+    hand.press("No")
+    hand.sees("One at a time")
+    assert not full.radio.settings[304]
+    hand.press(hand.page.locator("#main").get_by_role("button", name="APRS"))
+    hand.press("Yes, APRS")
+    hand.sees("N0CALL-9")
+    assert [(one[304], one[376]) for one in full.radio.written[-3:]] == [(0, 1), (0, 0), (1, 0)]
+
+
+@every_way
 def test_the_map(show, full, way, size):
     hand = show(full, way, size)
     hand.press("Map")

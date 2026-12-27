@@ -318,6 +318,10 @@ class Desk:
         if do == "follow":
             self.follow(receiver, asked.get("name"), asked.get("steps"), now, time.time() if wall is None else wall)
             return
+        if do in ("use", "uses"):
+            if (uses := can.get("use")) and receiver == uses["receiver"]:
+                self.use(uses, do, asked, now)
+            return
         if not isinstance(do, str) or not can.get(do):
             return
         value = {"step": asked.get("by"), "zone": asked.get("by"), "scan": on, "mute": on, "off": on, "channel": asked.get("channel"), "frequency": asked.get("frequency"), "mode": asked.get("mode")}.get(do)
@@ -329,6 +333,16 @@ class Desk:
                 self.follows.pop(receiver, None)
             self.free = now + BETWEEN_S
             self.driver.do(do, receiver, value, now)
+
+    def use(self, uses, do, asked, now):
+        """What a receiver is used for. `uses` only looks. One after which the radio may transmit by itself needs a yes to the question of the page."""
+        name = asked.get("use")
+        if do == "uses":
+            self.driver.look_uses()
+        elif isinstance(name, str) and name in uses["as"] and (name not in uses["asks"] or asked.get("sure") is True):
+            self.follows.pop(uses["receiver"], None)
+            self.free = now + BETWEEN_S
+            self.driver.use(name, now)
 
     def rest(self, on, now):
         if on != self.resting and self.driver:
@@ -434,7 +448,7 @@ class Desk:
         plan = next((plan for plan in self.follows.values() if plan.back is None), None)
         found = {"state": "resting" if self.resting else self.state, "tune": self.may_tune, "can": {**can, "follow": self.may_tune and bool(can.get("frequency"))}, "heard": self.activity.view(now),
                  "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None, "messages": None, "pages": None, "map": None,
-                 "pictures": self.album.view(), "receiving": False, "acars": None,
+                 "pictures": self.album.view(), "receiving": False, "acars": None, "uses": None,
                  "follows": {"receiver": plan.receiver, "name": plan.name, "until": plan.until} if plan else None}
         if self.resting or not self.driver:
             return found
@@ -451,6 +465,8 @@ class Desk:
             found["pages"] = [{"number": page["number"], "text": plain(page["text"], 240), "ageS": max(0, round(now - page["at"]))} for page in self.driver.pages if now - page["at"] < KEEP_S][:PAGES]
         if self.acars and "acars" in can:
             found["acars"] = aprs.air(self.driver.air, now, plain)
+        if self.may_tune and can.get("use"):
+            found["uses"] = self.driver.uses
         message = self.driver.message or (self.note[0] if now < self.note[1] else "")
         return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16), "radio": self.driver.radio, "complete": self.driver.complete, "message": plain(message, 100),
                 "receiving": "pictures" in self.driver.can and self.driver.receiving(now),

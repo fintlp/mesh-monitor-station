@@ -137,6 +137,22 @@ def picture(number, lines=256, whole=True, code=8, at=1_800_000_000, frequency=4
 NO_PICTURE = b"\xff" * 0x29000
 
 
+def settings(use="APRS"):
+    """The whole settings of the radio. Only the four switches and the frequency of the pager mean something here."""
+    whole = bytearray(i * 7 % 251 for i in range(482))
+    for at, name in ((304, "APRS"), (375, "KISS"), (376, "Pager"), (418, "Tracker")):
+        whole[at] = name == use
+    whole[377:381] = struct.pack("<I", 43802500)
+    return bytes(whole)
+
+
+def aprs_settings(beacon=5, power=0, digipeater=0, voice=0, reply=0):
+    whole = bytearray(129)
+    whole[2], whole[3], whole[5], whole[6], whole[72] = beacon, power, digipeater, voice, reply
+    whole[25:35] = b"Do not say"  # the comment of the owner
+    return bytes(whole)
+
+
 class Pretend:
     """Answers frames like the radio. `heard` keeps every request, `fault` is an answer in place of the right one."""
 
@@ -151,6 +167,7 @@ class Pretend:
         self.zones, self.channels = ZONES, CHANNELS
         self.memory, self.writes = None, False  # from the first place for pictures on. None: a firmware without them
         self.air, self.air_version, self.listens = [air_message(*one) for one in AIR], 7, True  # None: a firmware without ACARS on the cable
+        self.settings, self.aprs_settings, self.coming, self.written = settings(), aprs_settings(), b"", []  # `written`: each record that has arrived whole
         self.unit = bytes(range(1, 13))  # the number of its processor. None: a firmware that does not tell it
         self.status, self.tuned, self.silent, self.open, self.protocol = "st scr=Home act=A keyed=- remote=0 xb=0", (0, b""), False, 1, 1
 
@@ -185,6 +202,19 @@ class Pretend:
         if kind in (0x32, 0x33):
             now, self.rest = self.rest[:230], self.rest[230:]
             return 0, bytes([bool(self.rest)]) + now
+        if kind == 0x10 and payload[0] in (1, 5):
+            at, length = struct.unpack("<HB", payload[3:])
+            whole = {1: self.settings, 5: self.aprs_settings}[payload[0]]
+            return 0, struct.pack("<H", len(whole)) + whole[at:at + length]
+        if kind == 0x11:
+            what, _, at, length = struct.unpack("<BHHH", payload[:7])
+            if what != 1 or length != len(self.settings) or at not in (0, len(self.coming)):
+                return 3, b""
+            self.coming = self.coming[:at] + payload[7:]
+            if len(self.coming) == length:
+                self.settings, self.coming = self.coming, b""
+                self.written.append(self.settings)
+            return 0, b""
         if kind == 0x10 and self.fix:
             return 0, struct.pack("<HBBBBiiH", 14, 1, 1, self.fix[0], 0, *(round(degrees * 1e7) for degrees in PLACE), self.fix[1])
         if kind == 0x50:
