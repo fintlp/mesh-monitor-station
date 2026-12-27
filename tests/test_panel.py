@@ -101,7 +101,7 @@ def test_the_empty_page_says_what_a_restart_does():
 def what_to_show(pages, meshes='["a"]', addons="{}"):
     """The page What to show as its lines, for each call of page(first, map, on)."""
     setup = f"const meshesIn = () => {meshes}, addons = new Map(Object.entries({addons}));" + """
-      const demo = null, NUMBERS = [1, 2], meshName = () => "A", helpers = () => ({}), store = { mapSent: true };
+      const demo = null, real = {}, isEmpty = () => false, NUMBERS = [1, 2], meshName = () => "A", helpers = () => ({}), store = { mapSent: true };
       const el = (tag, name, ...children) => ({ name, text: children.flat().filter((c) => typeof c === "string").join(""), children: children.flat().filter(Boolean) });
       const key = (label, action, name) => ({ name, text: label }), wideKey = (s, label, detail) => ({ name: "wide", text: label, detail }), switchKey = (s, label) => ({ name: "switch", text: label });
       const head = () => null, back = () => null, readHere = meshesIn, writeOn = () => [], throughOpenClaw = () => true, said = (text) => text, setShow = () => {};

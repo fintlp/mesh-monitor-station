@@ -181,3 +181,65 @@ def test_after_two_minutes_the_meshes_are_back(show, full):
     hand.page.clock.fast_forward(125_000)
     hand.sees("Heard 24 h")
     expect(hand.page.locator("#main .card")).to_have_count(3)
+
+
+LATE = """{
+  const { fetch } = window;
+  window.fetch = async (path, options) => {
+    if (window.late && options && String(options.body).includes(`"${window.late}"`)) await new Promise((done) => setTimeout(done, 4000));
+    return fetch(path, options);
+  };
+}"""
+
+
+def test_a_tap_counts_while_the_settings_are_read_again(show, stations):
+    """A page inside What to show reads the settings again. On a small computer that takes seconds, and until then a tap on the first page did nothing."""
+    station = stations("changes", meshes=())
+    hand = show(station, prepare=lambda page: page.add_init_script(LATE))
+    hand.press("Settings")
+    hand.enter(PIN)
+    hand.press("OK")
+    hand.press("What to show")
+    chosen = hand.page.locator("#main .which button.main")
+    name = "Messages" if chosen.inner_text() != "Messages" else "Map"
+    hand.page.evaluate("() => { window.late = 'info'; }")
+    hand.press(hand.page.locator("#main button.wide").filter(has_text=re.compile("^Map")))
+    hand.sees("Show the map")
+    hand.press("Back")
+    hand.press(hand.page.locator("#main .which button", has_text=name))
+    expect(chosen).to_have_text(name, timeout=500)
+    hand.page.wait_for_timeout(5000)  # the late answer still has the old first page
+    expect(chosen).to_have_text(name)
+    assert json.loads((station.etc / "show.json").read_text())["first"] == name.lower()
+
+
+def test_a_slow_answer_to_one_page_holds_no_tap_on_another(show, stations):
+    """The search for WiFi networks takes seconds. Somebody who went back meanwhile could open a page, but no key on it did anything."""
+    hand = show(stations("changes", meshes=()), prepare=lambda page: page.add_init_script(LATE))
+    hand.press("Settings")
+    hand.enter(PIN)
+    hand.press("OK")
+    hand.page.evaluate("() => { window.late = 'wifi-list'; }")
+    hand.press("Network")
+    hand.sees("Working…")
+    hand.press("Back")
+    hand.press("What to show")
+    line = hand.page.locator("#main button.wide").filter(has_text=re.compile("^Map"))
+    hand.press(line)
+    expect(hand.page.locator("#main h2")).to_have_text("Map", timeout=500)
+    hand.page.wait_for_timeout(4500)
+    expect(hand.page.locator("#main h2")).to_have_text("Map")  # the late answer leads nobody away
+
+
+@pytest.mark.parametrize("high", [480, 427])
+def test_what_to_show_fits_without_a_mesh(show, only_radio, high):
+    """It was a few pixels too long, so keys for up and down came for nothing. 427 is a wide window on a computer."""
+    hand = show(only_radio)
+    hand.page.set_viewport_size({"width": 800, "height": high})
+    hand.press("Settings")
+    hand.enter(PIN)
+    hand.press("OK")
+    hand.press("What to show")
+    hand.sees("First page")
+    hand.page.wait_for_timeout(600)
+    expect(hand.page.locator("#rail")).to_be_hidden()
