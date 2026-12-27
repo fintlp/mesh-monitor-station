@@ -2952,7 +2952,7 @@
     }
     closeBind();
     applyLook();
-    drawBar();
+    if (!pressed) steady(drawBar); // the line at the top has keys, too
     if (current === "map" && map.busy()) return; // nor a finger on the map
     if (current === "messages" && reply) return;
     if (current === "overview" && tool && (tool.step === "pin" || Date.now() - lastTouch < 1000)) return;
