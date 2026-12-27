@@ -111,6 +111,18 @@
   /** This computer itself has no network, so all numbers get old. */
   const offline = () => ({ "no-wifi": "No WiFi", "no-cable": "No network" })[(store.network || {}).state] || "";
 
+  /** The add-ons that hear something themselves, like a radio, each with what is wrong with it. A mistake in one of them is a fault, too. */
+  function receiving() {
+    return [...addons.values()].filter((one) => one.page.fault && one.seen).map((one) => {
+      try {
+        return { label: one.page.label, fault: String(one.page.fault(one.store) || "").slice(0, 24) };
+      } catch (error) {
+        console.error(error);
+        return { label: one.page.label, fault: "no data" };
+      }
+    });
+  }
+
   /** One light for everything: grey not set up, green all fine, orange some trouble, red no node gives data. */
   function overall() {
     const seen = networks();
@@ -119,14 +131,18 @@
     if (health.hot) return ["some", "Too hot"];
     const nodes = store.configured || { direct: [], gateway: true };
     const missing = nodes.direct.filter((id) => !seen.some((n) => n.id === id));
-    if (seen.length + missing.length === 0 && !nodes.gateway && store.settings) return ["", "Not set up"];
-    const faults = [...seen.filter(trouble).map((n) => `${n.label}: ${trouble(n).toLowerCase()}`), ...missing.map((id) => `${MESHES[id] || id}: no data`)];
-    const dead = faults.length === seen.length + missing.length;
+    const others = receiving();
+    const waiting = seen.length + missing.length === 0 && nodes.gateway ? ["OpenClaw: no data"] : [];
+    const count = seen.length + missing.length + waiting.length + others.length;
+    if (count === 0 && store.settings) return ["", "Not set up"];
+    const faults = [...seen.filter(trouble).map((n) => `${n.label}: ${trouble(n).toLowerCase()}`), ...missing.map((id) => `${MESHES[id] || id}: no data`), ...waiting,
+      ...others.filter((one) => one.fault).map((one) => `${one.label}: ${one.fault}`)];
+    const dead = faults.length === count;
     if (offline()) return [dead ? "bad" : "some", offline()]; // the cause, not what follows from it
-    if (dead) return ["bad", "No data"];
+    if (dead) return ["bad", others.length === 1 && count === 1 ? faults[0] : "No data"];
     if (faults.length > 0) return ["some", faults[0]];
-    const count = seen.reduce((sum, n) => sum + openWarnings(n).length, 0);
-    return count ? ["some", count === 1 ? "1 warning" : `${count} warnings`] : ["ok", seen.every((n) => n.link) ? "All OK" : "Data OK"];
+    const warnings = seen.reduce((sum, n) => sum + openWarnings(n).length, 0);
+    return warnings ? ["some", warnings === 1 ? "1 warning" : `${warnings} warnings`] : ["ok", seen.every((n) => n.link) ? "All OK" : "Data OK"];
   }
 
   /** What is wrong with this computer itself. That stays visible in the example, too. */
@@ -2273,8 +2289,8 @@
         open(bound ? "Bind again" : "Show the code", bound ? "for another computer" : "valid for five minutes", startBind, !bound)], bound ? "Next" : "Skip");
     }
     if (s.guide === "check") {
-      const results = Object.keys(MESHES).map((mesh) => [mesh, ...meshResult(mesh)]);
-      return page("Does it work?", [results.map(([mesh, text, state]) => el("div", state === "bad" ? "item open" : "item", MESHES[mesh], el("span", "when", text))),
+      const results = [...Object.keys(MESHES).map((mesh) => [MESHES[mesh], ...meshResult(mesh)]), ...receiving().map((one) => [one.label, one.fault || "works", one.fault ? "bad" : "ok"])];
+      return page("Does it work?", [results.map(([label, text, state]) => el("div", state === "bad" ? "item open" : "item", label, el("span", "when", text))),
         el("p", "text", results.every((r) => r[2] === "ok") ? "Everything is connected." : "This page updates itself. You can also go on, the numbers appear as soon as they arrive.")]);
     }
     return page("Ready", [el("div", "ready", el("div", "", el("p", "text", "The station is set up. Worth doing next:"),
@@ -2623,7 +2639,41 @@
     return list;
   }
 
+  /** Draws again, and whoever walks through the keys with Tab stays where they are. */
+  function steady(change) {
+    const held = document.activeElement;
+    if (!held || held === document.body || !held.matches(":focus-visible")) return void change();
+    const keys = () => [...document.querySelectorAll("button, input, [tabindex]")];
+    const name = (node) => `${node.getAttribute("aria-label") || ""} ${node.textContent}`;
+    const [before, called] = [keys(), name(held)];
+    const at = before.indexOf(held);
+    change();
+    const now = keys();
+    const near = (a, b) => (Math.abs(now.indexOf(a) - at) <= Math.abs(now.indexOf(b) - at) ? a : b);
+    const same = now.filter((node) => name(node) === called);
+    // The same key, or the one in its place when only its words have changed.
+    const next = held.isConnected ? held : same.length ? same.reduce(near) : now.length === before.length ? now[at] : null;
+    if (next) next.focus({ preventScroll: true });
+  }
+
+  /* The browser only counts a click when the key is still the same one at the end of it. So nothing is drawn while a finger or a button is down. */
+  const AFTER_MS = 60; // the click of a finger comes a moment after it is lifted
+  let pressed = false;
+  let late = false; // something has asked to draw meanwhile
+  let lifted = 0;
+
+  function letGo() {
+    clearTimeout(lifted);
+    pressed = false;
+    if (late) draw();
+  }
+
   function draw() {
+    late = pressed && Date.now() - lastTouch < 10_000; // should the end get lost, the numbers go on
+    if (!late) steady(drawAll);
+  }
+
+  function drawAll() {
     store = chosenStore();
     const list = screens();
     if (!list.some((s) => s.id === current)) current = firstPage();
@@ -2726,7 +2776,7 @@
   /** A mistake in one add-on must not take the rest of the display with it. */
   function addonPage(one) {
     try {
-      return one.page.render(one.store, { el, head, row, value, data: one.data, ask: one.ask });
+      return one.page.render(one.store, { el, head, row, value, steady, data: one.data, ask: one.ask });
     } catch (error) {
       console.error(error);
       return [head(one.page.label, null), el("p", "hint", "This page does not work. The other pages are not affected.")];
@@ -2737,6 +2787,7 @@
     const one = addons.get(id);
     if (!one) return;
     one.store = await load(one.data, one.store);
+    one.seen = true;
     let active = false;
     try { active = Boolean(one.page.isActive && one.page.isActive(one.store)); } catch (error) { console.error(error); }
     if (active && !one.wasActive) { leaveSettings(); current = id; }
@@ -2787,7 +2838,30 @@
     setTimeout(() => cover.remove(), 700);
   }
 
-  addEventListener("pointerdown", () => { lastTouch = Date.now(); });
+  addEventListener("pointerdown", () => { lastTouch = Date.now(); clearTimeout(lifted); pressed = true; }, true);
+  for (const end of ["pointerup", "pointercancel"]) addEventListener(end, () => { lifted = setTimeout(letGo, AFTER_MS); }, true);
+  addEventListener("click", () => { clearTimeout(lifted); pressed = false; setTimeout(() => { if (late) draw(); }); }, true); // what the key does may draw at once
+  /* A mouse without a wheel moves a list as a finger does: hold and pull. The browser does that for fingers only. */
+  const PULL_FROM = 8; // pixels, less is a click
+  let pull = null;
+  let pulled = false;
+  addEventListener("pointerdown", (event) => {
+    const node = event.pointerType === "mouse" && event.button === 0 ? event.target.closest(".list, .threads") : null;
+    if (!node || (event.target === node && event.offsetX >= node.clientWidth)) return; // the bar at the right moves by itself
+    pull = { node, x: event.clientX, y: event.clientY, left: node.scrollLeft, top: node.scrollTop, scale: node.getBoundingClientRect().width / node.offsetWidth || 1 };
+  });
+  addEventListener("pointermove", (event) => {
+    if (!pull) return;
+    const [x, y] = [event.clientX - pull.x, event.clientY - pull.y];
+    if (!event.buttons || !pull.node.isConnected) pull = null;
+    else if (pulled || Math.hypot(x, y) >= PULL_FROM) {
+      pulled = true;
+      pull.node.scrollLeft = pull.left - x / pull.scale;
+      pull.node.scrollTop = pull.top - y / pull.scale;
+    }
+  });
+  addEventListener("pointerup", () => { pull = null; setTimeout(() => { pulled = false; }); });
+  addEventListener("click", (event) => { if (pulled) event.stopPropagation(); }, true); // whoever has pulled did not mean the key under the mouse
   addEventListener("contextmenu", (event) => event.preventDefault());
   addEventListener("resize", fit);
   fit();

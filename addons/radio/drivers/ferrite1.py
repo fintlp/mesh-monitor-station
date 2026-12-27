@@ -35,7 +35,7 @@ HEARD_MOST = 100  # the radio keeps 50
 MESSAGES_MOST = 50  # the newest ones
 MESSAGE_STATES = ("new", "read", "waiting", "received", "trying", "failed", "rejected", "stopped")
 PAGER, FIRST, LATER = 1, 4, 8  # in the log of the radio: the source, and the parts of a long page
-AMATEUR_PAGING = 439_98750  # in steps. Pages on any other frequency are not for us: they are dropped here, unread
+AMATEUR_PAGING = 438_02500, 439_98750  # in steps: Austria, and most other countries. Pages on any other frequency are not for us: they are dropped here, unread
 PAGES_S = 10
 PAGES_LOOKS = 12  # answers for one look into the log
 NEWEST = 0xFFFFFFFF
@@ -329,7 +329,7 @@ def read_log(payload, now):
         if at > len(payload):
             raise ValueError
         oldest = number
-        if source == PAGER and frequency == AMATEUR_PAGING and age != NEWEST:
+        if source == PAGER and frequency in AMATEUR_PAGING and age != NEWEST:
             found.append({"log": number, "at": now - age, "number": address, "later": flags >> 4 & 3 if flags & LATER else 0, "text": words.decode("ascii", "ignore")})
     return oldest, found
 

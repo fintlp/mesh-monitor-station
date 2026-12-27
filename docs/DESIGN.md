@@ -123,6 +123,7 @@ Everything else has no colour: warm grey, black and white. A page has at most on
 - **An action** is a line that says what happens: "Update to 2026.12.3", not "OK".
 - Anything that restarts, shuts down, installs or overwrites asks once, in a full sentence, with Cancel and Yes.
 - Back is always at the top right.
+- A mouse without a wheel can do all that a finger can. Lists and lines of keys move with hold and pull, and a long line of keys has an arrow at each end.
 
 ## Sending
 

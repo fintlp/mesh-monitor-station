@@ -90,7 +90,8 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
 
   /** The start view: four of five stations are inside, so that one far away does not make all others tiny. */
   function startView(list) {
-    const far = list.map(distance).sort((a, b) => a - b);
+    const others = list.length ? [] : [extras(false), extras(true)].find((marks) => marks.length) || []; // without a mesh, the nearest marks count
+    const far = [...list, ...others].map(distance).sort((a, b) => a - b);
     const reach = Math.max(0.5, far[Math.max(0, Math.ceil(far.length * 0.8) - 1)] || 5);
     return { x: 0, y: 0, scale: Math.min(CLOSEST, (Math.min(canvas.clientWidth, canvas.clientHeight) / 2 - 34) / reach) };
   }
@@ -98,10 +99,10 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   /** The meshes that ALL goes through, one after the other. */
   const turns = () => (network() === both ? networks : [network()]);
 
-  /** Every station of one mesh and its radio, however far, and none of them under a button. */
+  /** Every station of one mesh and its radio, however far, and none of them under a button. The marks of the add-ons that are switched on belong to the first one. */
   function allView(list) {
     const { id, map: { centre } } = turns()[whole - 1] || turns()[0];
-    const mine = list.filter((s) => s.mesh === id);
+    const mine = [...list.filter((s) => s.mesh === id), ...(whole === 1 ? [...extras(false), ...extras(true)] : [])];
     const [homeEast, homeNorth] = mine.length ? mine[0].home : [0, 0];
     const spots = centre === "middle" && mine.length ? mine : [...mine, { east: homeEast, north: homeNorth }];
     const upright = canvas.clientHeight > canvas.clientWidth;

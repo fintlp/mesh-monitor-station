@@ -21,8 +21,9 @@
   const points = new Map(); // what has been drawn, by the number of the picture
   let drawn = ""; // what the long list of channels was drawn from
 
-  root.addEventListener("pointerdown", () => { touching = true; });
-  for (const end of ["pointerup", "pointercancel"]) window.addEventListener(end, () => setTimeout(() => { touching = false; }, 60));
+  let lifted = 0;
+  root.addEventListener("pointerdown", () => { clearTimeout(lifted); touching = true; });
+  for (const end of ["pointerup", "pointercancel"]) window.addEventListener(end, () => { clearTimeout(lifted); lifted = setTimeout(() => { touching = false; }, 60); });
 
   const mhz = (frequency) => {
     if (!isNumber(frequency)) return "–";
@@ -251,7 +252,7 @@
     const { pages } = store.data;
     return used(s, pages.map((one) => box({ display: "flex", gap: "14px", padding: "9px 0", borderBottom: "1px solid var(--line)", fontSize: "17px", lineHeight: "1.35" },
       box({ flex: "1", minWidth: "0", overflowWrap: "anywhere" }, said(one.text || "–")), box({ ...MUTED, flex: "none", width: "72px", textAlign: "right" }, String(one.number)), box({ ...MUTED, flex: "none", width: "88px", textAlign: "right" }, ago(one.ageS)))),
-    "No page yet. The station shows only pages of the radio amateurs' network DAPNET, on 439.9875 MHz.", pages.length ? `${pages.length} page${pages.length === 1 ? "" : "s"} of the radio amateurs' network in 24 hours` : "The radio decodes the pages.");
+    "No page yet. The station shows only pages of the radio amateurs' network DAPNET: on 438.025 MHz in Austria, on 439.9875 MHz in most other countries. Set the frequency on the radio.", pages.length ? `${pages.length} page${pages.length === 1 ? "" : "s"} of the radio amateurs' network in 24 hours` : "The radio decodes the pages. APRS pauses meanwhile.");
   }
 
   const clock = (at) => {
@@ -312,6 +313,38 @@
             styled(small(doomed === one.id ? "Tap again to delete" : "Delete", drop), { gridColumn: "1 / -1" })))))];
   }
 
+  /** A line of keys that can be wider than the display. The arrows show that there is more, and move it for a mouse, too. */
+  function sideways(keys, fresh) {
+    const strip = styled(tools.el("div", "range threads", keys), { flex: "1", margin: "0", padding: "2px", order: "0" });
+    const arrow = (sign, name, way) => {
+      const button = styled(key(sign, () => strip.scrollBy({ left: way * strip.clientWidth * 0.8, behavior: "smooth" }), "small"), { flex: "none", minWidth: "44px", height: "40px", margin: "0" });
+      button.setAttribute("aria-label", name);
+      return button;
+    };
+    const [back, more] = [arrow("◂", "Zones before", -1), arrow("▸", "More zones", 1)];
+    const look = () => {
+      const [at, last] = [strip.scrollLeft, strip.scrollWidth - strip.clientWidth];
+      const wide = strip.scrollWidth > strip.parentNode.clientWidth + 1; // measured without the arrows, or they would come and go
+      for (const button of [back, more]) button.style.display = wide ? "" : "none";
+      [back.disabled, more.disabled] = [at < 2, at > last - 2];
+      const fade = (on) => (on ? "transparent, #000 36px" : "#000, #000 36px");
+      strip.style.maskImage = wide ? `linear-gradient(to right, ${fade(at >= 2)}), linear-gradient(to left, ${fade(at <= last - 2)})` : "";
+      strip.style.maskComposite = "intersect";
+    };
+    strip.addEventListener("scroll", look);
+    strip.addEventListener("wheel", (event) => { // the wheel of a mouse only knows up and down
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      strip.scrollLeft += event.deltaY;
+    }, { passive: false });
+    requestAnimationFrame(() => { // now it is on the page
+      const on = strip.querySelector(".on");
+      if (on && fresh) strip.scrollLeft = on.offsetLeft + on.offsetWidth / 2 - strip.offsetLeft - strip.clientWidth / 2;
+      look();
+    });
+    return box({ display: "flex", alignItems: "center", gap: "8px", margin: "10px 0 8px", flex: "none" }, back, strip, more);
+  }
+
   function channels() {
     const s = chosen();
     const { zones, channels: found, zone, complete, tune: may } = store.data;
@@ -324,7 +357,7 @@
     const list = found.map(([number, name, frequency]) => styled(key([said(name || `Channel ${number + 1}`), styled(tools.el("small", "", mhz(frequency)), { color: "inherit", opacity: ".7" })],
       () => { ask({ do: "channel", receiver, channel: number }); go("receiver")(); }, `wide${number === s.channel ? " on" : ""}`, locked), { height: "50px", fontSize: "17px", minWidth: "0" }));
     return [title(`Channel for ${s.label}`, key("Back", go("receiver"), "small")),
-      styled(tools.el("div", "range threads", groups), { margin: "10px 0 8px", padding: "2px", overflowX: "auto", flex: "none", order: "0" }),
+      sideways(groups, root.dataset.page !== pageName()),
       list.length ? tools.el("div", "list", box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: "6px 10px", padding: "2px" }, ...list)) : tools.el("p", "hint", complete ? "Choose a zone above." : "The channels are being read.")];
   }
 
@@ -344,6 +377,8 @@
       tools.el("div", "pad", ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "←"].map((sign) => key(sign, press(sign))))), { marginTop: "8px" })];
   }
 
+  const pageName = () => `${view}${view === "station" ? station : ""}${receiver}${store.data && store.data.zone}`;
+
   function paint(now = false) {
     if (!tools || (touching && !now)) return;
     const wrong = view === "pictures" && store.data ? null : trouble(); // the pictures are there without the radio, too
@@ -357,8 +392,8 @@
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
       : { receiver: page, channels, type, log, pictures, station: about, messages }[view]();
-    const shown = `${view}${view === "station" ? station : ""}${receiver}${store.data && store.data.zone}`;
-    root.replaceChildren(...nodes.filter(Boolean));
+    const shown = pageName();
+    (tools.steady || ((change) => change()))(() => root.replaceChildren(...nodes.filter(Boolean))); // an older station has no `steady`
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;
     root.dataset.page = shown;
   }
@@ -390,6 +425,8 @@
   window.statusPanelAddon({
     label: "Radio",
     layers,
+    /** For the light at the top. Letting go is what somebody wanted, so it is no fault. */
+    fault: ({ ageS, data }) => (!data || !isNumber(ageS) || ageS > OLD_S ? "no data" : { unplugged: "not connected", failed: "no access", silent: "no answer", other: "wrong version" }[data.state] || ""),
     render(found, helpers) {
       tools = helpers;
       store = found;
