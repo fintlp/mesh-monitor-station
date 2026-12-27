@@ -568,12 +568,11 @@ def usb_list():
     usb = sibling("usb")
     usb.SERIAL = SERIAL
     used = {mesh: s.get("device") for mesh, s in sources().items() if s["mode"] == "usb"}
-    with contextlib.suppress(OSError, ValueError, AttributeError):
-        used["radio"] = json.loads((ETC / "radio.json").read_text()).get("device")
+    radios = [one.get("device") for one in radio_settings()]
     found = []
     for device in usb.devices()[:10]:
         socket = re.search(r"usb-[0-9]+:([0-9.]+):", device.id) if device.id != device.name else None
-        found.append({"id": device.id, "usedBy": next((who for who, stored in used.items() if usb.means(stored, device)), None),
+        found.append({"id": device.id, "usedBy": next((who for who, stored in used.items() if usb.means(stored, device)), "radio" if any(usb.means(one, device) for one in radios) else None),
                       **({"name": device.name, "socket": socket[1] if socket else ""} if device.id != device.name else {})})
     return {"devices": found}
 
@@ -728,12 +727,18 @@ def sibling(name):
     return module
 
 
+def radio_settings():
+    """What the installer of the add-on Radio has stored, for each radio."""
+    found = []
+    for file in (ETC / "radio.json", *sorted(ETC.glob("radio-[2-9].json"))):
+        with contextlib.suppress(OSError, ValueError):
+            found.append(json.loads(file.read_text()))
+    return [one for one in found if isinstance(one, dict)]
+
+
 def radio_on_map():
     """The add-on Radio may put its stations on the map, so the map has a middle without a node, too."""
-    try:
-        return json.loads((ETC / "radio.json").read_text()).get("here") is True
-    except (OSError, ValueError, AttributeError):
-        return False
+    return any(one.get("here") is True for one in radio_settings())
 
 
 def radio_place():

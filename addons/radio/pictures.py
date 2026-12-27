@@ -9,6 +9,7 @@ WIDTH, HEIGHT = 320, 256
 KEPT = 20
 GONE = 20  # deleted at the display. The radio may still have it, and it must not come back
 LIST = "list.json"
+UNIT = "unit.json"  # radio.py keeps in the same folder which radio this is
 
 
 def sound(one):
@@ -72,7 +73,7 @@ class Album:
 
     def tidy(self):
         """Files without an entry: the oldest pictures, or one that was cut off."""
-        known = {LIST, *(str(one["id"]) for one in self.all)}
+        known = {LIST, UNIT, *(str(one["id"]) for one in self.all)}
         try:
             for file in self.folder.iterdir() if self.folder else ():
                 if file.name not in known:

@@ -466,10 +466,13 @@ def map_place():
 
 def own_map():
     """The station can load a street map itself: it reads a node, or the add-on Radio may use the map."""
-    try:
-        return bool(configured()["direct"]) or json.loads((ETC / "radio.json").read_text()).get("here") is True
-    except (OSError, ValueError, AttributeError):
-        return False
+    if configured()["direct"]:
+        return True
+    for file in (ETC / "radio.json", *ETC.glob("radio-[2-9].json")):
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            if json.loads(file.read_text()).get("here") is True:
+                return True
+    return False
 
 
 def streets_job():
@@ -741,7 +744,7 @@ def remember(events, data_file):
 ADDON = re.compile(r"/addons/([a-z][a-z0-9-]{0,19})/(addon\.js|addon\.json|ask|pictures/[0-9]{1,6})")
 PICTURE = re.compile(r"/addon/(pictures/[0-9]{1,6})")
 PICTURE_MOST = 1_000_000
-ADDONS = 3  # more pages have no room in the bar
+ADDONS = 6  # the bar at the bottom has room for three, the others are radios at the top
 
 
 def addons(folder):

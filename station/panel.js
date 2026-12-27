@@ -112,14 +112,17 @@
   /** This computer itself has no network, so all numbers get old. */
   const offline = () => ({ "no-wifi": "No WiFi", "no-cable": "No network" })[(store.network || {}).state] || "";
 
+  /** The name of an add-on. It can change, for example when the owner has given a radio another one. */
+  const nameOf = (one) => String((typeof one.page.label === "function" ? tell(one, "label", "") : one.page.label) || "Add-on").slice(0, 16);
+
   /** The add-ons that hear something themselves, like a radio, each with what is wrong with it. A mistake in one of them is a fault, too. */
   function receiving() {
     return [...addons.values()].filter((one) => one.page.fault && one.seen).map((one) => {
       try {
-        return { label: one.page.label, fault: String(one.page.fault(one.store) || "").slice(0, 24) };
+        return { label: nameOf(one), fault: String(one.page.fault(one.store) || "").slice(0, 24) };
       } catch (error) {
         console.error(error);
-        return { label: one.page.label, fault: "no data" };
+        return { label: nameOf(one), fault: "no data" };
       }
     });
   }
@@ -261,7 +264,7 @@
 
   /** What this station listens to: the meshes, and the add-ons that hear something themselves, like a radio. Each has an id, a kind and a name of its own, so there can be more than one of a kind. */
   const sources = () => [...networks().map((n) => ({ id: n.id, kind: "mesh", label: n.label, network: n })),
-    ...[...addons].filter(([, one]) => one.page.source).sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, one]) => ({ id, kind: String(one.page.source), label: String(one.page.label).slice(0, 16), one }))];
+    ...[...addons].filter(([, one]) => one.page.source).sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, one]) => ({ id, kind: String(one.page.source), label: nameOf(one), one }))];
   const several = () => sources().length > 1;
 
   /** The add-on that the pages are about: chosen at the top, or the only thing that this station listens to. null while that is a mesh, or all together. */
@@ -304,6 +307,8 @@
     }));
   }
 
+  const FADE = 40; // pixels at the end of the line, where more is hidden
+
   function drawBar() {
     const bar = $("bar");
     bar.hidden = current === "settings" || Boolean(current === "messages" && reply) || Boolean(current === "overview" && tool && tool.step === "pin") || !store.clock;
@@ -317,6 +322,7 @@
     bar.className = tabs ? "tabbed" : "";
     const note = waiting ? key(tabs ? "Update" : waiting, () => { current = "settings"; lastTouch = Date.now(); draw(); }, "waiting") : null;
     bar.replaceChildren(...[tabs, el("span", `light ${state}`.trim(), word), note, barEnd()].filter(Boolean));
+    slide(tabs);
   }
 
   /** The mark that nobody can miss, in the place of the status light. The page of an add-on is not part of the example. */
@@ -326,6 +332,23 @@
     bar.className = tabs ? "tabbed" : "";
     bar.replaceChildren(...[tabs, el("span", "example", addons.has(current) || heard() || current === "connection" ? "This page is real" : "Example data", key("End", () => { endDemo(); draw(); }, "end-example")),
       trouble ? el("span", "light some", trouble) : null, barEnd()].filter(Boolean));
+    slide(tabs);
+  }
+
+  /** Many sources are wider than the display. The line then moves with a finger, stays where it is when the page is drawn again, and shows the chosen one after a tap. */
+  const slid = { at: 0, mesh: null };
+  function slide(tabs) {
+    if (!tabs) return;
+    const chosen = tabs.querySelector(".on");
+    const ends = () => { tabs.classList.toggle("before", tabs.scrollLeft > 2); tabs.classList.toggle("after", tabs.scrollLeft < tabs.scrollWidth - tabs.clientWidth - 2); };
+    tabs.scrollLeft = slid.at;
+    if (chosen && slid.mesh !== mesh) {
+      const [left, right] = [chosen.offsetLeft - tabs.offsetLeft, chosen.offsetLeft - tabs.offsetLeft + chosen.offsetWidth];
+      if (left < tabs.scrollLeft + FADE || right > tabs.scrollLeft + tabs.clientWidth - FADE) tabs.scrollLeft = left - (tabs.clientWidth - chosen.offsetWidth) / 2;
+    }
+    Object.assign(slid, { at: tabs.scrollLeft, mesh });
+    ends();
+    tabs.addEventListener("scroll", () => { slid.at = tabs.scrollLeft; ends(); });
   }
 
   /** Nothing is connected and nothing is set up. */
@@ -526,7 +549,8 @@
     });
     if (list.length + others.length === 1) columns.push(beside(list[0]));
     columns.push(...others.map(sourceCard));
-    return [el("div", `cols${columns.length > 2 ? " three" : ""}`, columns), note(list)];
+    const cards = el("div", `cols${columns.length > 2 ? " three" : ""}`, columns);
+    return [columns.length > 3 ? el("div", "list", cards) : cards, note(list)]; // more than three do not fit, so they move
   }
 
   const chosenMesh = () => networks().find((n) => n.id === mesh) || networks()[0];
@@ -2796,7 +2820,7 @@
     }
     if (flashShown && flash.data) list.push({ id: "flash", label: "Flash", alert: true, render: flashProgress });
     if (jobShown && job.data) list.push({ id: "job", label: "Update", alert: true, render: jobProgress });
-    for (const [id, one] of [...addons].filter(([, found]) => !found.page.source).sort(([a], [b]) => (a < b ? -1 : 1))) list.push({ id, label: one.page.label, render: () => addonPage(one) });
+    for (const [id, one] of [...addons].filter(([, found]) => !found.page.source).sort(([a], [b]) => (a < b ? -1 : 1)).slice(0, 3)) list.push({ id, label: nameOf(one), render: () => addonPage(one) });
     if (store.settings) list.push({ id: "settings", label: "Settings", icon: cog, render: settingsScreen });
     return list;
   }
@@ -2944,7 +2968,7 @@
       return one.page[page](one.store, helpers(one));
     } catch (error) {
       console.error(error);
-      return [head(one.page.label, null), el("p", "hint", "This page does not work. The other pages are not affected.")];
+      return [head(nameOf(one), null), el("p", "hint", "This page does not work. The other pages are not affected.")];
     }
   }
 
@@ -3014,7 +3038,7 @@
   let pull = null;
   let pulled = false;
   addEventListener("pointerdown", (event) => {
-    const node = event.pointerType === "mouse" && event.button === 0 ? event.target.closest(".list, .threads") : null;
+    const node = event.pointerType === "mouse" && event.button === 0 ? event.target.closest(".list, .threads, .meshes") : null;
     if (!node || (event.target === node && event.offsetX >= node.clientWidth)) return; // the bar at the right moves by itself
     pull = { node, x: event.clientX, y: event.clientY, left: node.scrollLeft, top: node.scrollTop, scale: node.getBoundingClientRect().width / node.offsetWidth || 1 };
   });

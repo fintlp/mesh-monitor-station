@@ -201,10 +201,10 @@ def test_nothing_else_in_the_folders_of_add_ons_is_served(two_add_ons):
         assert call("GET", path)[0] == 404, path
     for path in ("/addons/other/ask", "/addons/weather/addon.js", "/addons/ask"):
         assert call("POST", path, "{}")[0] == 403, path
-    for name in ("a", "b", "c"):
+    for name in "abcdefg":
         (folder / "addons" / name).mkdir()
         (folder / "addons" / name / "addon.js").write_text("")
-    assert json.loads(call("GET", "/data.json")[1])["addons"] == ["a", "b", "c"]
+    assert json.loads(call("GET", "/data.json")[1])["addons"] == [*"abcdef"]
 
 
 def test_direct_readings_fill_the_gaps(site):

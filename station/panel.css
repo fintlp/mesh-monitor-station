@@ -15,8 +15,12 @@ button { font-feature-settings: inherit; }
 #bar .waiting { all: unset; color: var(--warn); cursor: pointer; padding: 6px 12px; }
 #bar[hidden] { display: none; }
 #bar.tabbed { height: 46px; margin: 0; padding-right: 18px; }
-#bar .meshes { display: flex; align-self: stretch; flex: none; }
-#bar .meshes button { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 2px 0 18px; color: var(--muted); font-feature-settings: "tnum"; cursor: pointer; }
+#bar .meshes { display: flex; align-self: stretch; flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; }
+#bar .meshes.before { mask-image: linear-gradient(to right, transparent, #000 40px); }
+#bar .meshes.after { mask-image: linear-gradient(to left, transparent, #000 40px); }
+#bar .meshes.before.after { mask-image: linear-gradient(to right, transparent, #000 40px calc(100% - 40px), transparent); }
+#bar .meshes ~ .light { flex: none; max-width: 40%; }
+#bar .meshes button { all: unset; box-sizing: border-box; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 2px 0 18px; color: var(--muted); font-feature-settings: "tnum"; cursor: pointer; }
 #bar .meshes button::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
 #bar .meshes .on { color: var(--ink); font-weight: 600; }
 #bar .meshes .on::before { background: var(--ink); }
@@ -373,7 +377,7 @@ svg text { font: 14px var(--sans); fill: var(--muted); }
 .upright #bar.tabbed .example { margin-left: 18px; }
 .upright #bar.tabbed .end { padding-right: 18px; }
 .upright #bar .meshes { order: 1; flex: 0 0 100%; height: 45px; }
-.upright #bar .meshes button { flex: 1; }
+.upright #bar .meshes button { flex: 1 0 auto; }
 .upright .cols { row-gap: 12px; }
 .upright .card .row { padding: 5px 0; }
 .upright .card .big { min-height: 84px; padding: 6px 0; }
