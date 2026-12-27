@@ -69,7 +69,7 @@ This page lists what the station can do. The way to each page on the display is 
 | Low power and Too hot for the Raspberry Pi | on | [What you need](../README.md#what-you-need) | `test_health` |
 | Envelope with the number of new messages, at the top of every page with a status light | on, with messages | [Design rules](DESIGN.md#finding-your-way) | - |
 | Status light and clock on every screen | on | [Design rules](DESIGN.md#the-idea) | - |
-| Signs for cable and WiFi, a tap opens the page Network | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
+| Signs for cable and WiFi. A tap opens the page Connection, without the PIN: network, signal, address, router, and if the internet works. Its key Change leads to the settings | on | [Design rules](DESIGN.md#finding-your-way) | `test_network`, `test_connection` |
 | WiFi sign next to the clock, and No WiFi as the cause | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
 | All languages and emojis, also from right to left | on | [Security design](SECURITY-DESIGN.md) | `test_plain` |
 | Quiet start with a progress bar | on | [Development](../README.md#development) | `test_start`, `test_admin` |

@@ -21,6 +21,7 @@
   let store = real; // what the pages show: the same, or the example
   let demo = null; // while the example data of demo.js is shown: { over, look, act, empty, unread, before }
   const addons = new Map(); // the pages of the add-ons, by id: { page, store, wasActive, data, ask }
+  let connection = null; // the page behind the signs for cable and WiFi: { from, data, at }
   let lastTouch = Date.now();
   const unread = new Set(); // ids of messages that nobody has confirmed with a tap
   let before = { ids: new Set(), channels: new Set() }; // messages and channels of the last look
@@ -200,16 +201,62 @@
     return button;
   }
 
-  /** The signs and the clock. A tap on the signs opens the page Network, after the PIN. */
+  /** The signs and the clock. A tap on the signs opens the page Connection, without the PIN. */
   function barEnd() {
     const signs = networkSigns();
     let box = null;
-    if (signs.length && store.settings && !onlyBoard()) {
-      box = key("", () => { leaveSettings(); settings.goal = "network"; current = "settings"; lastTouch = Date.now(); draw(); }, "signs");
-      box.setAttribute("aria-label", "Network settings");
+    if (signs.length && !onlyBoard()) {
+      box = key("", openConnection, "signs");
+      box.setAttribute("aria-label", "Connection");
     } else if (signs.length) box = el("span", "signs");
     if (box) box.replaceChildren(...signs);
     return el("span", "end", mail(), box, el("span", "", timeOfDay()));
+  }
+
+  function openConnection() {
+    if (current === "connection") return;
+    connection = { from: current, data: null, at: 0 };
+    current = "connection";
+    lastTouch = Date.now();
+    draw();
+    loadConnection();
+  }
+
+  async function loadConnection() {
+    const open = connection;
+    open.at = Date.now();
+    let found = { ways: {}, internet: null, failed: true };
+    try {
+      const response = await fetch("/connection.json", { cache: "no-store" });
+      if (response.ok) found = await response.json();
+    } catch { /* the page says that it does not know */ }
+    if (current !== "connection" || connection !== open) return;
+    open.data = found;
+    draw();
+  }
+
+  /** How this computer is connected, to look at only. Change leads to the settings, and those ask for the PIN. */
+  function connectionPage() {
+    const { data, from } = connection;
+    const ways = data ? [["cable", "Cable"], ["wifi", "WiFi"]].filter(([id]) => data.ways[id]).map(([id, label]) => ({ id, label, ...data.ways[id] })) : [];
+    const on = ways.filter((way) => way.on);
+    const light = !data || (on.length > 0 && data.internet === null) ? el("span", "state unknown", "Checking")
+      : data.failed || ways.length === 0 ? el("span", "state unknown", "Not known")
+      : on.length === 0 ? el("span", "state off", "Not connected")
+      : data.internet ? el("span", "state", "Internet works") : el("span", "state off", "No internet");
+    const buttons = el("div", "buttons", light,
+      store.settings ? key("Change", () => { leaveSettings(); settings.goal = "network"; current = "settings"; lastTouch = Date.now(); draw(); }, "small") : null,
+      key("Back", () => { current = from; draw(); }, "small"));
+    const fact = (label, text) => row(label, el("div", "v", text || "–"));
+    const word = (signal) => (signal >= 60 ? "strong" : signal >= 35 ? "good" : "weak"); // the same steps as the arcs
+    const cards = (on.length ? on : ways).map((way) => el("section", "",
+      head(way.label, on.length > 1 ? el("span", way.used ? "state" : "state unknown", way.used ? "In use" : "Stands by") : null),
+      way.on ? [way.id === "wifi" ? [fact("Network", way.name ? said(way.name) : ""), row("Signal", isNumber(way.signal) ? value(word(way.signal), `${way.signal} %`) : value(null))] : null,
+        fact("Address", way.address), fact("Router", way.router)]
+        : el("p", "hint", way.id === "wifi" ? "The station tries the saved networks again by itself." : "Plug in a network cable, and the station uses it by itself.")));
+    const hint = !data ? null : data.failed || ways.length === 0 ? "The station cannot tell how it is connected."
+      : on.length > 0 && data.internet === false ? "GitHub does not answer. The station gets its updates there, and asks it to see if the internet works." : null;
+    return [el("div", "head names connection", el("h2", "", "Connection"), buttons), cards.length ? el("div", "cols gap", cards) : null, hint ? el("p", "hint", hint) : null];
   }
 
   const several = () => networks().length > 1;
@@ -250,7 +297,7 @@
     const tabs = meshTabs();
     const trouble = ownTrouble();
     bar.className = tabs ? "tabbed" : "";
-    bar.replaceChildren(...[tabs, el("span", "example", addons.has(current) ? "This page is real" : "Example data", key("End", () => { endDemo(); draw(); }, "end-example")),
+    bar.replaceChildren(...[tabs, el("span", "example", addons.has(current) || current === "connection" ? "This page is real" : "Example data", key("End", () => { endDemo(); draw(); }, "end-example")),
       trouble ? el("span", "light some", trouble) : null, barEnd()].filter(Boolean));
   }
 
@@ -290,7 +337,7 @@
     demo = null;
     store = real;
     fromTheStart();
-    if (current !== "settings" && !addons.has(current)) current = "overview";
+    if (!["settings", "connection"].includes(current) && !addons.has(current)) current = "overview";
     lookForNew();
   }
 
@@ -1829,9 +1876,9 @@
     });
     const names = [["ip", "Address"], ["mask", "Network mask"], ["router", "Router"], ["dns", "Name server (DNS)"]];
     if (!s.manual) {
-      return [head(title, back("wifi")), message, el("div", "list", toggle,
+      return [head(title, back("wifi")), el("div", "list", toggle,
         el("div", "ips", names.map(([name, label]) => el("div", "", el("div", "k", label), el("div", "v", saved[name] || "–")))),
-        el("p", "text", "Tip: most routers can give this station the same address every time. Then nothing has to be set here."))];
+        el("p", "text", "Tip: most routers can give this station the same address every time. Then nothing has to be set here."), message)];
     }
     const press = (c) => () => { if (s.ip[s.field].length < 15) s.ip[s.field] += c; draw(); };
     const fields = names.map(([name, label]) => {
@@ -1841,7 +1888,7 @@
     });
     const pad = el("div", "pad", ["123", "456", "789"].map((l) => [...l].map((d) => key(d, press(d)))), key(".", press(".")), key("0", press("0")),
       key("Delete", () => { s.ip[s.field] = s.ip[s.field].slice(0, -1); draw(); }, "word"));
-    return [head(title, back("wifi")), toggle,
+    return [head(title, back("wifi")), el("div", "dhcp", toggle), // in the same place with and without DHCP
       el("div", "pinrow ip", el("div", "", el("div", "ips", fields), message, el("div", "keys", key("Save", () => { if (!s.waiting) setIp(true); }, "word main"))), pad)];
   }
 
@@ -2736,8 +2783,8 @@
   function drawAll() {
     store = chosenStore();
     const list = screens();
-    if (!list.some((s) => s.id === current)) current = firstPage();
-    const screen = list.find((s) => s.id === current);
+    if (current !== "connection" && !list.some((s) => s.id === current)) current = firstPage();
+    const screen = current === "connection" ? { render: connectionPage } : list.find((s) => s.id === current); // behind the signs at the top, so it has no key in the bar
     const scroll = document.querySelector(".list");
     // A new message comes in on top. Whoever has scrolled down to read an older one keeps it in view.
     const aside = (document.querySelector(".threads") || {}).scrollLeft || 0;
@@ -2933,5 +2980,8 @@
     await loadBench();
     if (current === "overview" && tool && tool.step === "work" && Date.now() - lastTouch > 1000) draw(); // a redraw must not swallow a tap
   }, 2000);
+  setInterval(() => { // often until the internet has answered, then now and then
+    if (current === "connection" && connection.at && Date.now() - connection.at > (connection.data && connection.data.internet === null && !connection.data.failed ? 1500 : 10_000)) loadConnection();
+  }, 1000);
   setInterval(() => { if (store.settings) { refreshFlash(); refreshJob(); } }, 2000);
 })();
