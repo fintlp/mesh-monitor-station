@@ -204,3 +204,9 @@ def test_the_radio_program_leaves_the_wrong_device_alone(bench, tmp_path, monkey
     with pytest.raises(KeyboardInterrupt):
         program.main()
     assert (tmp_path / "state").read_text() == f"usb-{wrong}"
+
+
+def test_many_quick_changes_do_not_switch_the_reader_off():
+    """systemd refuses the sixth start within ten seconds, and each change of a setting is one. After a fault the program still waits."""
+    unit = (Path(__file__).parents[1] / "system/mesh-station-direct.service").read_text()
+    assert "StartLimitIntervalSec=0" in unit.split("[Service]")[0] and "RestartSec=30" in unit
