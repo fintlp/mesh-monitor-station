@@ -1,5 +1,6 @@
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+norecursedirs = ["click"]  # these need a browser, see tests/click/run.sh
 
 [tool.ruff]
 line-length = 210
