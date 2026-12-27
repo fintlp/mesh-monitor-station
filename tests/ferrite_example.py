@@ -42,6 +42,17 @@ def record(number, text, age=60, source=1, address=1234567, frequency=AMATEUR_PA
     return (struct.pack("<IIBBBIIHH", number, age, source, 2, flags | 2 * bool(place), frequency, address, 1200, 3) + place + b"\0" + bytes([len(text)]) + text.encode())
 
 
+def air_message(label, craft, flight, text, seconds=60, flags=0, times=1):
+    """One message of ACARS as the radio gives it: its fields, and its text."""
+    return struct.pack("<IB2sBBBBBBI7s6s4sH", seconds, flags, label.encode(), 50, 21, 49, 1, times, 0, 13155000, craft.encode().rjust(7, b"."), flight.encode(), b"M01A", len(text)), text.encode()
+
+
+# Invented. There is no airline ZZ, and no aircraft with these signs.
+AIR = [("H1", "D-ZZZZ", "ZZ0123", "REQ GATE INFO\r\nETA 1840 FUEL 042", 20), ("RA", "D-ZZZZ", "", "GATE B12 CREW BUS READY", 75, 2), ("Q0", "OE-ZZZ", "", "", 140, 0, 3),
+       ("H1", "OE-ZZZ", "ZZ0456", "EXAMPLE " * 60 + "END", 300), ("H1", "D-ZZZY", "ZZ0789", "#DFB 01 02 03", 900, 16), ("5Z", "D-ZZZX", "ZZ0321", "OUT 1755 0FF ?8", 1500, 1),
+       ("SQ", "", "", "02XXEXAMPLE", 2400, 2)]
+
+
 def name(text):
     return text.encode().ljust(16, b"\0")
 
@@ -139,6 +150,7 @@ class Pretend:
         self.fix = 3, 4  # 3D, 4 seconds old. None: a firmware without this record
         self.zones, self.channels = ZONES, CHANNELS
         self.memory, self.writes = None, False  # from the first place for pictures on. None: a firmware without them
+        self.air, self.air_version, self.listens = [air_message(*one) for one in AIR], 7, True  # None: a firmware without ACARS on the cable
         self.unit = bytes(range(1, 13))  # the number of its processor. None: a firmware that does not tell it
         self.status, self.tuned, self.silent, self.open, self.protocol = "st scr=Home act=A keyed=- remote=0 xb=0", (0, b""), False, 1, 1
 
@@ -187,6 +199,15 @@ class Pretend:
         if kind == 0x61 and self.memory is not None:
             at = int.from_bytes(payload[1:5], "little") - 0x1AF000
             return (7, b"") if self.writes else (0, bytes(self.memory[at:at + payload[5]]))
+        if kind == 0x39 and self.air is not None:
+            head = struct.pack("<BIBI", self.listens, 13155000, len(self.air), self.air_version)
+            if not payload:
+                return 0, head
+            index, at = struct.unpack("<BH", payload)
+            if index >= len(self.air):
+                return 4, b""
+            fields, text = self.air[index]
+            return 0, head + fields + text[at:at + 194]
         if kind == 0x40:
             older = [one for one in self.log if int.from_bytes(one[:4], "little") < int.from_bytes(payload[:4], "little")][:2]
             return 0, struct.pack("<IHB", 1000, len(self.log), len(older)) + b"".join(older)

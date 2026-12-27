@@ -2094,6 +2094,26 @@
       el("p", "text", "The signal finder is always there. It listens, and without this switch it sends nothing."))];
   }
 
+  const setAcars = (on) => change("experimental-set", { acars: on }, ({ experimental }) => { experimental.acars = on; });
+
+  /** What is not for everybody and not everywhere allowed. Off until somebody has read the note and switches it on. */
+  function experimentalScreen(s, back, message) {
+    const on = s.info.experimental.acars;
+    return [head("Experimental features", back("menu")), s.message ? message : null, el("div", "list gap",
+      el("p", "text", "At your own risk. Check the law of your country first, and switch on only what is allowed there."),
+      switchKey(s, "ACARS: messages of aircraft", on, () => { if (on) setAcars(false); else { Object.assign(s, { view: "acars", message: "" }); draw(); } }),
+      el("p", "text", "The radio decodes the short messages between aircraft and their airlines, and the page Radio shows them. The station keeps none of them: they are gone when you switch this off, and with the power of the radio."),
+      on ? el("p", "text", "On the page Radio there is now a key ACARS. If it does not come within ten seconds, the add-on is older than the station: run its installer again.") : null)];
+  }
+
+  function acarsScreen(s) {
+    const leave = (on) => () => { if (s.waiting) return; s.view = "experimental"; if (on) setAcars(true); else draw(); };
+    return [head("Switch on ACARS?", null),
+      el("p", "text", "These messages are not meant for you. In many countries you may not listen to them, write them down, pass them on or use them, and showing them to others can count as passing on. The rules differ, so look up yours."),
+      el("p", "text", "Everybody at the display and in its browser page can read them. You switch this on at your own risk."),
+      el("div", "choices gap", key("Cancel", leave(false), "word"), key("I have checked, switch on", leave(true), "word main"))];
+  }
+
   function quickScreen(s, back, message) {
     const { quick } = s.info.reply;
     if (s.view === "quick") {
@@ -2751,6 +2771,7 @@
       "The radio then stands in the line at the top and has a card on the overview. While it is chosen, Messages shows its APRS messages and pages, and Map what it has heard.",
       "Everybody at the display can tune it, unless it was installed only to show. The station never transmits with it.",
       "While the station is connected, the transmit key of the radio does not work. Let go ends the connection, and 10 seconds later the key works again. Look at the frequency on the radio before you send.",
+      "ACARS, the messages between aircraft and their airlines, is under Experimental in the settings. It is off at first and at your own risk: check the law of your country before you switch it on. Then open ACARS on the radio with Menu 0 3 8.",
       "Not connected: check the cable, if the radio is on, and that KISS is off or not on the cable.",
       "More zones than fit into the line: tap an arrow, or hold the line and pull.",
       "Up to three radios can stand side by side, each with a name. If two of them have changed cables, nothing is tuned until the cables are back or you tap It belongs here.",
@@ -2903,6 +2924,8 @@
     if (s.view === "reply") return replyScreen(s, back, message);
     if (s.view === "private") return privateScreen(s, back, message);
     if (s.view === "tools") return toolsScreen(s, back, message);
+    if (s.view === "experimental") return experimentalScreen(s, back, message);
+    if (s.view === "acars") return acarsScreen(s);
     if (s.view === "quick" || s.view === "quick-edit") return quickScreen(s, back, message);
     if (s.view === "board") return boardScreen(s, back, message);
     if (s.view === "ticker") return tickerScreen(s, back, message);
@@ -2973,7 +2996,7 @@
     const names = { ...JOBS, flash: "Flash nodes" };
     const jobLine = job ? `${names[job.name] || job.name}: ${job.message}` : "";
     return [head("Settings", el("div", "buttons", key("Help", () => openInfo("help"), "small"), key("Lock", () => { leaveSettings(); draw(); }, "small"))),
-      el("div", info.flash ? "menu many" : "menu",
+      el("div", info.flash || info.experimental ? "menu many" : "menu",
         choice("Setup assistant", "step by step", () => { Object.assign(s, { view: "guide", guide: "welcome", message: "" }); draw(); }),
         choice("Mesh setup", "OpenClaw, node address", () => { Object.assign(s, { view: "mesh", message: "" }); draw(); }),
         choice("What to show", "numbers, messages, map", () => { Object.assign(s, { view: "show", message: "" }); draw(); }),
@@ -2983,7 +3006,8 @@
         choice("Security check", "look for weak settings", openSecurity),
         choice("Time", `${store.clock.synced ? timeOfDay() : "not set yet"}, ${cityName(store.clock.zone)}`, () => { Object.assign(s, { view: "time", message: "" }); draw(); }),
         choice("Display, restart", s.info.brightness ? "appearance, brightness" : "appearance, turn", () => { Object.assign(s, { view: "display", message: "" }); draw(); }),
-        info.flash ? choice("Flash nodes", "backup, firmware, restore", () => { Object.assign(s, { view: "flash", message: "" }); draw(); }) : null),
+        info.flash ? choice("Flash nodes", "backup, firmware, restore", () => { Object.assign(s, { view: "flash", message: "" }); draw(); }) : null,
+        info.experimental ? choice("Experimental", info.experimental.acars ? "ACARS is on" : "off", () => { Object.assign(s, { view: "experimental", message: "" }); draw(); }) : null),
       el("div", "facts", el("div", "", "Address ", el("b", "", (info.address || [])[0] || "–")), el("div", "", "Free ", el("b", "", `${info.freeGb ?? "–"} GB`)), power()),
       el("p", `message${job && !job.busy && !job.ok ? " warn" : ""}`, s.waiting ? "Working…" : s.message || jobLine)];
   }

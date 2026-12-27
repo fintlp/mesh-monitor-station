@@ -4,7 +4,7 @@ An add-on in trial. It shows the receivers of an amateur radio on the display of
 
 ![The page of receiver A. All names are invented](../../docs/images/radio.png)
 
-**State:** tried with a real RT-950 Pro on a Raspberry Pi 3: showing, tuning, and the APRS stations on the page and on the map. The APRS messages, the pager, the place for the radio and the way along with a satellite are tried only with a pretend radio and with the simulator of the Ferrite firmware, the pictures only with a pretend radio. It is not part of a release.
+**State:** tried with a real RT-950 Pro on a Raspberry Pi 3: showing, tuning, and the APRS stations on the page and on the map. The APRS messages, the pager, the place for the radio and the way along with a satellite are tried only with a pretend radio and with the simulator of the Ferrite firmware, the pictures only with a pretend radio, and ACARS only with that simulator. It is not part of a release.
 
 ## What it does
 
@@ -18,6 +18,7 @@ An add-on in trial. It shows the receivers of an amateur radio on the display of
 - **GPS:** its own page, with a key beside **Pictures**. The position, the locator, the age of the position, the kind of fix and the number of satellites come all the time. Accuracy, height, speed and direction come only while somebody has opened the GPS page on the radio (Menu 0 6 2), and the sky with each satellite and its signal from the next page there (right arrow). The station keeps the last ones for an hour and says how old they are. It cannot open these pages itself, because it presses no keys. The radio receives GPS and BeiDou. Of a satellite that it does not use, it does not say which system it is, and sometimes not where it stands.
 - **On the map:** the APRS stations as blue triangles, and the channels whose place is stored in the radio as grey squares, each with a key that switches them on and off. A tap on a square tunes a receiver to that channel. It needs a station with layers on the map, and the word `beside` at the installation, because only you know that the radio stands where the node of the first mesh stands.
 - **Along with a satellite:** an add-on that knows the passes can hand over a plan for one receiver, a few frequencies with their times, because the frequency of a satellite drifts while it passes (Doppler). The station then tunes that receiver step by step, also when the display shows another page, and brings it back to its old channel or frequency at the end. It only listens. Off until somebody taps, and only for FM: this radio has no SSB on 2 m and 70 cm. The rules are in [DRIVERS.md](DRIVERS.md#along-with-a-satellite).
+- **ACARS, experimental:** the messages between aircraft and their airlines. Off at first, see [ACARS](#acars).
 - **Not on the page:** the signal while the squelch is closed, the level of the squelch, and the noise. They are not in what the station reads.
 - **Let go:** while the station is connected, the radio itself refuses its own transmit key. **Let go** ends the connection, and 10 seconds later the key works again. It then sends where the radio is tuned, also when somebody has tuned it at the display. Look at the radio first. While a receiver goes along with a satellite, **Let go** first brings it back, which takes a second or two. If the cable is pulled out or the station is switched off during a pass, the receiver stays on the frequency of the satellite, so look before you transmit.
 
@@ -39,6 +40,24 @@ An add-on in trial. It shows the receivers of an amateur radio on the display of
 - A Radtel RT-950 Pro with the [Ferrite](https://github.com/FerriteFW/ferrite) firmware, and its cable with a serial chip. KISS must be off, or not on the cable. The add-on is written from the published description of the protocol, and nothing of that firmware is in this repository.
 - Other radios need [a driver of their own](DRIVERS.md).
 
+## ACARS
+
+Aircraft and their airlines exchange short messages on VHF: times, positions, weather, notes of the crew. The radio can decode them, and the station can show them.
+
+**At your own risk.** These messages are not meant for you. In many countries you may not listen to them, write them down, pass them on or use them, and a display that others can see may count as passing on. Look up the rules of your country before you switch this on.
+
+1. On the station: cog wheel, PIN, **Experimental**, **ACARS**. Read the note and confirm it. This is for all radios of the station.
+2. On the radio: Menu 0 3 8. The left and right arrows choose the frequency there. The station cannot open that page, because it presses no keys.
+3. On the page Radio, tap **ACARS** beside the receivers. A tap on a message shows all of it.
+
+![Messages of aircraft. All of them are invented](../../docs/images/radio-acars.png)
+
+- While ACARS is open on the radio, the receivers A, B and C pause, and with them APRS.
+- The list is the one of the radio: the last 16 messages, gone when it is switched off. The station stores none of them, writes none into a log, and shows none anywhere else.
+- While the switch is off, the station does not ask the radio for them. When you switch it off, they are gone from the display within seconds.
+- **Damaged on the way** means that the check of the message failed, so its text can be wrong. **Not complete** means that a part is missing.
+- It needs Ferrite 0.9.15 or newer, and station 2026.12.10 or newer. After an update of the station, run the installer of the add-on again.
+
 ## It never transmits
 
 Over the same cable, a program could also press the transmit key. So this add-on is different from a page that only reads, and it has these locks:
@@ -49,6 +68,7 @@ Over the same cable, a program could also press the transmit key. So this add-on
 - If the cable is set to KISS, a radio puts on air what it gets between two certain bytes. Until the radio has answered in the right language, nothing that the station sends has such a byte.
 - When the connection begins, it asks once what the radio is: firmware, call sign, and the number of its processor. That only reads, too.
 - For APRS it asks for two things: the list of the stations and the list of the messages. Both requests change nothing in the radio. It does not take over the APRS of the radio and cannot send a beacon or a message. What the radio sends on its own, for example a beacon, is a setting of the radio.
+- For ACARS it asks for the list of the messages, and only while you have switched that on. This changes nothing in the radio either.
 - If you give it your locator, the radio gets the middle of that square as its place, every 30 seconds while its GPS has none. The radio forgets it after 2 minutes and uses it only for itself. The firmware can also put such a place into its beacons, but only with one byte more, and the list refuses that.
 - The places of the radio, the APRS stations and the channels do not go to the page with the map, only the distances, for the map in steps of 100 m. With the word `beside`, that is no secret: the places of repeaters are public, and a few distances tell where the radio stands.
 - With `beside`, the program also leaves the place of the radio, exact to 100 m, in memory for the station, which needs it to load the right street map. Only the user of the station can read it. The other way round, the station gives it the place that you have chosen on the display. The radio gets that one like a locator, for itself only.
