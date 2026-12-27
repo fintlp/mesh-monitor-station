@@ -655,7 +655,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const shown = stations().length;
     const quiet = silence(from);
     const centred = whole && from === both ? turns()[whole - 1] : null;
-    const facts = (centred && silence(centred) ? [quiet] : [centred ? `${centred.label} in the centre` : null, `${shown} on the map`, whole ? null : quiet || leftOut(from)]).filter(Boolean).join(", ");
+    const facts = from.alone ? "No mesh, the station is in the middle" : (centred && silence(centred) ? [quiet] : [centred ? `${centred.label} in the centre` : null, `${shown} on the map`, whole ? null : quiet || leftOut(from)]).filter(Boolean).join(", ");
     const after = looks()[(looks().indexOf(look()) + 1) % looks().length]; // the button names what the next tap shows
     const credit = look() === "Rings" ? [] : [shift(streets(), "streets") && "© OpenStreetMap", look() === "Sat" && "ESA WorldCover, Sentinel Hub"].filter(Boolean);
     allKey = key(whole < turns().length ? "All" : "Near", change(() => { const next = whole < turns().length ? whole + 1 : 0; reset(); whole = next; }), "word"); // names what the next tap shows
@@ -667,7 +667,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       el("div", "over zoom", key("+", () => zoom(1.6)), key("−", () => zoom(1 / 1.6)), allKey,
         looks().length > 1 ? key(after, change(() => { wanted = after; }), "word") : null),
       ...(credit.length ? [el("div", "over credit", credit.join(", "))] : []),
-      el("div", "over facts", from === both ? networks.map((n) => [el("i", second({ mesh: n.id }) ? "second" : ""), n.label]) : null, el("i", "fresh"), "last hour", from === both ? null : [el("i", ""), "earlier"], el("i", "direct"), from === both || choices.some(isOn) ? "direct" : "direct, north is up", upright ? null : legend),
+      el("div", "over facts", from === both ? networks.map((n) => [el("i", second({ mesh: n.id }) ? "second" : ""), n.label]) : null, from.alone ? "north is up" : [el("i", "fresh"), "last hour", from === both ? null : [el("i", ""), "earlier"], el("i", "direct"), from === both || choices.some(isOn) ? "direct" : "direct, north is up"], upright ? null : legend),
       upright && legend.length ? el("div", "over facts more", legend) : null,
       el("div", "over facts below", !mesh && !both && networks.length > 1 ? apart(from)
         : from.map.centre === "middle" && !quiet ? (from.direct ? "Your node has no position. Show it under Settings, What to show, Map" : "No own position, ask your agent to set the centre") : facts),

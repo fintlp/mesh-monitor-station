@@ -23,9 +23,16 @@ def station(call, symbol="", minutes=0, times=1, place=None, speed=None, path=""
 
     flags = (place is not None) | 2 * (speed is not None) | 4 * (speed is not None) | 8 * bool(symbol)
     return (bytes([flags]) + word(call) + b"\0" + symbol.encode() + struct.pack("<IH", minutes * 60, times) + (struct.pack("<ii", *(round(d * 1e7) for d in place)) if place else b"")
-            + (struct.pack("<HHi", 90, speed, 120) if speed is not None else b"") + word(path) + word(comment))
+            + (struct.pack("<HHi", 45, speed, 120) if speed is not None else b"") + word(path) + word(comment))
 
 
+def message(incoming, state, minutes, who, text, tries=0):
+    """One APRS message. `minutes` None: the radio does not know when."""
+    return struct.pack("<BBBI", incoming, state, tries, 0xFFFFFFFF if minutes is None else minutes * 60) + b"".join(bytes([len(raw)]) + raw for raw in (who.encode(), text.encode()))
+
+
+MESSAGES = [(1, 0, 4, "N0CALL-9", "Back at seven, see you there"), (0, 3, 11, "N0CALL-9", "When are you home?"), (0, 4, 30, "N0CALL-7", "Good view up there?", 2),
+            (1, 1, 190, "N0CALL-7", "On the way to the top"), (0, 5, None, "N0CALL-8", "Are you on the river today?")]
 AMATEUR_PAGING = 43998750
 
 
@@ -90,6 +97,7 @@ class Pretend:
         self.talk, self.frames = talk, talk.Frames()
         self.heard, self.wire = [], b""
         self.stations = [station(*one) for one in APRS]
+        self.messages = [message(*one) for one in MESSAGES]
         self.log, self.place = [], None  # newest first
         self.memory, self.writes = None, False  # from the first place for pictures on. None: a firmware without them
         self.status, self.tuned, self.silent, self.open, self.protocol = "st scr=Home act=A keyed=- remote=0 xb=0", (0, b""), False, 1, 1
@@ -138,6 +146,13 @@ class Pretend:
                     break
                 back += one
             return 0, bytes([len(self.stations)]) + back
+        if kind == 0x53 and self.messages is not None:
+            back = b""
+            for one in self.messages[int.from_bytes(payload, "little"):]:
+                if len(back) + len(one) > 230:
+                    break
+                back += one
+            return 0, struct.pack("<H", len(self.messages)) + back
         if kind == 0x17:
             what, first, _ = struct.unpack("<BHH", payload)
             table = {3: {n: zone_record(text) for n, text in ZONES.items()}, 2: {n: channel_record(n, *c) for n, c in CHANNELS.items()}, 7: {n: place_record(at) for n, at in PLACES.items()}}[what]

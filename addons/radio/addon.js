@@ -10,7 +10,8 @@
   root.style.display = "contents";
   let tools = null;
   let store = { ageS: null, data: null };
-  let view = "receiver"; // or "channels", "type", "log", "pictures"
+  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages"
+  let station = null; // the APRS station that somebody has opened, by its name
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
   let typed = "";
   let touching = false;
@@ -28,7 +29,7 @@
     const [whole, rest] = (frequency / 1e6).toFixed(5).split(".");
     return `${whole}.${rest.slice(0, 3)}${rest.slice(3).replace(/0+$/, "")}`;
   };
-  const ago = (seconds) => (seconds < 60 ? "now" : seconds < 3600 ? `${Math.round(seconds / 60)} min ago` : `${Math.round(seconds / 3600)} h ago`);
+  const ago = (seconds) => (seconds < 60 ? "now" : seconds < 3600 ? `${Math.round(seconds / 60)} min ago` : seconds < 172800 ? `${Math.round(seconds / 3600)} h ago` : `${Math.round(seconds / 86400)} days ago`);
   const long = (seconds) => (seconds < 60 ? `${Math.max(1, Math.round(seconds))} s` : `${Math.round(seconds / 60)} min`);
   const strength = (dbm) => (dbm >= S9 + 10 ? `S9+${Math.floor((dbm - S9) / 10) * 10}` : `S${Math.min(9, Math.max(0, Math.floor((dbm - S9) / 6) + 9))}`);
 
@@ -179,7 +180,7 @@
     [[warmth, "°C"], [humidity, "%"], [pressure, "hPa"]].filter(([value]) => isNumber(value)).map(([value, unit]) => `${value} ${unit}`).join(", ");
 
   /** The page of a receiver that the radio itself uses: a narrow top, and a list of what the radio has read. */
-  function used(s, lines, empty, count) {
+  function used(s, lines, empty, count, extra = "") {
     const { can, tune: may } = store.data;
     const why = hurdle(s);
     const small = (name, action, off) => styled(key(name, action, "word", off), { height: "50px", padding: "0", width: "88px", fontSize: "16px" });
@@ -187,20 +188,62 @@
       box({ display: "flex", gap: "14px", alignItems: "center", marginTop: "10px", paddingBottom: "8px", borderBottom: "1px solid var(--ink)", flex: "none" },
         box({ lineHeight: "1.2", flex: "none" }, box({ fontSize: "28px", fontWeight: "600" }, mhz(s.frequency)), box({ fontSize: "14px", color: "var(--muted)" }, [s.mode, s.use].filter(Boolean).join(", "))),
         box({ flex: "1", minWidth: "0", visibility: upright() ? "hidden" : "visible" }, minute(s, 28), box({ display: "flex", justifyContent: "space-between", fontSize: "13px", color: "var(--muted)" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now"))),
-        can.mute ? small(s.muted ? "Sound" : "Mute", () => ask({ do: "mute", receiver, on: !s.muted }), !may || s.sends) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : ""),
+        extra, can.mute ? small(s.muted ? "Sound" : "Mute", () => ask({ do: "mute", receiver, on: !s.muted }), !may || s.sends) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : ""),
       lines.length ? tools.el("div", "list", lines) : tools.el("p", "hint", empty),
       tools.el("p", "note", why ? tools.el("span", "warn", why) : count)];
+  }
+
+  const letters = () => store.data.messages || [];
+  const drift = (one) => (one.speed ? `${one.speed} km/h${one.course ? ` to ${one.course}` : ""}` : "");
+  const breeze = ({ windFrom, windSpeed, gust }) => (isNumber(windSpeed) ? `${windSpeed} km/h${windFrom && windSpeed ? ` from ${windFrom}` : ""}${gust > windSpeed ? `, gusts ${gust} km/h` : ""}` : "");
+
+  /** What is known of a station, for its page and for the map. */
+  function facts(one) {
+    const w = one.weather;
+    return [["Kind", one.kind || "–"], ["Way", one.via], ["Speed", drift(one)], ["Height", isNumber(one.height) ? `${one.height} m` : ""], ["Weather", w ? measured(w) : ""], ["Wind", w ? breeze(w) : ""],
+      ["Rain", w && isNumber(w.rain) ? `${w.rain} mm in an hour` : ""], ["Says", one.text]].filter(([, value]) => value);
+  }
+
+  const fate = (one) => ({ waiting: "sent, no answer yet", received: "received", trying: `sending again, try ${one.tries}`, failed: "not received", rejected: "rejected", stopped: "stopped" }[one.state] || "");
+
+  function letter(one) {
+    const state = one.incoming ? (one.state === "new" ? "new" : "") : fate(one);
+    return box({ display: "flex", gap: "14px", padding: "9px 0", borderBottom: "1px solid var(--line)", fontSize: "17px", lineHeight: "1.35" },
+      box({ flex: "1", minWidth: "0", overflowWrap: "anywhere" }, tools.el("small", "", one.incoming ? "From " : "To ", tools.el("b", "", said(one.name || "–")), state ? `, ${state}` : ""), tools.el("br"), said(one.text || "–")),
+      box({ ...MUTED, flex: "none", width: "96px", textAlign: "right" }, isNumber(one.ageS) ? ago(one.ageS) : "earlier"));
+  }
+
+  /** The APRS messages to and from this radio. Only to read. */
+  function messages() {
+    const all = letters();
+    return [title("APRS messages", key("Back", go("receiver"), "small")), all.length ? tools.el("div", "list", all.map(letter)) : tools.el("p", "hint", "No message yet."),
+      tools.el("p", "note", "Answer on the radio. The station only reads, so a message stays new until you open it there.")];
+  }
+
+  /** One APRS station, with all that it has told. */
+  function about() {
+    const one = ((store.data.aprs || {}).stations || []).find((other) => other.name === station);
+    const back = key("Back", go("receiver"), "small");
+    if (!one) return [title(said(station), back), tools.el("p", "hint", "Not heard in the last 24 hours.")];
+    const written = letters().filter((other) => other.name === one.name);
+    const row = ([name, value]) => box({ display: "flex", gap: "14px", padding: "9px 0", borderBottom: "1px solid var(--line)", fontSize: "18px", lineHeight: "1.35" }, box({ ...MUTED, flex: "none", width: "96px" }, name), box({ flex: "1", minWidth: "0", overflowWrap: "anywhere" }, said(value)));
+    return [title(said(one.name), back), tools.el("div", "list", [["Heard", `${ago(one.ageS)}, ${one.times === 1 ? "once" : `${one.times} times`}`], ...(isNumber(one.km) ? [["Distance", `${one.km} km ${one.wind}`]] : []), ...facts(one)].map(row),
+      written.length ? styled(tools.el("div", "k", "Messages"), { marginTop: "16px" }) : "", written.map(letter))];
   }
 
   /** The APRS stations that the radio has heard, newest first. */
   function aprs(s) {
     const { place, stations } = store.data.aprs;
-    const about = (one) => [one.weather ? measured(one.weather) : "", one.text, one.speed ? `${one.speed} km/h` : ""].filter(Boolean).join(", ") || "–";
-    return used(s, stations.map((one) => tools.el("div", "row who",
+    const about = (one) => [one.weather ? measured(one.weather) : "", one.text, drift(one)].filter(Boolean).join(", ") || "–";
+    const unread = letters().filter((one) => one.incoming && one.state === "new").length;
+    const mail = store.data.messages ? styled(key(unread ? `Mail, ${unread}` : "Mail", go("messages"), `word${unread ? " on" : ""}`), { height: "50px", padding: "0", width: "88px", fontSize: "16px" }) : "";
+    if (mail) mail.setAttribute("aria-label", unread ? `APRS messages, ${unread} new` : "APRS messages");
+    const open = (row, name) => { row.style.cursor = "pointer"; row.addEventListener("click", () => { station = name; go("station")(); }); return row; };
+    return used(s, stations.map((one) => open(tools.el("div", "row who",
       tools.el("span", "name", tools.el("span", "", tools.el("b", "", said(one.name)), tools.el("br"), tools.el("small", "", said(about(one))))),
       tools.el("span", "kind", one.kind || "–"), place ? tools.el("span", "", isNumber(one.km) ? `${one.km} km ${one.wind}` : "–") : null,
-      tools.el("span", "kind", said(one.via)), styled(tools.el("span", "", ago(one.ageS)), { flexBasis: "96px" }))),
-    "No station heard yet.", stations.length ? `${stations.length} station${stations.length === 1 ? "" : "s"} heard in 24 hours` : "The radio decodes APRS, and the station lists what it has heard.");
+      tools.el("span", "kind", said(one.via)), styled(tools.el("span", "", ago(one.ageS)), { flexBasis: "96px" })), one.name)),
+    "No station heard yet.", stations.length ? `${stations.length} station${stations.length === 1 ? "" : "s"} heard in 24 hours` : "The radio decodes APRS, and the station lists what it has heard.", mail);
   }
 
   /** The pages of the radio amateurs' network, newest first. */
@@ -313,8 +356,8 @@
     const nodes = wrong ? [tools.head("Radio", tools.el("span", "state off", wrong[0])), tools.el("p", "hint", wrong[1]),
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
-      : { receiver: page, channels, type, log, pictures }[view]();
-    const shown = `${view}${receiver}${store.data && store.data.zone}`;
+      : { receiver: page, channels, type, log, pictures, station: about, messages }[view]();
+    const shown = `${view}${view === "station" ? station : ""}${receiver}${store.data && store.data.zone}`;
     root.replaceChildren(...nodes.filter(Boolean));
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;
     root.dataset.page = shown;
@@ -336,7 +379,7 @@
     if (!data || !data.map || ageS > OLD_S) return [];
     const { map: { blurKm, channels }, aprs: air, receivers: all, can, tune: may, message } = data;
     const heard = ((air && air.stations) || []).filter((one) => one.at).map((one) => ({ id: one.name, name: one.name, east: one.at[0], north: one.at[1], ageS: one.ageS, blurKm,
-      lines: [["Kind", one.kind || "–"], ["Way", one.via], ...(one.speed ? [["Speed", `${one.speed} km/h`]] : []), ...(one.weather ? [["Weather", measured(one.weather)]] : []), ...(one.text ? [["Says", one.text]] : [])] }));
+      lines: facts(one).filter(([name]) => name !== "Height" && name !== "Rain") }));
     const placed = channels.map(([number, name, frequency, east, north]) => ({ id: number, name: name || mhz(frequency), note: mhz(frequency), east, north, blurKm,
       lines: [["Frequency", mhz(frequency)], ["Channel", String(number + 1)], ...(message ? [["Radio", message]] : [])],
       keys: may && can.channel ? all.map((s) => ({ label: `Tune ${s.label}`, on: s.channel === number, off: Boolean(s.locked) || s.sends, tap: () => ask({ do: "channel", receiver: s.number, channel: number }) })) : [] }));
