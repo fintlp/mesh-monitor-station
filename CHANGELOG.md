@@ -19,6 +19,7 @@
 - The same add-on can tune one receiver along with an FM satellite while it passes, and bring it back at the end. It only listens. It needs a page that knows the passes, and starts only with a tap. Tried with a simulator only.
 - The same add-on shows the pictures that the radio has received by SSTV, for example from the International Space Station, and keeps the last 20 until somebody deletes them. SSTV has to be opened on the radio. The station may read these pictures in the memory of the radio and nothing else there. Tried with a pretend radio only.
 - **USB on a Raspberry Pi 3 or Zero 2 W:** the station switches off a fast mode of the USB driver that gave warnings with a node on USB, and that others blame for a computer that hangs or restarts again and again. Restart once after the update, **Restart** in the settings, so that it takes effect. Other models stay as they are. More in [When something fails](docs/ARCHITECTURE.md#when-something-fails).
+- **First setup of a new card:** the display says which of three parts is running, because the installation goes through the same packages three times, and it shows the time with seconds. Until now it looked as if it started over. A download that is cut off in the middle now gives the same message and countdown as no internet. You need the new file `vendor-data` for this.
 
 ## 2026.12.9
 
