@@ -12,7 +12,7 @@
   let store = { ageS: null, data: null };
   let where = null; // what the radio says about its GPS, only while that page is open
   let looked = 0;
-  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "acars"
+  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "acars", "mode"
   let station = null; // the APRS station that somebody has opened, by its name
   let post = false; // the page Messages of the station shows what this radio has read
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
@@ -194,6 +194,27 @@
       can.gps ? styled(small("GPS", () => { where = null; go("gps")(); lookUp().then(() => paint()); }, false), can.pictures ? {} : { gridColumn: "1 / -1" }) : "");
   }
 
+  /** The mode is a key where the radio can change it, and only a word where not. */
+  function sort(s) {
+    const { can, tune: may } = store.data;
+    const tone = s.tone ? `tone ${s.tone}` : "";
+    if (!can.mode || !s.mode || !may || s.locked || s.sends || s.scans || s.off) return styled(tools.el("span", "", [s.mode, tone].filter(Boolean).join(", ")), { flex: "none" });
+    const button = styled(key(`${s.mode} ▾`, go("mode"), "small"), { height: "38px", margin: "-6px 0", padding: "0 14px" });
+    button.setAttribute("aria-label", `Mode, ${s.mode}`);
+    return box({ display: "flex", alignItems: "center", gap: "10px", flex: "none" }, tone, button);
+  }
+
+  /** FM, AM and the like for one receiver. */
+  function mode() {
+    const s = chosen();
+    const list = (store.data.can.mode || []).map(([name, about]) => styled(key([name, styled(tools.el("small", "", about), { color: "inherit", opacity: ".7" })],
+      () => { if (name !== s.mode) ask({ do: "mode", receiver, mode: name }); go("receiver")(); }, `wide${name === s.mode ? " on" : ""}`, Boolean(s.locked) || s.sends), { height: "58px", minWidth: "0" }));
+    return [title(`Mode for ${s.label}`, key("Back", go("receiver"), "small")),
+      box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: "10px", padding: "2px", marginTop: "14px" }, ...list),
+      s.channel === null ? "" : tools.el("p", "text", "The channel stays as it is stored. The receiver leaves it and stays on its frequency, in the new mode. Channels brings you back."),
+      tools.el("p", "text", "Look at the radio before you transmit afterwards: a frequency without its channel has another tone and offset.")];
+  }
+
   function single(s) {
     const why = hurdle(s);
     const calls = store.data.heard.filter((c) => c.receiver === s.number).slice(0, 3);
@@ -208,7 +229,7 @@
     heard.addEventListener("click", go("log"));
     return [line(), box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "minmax(0, 1fr) 262px", gap: "12px 24px", alignContent: "start", flex: "1", minHeight: "0", marginTop: "10px" },
       box({ minWidth: "0" },
-        box({ display: "flex", justifyContent: "space-between", gap: "12px", ...MUTED }, why ? styled(tools.el("span", "warn", why), { ...cut }) : styled(tools.el("span", "", s.use || said(where)), cut), why ? "" : styled(tools.el("span", "", [s.mode, s.tone && `tone ${s.tone}`].filter(Boolean).join(", ")), { flex: "none" })),
+        box({ display: "flex", justifyContent: "space-between", gap: "12px", ...MUTED }, why ? styled(tools.el("span", "warn", why), { ...cut }) : styled(tools.el("span", "", s.use || said(where)), cut), why ? "" : sort(s)),
         box({ display: "flex", alignItems: "baseline", gap: "12px", lineHeight: "1.15", margin: "1px 0 7px" }, styled(tools.el("span", "", mhz(s.frequency)), { fontSize: mhz(s.frequency).length > 7 ? "42px" : "50px", fontWeight: "600" }),
           box({ flex: "1", minWidth: "0", fontSize: "21px", ...cut }, s.name ? said(s.name) : ""), styled(tools.el("span", "", signal ? strength(s.signal) : word(s)), { fontSize: signal ? "24px" : "19px", fontWeight: signal ? "600" : "400", flex: "none" }),
           signal ? styled(tools.el("span", "", `${s.signal} dBm`.replace("-", "−")), { ...MUTED, flex: "none" }) : ""),
@@ -539,7 +560,7 @@
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && store.data.state === "swapped" ? styled(key("It belongs here", () => ask({ do: "keep" }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
-      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, acars }[view]();
+      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, acars, mode }[view]();
     const shown = pageName();
     (tools.steady || ((change) => change()))(() => root.replaceChildren(...nodes.filter(Boolean))); // an older station has no `steady`
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;

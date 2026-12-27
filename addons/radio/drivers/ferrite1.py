@@ -21,7 +21,7 @@ OK, BUSY, INVALID = 0, 7, 9
 NONE16, NONE32 = 0xFFFF, 0x7FFFFFFF
 CHANNELS, ZONES, PLACES = 2, 3, 7  # PLACES: where a channel stands, if the owner has stored that
 MODES = {0: "FM", 1: "NFM", 2: "AM", 6: "WFM", 7: "NAM"}
-TO_VFO, FREQUENCY = 32, 1
+TO_VFO, FREQUENCY, MODE = 32, 1, 2
 WATCH_STATE = 16
 BY_CHANNEL, BY_STEP, BY_ZONE, SCAN, SOUND = 1, 2, 3, 5, 6
 STEP = 10  # Hz, the unit of a frequency on this link
@@ -69,7 +69,8 @@ PIECE = 232  # bytes of one answer, the most that the radio gives
 DAY_WITH_PICTURES = struct.pack("<HB", 24 * 60, 1)  # no older than this, in minutes, and with the symbol of each station
 
 # What the page may offer with this radio.
-CAN = {"step": True, "zone": True, "channel": True, "scan": True, "mute": True, "off": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
+CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wide"], ["NAM", "narrow, for the airband"]],
+       "step": True, "zone": True, "channel": True, "scan": True, "mute": True, "off": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
        "pictures": "On the radio, open SSTV with Menu 0 3 7, on a receiver that is tuned to the pictures.",
        "acars": "On the radio, open ACARS with Menu 0 3 8. While it is open, the receivers A, B and C pause, and APRS, too.",
        "screen": ["Height, speed, direction: Menu 0 6 2", "Satellites: Menu 0 6 2, then right arrow"],
@@ -97,7 +98,9 @@ ALLOWED = {
     PHONE_POS: lambda p: len(p) == 14 and abs(int.from_bytes(p[:4], "little", signed=True)) <= 900_000_000 and abs(int.from_bytes(p[4:8], "little", signed=True)) <= 1_800_000_000,
     DATA_READ: lambda p: len(p) == 6 and p[0] == 0 and p[5] > 0 and any(start <= int.from_bytes(p[1:5], "little") <= start + PICTURE_ROOM - p[5] for start in PICTURES),
     SUBSCRIBE: lambda p: len(p) == 3 and p[0] == WATCH_STATE and p[2] in (0, 1),
-    SLOT: lambda p: (len(p) == 1 and p[0] < 3) or len(p) == 6 and p[0] < 3 and p[1] == TO_VFO | FREQUENCY and LOWEST <= int.from_bytes(p[2:], "little") <= HIGHEST,
+    # A mode goes only together with TO_VFO and the frequency. Alone, the radio would store it in the channel for good.
+    SLOT: lambda p: (len(p) == 1 and p[0] < 3) or len(p) in (6, 7) and p[0] < 3 and LOWEST <= int.from_bytes(p[2:6], "little") <= HIGHEST and (
+        p[1] == TO_VFO | FREQUENCY if len(p) == 6 else p[1] == TO_VFO | FREQUENCY | MODE and p[6] in (0, 1, 2, 7)),
     TUNE: lambda p: (len(p) == 4 and p[0] < 3 and p[1] == BY_CHANNEL) or (len(p) == 3 and p[0] < 3 and (
         (p[1] in (BY_STEP, BY_ZONE) and p[2] in (1, 255)) or (p[1] == SCAN and p[2] in (0, 1)) or (p[1] == SOUND and p[2] in (0, 1, 2)))),
 }
@@ -206,6 +209,11 @@ def watch(again=False):
 def tuned(slot, frequency):
     """The VFO of a receiver on a frequency."""
     return SLOT, struct.pack("<BBI", slot, TO_VFO | FREQUENCY, frequency // STEP)
+
+
+def heard_as(slot, frequency, mode):
+    """The same in another mode. The channel that the receiver was on stays as it is."""
+    return SLOT, struct.pack("<BBIB", slot, TO_VFO | FREQUENCY | MODE, frequency // STEP, next(number for number, name in MODES.items() if name == mode))
 
 
 def asked_tone(slot):
@@ -818,6 +826,7 @@ class Driver:
     def do(self, wish, receiver, value, now):
         """One wish that radio.py has checked. Before it, a look at what the radio is doing."""
         request = {"channel": lambda: to_channel(receiver, value), "frequency": lambda: tuned(receiver, value),
+                   "mode": lambda: heard_as(receiver, self.receivers[receiver]["frequency"], value),
                    "step": lambda: turned(receiver, BY_STEP, value), "zone": lambda: turned(receiver, BY_ZONE, value),
                    "scan": lambda: turned(receiver, SCAN, int(value)), "mute": lambda: turned(receiver, SOUND, int(value)), "off": lambda: turned(receiver, SOUND, 2 if value else 0)}[wish]()
         self.queue = collections.deque(entry for entry in self.queue if entry[0][0] not in (STATUS, MORE))  # the newest tap counts

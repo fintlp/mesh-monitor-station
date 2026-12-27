@@ -320,9 +320,11 @@ class Desk:
             return
         if not isinstance(do, str) or not can.get(do):
             return
-        value = {"step": asked.get("by"), "zone": asked.get("by"), "scan": on, "mute": on, "off": on, "channel": asked.get("channel"), "frequency": asked.get("frequency")}.get(do)
+        value = {"step": asked.get("by"), "zone": asked.get("by"), "scan": on, "mute": on, "off": on, "channel": asked.get("channel"), "frequency": asked.get("frequency"), "mode": asked.get("mode")}.get(do)
+        reaches = can.get("frequency", [])
         if {"step": whole(value, -1, 1) and value != 0, "zone": whole(value, -1, 1) and value != 0, "scan": isinstance(value, bool), "mute": isinstance(value, bool), "off": isinstance(value, bool),
-                "channel": whole(value, 0, 65535) and value in self.driver.channels, "frequency": any(whole(value, *reach) for reach in can.get("frequency", []))}.get(do):
+                "channel": whole(value, 0, 65535) and value in self.driver.channels, "frequency": any(whole(value, *reach) for reach in reaches),
+                "mode": value in [name for name, _ in can.get("mode", [])] and any(whole(self.driver.receivers[receiver]["frequency"], *reach) for reach in reaches)}.get(do):
             if do != "mute":  # whoever tunes it has it: no way back
                 self.follows.pop(receiver, None)
             self.free = now + BETWEEN_S

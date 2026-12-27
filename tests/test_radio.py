@@ -100,6 +100,8 @@ def test_ferrite_can_not_be_asked_to_transmit(program, talk):
         (talk.SUBSCRIBE, bytes([128, 3, 0])), (talk.SUBSCRIBE, bytes([16 | 128, 3, 0])), (talk.SUBSCRIBE, bytes([255, 3, 0])),  # 128 hands the APRS transmitter over
         (talk.SLOT, bytes([0, 0x3F]) + whole), (talk.SLOT, bytes([0, 0x29]) + whole), (talk.SLOT, bytes([0, 0x21]) + whole + b"\x01"), (talk.SLOT, bytes([3, 0x21]) + whole),
         (talk.SLOT, bytes([0, 0x21]) + bytes(4)), (talk.SLOT, bytes([0, 0x21]) + b"\xff" * 4), (talk.SLOT, b""), (talk.SLOT, b"\x03"), (talk.SLOT, bytes(2)),
+        (talk.SLOT, bytes([0, 2, 1])), (talk.SLOT, bytes([0, 3]) + whole + b"\x01"), (talk.SLOT, bytes([0, 0x22, 1])), (talk.SLOT, bytes([0, 0x23]) + whole), (talk.SLOT, bytes([0, 0x23]) + whole + b"\x06"),
+        (talk.SLOT, bytes([0, 0x23]) + whole + b"\x01\x00"), (talk.SLOT, bytes([0, 0x23]) + bytes(5)), (talk.SLOT, bytes([0, 0x25]) + whole + b"\x01"), (talk.SLOT, bytes([3, 0x23]) + whole + b"\x01"),
         (talk.TUNE, bytes([0, 7, 1])), (talk.TUNE, bytes([0, 0, 1])), (talk.TUNE, bytes([0, 2, 100])), (talk.TUNE, bytes([0, 5, 2])), (talk.TUNE, bytes([0, 6, 3])), (talk.TUNE, bytes([3, 2, 1])),
         (talk.STATUS, b""), (talk.STATUS, b"\x01"), (talk.STATUS, b"\x02\x00"),
         (talk.HELLO, bytes([1]) + bytes(8) + b"KEY 1"), (talk.HELLO, bytes([1, 1]) + bytes(7) + b"station"), (talk.READ_MANY, struct.pack("<BHH", 5, 0, 9)),
@@ -159,7 +161,9 @@ def test_strange_wishes_do_nothing(table):
     for asked in ({}, {"do": "key", "receiver": 0, "on": True}, {"do": "help", "receiver": 0}, {"do": ["step"], "receiver": 0, "by": 1},
                   {**step, "by": 0}, {**step, "by": 5}, {**step, "by": True}, {**step, "by": [1]}, {**step, "receiver": 3}, {**step, "receiver": "0"}, {**step, "receiver": True},
                   {**mine, "channel": 8}, {**mine, "channel": [1]}, {**mine, "channel": {}}, {**mine, "channel": True}, {**whole, "frequency": 1.5}, {**whole, "frequency": 17_999_990},
-                  {**whole, "frequency": 1_000_000_000}, {**whole, "frequency": "KEY"}, {"do": "scan", "receiver": 0, "on": 1}, {"do": "mute", "receiver": 0}, {"do": "off", "receiver": 0, "on": 2},
+                  {**whole, "frequency": 1_000_000_000}, {**whole, "frequency": "KEY"}, {"do": "mode", "receiver": 0}, {"do": "mode", "receiver": 0, "mode": "WFM"},
+                  {"do": "mode", "receiver": 0, "mode": ["FM"]},
+                  {"do": "scan", "receiver": 0, "on": 1}, {"do": "mute", "receiver": 0}, {"do": "off", "receiver": 0, "on": 2},
                   {"do": "rest", "on": 1},
                   {"do": "zone-list", "zone": 70000}, {"do": "zone-list", "zone": {}}):
         assert table.wish(**asked) == [], asked
@@ -205,6 +209,7 @@ def test_it_tunes(table):
     assert table.wish(do="off", receiver=1, on=True) == [(0x35, bytes([1, 6, 2]))]
     assert table.wish(do="off", receiver=1, on=False) == [(0x35, bytes([1, 6, 0]))]
     assert table.wish(do="mute", receiver=0, on=False) == [(0x35, bytes([0, 6, 0]))]
+    assert table.wish(do="mode", receiver=1, mode="NAM") == [(0x16, bytes([1, 0x23]) + struct.pack("<IB", 43350000, 7))], "never the mode alone"
     assert table.wish(do="frequency", receiver=0, frequency=145500000) == [(0x16, bytes([0, 0x21]) + struct.pack("<I", 14550000))]
 
 
@@ -898,7 +903,7 @@ def test_every_driver_offers_what_the_page_needs(program, path):
     assert set(program.DRIVERS) == {p.stem for p in DRIVERS}
     driver = load(path.relative_to(ROOT), path.stem)
     assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}")
-    assert set(driver.CAN) <= {"step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures", "gps", "screen", "acars"}
+    assert set(driver.CAN) <= {"mode", "step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures", "gps", "screen", "acars"}
     one = driver.Driver(lambda *_: 0, lambda *_: None)
     assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "messages", "pages",
                                              "place", "places", "rough", "unit", "stand", "turn", "feed", "do"))
