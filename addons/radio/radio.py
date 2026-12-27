@@ -53,6 +53,7 @@ BETWEEN_S = 1.5  # between two requests, because a driver keeps only the newest
 BACK_S = 300  # how long it tries to go back
 GO_S = 4  # how long letting go waits for that
 NOTE_S = 30
+SEEN_S = 3600  # what the radio showed on its GPS pages
 PAUSE_S = 2  # a shorter gap belongs to the same call
 
 
@@ -509,10 +510,35 @@ def tell_place(driver, told):
     return now
 
 
-def tell(view):
-    new = RUN / "radio.new"
+def tell(view, name="radio"):
+    new = RUN / f"{name}.new"
     new.write_text(json.dumps(view))
-    new.replace(RUN / "radio.json")
+    new.replace(RUN / f"{name}.json")
+
+
+def position(desk, now):
+    """For the page GPS and the one about the middle of the map: does the radio answer, what does its GPS do, and which place does it tell, to 10 m.
+    What the radio shows on its own GPS pages is in it, too, for an hour, each with its age.
+    A place that it has only been told is left out."""
+    driver, module = desk.driver, desk.module
+    state = "resting" if desk.resting else driver.state if driver and desk.state == "silent" else desk.state
+    found = {"state": state, "answeredS": None, "gps": None, "lat": None, "lon": None, "locator": "", "detail": None, "sky": None,
+             "help": module.CAN.get("help", ""), "hint": module.CAN.get("gps", ""), "screen": module.CAN.get("screen", [])}
+    if state != "ready":
+        return found
+    gps, answered = getattr(driver, "gps", None), getattr(driver, "answered", None)
+    if answered is not None:
+        found["answeredS"] = max(0, round(now - answered))
+    if gps:
+        found["gps"] = {"state": gps["state"], "used": gps["used"], "fix": gps["fix"], "from": gps["from"], "ageS": None if gps["at"] is None else max(0, round(now - gps["at"]))}
+        if gps["from"] in ("gps", "stored") and aprs.sound(driver.place):
+            found["lat"], found["lon"] = (round(degrees, 4) for degrees in driver.place)
+            found["locator"] = aprs.square(driver.place)
+    for name in ("detail", "sky"):
+        one = getattr(driver, name, None)
+        if one and now - one["at"] < SEEN_S:
+            found[name] = {**{key: value for key, value in one.items() if key != "at"}, "ageS": round(now - one["at"])}
+    return found
 
 
 def wished():
@@ -563,6 +589,7 @@ def main():
             desk.turn(now)
         if now - told >= TELL_S:
             tell({**desk.view(now), "name": name})
+            tell(position(desk, now), "gps")
             told = now
         if port is None:
             time.sleep(0.2)

@@ -36,6 +36,7 @@ MAX_BYTES = 256 * 1024
 ETC = Path(os.environ.get("MESH_STATION_ETC", "/etc/mesh-station"))  # admin.py writes there
 BOOT = Path("/proc/sys/kernel/random/boot_id")  # another one after each start of the computer
 SYNCED = Path("/run/systemd/timesync/synchronized")  # there once the clock was set from the network
+RADIO = Path(os.environ.get("MESH_STATION_RADIO", "/run/mesh-station-radio"))  # the add-on Radio writes there. More radios: folders with a number at the end
 TICKER = Path(os.environ.get("MESH_STATION_TICKER", "/run/mesh-station-direct"))  # direct.py writes there
 MESHES = ("meshtastic", "meshcore")  # through OpenClaw one node each. All nodes: configured()["names"]
 OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message")  # what a card on the overview can show
@@ -491,6 +492,43 @@ def map_place():
         return None
 
 
+def older(seconds, by):
+    return round(seconds + by) if is_number(seconds, 0, 1e6) else None
+
+
+def on_screen(told, by):
+    """What a radio shows on its own GPS pages: accuracy, height, speed and course, and the satellites, each as number, system, signal, azimuth and height."""
+    def pick(one, **limits):
+        return {name: one[name] if is_number(one.get(name), *limit) else None for name, limit in limits.items()} | {"ageS": older(one.get("ageS"), by)}
+
+    detail, sky = told.get("detail"), told.get("sky")
+    if detail is not None:
+        detail = {**pick(detail, seen=(0, 99), accuracy=(0, 9999), height=(-1000, 100_000), speed=(0, 5000), course=(0, 360)), "still": detail.get("still") is True}
+    if sky is not None:
+        satellites = [[number, plain(system, 10), signal, azimuth if is_number(azimuth, 0, 360) else None, height if is_number(height, 0, 90) else None]
+                      for number, system, signal, azimuth, height in sky["satellites"][:40] if is_number(number, 0, 999) and is_number(signal, 0, 99)]
+        sky = {**pick(sky, seen=(0, 99), used=(0, 99), accuracy=(0, 9999)), "satellites": satellites}
+    return {"detail": detail, "sky": sky}
+
+
+def positions():
+    """What each radio of the add-on Radio says about its connection and its GPS, for its page GPS and the one about the middle of the map. The place is exact to 10 m."""
+    found = []
+    for file in (RADIO / "gps.json", *sorted(RADIO.parent.glob(f"{RADIO.name}-[2-9]/gps.json"))):
+        try:
+            age, told = max(0, time.time() - file.stat().st_mtime), json.loads(file.read_text())
+            gps, known = told["gps"], is_number(told["lat"], -90, 90) and is_number(told["lon"], -180, 180)
+            reception = {"state": plain(gps["state"], 20), "used": gps["used"] if is_number(gps["used"], 0, 99) else None, "fix": plain(gps["fix"], 4),
+                         "from": plain(gps["from"], 10), "ageS": older(gps["ageS"], age)} if gps else None
+            found.append({"radio": file.parent.name.removeprefix(RADIO.name).strip("-"), "gps": reception,
+                          "state": plain(told["state"], 20) if age < 10 else "stopped", "answeredS": older(told["answeredS"], age),
+                          "help": plain(told["help"], 200), "hint": plain(told["hint"], 200), "lat": told["lat"] if known else None, "lon": told["lon"] if known else None,
+                          "locator": plain(told.get("locator", ""), 6), "screen": [plain(one, 60) for one in told.get("screen", [])[:2]], **on_screen(told, age)})
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            continue
+    return found
+
+
 def own_map():
     """The station can load a street map itself: it reads a node, or the add-on Radio may use the map."""
     if configured()["direct"]:
@@ -871,6 +909,8 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 return self.answer(200, "application/json", json.dumps(state).encode())
             if path == "/connection.json":
                 return self.answer(200, "application/json", json.dumps(CONNECTION.view()).encode())
+            if path == "/gps.json":
+                return self.answer(200, "application/json", json.dumps({"radios": positions()}).encode())
             if path == "/tools.json":
                 chosen = urllib.parse.parse_qs(self.path.partition("?")[2])
                 mesh, station = (chosen.get(name, [""])[0] for name in ("mesh", "station"))

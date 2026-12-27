@@ -128,6 +128,7 @@ class Station:
                     "https_proxy": "http://127.0.0.1:9"}  # nobody listens there, so the page Connection gets a quick no instead of asking GitHub
         for name in ("etc", "ticker", "serial", "opt", "state", "nm", "flash", "backlight"):
             self.env[f"MESH_STATION_{name.upper()}"] = str(folder / name)
+        self.env["MESH_STATION_RADIO"] = str(self.run)
         for name in ("progress", "sshd", "timesync", "night"):
             self.env[f"MESH_STATION_{name.upper()}"] = str(folder / "unused" / name)
         self.env["MESH_STATION_DATA"] = str(folder / "data" / "data.json")

@@ -1,4 +1,5 @@
 """A pretend radio with the Ferrite firmware, and an invented evening for the tests and the pictures."""
+import math
 import struct
 
 EMPTY = b"\xff\xff"
@@ -69,9 +70,44 @@ def slot(channel=None, frequency=14550000, signal=None, flags=0, mode=1):
                        -32768 if signal is None else signal) + name(text)
 
 
-def radio(active=0, sends=False, percent=84, flags=0, gps=2):
-    """With a place in it, which must not come out."""
-    return struct.pack("<BBBBHBBii", 1, active, flags | sends, percent, 7900, gps, 9, *((round(PLACE[0] * 1e7), round(PLACE[1] * 1e7)) if gps == 2 else (0x7FFFFFFF, 0x7FFFFFFF)))
+def radio(active=0, sends=False, percent=84, flags=0, gps=2, place=None):
+    """With a place in it, which must not come out. Without a fix there is one only if it is stored in the radio."""
+    place = PLACE if gps == 2 else place
+    return struct.pack("<BBBBHBBii", 1, active, flags | sends, percent, 7900, gps, 9, *((round(place[0] * 1e7), round(place[1] * 1e7)) if place else (0x7FFFFFFF, 0x7FFFFFFF)))
+
+
+# Number, system, used, signal, azimuth and height of the satellites on the GPS page. All invented.
+SKY = [(3, "GPS", True, 42, 30, 70), (7, "GPS", True, 33, 200, 45), (9, "GPS", False, 15, 270, 20), (21, "BeiDou", True, 28, 120, 33), (22, "GPS", True, 25, 85, 10), (30, "BeiDou", False, 9, 80, 25)]
+HEAD = 'state frame=1 ago=5 dark=0\nbar lock=0 call=""\n'
+
+
+def screen_position():
+    return 'screen Gps "GPS position" title="GPS"\n' + HEAD + """gps "3D fix · 9/14 sats · ±7 m" age="2 s"
+pos "51°30.044' N" "0°07.478' W"
+row 0 "Grid" "IO91wm"
+row 0 "Altitude" "36 m"
+row 0 "Speed" "54 km/h"
+row 0 "Course" "SW 225°"
+row 0 "UTC" "18:32 Z"
+hints "<>" "Sats"
+"""
+
+
+def screen_sky(colours=("4d1f", "b4ff")):
+    """The satellites as the radio draws them: a dot beside each number, but only for those that it uses, and bars below."""
+    color, lines = dict(zip(("GPS", "BeiDou"), colours, strict=True)), []
+    lines.append(f't 8,21,133,17,0,9d15,-,"{len(SKY)} in view · {sum(one[2] for one in SKY)} used" 204,21,28,17,0,9d15,-,"±7 m" 0,40,240,1,2966 50,117,141,1,2966')
+    lines.append('t 120,47,1,141,2966 117,48,7,17,0,9d15,-,"N" 117,170,7,17,0,9d15,-,"S" 179,109,7,17,0,9d15,-,"E" 54,109,7,17,0,9d15,-,"W"')
+    for at, (number, system, used, signal, azimuth, height) in enumerate(SKY):
+        far, turn, width = 70 * (90 - height) / 90, math.radians(azimuth), 7 * len(str(number))
+        x, y = round(120 + far * math.sin(turn)), round(117 - far * math.cos(turn))
+        left = x + 6 + width > 178
+        dot = f"{x - 4},{y - 4},9,9,{color[system]},o " if used else ""
+        lines.append(f't {dot}{x - 6 - width if left else x + 6},{y - 9},{width},17,0,f79e,-,"{number}"')
+        lines.append(f't {10 + 37 * at},{254 - signal},33,{signal},{color[system] if used else "5b0d"}')
+        lines.append(f't {8 + 37 * at + (37 - width) // 2},257,{width},17,0,f79e,-,"{number}"')
+    lines.append(f't 8,278,35,17,0,5b0d,-,"Used:" 51,282,9,9,{colours[0]},o 65,278,21,17,0,5b0d,-,"GPS" 100,282,9,9,{colours[1]},o 114,278,42,17,0,5b0d,-,"BeiDou"')
+    return 'screen Gps "GPS satellites" title="Sky"\n' + HEAD + "\n".join(lines) + "\n"
 
 
 def event(parts):
@@ -99,6 +135,8 @@ class Pretend:
         self.stations = [station(*one) for one in APRS]
         self.messages = [message(*one) for one in MESSAGES]
         self.log, self.place = [], None  # newest first
+        self.screen, self.rest = None, b""  # "GPS" or "Sky": what somebody has opened on the radio
+        self.fix = 3, 4  # 3D, 4 seconds old. None: a firmware without this record
         self.zones, self.channels = ZONES, CHANNELS
         self.memory, self.writes = None, False  # from the first place for pictures on. None: a firmware without them
         self.unit = bytes(range(1, 13))  # the number of its processor. None: a firmware that does not tell it
@@ -127,7 +165,16 @@ class Pretend:
         if kind == 0x02 and self.unit:
             return 0, b"\x07v0.9.18" + struct.pack("<HBBHB", 4, 2, 0, 300, 1) + b"\x06N0CALL" + b"\x07" + self.unit + bytes(2)
         if kind == 0x33:
-            return 0, b"\x00" + self.status.encode()
+            if payload == b"\x02":
+                return 0, b"\x00" + (self.status.replace("scr=Home", "scr=Gps") if self.screen else self.status).encode()
+            sky = screen_sky() if payload == b"\x03" else screen_sky().split("t 8,")[0]
+            text = {None: 'screen Msgs "Messages" title="Inbox"\nrow 0 "Private" "Do not read this"\n', "GPS": screen_position(), "Sky": sky}[self.screen]
+            self.rest = text.encode()
+        if kind in (0x32, 0x33):
+            now, self.rest = self.rest[:230], self.rest[230:]
+            return 0, bytes([bool(self.rest)]) + now
+        if kind == 0x10 and self.fix:
+            return 0, struct.pack("<HBBBBiiH", 14, 1, 1, self.fix[0], 0, *(round(degrees * 1e7) for degrees in PLACE), self.fix[1])
         if kind == 0x50:
             return 0, payload[:1] + b"\x01"
         if kind == 0x16 and len(payload) == 1:

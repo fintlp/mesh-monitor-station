@@ -51,6 +51,17 @@ def test_the_pages_of_the_radio(show, full, way, size):
     hand.press("Pictures")
     hand.sees("No picture yet")
     hand.press("Back")
+    shown = lambda what: full.wait(lambda: (one := full.read("/gps.json")["radios"][0])[what] and one[what]["ageS"] < 5, what)  # noqa: E731
+    full.radio.screen = "GPS"
+    shown("detail")
+    hand.press(hand.page.locator("#main").get_by_role("button", name="GPS", exact=True))
+    for words in ("3D fix", "IO91WM", "36 m", "54 km/h", "south-west"):
+        hand.sees(words)
+    full.radio.screen = "Sky"
+    shown("sky")
+    hand.sees("grey: not used")
+    full.radio.screen = None
+    hand.press("Back")
     hand.press(re.compile("^C, 144.800"))
     hand.sees("N0CALL-9")
     hand.press("APRS messages")

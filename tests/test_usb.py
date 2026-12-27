@@ -200,15 +200,15 @@ def test_the_radio_program_leaves_the_wrong_device_alone(bench, tmp_path, monkey
     monkeypatch.setattr(program, "open_port", lambda *_: pytest.fail("opened"))
     started = time.monotonic()
 
-    def told(view):
-        (tmp_path / "state").write_text(view["state"])
-        if time.monotonic() - started > 0.5:
+    def told(view, name="radio"):
+        (tmp_path / name).write_text(view["state"])
+        if name == "gps" and time.monotonic() - started > 0.5:
             raise KeyboardInterrupt
 
     monkeypatch.setattr(program, "tell", told)
     with pytest.raises(KeyboardInterrupt):
         program.main()
-    assert (tmp_path / "state").read_text() == f"usb-{wrong}"
+    assert [(tmp_path / name).read_text() for name in ("radio", "gps")] == [f"usb-{wrong}"] * 2  # the page GPS says the same
 
 
 def test_many_quick_changes_do_not_switch_the_reader_off():

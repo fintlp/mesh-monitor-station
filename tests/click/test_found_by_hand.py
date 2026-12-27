@@ -1,7 +1,9 @@
 """Faults that somebody has found with a finger, a mouse or a keyboard on a real station, and no test before. Each one stays here."""
+import re
+
 import pytest
 from playwright.sync_api import expect
-from station import MORE_ZONES
+from station import MORE_ZONES, PIN
 
 # The map is a picture, so this notes which names were drawn into it last, and where.
 NOTE_NAMES = """{
@@ -84,6 +86,21 @@ def test_all_on_the_map_shows_all_that_the_radio_has_heard(show, only_radio):
 def test_a_station_with_only_a_radio_is_set_up(show, only_radio):
     hand = show(only_radio)
     expect(hand.light()).to_have_text("All OK")
+
+
+def test_the_middle_of_the_map_shows_what_the_radio_says(show, only_radio):
+    """Live, and it goes on with the next numbers, while somebody can still tap the keys below."""
+    hand = show(only_radio)
+    hand.press("Settings")
+    hand.enter(PIN)
+    hand.press("OK")
+    hand.press("What to show")
+    hand.press(hand.page.locator("#main button.wide").filter(has_text=re.compile("^Map")))
+    hand.press("Middle of the map")
+    for words in ("Connected", "3D fix", "9 satellites used", "51.501, -0.125"):
+        hand.sees(words)
+    hand.press("Search by name")
+    hand.sees("Which town?")
 
 
 @pytest.mark.parametrize("page", ["Map", "Settings"])
