@@ -222,3 +222,22 @@ def test_nothing_is_drawn_while_a_key_is_held():
                       "draw(); pressed = true; draw(); draw(); seen.push(drawn); letGo(); seen.push(drawn); letGo(); seen.push(drawn);",
                       "pressed = true; lastTouch -= 11_000; draw(); seen.push(drawn); console.log(JSON.stringify(seen));"])
     assert json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout) == [1, 2, 2, 3]
+
+
+def test_the_light_counts_a_radio_like_a_mesh():
+    setup = """
+      const MESHES = { meshtastic: "Meshtastic" }, networks = () => store.networks, offline = () => "", openWarnings = () => [], trouble = (n) => n.wrong || null;
+      let store, addons; console.error = () => {};
+      const light = (fault, state = {}, seen = true) => { store = { networks: [], settings: true, configured: { direct: [], gateway: false }, ...state };
+        addons = new Map(fault === null ? [] : [["", { seen, store: {}, page: { label: "Radio", fault: typeof fault === "function" ? fault : () => fault } }],
+          ["x", { seen: true, page: { label: "Clock" } }]]); return overall().join(" "); };
+      const mesh = (wrong) => ({ networks: [{ id: "meshtastic", label: "Meshtastic", link: {}, wrong }] });
+    """
+    code = "\n".join([setup, part("function receiving("), part("function overall("), """console.log(JSON.stringify([light(null), light("", {}, false), light(""),
+      light("not connected"), light(() => { throw new Error(); }),
+      light("", mesh()), light("not connected", mesh()), light("", mesh("No link")), light("no answer", mesh("No link")), light(null, mesh("No link")),
+      light("", { configured: { direct: ["meshtastic"], gateway: false } }), light("", { configured: { direct: [], gateway: true } }), light(null, { configured: { direct: [], gateway: true } })]));"""])
+    found = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert found == [" Not set up", " Not set up", "ok All OK", "bad Radio: not connected", "bad Radio: no data",
+                     "ok All OK", "some Radio: not connected", "some Meshtastic: no link", "bad No data", "bad No data",
+                     "some Meshtastic: no data", "some OpenClaw: no data", "bad No data"]

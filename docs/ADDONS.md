@@ -35,6 +35,7 @@ statusPanelAddon({
 - `render` gives back a list of elements. The helpers are `el`, `head`, `row` and `value`, as in `station/panel.js`, `steady(change)`, which keeps the focus of a keyboard while `change` puts new keys on the page (if your page draws by itself, wait while a finger is down, or its tap gets lost), and the addresses `data` and `ask` of this add-on, for a page that reads faster or has something to tap.
 - `isActive(store)` is optional. While it says true, the display stays on this page, for example while a program is doing something that must not be interrupted.
 
+- `fault(store)` is optional, for an add-on that hears something itself, like a radio. The light at the top then counts it like a mesh: `""` while all is well, else what is wrong in two or three words, for example `not connected`.
 - `layers(store)` is optional. It puts marks on the page Map, each layer with a key that switches it on and off:
 
 ```js

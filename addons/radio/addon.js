@@ -425,6 +425,8 @@
   window.statusPanelAddon({
     label: "Radio",
     layers,
+    /** For the light at the top. Letting go is what somebody wanted, so it is no fault. */
+    fault: ({ ageS, data }) => (!data || !isNumber(ageS) || ageS > OLD_S ? "no data" : { unplugged: "not connected", failed: "no access", silent: "no answer", other: "wrong version" }[data.state] || ""),
     render(found, helpers) {
       tools = helpers;
       store = found;
