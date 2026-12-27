@@ -1,0 +1,37 @@
+[Unit]
+Description=Mesh monitor station: pages of the radio amateurs, with an RTL-SDR stick
+
+[Service]
+User=mesh-station
+ExecStart=/usr/bin/python3 -I /opt/mesh-station/addons/sdr/sdr.py
+Restart=always
+RestartSec=30
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+InaccessiblePaths=-/var/lib/mesh-station -/run/mesh-station-direct
+RuntimeDirectory=mesh-station-sdr
+RuntimeDirectoryMode=0700
+# Only how far the stick is off its frequency. No pages.
+StateDirectory=mesh-station-sdr
+StateDirectoryMode=0700
+# The rules of the Debian package give such sticks, and no other USB devices, to the group plugdev.
+SupplementaryGroups=plugdev
+DevicePolicy=closed
+DeviceAllow=char-usb_device rw
+# It needs no network at all. Netlink tells the USB library about new devices.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+# The display goes first.
+Nice=5
+MemoryMax=100M
+
+[Install]
+WantedBy=multi-user.target

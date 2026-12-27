@@ -69,13 +69,15 @@ def test_the_streets_around_a_town(tmp_path):
 
 @pytest.fixture
 def radio(own, direct, tmp_path, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(direct.around, "RADIO_FILE", tmp_path / "place.json")
+    monkeypatch.setattr(direct.around, "RADIO_FILE", tmp_path / "radio" / "place.json")
+    for name in ("radio", "radio-2"):
+        (tmp_path / name).mkdir()
     own.around.drop("meshtastic")
     asked = []
     monkeypatch.setattr(own.streets, "load", lambda: asked.append(own.around.cut_here()))
 
-    def says(lat, lon, fixed):
-        (tmp_path / "place.json").write_text(json.dumps({"lat": lat, "lon": lon, "fixed": fixed}))
+    def says(lat, lon, fixed, name="radio"):
+        (tmp_path / name / "place.json").write_text(json.dumps({"lat": lat, "lon": lon, "fixed": fixed}))
         own.streets.tick()
     return SimpleNamespace(says=says, asked=asked, station=lambda: own.around.view()["station"], **vars(own))
 
@@ -101,6 +103,14 @@ def test_a_station_that_has_moved_says_so_and_loads_nothing_by_itself(radio):
     radio.says(47.27, 11.39, True)
     assert radio.station()["away"] > 900 and radio.station()["streets"] is None
     assert not radio.asked
+
+
+def test_two_radios_have_one_place(radio):
+    radio.says(51.75, 0, False)
+    radio.says(51.4779, -0.0015, True, "radio-2")
+    assert radio.station()["place"] == "radio" and radio.around.cut_here() == (51.48, 0.0)  # the one whose GPS knows it
+    radio.says(51.75, 0, True)
+    assert radio.around.cut_here()[0] == pytest.approx(51.75, abs=0.011)
 
 
 def test_what_somebody_chooses(radio):
@@ -146,7 +156,9 @@ def test_the_streets_come_from_another_process(direct, own, tmp_path, monkeypatc
 def test_the_settings_search_and_tell_the_radio(admin, monkeypatch):
     with pytest.raises(admin.Problem, match="reads itself"):
         admin.own_map("towns", text="innsbruck")
-    (admin.ETC / "radio.json").write_text('{"here": true}')
+    (admin.ETC / "radio.json").write_text('{"here": false}')
+    assert not admin.radio_on_map()
+    (admin.ETC / "radio-2.json").write_text('{"here": true}')
     found = admin.own_map("towns", text="innsbruck")["found"]
     assert found[0]["name"] == "Innsbruck" and set(found[0]) == {"number", "name", "where"}
     assert admin.own_map("towns", text="io91wm")["found"][0]["square"] == "IO91WM"

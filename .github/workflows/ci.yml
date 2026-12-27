@@ -25,7 +25,8 @@ jobs:
       - run: node --check station/panel.js
       - run: node --check addons/radio/addon.js
       - run: node --check addons/satellites/addon.js
-      - run: bash -n tests/click/run.sh install.sh addons/radio/install.sh addons/satellites/install.sh scripts/sign-release.sh station/starting.sh
+      - run: node --check addons/sdr/addon.js
+      - run: bash -n tests/click/run.sh install.sh addons/radio/install.sh addons/satellites/install.sh addons/sdr/install.sh scripts/sign-release.sh station/starting.sh
       - run: sudo visudo -cf system/sudoers
       - run: sed s/SSH_PORTS/22/ system/firewall.nft | sudo nft --check -f -
       - run: udevadm verify system/input.rules
