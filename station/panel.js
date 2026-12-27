@@ -1441,11 +1441,46 @@
     const session = settings;
     session.waiting = true;
     draw();
+    await saved; // what somebody has just changed comes first
     const answer = await post({ action, pin: session.pin, ...extra });
     session.waiting = false;
     session.message = answer.message || "";
     lastTouch = Date.now();
     return settings === session ? answer : { ok: false, left: true };
+  }
+
+  let saved = Promise.resolve();
+
+  /** A changed setting shows at once, and the station is told meanwhile: its answer takes a second on a small computer. One change waits for the other.
+      After the last one counts what the station says, so a refused change goes back. */
+  function change(action, extra, now) {
+    const s = settings;
+    if (!s.open) s.before = structuredClone(s.info);
+    s.open = (s.open || 0) + 1;
+    s.message = "";
+    now(s.info);
+    store.show = s.info.show;
+    draw();
+    saved = saved.then(async () => {
+      const answer = await post({ action, pin: s.pin, ...extra });
+      lastTouch = Date.now();
+      s.open -= 1;
+      if (answer.message) s.message = answer.message;
+      const told = Object.keys(answer).filter((name) => name in s.info);
+      s.told = { ...s.told, ...Object.fromEntries(told.map((name) => [name, answer[name]])) };
+      s.unsure = s.unsure || !answer.ok || told.length === 0;
+      if (s.open || settings !== s) return;
+      if (s.unsure) {
+        const all = await post({ action: "info", pin: s.pin });
+        if (s.open || settings !== s) return;
+        s.info = all.ok ? all : { ...s.before, ...s.told };
+      } else Object.assign(s.info, s.told);
+      Object.assign(s, { told: {}, unsure: false });
+      const news = await loadNetworks(); // a page can come or go
+      if (settings !== s || s.open) return;
+      store = news;
+      draw();
+    }).catch(console.error);
   }
 
   async function unlock() {
@@ -1685,12 +1720,15 @@
 
   const meshesIn = (s) => nodesOf(s).filter((mesh) => s.info.sources[mesh].mode !== "off");
 
-  async function setShow(change) {
-    const answer = await ask("show-set", change);
-    if (answer.left) return;
-    if (answer.ok) store.show = settings.info.show = answer.show;
-    if (answer.ok && ("map" in change || "stations" in change)) store = await loadNetworks(); // a page comes or goes
-    draw();
+  /** `more` has one thing: a value of its own, or one number of a mesh on the overview (part), or the latest message there. */
+  function setShow(more) {
+    change("show-set", more, ({ show }) => {
+      const { part, on, mesh, ...rest } = more;
+      Object.assign(show, rest);
+      if (!part) return;
+      const [place, name] = part === "message" ? [show, "overview"] : [show.numbers, mesh];
+      place[name] = [...place[name].filter((p) => p !== part), ...(on ? [part] : [])];
+    });
   }
 
   /** The channels that are switched on, of all nodes. */
@@ -1706,11 +1744,12 @@
       return button;
     };
     const large = on.find((c) => c.id === plan.channel);
-    const meshes = meshesIn(s);
-    const others = [...addons.values()].map((one) => one.page).filter((page) => page.source);
+    const { gateway = true } = store.configured || {}; // before anything is set up, each mesh waits for an OpenClaw that nobody has bound
+    const meshes = meshesIn(s).filter((mesh) => gateway || s.info.sources[mesh].mode !== "gateway" || networks().some((n) => n.id === mesh));
+    const others = [...addons.values()].filter((one) => one.page.source);
     const alone = meshes.length === 0 && others.length === 1 ? others[0] : null; // its page takes the place of the overview
-    const numbers = alone ? String(alone.label).slice(0, 16) : "Numbers";
-    const empty = plan.first === "messages" && !(alone && alone.messages) && (plan.channel ? !large : on.length === 0) ? meshes.length === 0 ? "No messages here, so you see the overview" : "Its channel is off, so you see the numbers"
+    const numbers = alone ? nameOf(alone) : "Numbers";
+    const empty = plan.first === "messages" && !(alone && alone.page.messages) && (plan.channel ? !large : on.length === 0) ? meshes.length === 0 ? "No messages here, so you see the overview" : "Its channel is off, so you see the numbers"
       : plan.first === "map" && !(plan.map && (store.mapSent || drawn().length)) ? (alone ? `No stations yet, so you see ${numbers}` : "No stations yet, so you see the numbers") : "";
     // The menu can only be hidden on Messages as the first page. The line stays where it is, so that nothing jumps under the finger.
     const hide = plan.first === "messages" ? switchKey(s, "Hide the menu on Messages", plan.quiet === true, () => setShow({ quiet: plan.quiet !== true }))
@@ -1921,8 +1960,17 @@
 
   const writeOn = (s) => shownHere(s).filter((c) => s.info.reply.channels[c.mesh].includes(c.id));
 
-  async function setReply(change) {
-    const answer = await ask("reply-set", change);
+  function setReply({ on, pinEach, mesh, channel, allowed }) {
+    const more = channel === undefined ? { on, pinEach } : { mesh, channel, allowed };
+    change("reply-set", more, ({ reply }) => {
+      if (on !== undefined) reply.on = on;
+      if (pinEach !== undefined) reply.pin = pinEach;
+      if (channel !== undefined) reply.channels[mesh] = [...reply.channels[mesh].filter((id) => id !== channel), ...(allowed ? [channel] : [])];
+    });
+  }
+
+  async function setQuick(quick) {
+    const answer = await ask("reply-set", { quick });
     if (answer.left) return;
     if (answer.ok) { settings.info.reply = answer.reply; store = await loadNetworks(); }
     draw();
@@ -1944,13 +1992,11 @@
       el("p", "text", "Everybody at the display can then send on these channels, under the name of your node, unless you ask for the PIN. At most 1 message in 30 seconds and 20 in an hour for each node. On a public channel, strangers read it, too."))];
   }
 
-  async function setPrivate(change) {
-    const answer = await ask("private-set", change);
-    if (answer.left) return;
-    if (answer.ok) await reloadInfo();
-    if (answer.ok) store = await loadNetworks();
-    Object.assign(settings, { view: "private" });
-    draw();
+  function setPrivate({ pinEach, ...more }) {
+    change("private-set", { pinEach, ...more }, ({ private: plan }) => {
+      Object.assign(plan, more, pinEach === undefined ? {} : { ask: pinEach });
+      if (!(plan.on && plan.reply)) plan.first = false;
+    });
   }
 
   /** Direct messages are for one person, but everybody in the room can read the display. So the text needs the PIN, unless this is switched off. */
@@ -1972,12 +2018,7 @@
       el("p", "text", `Messages to the node that this station reads itself, on the page Messages. ${plan.on && !plan.hide ? "Everybody in the room can read them now. " : "The name of the sender is always shown. "}They are kept for a day in memory, never on the card.`))];
   }
 
-  async function setTools(change) {
-    const answer = await ask("tools-set", change);
-    if (answer.left) return;
-    if (answer.ok) { settings.info.tools = answer.tools; store = await loadNetworks(); }
-    draw();
-  }
+  const setTools = ({ on, pinEach }) => change("tools-set", { on, pinEach }, ({ tools }) => Object.assign(tools, on === undefined ? { pin: pinEach } : { on }));
 
   function toolsScreen(s, back, message) {
     const plan = s.info.tools;
@@ -1997,12 +2038,12 @@
     }
     return [head("Quick answer", back("quick")), entry(s, "quick"), message,
       keyboard(s, "quick", 40, "Save", async () => {
-        if (!s.waiting && await setReply({ quick: quick.map((text, i) => (i === s.at ? s.quick : text)) })) { s.view = "quick"; draw(); }
+        if (!s.waiting && await setQuick(quick.map((text, i) => (i === s.at ? s.quick : text)))) { s.view = "quick"; draw(); }
       }, WORDS)];
   }
 
   function boardScreen(s, back, message) {
-    const choose = (id, label, detail) => wideKey(s, label, detail, async () => { await setShow({ channel: id }); if (settings === s && !s.message) { s.view = "show"; draw(); } }, s.info.show.channel === id ? "main" : "");
+    const choose = (id, label, detail) => wideKey(s, label, detail, () => { s.view = "show"; setShow({ channel: id }); }, s.info.show.channel === id ? "main" : "");
     return [head("Channel on the page Messages", back("show")), s.message ? message : null, el("div", "list gap", choose("", "All channels", "that are switched on"),
       shownIn(s).map((c, i, all) => (all.findIndex((other) => sameChannel(other, c)) < i ? null : choose(c.id, said(c.name), all.filter((other) => sameChannel(other, c)).map((other) => meshName(other.mesh)).join(" and ")))))];
   }
@@ -2010,10 +2051,10 @@
   /** One switch per channel, all off at first, because everybody in the room can read the display. */
   function tickerScreen(s, back, message) {
     const set = (mesh, channel) => {
-      const change = { mesh, channel: channel.id, on: !channel.on };
+      const more = { mesh, channel: channel.id, on: !channel.on };
       const first = kindOf(mesh) === "meshcore" && s.info.sources[mesh].mode !== "gateway" && !s.info.ticker[mesh].some((c) => c.on);
-      if (first) confirmFirst("A MeshCore node hands out each message only once. The station then takes them all, and an app that you connect later no longer gets them, direct messages too. Switch it on?", "ticker-set", change, "ticker")();
-      else runJob("ticker-set", change, "ticker");
+      if (first) confirmFirst("A MeshCore node hands out each message only once. The station then takes them all, and an app that you connect later no longer gets them, direct messages too. Switch it on?", "ticker-set", more, "ticker")();
+      else change("ticker-set", more, ({ ticker }) => { ticker[mesh].find((c) => c.id === channel.id).on = more.on; });
     };
     // A node that the station reads itself shows all its channels. Behind OpenClaw the owner of the gateway decides first.
     const about = (mesh, any) => {
@@ -2232,14 +2273,7 @@
     return button;
   }
 
-  async function setAutoUpdate(what, on) {
-    const answer = await ask("auto-update-set", { what, on });
-    if (answer.left) return;
-    const message = settings.message;
-    await reloadInfo();
-    settings.message = message;
-    draw();
-  }
+  const setAutoUpdate = (what, on) => change("auto-update-set", { what, on }, ({ autoUpdates }) => { autoUpdates[what] = on; });
 
   /** The same switch for both kinds of update. */
   function weeklyKey(s, what) {
@@ -2288,11 +2322,13 @@
   const setBrightness = (change) => setLight("brightness-set", change);
   const setNight = (change) => setLight("night-set", change);
 
-  async function setLight(action, change) {
-    const answer = await ask(action, change);
-    if (answer.ok) Object.assign(settings.info, { brightness: answer.brightness, night: answer.night });
-    if (answer.ok) store.night = answer.night;
-    draw();
+  /** Both know the two times of the night. */
+  function setLight(action, more) {
+    change(action, more, ({ brightness, night }) => {
+      if (brightness) Object.assign(brightness, more);
+      for (const end of ["from", "to"]) if (more[end]) night[end] = more[end];
+      store.night = night;
+    });
   }
 
   /** Both ends of the night, for the brightness and for the appearance. */
@@ -3091,6 +3127,7 @@
 
   async function refresh() {
     store = await loadNetworks();
+    if (settings.open) store.show = settings.info.show; // the station is still being told
     if (demo && demo.empty && !isEmpty(real)) endDemo(); // a node or OpenClaw was set up, so from now on the display shows the truth
     loadAddons();
     lookForNew();
