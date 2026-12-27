@@ -90,6 +90,7 @@ PAGE_S = 6  # so long SIDE1 stays held after the last word of the page
 HOLD_S = 25  # the radio itself lets go after 30 seconds, so it is pressed again before
 LONG_S = 1  # let go earlier and without a turn of the knob, SIDE1 would switch the monitor on for good
 LEVEL_S, SETTLE_S = 0.5, 0.2
+HOME_LINES = {"", "screen", "state", "bar", "card", "aprs_card", "aprs_sq", "hints", "toast"}  # what the first page of the radio may show. With its quick menu over it, SIDE1 would switch the GPS
 
 # What the page may offer with this radio.
 CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wide"], ["NAM", "narrow, for the airband"]],
@@ -363,6 +364,19 @@ def read_fix(payload):
 # The two GPS pages of the radio, from the text that the firmware gives about its screen. The link itself has only the position,
 # the age of the fix and the number of satellites. Height, speed, course and the sky are nowhere but on the screen, so they come
 # only while somebody has opened these pages on the radio. Every other page is dropped here, unread.
+
+def bare_home(text):
+    """The first page of the radio, and nothing over it that gives its keys another meaning."""
+    return bool(re.match(r'screen Home "[^"]*" title=""\nstate [^\n]*\bmode=off\b', text)) and {line.split(" ", 1)[0] for line in text.splitlines()} <= HOME_LINES
+
+
+def read_own_level(payload, channel):
+    """The squelch that a channel keeps for itself, 0 to 9, or None if it uses that of the receiver."""
+    record = payload[5:46]
+    if payload[2:5] != struct.pack("<HB", channel, 41) or len(record) != 41 or record[:2] != payload[2:4]:
+        return None
+    return record[36] if record[36] < LEVELS else None
+
 
 def screen_page(text):
     """`GPS` for the page with the position, `Sky` for the one with the satellites, or None."""
@@ -1044,7 +1058,7 @@ class Driver:
                 if level is not None and self.squelch and self.squelch["level"] is not None:
                     self.hold.update(want=level, sure=True, next=min(self.hold["next"], now + SETTLE_S))
         elif not self.changing and not self.barred:
-            self.hold = {"receiver": receiver, "until": now + PAGE_S, "next": math.inf, "want": None, "last": None, "opening": True, "sure": True, "over": False,
+            self.hold = {"receiver": receiver, "until": now + PAGE_S, "next": math.inf, "want": None, "last": None, "opening": True, "sure": True, "own": None, "over": False,
                          "letting": False, "down": None, "turned": False, "steps": 0, "waits": 0, "before": self.radio.get("active")}
             self.queue = collections.deque(entry for entry in self.queue if entry[0][0] not in (STATUS, MORE))
             self.queue.appendleft(((STATUS, b"\x02"), self.at_home))
@@ -1068,7 +1082,29 @@ class Driver:
             self.squelch = {"receiver": self.hold["receiver"], "level": None, "why": self.message or "The radio scans. Stop that first."}
             self.finish(now)
         else:  # also if it seems to be the active one already: what the radio has told can be a moment old
-            self.queue.appendleft((active(self.hold["receiver"]), self.sure(self.press)))
+            self.queue.appendleft((active(self.hold["receiver"]), self.sure(self.look_over)))
+
+    def look_over(self, now):
+        """What lies over the first page, and whether the channel keeps a level of its own. Turning the knob would then change the stored channel."""
+        def seen(text, now):
+            channel = self.receivers.get(self.hold["receiver"], {}).get("channel")
+            if not bare_home(text):
+                self.broken("The radio shows something over its first page. Look at it, then go back and try again.", now)
+            elif channel is None:
+                self.press(now)
+            else:
+                self.queue.appendleft(((READ_MANY, struct.pack("<BHH", CHANNELS, channel, 1)), kept(channel)))
+
+        def kept(channel):
+            def then(status, payload, now):
+                if status == OK:
+                    self.hold["own"] = read_own_level(payload, channel)
+                    self.press(now)
+                else:
+                    self.broken("The radio is busy. Go back and try again.", now)
+            return then
+        self.hold["next"] = now + 3  # should this look get lost
+        self.queue.appendleft(((STATUS, SCREEN_WORDS), self.shown(seen, b"")))
 
     def sure(self, then):
         """Goes on only if the radio has done it."""
@@ -1114,7 +1150,11 @@ class Driver:
                 hold.update(last=level, next=now + SETTLE_S)
                 return
             hold["opening"] = False
-            if hold["want"] is None:  # one step back. From the highest level, there was perhaps no step
+            if hold["own"] is not None and level != min(hold["own"] + 1, LEVELS - 1):  # it has left that channel meanwhile
+                hold["own"] = None
+            if hold["want"] is None and hold["own"] is not None:
+                hold["want"] = hold["own"]
+            elif hold["want"] is None:  # one step back. From the highest level, there was perhaps no step
                 hold.update(want=max(0, level - 1) if level < LEVELS - 1 else level, sure=level < LEVELS - 1)
         if hold["want"] not in (None, level):
             if hold["waits"]:
@@ -1126,7 +1166,7 @@ class Driver:
                 return
             self.say("The radio has not taken this level.", now)
         hold.update(want=None, steps=0, waits=0, next=now + LEVEL_S)
-        self.squelch = {"receiver": hold["receiver"], "why": "", "sure": hold["sure"], **found}
+        self.squelch = {"receiver": hold["receiver"], "why": "", "sure": hold["sure"], "stored": hold["own"] is not None, **found}
         if hold["over"] or now > hold["until"]:
             self.let_go(now)
         elif now - hold["down"] > HOLD_S:

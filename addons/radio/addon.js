@@ -286,7 +286,7 @@
     const line = (name, value, note) => box({ display: "flex", alignItems: "baseline", gap: "12px", padding: "9px 0", borderBottom: "1px solid var(--line)", fontSize: "17px" },
       box({ flex: "none", width: upright() ? "96px" : "150px", color: "var(--muted)" }, name), styled(tools.el("b", "", value), { fontSize: "22px" }), tools.el("span", "", styled(tools.el("span", "", note), MUTED)));
     const why = (now && now.why) || (s.off || s.scans ? `Receiver ${s.label} ${s.off ? "is off" : "scans"}. Change that first.` : ready ? "" : message);
-    const own = s.channel === null || s.use ? "" : " If the channel has a squelch of its own in the radio, that one counts.";
+    const own = now && now.stored ? " This channel keeps a squelch of its own, so a new level is stored in the channel, on every receiver that uses it." : "";
     return [title(`Squelch of ${s.label}`, can.mute ? key(s.muted ? "Sound" : "Mute", () => ask({ do: "mute", receiver: s.number, on: !s.muted }), "small", s.sends) : "", key("Back", go("receiver"), "small")),
       box({ display: "grid", gridTemplateColumns: `repeat(${upright() ? 5 : 10}, minmax(0, 1fr))`, gap: "8px", padding: "2px", marginTop: "14px" }, ...levels),
       box({ display: "flex", justifyContent: "space-between", padding: "4px 4px 8px", ...MUTED }, tools.el("span", "", "0 always open"), tools.el("span", "", "9 only strong signals")),
