@@ -28,6 +28,7 @@ A `Driver` has:
 - `messages`: the APRS messages to and from the radio, newest first, or None if it has no such list. Each has `incoming`, `name` (the other side), `text`, `at` (or None if the radio does not know when), `state` (`new`, `read`, `waiting`, `received`, `trying`, `failed`, `rejected`, `stopped` or empty) and `tries`. Reading them must not mark them as read.
 - `pages`: the pages of the radio amateurs' network, newest first, or None while the radio is no pager. Each has `number`, `at` and `text`. A driver drops every page of another network at once.
 - Only with `pictures` in `CAN`: `receiving(now)` says whether a picture is coming in, and `pictures` is a deque with those that have been read completely, each as a pair. First what is known: `key` (a text that tells this picture from all others), `mode`, `lines` (1 to 256), `whole` (false if the signal was lost), `frequency` in Hz or 0, `at` (Unix seconds by the clock of the radio, or 0). Then its points: rows from the top, 320 points each, RGB565 with the low byte first. `radio.py` takes them away. It also sets `wants(key)`, which says whether a picture is still missing. Reading one is slow, so everything else goes first.
+- `unit`: a number that belongs to this one radio, as bytes, or None if it does not tell. With it, `radio.py` notices when two radios have changed cables. It keeps only a mark made of it, and neither the page nor a log gets it.
 - `place`: where the radio is, or None. Only for the distances, the page does not get it. `rough` is true when it comes from `home`. `stand(home)` gives the driver another `home`, when somebody has chosen the place on the display.
 - `places`: where channels stand, as number and (latitude, longitude). Empty if the radio does not store that.
 
@@ -37,7 +38,7 @@ It calls `changed(number, receiver, now)` for each change. The list of who was h
 
 ## Along with a satellite
 
-`radio.py` does this for every driver with `frequency`, the driver needs nothing for it. A page sends one wish to `/addon`:
+`radio.py` does this for every driver with `frequency`, the driver needs nothing for it. A page sends one wish to `/addon`, which is the first radio:
 
 ```json
 {"do": "follow", "receiver": 1, "name": "Example 1", "steps": [[1800000000, 437810000], [1800000300, 437800000], [1800000600, 0]]}

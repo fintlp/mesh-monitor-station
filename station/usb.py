@@ -7,7 +7,7 @@ together with the maker and the product, so that something else in this socket i
 
   python3 -I usb.py               lists the names
   python3 -I usb.py pick NAME     says under which name to remember a device, or why that is not possible.
-                                  With the file sources.json behind it, a device of a mesh is not possible
+                                  With the files sources.json and radio.json behind it, a device that is in use is not possible
 """
 import collections
 import json
@@ -94,11 +94,15 @@ def means(stored, device):
 
 
 def taken(files):
-    """The devices that the meshes use."""
-    try:
-        return [source.get("device") for file in files for source in json.loads(Path(file).read_text()).values() if source.get("mode") == "usb"]
-    except (OSError, ValueError, AttributeError):
-        return []
+    """The devices that the meshes and the radios use, each with who uses it."""
+    found = []
+    for file in files:
+        try:
+            stored = json.loads(Path(file).read_text())
+            found += [("Another radio", stored["device"])] if isinstance(stored.get("device"), str) else [("A mesh", source.get("device")) for source in stored.values() if source.get("mode") == "usb"]
+        except (OSError, ValueError, AttributeError):
+            pass  # there need not be such a file
+    return found
 
 
 def main():
@@ -109,8 +113,9 @@ def main():
     asked = sys.argv[2] if len(sys.argv) > 2 else ""
     fitting = [d for d in found if asked in (d.id, d.name)]
     if len(fitting) == 1:
-        if any(means(stored, fitting[0]) for stored in taken(sys.argv[3:4])):
-            return "A mesh uses this USB device. Choose another one under Mesh setup first."
+        who = next((who for who, stored in taken(sys.argv[3:]) if means(stored, fitting[0])), None)
+        if who:
+            return f"{who} uses this USB device." + (" Choose another one under Mesh setup first." if who == "A mesh" else "")
         return print(fitting[0].id)
     if fitting:
         return "Several USB devices have this name. Pull one out to see which one is which, and use one of these:\n" + "\n".join(d.id for d in fitting)

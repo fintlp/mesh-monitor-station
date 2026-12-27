@@ -171,6 +171,10 @@ def test_the_installer_of_an_addon_gets_the_name_to_remember(bench, tmp_path):
     used.write_text(json.dumps({"meshcore": {"mode": "usb", "device": CABLE}, "meshtastic": {"mode": "gateway"}}))
     refused = pick(bench, "pick", bench.name("1.2"), str(used))
     assert refused.returncode == 1 and refused.stdout == "" and "A mesh uses" in refused.stderr
+    radio = tmp_path / "radio.json"
+    radio.write_text(json.dumps({"device": bench.name("1.2")}))
+    refused = pick(bench, "pick", bench.name("1.2"), str(tmp_path / "missing.json"), str(radio))
+    assert refused.returncode == 1 and "Another radio uses" in refused.stderr
     bench.plug("ttyUSB1", "1.4")
     both = pick(bench, "pick", CABLE)
     assert both.returncode == 1 and bench.name("1.2") in both.stderr and bench.name("1.4") in both.stderr

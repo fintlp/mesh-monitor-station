@@ -91,7 +91,7 @@ def test_only_the_list_leaves_the_program(program, path):
 
 
 def test_ferrite_can_not_be_asked_to_transmit(program, talk):
-    assert set(talk.ALLOWED) == {0x01, 0x16, 0x17, 0x33, 0x35, 0x37, 0x40, 0x50, 0x52, 0x53, 0x61}
+    assert set(talk.ALLOWED) == {0x01, 0x02, 0x16, 0x17, 0x33, 0x35, 0x37, 0x40, 0x50, 0x52, 0x53, 0x61}
     assert not set(talk.ALLOWED) & {KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD, MSG_DELETE, MSG_READ}
     sent = []
     desk = program.Desk(talk, sent.append)
@@ -102,6 +102,7 @@ def test_ferrite_can_not_be_asked_to_transmit(program, talk):
         (talk.SLOT, bytes([0, 0x21]) + bytes(4)), (talk.SLOT, bytes([0, 0x21]) + b"\xff" * 4), (talk.SLOT, b""), (talk.SLOT, b"\x03"), (talk.SLOT, bytes(2)),
         (talk.TUNE, bytes([0, 7, 1])), (talk.TUNE, bytes([0, 0, 1])), (talk.TUNE, bytes([0, 2, 100])), (talk.TUNE, bytes([0, 5, 2])), (talk.TUNE, bytes([0, 6, 3])), (talk.TUNE, bytes([3, 2, 1])),
         (talk.STATUS, b"\x00"), (talk.STATUS, b"\x02\x00"), (talk.HELLO, bytes([1]) + bytes(8) + b"KEY 1"), (talk.HELLO, bytes([1, 1]) + bytes(7) + b"station"), (talk.READ_MANY, struct.pack("<BHH", 5, 0, 9)),
+        (talk.INFO, b"\x00"),
         (talk.PHONE_POS, bytes(15)), (talk.PHONE_POS, bytes(14) + b"\x01"), (talk.PHONE_POS, bytes(13)), (talk.PHONE_POS, struct.pack("<iihHH", 900_000_001, 0, 0, 0, 0)),  # byte 15 puts it on air
         (talk.LOG_READ, b""), (talk.LOG_READ, bytes(6)), (talk.LOG_READ, bytes([255, 255, 255, 255, 1])),
         *((talk.DATA_READ, struct.pack("<BIB", *one)) for one in ((1, 0x1AF000, 64), (0, 0x1AF000, 0), (0, 0x1AEFFF, 64), (0, 0x201000 - 63, 64), (0, 0, 64), (0, 0x15D000, 64), (0, 0xFFFFFFFF, 1))),
@@ -356,7 +357,7 @@ def test_the_aprs_messages(table):
     table.pretend.messages = [message(1, 0, i, f"N0CALL-{i}", "x" * 60) for i in range(80)]
     table.run(60)
     assert [m["name"] for m in table.view["messages"]] == [f"N0CALL-{i}" for i in range(50)]
-    assert {kind for kind, _ in table.pretend.heard} <= {0x01, 0x16, 0x17, 0x33, 0x50, 0x52, 0x53, 0x61}  # it reads, and marks nothing as read
+    assert {kind for kind, _ in table.pretend.heard} <= {0x01, 0x02, 0x16, 0x17, 0x33, 0x50, 0x52, 0x53, 0x61}  # it reads, and marks nothing as read
 
 
 def test_strange_aprs_messages(table):
@@ -793,7 +794,7 @@ def test_every_driver_offers_what_the_page_needs(program, path):
     assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}") and set(driver.CAN) <= {"step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures"}
     one = driver.Driver(lambda *_: 0, lambda *_: None)
     assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "messages", "pages",
-                                             "place", "places", "rough", "stand", "turn", "feed", "do"))
+                                             "place", "places", "rough", "unit", "stand", "turn", "feed", "do"))
 
 
 # Strange bytes

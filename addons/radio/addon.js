@@ -16,6 +16,8 @@
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
   let typed = "";
   let touching = false;
+  const number = (/\/addons\/radio-(\d)\//.exec((document.currentScript && document.currentScript.src) || "") || [])[1];
+  const called = ({ data }) => String((data && data.name) || (number ? `Radio ${number}` : "Radio")); // the owner has chosen it at the installation
   let picture = null; // the one that is shown, or null for the newest
   let doomed = null; // the one that the next tap on Delete deletes
   let seen = null; // the newest one when somebody last looked
@@ -75,6 +77,7 @@
       failed: ["No access", "The station cannot open this USB device. Is another program using it?"],
       "usb-other": ["Another device", "Something else is in the USB socket of the radio. Put the cable back into its old socket, or run the installer of this page again."],
       "usb-twins": ["Which one?", "Two USB devices have the same name. Run the installer of this page again, and choose the socket."],
+      swapped: ["Another radio", `This is not the radio that was here before. Have two radios changed places? Then put the cables back. If this one belongs here, tap the key, and it is ${called(store)} from now on.`],
       silent: ["No answer", data.can.help],
       other: ["Wrong version", "The firmware of the radio speaks another version of its language. The station has to learn it first."],
       resting: ["Let go", `The station leaves the radio alone. ${data.can.rest || ""}`],
@@ -416,8 +419,9 @@
     const list = view === "channels" && !post && !wrong ? JSON.stringify([d.zone, d.complete, d.zones, d.channels.length, d.tune, receiver, chosen().channel, chosen().locked, chosen().sends, upright()]) : "";
     if (list && list === drawn && !now) return; // up to 256 keys, not twice a second
     drawn = list;
-    const nodes = wrong ? [tools.head("Radio", tools.el("span", "state off", wrong[0])), tools.el("p", "hint", wrong[1]),
+    const nodes = wrong ? [tools.head(called(store), tools.el("span", "state off", wrong[0])), tools.el("p", "hint", wrong[1]),
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
+      store.data && store.data.state === "swapped" ? styled(key("It belongs here", () => ask({ do: "keep" }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
       : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages }[view]();
     const shown = pageName();
@@ -446,15 +450,15 @@
     const placed = channels.map(([number, name, frequency, east, north]) => ({ id: number, name: name || mhz(frequency), note: mhz(frequency), east, north, blurKm,
       lines: [["Frequency", mhz(frequency)], ["Channel", String(number + 1)], ...(message ? [["Radio", message]] : [])],
       keys: may && can.channel ? all.map((s) => ({ label: `Tune ${s.label}`, on: s.channel === number, off: Boolean(s.locked) || s.sends, tap: () => ask({ do: "channel", receiver: s.number, channel: number }) })) : [] }));
-    return [...(air ? [{ id: "aprs", label: "APRS", word: "APRS", shape: "triangle", on: true, marks: heard }] : []),
-      ...(placed.length ? [{ id: "channels", label: "Repeaters", word: "repeater", shape: "square", on: false, marks: placed }] : [])];
+    return [...(air ? [{ id: "aprs", label: number ? `APRS ${number}` : "APRS", word: "APRS", shape: "triangle", on: true, marks: heard }] : []),
+      ...(placed.length ? [{ id: "channels", label: number ? `Repeaters ${number}` : "Repeaters", word: "repeater", shape: "square", on: false, marks: placed }] : [])];
   }
 
   window.statusPanelAddon({
-    label: "Radio",
+    label: called,
     layers,
     /** For the light at the top. Letting go is what somebody wanted, so it is no fault. */
-    fault: ({ ageS, data }) => (!data || !isNumber(ageS) || ageS > OLD_S ? "no data" : { unplugged: "not connected", failed: "no access", silent: "no answer", other: "wrong version", "usb-other": "another device", "usb-twins": "which USB device?" }[data.state] || ""),
+    fault: ({ ageS, data }) => (!data || !isNumber(ageS) || ageS > OLD_S ? "no data" : { unplugged: "not connected", failed: "no access", silent: "no answer", other: "wrong version", swapped: "another radio", "usb-other": "another device", "usb-twins": "which USB device?" }[data.state] || ""),
     source: "radio", // it hears something itself, so it stands at the top, beside the meshes
     news: ({ data }) => ((data && data.messages) || []).filter((one) => one.incoming && one.state === "new").length,
     reset() { [view, receiver, typed] = ["receiver", null, ""]; },

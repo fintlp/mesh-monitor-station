@@ -101,6 +101,7 @@ class Pretend:
         self.log, self.place = [], None  # newest first
         self.zones, self.channels = ZONES, CHANNELS
         self.memory, self.writes = None, False  # from the first place for pictures on. None: a firmware without them
+        self.unit = bytes(range(1, 13))  # the number of its processor. None: a firmware that does not tell it
         self.status, self.tuned, self.silent, self.open, self.protocol = "st scr=Home act=A keyed=- remote=0 xb=0", (0, b""), False, 1, 1
 
     def pack(self, kind, number, payload):
@@ -123,6 +124,8 @@ class Pretend:
     def answer(self, kind, payload):
         if kind == 0x01:
             return 0, bytes([self.protocol, 240, self.open, 7]) + b"v0.9.18" + b"\x01" + bytes(10)
+        if kind == 0x02 and self.unit:
+            return 0, b"\x07v0.9.18" + struct.pack("<HBBHB", 4, 2, 0, 300, 1) + b"\x06N0CALL" + b"\x07" + self.unit + bytes(2)
         if kind == 0x33:
             return 0, b"\x00" + self.status.encode()
         if kind == 0x50:

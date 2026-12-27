@@ -238,7 +238,7 @@ def test_the_light_counts_a_radio_like_a_mesh():
           ["x", { seen: true, page: { label: "Clock" } }]]); return overall().join(" "); };
       const mesh = (wrong) => ({ networks: [{ id: "meshtastic", label: "Meshtastic", link: {}, wrong }] });
     """
-    code = "\n".join([setup, part("function receiving("), part("function overall("), """console.log(JSON.stringify([light(null), light("", {}, false), light(""),
+    code = "\n".join([setup, part("const nameOf"), part("function receiving("), part("function overall("), """console.log(JSON.stringify([light(null), light("", {}, false), light(""),
       light("not connected"), light(() => { throw new Error(); }),
       light("", mesh()), light("not connected", mesh()), light("", mesh("No link")), light("no answer", mesh("No link")), light(null, mesh("No link")),
       light("", { configured: { direct: ["meshtastic"], gateway: false } }), light("", { configured: { direct: [], gateway: true } }), light(null, { configured: { direct: [], gateway: true } })]));"""])
@@ -248,7 +248,7 @@ def test_the_light_counts_a_radio_like_a_mesh():
                      "some Meshtastic: no data", "some OpenClaw: no data", "bad No data"]
 
 
-SOURCES = ["const sources", "const several", "function heard(", "function tell(", "const inView"]
+SOURCES = ["const nameOf", "const sources", "const several", "function heard(", "function tell(", "const inView"]
 
 
 def sources(expression, networks="[]", addons="{}", mesh=""):
