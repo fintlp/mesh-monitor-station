@@ -363,9 +363,9 @@ def read_status(payload):
 
 
 def read_radio(part):
-    """The radio's part of the state. Its place is in there, too, and stays there."""
+    """The radio's part of the state. Its place is in there, too, and stays there. `dry`: its setting Dry TX is on, which holds the drive of the transmitter at 0."""
     holds = "Pager" if part[2] & 16 else "KISS" if part[2] & 32 else "APRS"
-    return {"active": part[1] if part[1] < 3 else None, "sends": bool(part[2] & 1), "low": bool(part[2] & 8), "percent": part[3] if part[3] <= 100 else None, "holds": holds}
+    return {"active": part[1] if part[1] < 3 else None, "sends": bool(part[2] & 1), "dry": bool(part[2] & 2), "low": bool(part[2] & 8), "percent": part[3] if part[3] <= 100 else None, "holds": holds}
 
 
 def read_place(part):

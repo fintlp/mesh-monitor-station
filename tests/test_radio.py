@@ -1583,6 +1583,13 @@ def test_a_page_that_somebody_opens_at_the_radio_can_be_left_from_here(table):
         assert opened(table, "Home") == (None, [BACK])
 
 
+def test_whether_the_transmitter_is_held_at_zero(table):
+    """A test with a real radio looks at that before it presses a key."""
+    for flags, dry, sends in ((0, False, False), (2, True, False), (3, True, True), (1, False, True), (4 | 8 | 16, False, False)):
+        table.tell({"radio": radio(flags=flags)})
+        assert table.view["radio"]["dry"] is dry and table.view["radio"]["sends"] is sends
+
+
 def test_the_receiver_for_the_pictures(table):
     assert opened(table, "SSTV", B) == ("SSTV", TO_SSTV) and table.pretend.active == B
     table.tell({"radio": radio(active=B)})
