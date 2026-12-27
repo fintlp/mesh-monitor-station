@@ -658,6 +658,9 @@
   /** No page when its channel is off. Texts of another channel must not take the place of the family. */
   const hasBoard = () => Boolean(store.private) || (channelsOn().length > 0 && Boolean(boardChannel() || !(store.show && store.show.channel)));
 
+  /** The page Messages of an add-on, like the APRS messages of a radio, while the pages are about it. */
+  const hasPost = () => Boolean(heard() && heard().one.page.messages);
+
   /** Direct messages have a switch of their own. So they are here also when the page shows only one channel. */
   function board() {
     const one = boardChannel();
@@ -698,7 +701,7 @@
   }
 
   /** The notice board without a menu, as chosen in the settings. Menu brings the bar until nobody has touched the display for a while. */
-  const onlyBoard = () => !menuOpen && current === "messages" && firstPage() === "messages" && store.show.quiet === true;
+  const onlyBoard = () => !menuOpen && current === "messages" && firstPage() === "messages" && store.show.quiet === true && !hasPost();
 
   let thread = ""; // what the page Messages shows: "direct", one channel, or empty for all
 
@@ -988,7 +991,7 @@
   /** The page that the display goes back to by itself. */
   const firstPage = () => {
     const first = store.show && store.show.first;
-    return (first === "messages" && hasBoard()) || (first === "map" && drawn().length > 0) ? first : "overview";
+    return (first === "messages" && (hasBoard() || hasPost())) || (first === "map" && drawn().length > 0) ? first : "overview";
   };
 
   function detail(network) {
@@ -1611,27 +1614,31 @@
       return button;
     };
     const large = on.find((c) => c.id === plan.channel);
-    const empty = plan.first === "messages" && (plan.channel ? !large : on.length === 0) ? "Its channel is off, so you see the numbers"
-      : plan.first === "map" && !(plan.map && (store.mapSent || drawn().length)) ? "No stations yet, so you see the numbers" : "";
+    const meshes = meshesIn(s);
+    const others = [...addons.values()].map((one) => one.page).filter((page) => page.source);
+    const alone = meshes.length === 0 && others.length === 1 ? others[0] : null; // its page takes the place of the overview
+    const numbers = alone ? String(alone.label).slice(0, 16) : "Numbers";
+    const empty = plan.first === "messages" && !(alone && alone.messages) && (plan.channel ? !large : on.length === 0) ? meshes.length === 0 ? "No messages here, so you see the overview" : "Its channel is off, so you see the numbers"
+      : plan.first === "map" && !(plan.map && (store.mapSent || drawn().length)) ? (alone ? `No stations yet, so you see ${numbers}` : "No stations yet, so you see the numbers") : "";
     // The menu can only be hidden on Messages as the first page. The line stays where it is, so that nothing jumps under the finger.
     const hide = plan.first === "messages" ? switchKey(s, "Hide the menu on Messages", plan.quiet === true, () => setShow({ quiet: plan.quiet !== true }))
       : wideKey(s, "Hide the menu on Messages", "only as the first page", () => {});
     hide.disabled = plan.first !== "messages";
     return [head("What to show", back("menu")), s.message ? message : null, el("div", "list gap",
       el("div", "first", el("div", "", el("b", "", "First page"), el("small", "", empty || "The display returns here after two minutes")),
-        el("div", "which", first("numbers", "Numbers"), first("messages", "Messages"), first("map", "Map", !plan.map && plan.first !== "map"))),
-      wideKey(s, "Numbers on the overview", meshesIn(s).map((mesh) => plan.numbers[mesh].length).join(" and ") + ` of ${NUMBERS.length}`, go("overview")),
+        el("div", "which", first("numbers", numbers), first("messages", "Messages"), first("map", "Map", !plan.map && plan.first !== "map"))),
+      meshes.length === 0 ? null : wideKey(s, "Numbers on the overview", meshes.map((mesh) => plan.numbers[mesh].length).join(" and ") + ` of ${NUMBERS.length}`, go("overview")),
       wideKey(s, "Map", !plan.map ? "off" : store.mapSent || drawn().length ? "on" : "on, no stations yet", go("map")),
       throughOpenClaw() ? wideKey(s, "List of stations", !plan.stations ? "off" : store.stationsSent ? "on" : "on, nothing sent", go("stations")) : null,
-      wideKey(s, "Channels", on.length === 0 ? "no messages" : `${on.length} on`, go("ticker")),
+      meshes.length === 0 ? null : wideKey(s, "Channels", on.length === 0 ? "no messages" : `${on.length} on`, go("ticker")),
       on.length > 1 || plan.channel ? wideKey(s, "Channel on the page Messages", large ? said(large.name) : plan.channel ? "is off" : "all", go("board")) : null,
       readHere(s).length ? wideKey(s, "Replies", !s.info.reply.on ? "off" : `on ${writeOn(s).length} channel${writeOn(s).length === 1 ? "" : "s"}`, go("reply")) : null,
       readHere(s).length ? wideKey(s, "Direct messages", !s.info.private.on ? "off" : s.info.private.hide ? "on, text hidden" : "on", go("private")) : null,
       s.info.reply.on || s.info.private.reply ? switchKey(s, "Chinese on the keyboard", plan.chinese === true, () => setShow({ chinese: plan.chinese !== true })) : null,
       readHere(s).length ? wideKey(s, "Tools", s.info.tools.on ? "requests on the air" : "only listening", go("tools")) : null,
-      hide,
+      meshes.length === 0 ? null : hide,
       switchKey(s, "Show example data", Boolean(demo), () => { if (demo) { endDemo(); draw(); } else startDemo(); }),
-      el("p", "text", "After two minutes without a touch, the display goes back to the first page. Messages shows the newest message large, for example as a notice board for the family. Without the menu, only Read and Menu are left there. That is no lock: Menu opens the other pages."),
+      el("p", "text", "After two minutes without a touch, the display goes back to the first page.", meshes.length === 0 ? "" : " Messages shows the newest message large, for example as a notice board for the family. Without the menu, only Read and Menu are left there. That is no lock: Menu opens the other pages."),
       el("p", "text", "Example data shows invented meshes, so that you can try every page. Nothing is stored or sent. It ends with End, after a restart, or after two minutes without a touch. While no node is set up, it goes on until you set one up."),
       plan.map ? null : el("p", "text", "Map can be the first page as soon as the map is on."))];
   }
@@ -1659,7 +1666,7 @@
     const middle = { radio: "GPS of the radio", hand: place.name || "the place you have shown", square: "locator of the radio" }[place.from] || "not known yet";
     return [head("Map", back("show")), s.message ? message : null, el("div", "list gap",
       switchKey(s, "Show the map", s.info.show.map === true, () => setShow({ map: s.info.show.map !== true })),
-      (store.ownMap && s.info.show.map) || store.streetsOwn ? wideKey(s, "Street map", loading ? "loading…" : store.streetsOwn ? (place.away ? "of another place" : "loaded") : "not loaded", go(radio && !store.streetsOwn && !loading && middle === "not known yet" ? "place" : "streets")) : null,
+      (store.ownMap && s.info.show.map) || store.streetsOwn ? wideKey(s, "Street map", loading ? "loading…" : store.streetsOwn ? (place.away ? "of another place" : store.streetsNear ? "loaded" : "without small streets") : "not loaded", go(radio && !store.streetsOwn && !loading && middle === "not known yet" ? "place" : "streets")) : null,
       radio && s.info.show.map ? wideKey(s, "Middle of the map", middle, go("place")) : null,
       here.length ? wideKey(s, "Centre of the map", here.every((n) => n.map.centre === "own" && !n.map.byHand) ? "position of the node" : here.some((n) => n.map.byHand) ? place.name || "the place you have shown" : "middle of the stations", go("place")) : null,
       store.mapSent || drawn().length ? null : el("p", "text", radio ? "The map appears when the radio knows where it is. Without GPS reception, choose the middle of the map above." : missing[ways]),
@@ -1688,11 +1695,12 @@
     if (store.streetsOwn) {
       return [head("Street map", back("map")), s.message ? message : failed, el("div", "list gap",
         store.mapPlace && store.mapPlace.away ? el("p", "text warn", `This street map belongs to another place: its middle is ${store.mapPlace.away} km away. Load it again for the place where the station is now.`) : null,
-        el("p", "text", "The street map is on this station and needs no internet. If your node has moved or you want newer roads, load it again: about 10 MB."), from),
+        store.streetsNear ? null : el("p", "text warn", "This street map has only the larger roads. Load it again, and it has every street within 5 km, with its name."),
+        el("p", "text", "The street map is on this station and needs no internet. If your node has moved or you want newer roads, load it again: 10 to 15 MB."), from),
       el("div", "choices low", key("Delete", () => ownMap({ do: "forget-streets" }, "map"), "word"), key("Load again", () => ownMap({ do: "load" }, "streets"), "word"))];
     }
     return [head("Load the street map?", back("map")), s.message ? message : failed, el("div", "list gap", el("ul", "text",
-      el("li", "", "This station loads the roads, waters and towns around it from the internet: about 10 MB, once."),
+      el("li", "", "This station loads the roads, waters and towns around it from the internet, and every street within 5 km: 10 to 15 MB, once."),
       el("li", "", "The server of the map sees your internet address and the region, exact to a few kilometres. It learns nothing about your mesh."),
       el("li", "", "The map stays on the card, less than 1 MB. Everybody at the display, and whoever has the card, can then see where you are."),
       el("li", "", "After that the map needs no internet. You can delete it here at any time.")), from),
@@ -2823,8 +2831,7 @@
   function screens() {
     const list = [{ id: "overview", label: "Home", icon: house, render: overview }]; // always at the lower left
     const own = heard();
-    const post = own && own.one.page.messages;
-    if (post) {
+    if (hasPost()) {
       const count = Number(tell(own.one, "news", 0)) || 0;
       list.push({ id: "messages", label: count ? `Messages ${count}` : "Messages", render: () => addonPage(own.one, "messages") });
     } else if (hasBoard()) {
@@ -2961,10 +2968,10 @@
       if (demo && !demo.empty) endDemo();
       if (current === "settings") leaveSettings();
       if (current === "map") map.reset();
-      current = firstPage();
       reply = tool = null;
       menuOpen = false;
       mesh = thread = "";
+      current = firstPage(); // after mesh, because Messages may belong to the radio that was chosen until now
       only = "all";
       startAgain();
     }
