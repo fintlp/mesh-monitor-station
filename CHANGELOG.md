@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.11
+
+- **GPS page for nodes of OpenClaw:** where your own node is, with locator and height, and with Meshtastic satellites, speed and direction. Off until you switch it on twice: `mesh-station.py gps on` at the gateway, or ask your agent, and **What to show**, **GPS of the nodes** at the display. It is the only switch that sends coordinates, exact to about 10 m, and only those of your own nodes. It needs a new version of the skill `mesh-station-connect`. With the plugins of today you see position and height, a later version of them tells the rest.
+
 ## 2026.12.10
 
 - **Look around without a node:** **Show example data** on the first page of a new station shows two invented meshes, so that you can try every page. It is always marked, nothing is sent or stored, and it ends as soon as you set up a node or OpenClaw. On a station with nodes, the switch is under **What to show**. More in [Look around without a node](README.md#look-around-without-a-node).

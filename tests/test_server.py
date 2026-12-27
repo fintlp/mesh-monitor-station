@@ -290,5 +290,5 @@ def test_what_the_nodes_say_about_their_gps(site, server, monkeypatch, tmp_path)
     for mesh, one in (("meshtastic", told), ("meshcore", odd), ("meshcore-2", [])):
         (tmp_path / f"gps-{mesh}.json").write_text(json.dumps(one))
     first, second = ask()
-    assert first == {**told, "mesh": "meshtastic", "readS": 0}
+    assert first == {**told, "mesh": "meshtastic", "readS": 0, "openclaw": False}
     assert (second["mesh"], second["lat"], second["lon"], second["course"], second["used"], len(second["state"])) == ("meshcore", None, None, None, None, 10)

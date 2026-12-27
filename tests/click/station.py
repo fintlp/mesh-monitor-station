@@ -33,6 +33,8 @@ STATIONS = {
                    ("Old Mill", 1900, 3, "client", None, 42, -3, 5.5), ("Lighthouse", 2900, 2, "router", None, 100, 7.7, -3.3), ("Far Ridge", 41000, 4, "router", None, 100, 34.6, 29.7)],
     "meshcore": [("Summit Repeater", 120, 0, "repeater", None, None, -2.4, 6.1), ("Valley Room", 1500, 1, "room", None, None, 5.8, 1.2), ("Allotment", 3300, 1, "client", None, None, -0.9, -3.4),
                  ("Water Tower", 9800, 1, "repeater", None, None, -5.6, -5.2)]}
+GPS = {"meshtastic": {"state": "on", "stored": False, "lat": 51.4779, "lon": -0.0015, "height": 46, "blurKm": 0, "used": 11, "spread": 1.4, "speed": 0, "course": None, "ageS": 90},
+       "meshcore": {"state": "on", "stored": False, "lat": 51.4779, "lon": -0.0015, "height": 47, "ageS": 60}}
 CHANNELS = {"meshtastic": [(0, "LongFast"), (1, "Family")], "meshcore": [(0, "Public")]}
 MESSAGES = {"meshtastic": [(3 * MINUTE, 1, "Sam", "Dinner is ready!"), (9 * MINUTE, 0, "Harbour", "Good reception down here today"), (21 * MINUTE, 1, "Alex", "Train is late"),
                            *((HOUR + n * MINUTE, 0, "Old Mill", f"Test number {n}") for n in range(12))],
@@ -142,7 +144,7 @@ class Station:
             self.settings("binding.json", {"name": "Example computer", "since": "2026-12-01T12:00:00+00:00"})
             self.settings("ticker.json", {mesh: [f"{index}:{name}:openclaw" for index, name in CHANNELS[mesh]] for mesh in meshes})
         parts = ["day", "hour", "noise", "channel", "airtime"]
-        self.settings("show.json", {"first": "numbers", "overview": [*parts, "message"], "channel": "", "map": True, "stations": True, "quiet": False, "look": "bright",
+        self.settings("show.json", {"first": "numbers", "overview": [*parts, "message"], "channel": "", "map": True, "stations": True, "gps": True, "quiet": False, "look": "bright",
                                     "numbers": dict.fromkeys(("meshtastic", "meshcore"), parts)})
         self.addon = self.etc / "addon"
         self.addon.mkdir()
@@ -229,6 +231,7 @@ class Station:
             self.receive(maps={mesh: {"centre": "own", "first": [0, 0], "total": len(STATIONS[mesh]),
                                       "stations": [[name, east, north, age, hops, 0] for name, age, hops, *_, east, north in STATIONS[mesh]]} for mesh in self.meshes})
             self.receive(stations={mesh: {"total": len(STATIONS[mesh]), "list": [list(one[:6]) for one in STATIONS[mesh]]} for mesh in self.meshes})
+            self.receive(gps={mesh: GPS[mesh] for mesh in self.meshes})
 
     def keep_sending(self):
         while self.running:

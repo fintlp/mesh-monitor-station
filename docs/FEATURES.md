@@ -59,6 +59,7 @@ This page lists what the station can do. The way to each page on the display is 
 | Street map for a node that the station reads itself, and This is my place for a node without a position | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_streets` |
 | Middle of the map by name: a town from a list on the station, then a street, or the locator. No address service. Not through OpenClaw | with the map, a tap each time | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_towns` |
 | Page GPS of a node: position, locator, height, and with Meshtastic satellites, speed and direction from the last position that it sent | with a node that the station reads itself | [Security design](SECURITY-DESIGN.md) | `test_direct`, `test_server` |
+| Page GPS of a node through OpenClaw: the same, exact to about 10 m. It needs a new version of the skill, and for satellites, speed and direction a later version of the plugins | off, two locks | [The GPS of your nodes](OPENCLAW.md#the-gps-of-your-nodes) | `test_gps` |
 | Page GPS of the add-on Radio: position, locator, fix and satellites, and while the radio shows its own GPS pages accuracy, height, speed, direction and the sky with the signal of each satellite | with the add-on Radio | [Add-on Radio](../addons/radio/README.md) | `test_radio`, `test_server` |
 | Middle of the map shows live whether the radio answers, whether its GPS has a fix, and the position. Only with the add-on Radio | with the map | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_radio`, `test_server` |
 | Street map for a station with only the add-on Radio, and a note when it has moved | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_towns`, `test_radio` |
@@ -113,6 +114,7 @@ Up to six sources together: nodes, radios and sticks. OpenClaw delivers at most 
 | Allow a channel for the display | `channels` | [Messages of a channel](OPENCLAW.md#messages-of-a-channel) | `test_messages` |
 | Let the station choose the channels | `channels station-on` | [Choose the channels at the station](OPENCLAW.md#choose-the-channels-at-the-station) | `test_messages` |
 | Allow the list of stations | `stations` | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations` |
+| Send the GPS of the own nodes | `gps` | [The GPS of your nodes](OPENCLAW.md#the-gps-of-your-nodes) | `test_gps` |
 | Allow the map | `map` | [The map](OPENCLAW.md#the-map) | `test_map` |
 | Load the street map or the satellite picture once for the station | `map streets`, `map satellite` | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets`, `test_satellite` |
 | Leave one mesh out, because the station reads a node of its own | `mesh` | [A node of its own for one mesh](OPENCLAW.md#a-node-of-its-own-for-one-mesh) | `test_one_mesh` |
@@ -185,7 +187,7 @@ On the Raspberry Pi, as `sudo mesh-station-admin` and the command.
 
 - Send anything on the air by itself, repeat a message, or send through OpenClaw. Only a person at the display can send: on a channel that is switched on for it, a direct message, or a request of the page Tools.
 - Change a setting of a node over the network.
-- Show direct messages from OpenClaw, send one that others can read, or show node ids, keys or coordinates.
+- Show direct messages from OpenClaw, send one that others can read, or show node ids, keys or the coordinates of other stations.
 - Give OpenClaw a way back: the station has no login on that computer.
 - Load anything from the internet except updates, firmware, and the street map when somebody with the PIN asks for it.
 - Take more than one node of a network from OpenClaw.

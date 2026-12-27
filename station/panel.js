@@ -1096,7 +1096,7 @@
 
   function nodePages(network) {
     const live = lastHeard(network).length > 0 || messagesOf(network).length > 0;
-    return [live && ["live", "Live"], ["radio", "Radio"], (network.packets || network.kinds) && ["traffic", "Traffic"], everybody(network).length > 0 && ["stations", "Stations"], network.node && ["node", "Node"], network.direct && ["gps", "GPS"], network.direct && ["tools", "Tools"]].filter(Boolean);
+    return [live && ["live", "Live"], ["radio", "Radio"], (network.packets || network.kinds) && ["traffic", "Traffic"], everybody(network).length > 0 && ["stations", "Stations"], network.node && ["node", "Node"], (network.direct || ((store.show || {}).gps && store.gpsSent.includes(network.id))) && ["gps", "GPS"], network.direct && ["tools", "Tools"]].filter(Boolean);
   }
 
   const whole = (count) => (isNumber(count) ? count.toLocaleString("en-GB") : null);
@@ -1223,7 +1223,9 @@
     const degrees = (value, signs) => `${Math.abs(value).toFixed(rough ? 2 : 4)}° ${signs[value < 0 ? 1 : 0]}`;
     const winds = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
     const state = { on: known && !one.stored ? "On" : "On, no fix yet", off: "Off", none: meshcore ? "No GPS found" : "Not in this node", fixed: "Fixed place" }[one.state] || "Not known";
-    const hint = one.readS > 180 ? `The node does not answer now. This is from ${since(one.readS)}.`
+    const hint = one.readS > 180 ? `${one.openclaw ? "OpenClaw" : "The node"} does not answer now. This is from ${since(one.readS)}.`
+      : one.openclaw && meshcore && one.ageS > 1800 ? `The node last answered ${since(one.ageS)}.`
+      : one.openclaw && !one.state ? "A later version of the plugin in OpenClaw tells more about the GPS."
       : one.state === "on" && !known ? "The node looks for satellites. That can take minutes and needs a free view of the sky."
         : one.state === "off" ? "GPS is off in the settings of the node. You can switch it on in the app."
           : one.state === "fixed" ? "Somebody has set this place in the node."
@@ -1813,6 +1815,7 @@
       meshes.length === 0 ? null : wideKey(s, "Numbers on the overview", [...new Set(meshes.map((mesh) => plan.numbers[mesh].length))].join(" and ") + ` of ${NUMBERS.length}`, go("overview")),
       wideKey(s, "Map", !plan.map ? "off" : store.mapSent || drawn().length ? "on" : "on, no stations yet", go("map")),
       throughOpenClaw() ? wideKey(s, "List of stations", !plan.stations ? "off" : store.stationsSent ? "on" : "on, nothing sent", go("stations")) : null,
+      throughOpenClaw() ? wideKey(s, "GPS of the nodes", !plan.gps ? "off" : store.gpsSent.length ? "on" : "on, nothing sent", go("gps")) : null,
       meshes.length === 0 ? null : wideKey(s, "Channels", on.length === 0 ? "no messages" : `${on.length} on`, go("ticker")),
       on.length > 1 || plan.channel ? wideKey(s, "Channel on the page Messages", large ? said(large.name) : plan.channel ? "is off" : "all", go("board")) : null,
       readHere(s).length ? wideKey(s, "Replies", !s.info.reply.on ? "off" : `on ${writeOn(s).length} channel${writeOn(s).length === 1 ? "" : "s"}`, go("reply")) : null,
@@ -2003,6 +2006,16 @@
       store.stationsSent ? null : el("p", "text", "OpenClaw does not send its stations yet. Ask your agent: ", el("b", "", "“Show the list of stations on my mesh station.”")),
       el("p", "text", "Everybody in the room can then see the names of all stations that your radio knows, when each was heard, and what kind of station it is. To open the list, tap a mesh on the overview, then Stations. Ids, keys and coordinates are not sent, and the list is not stored on the card."),
       own.length ? el("p", "text", `${own.join(" and ")}: this station reads the node itself, so its list is always there.`) : null)];
+  }
+
+  /** And for the page GPS, the only one with coordinates from OpenClaw. */
+  function gpsScreen(s, back, message) {
+    const own = meshesIn(s).filter((mesh) => s.info.sources[mesh].mode !== "gateway").map(meshName);
+    return [head("GPS of the nodes", back("show")), s.message ? message : null, el("div", "list gap",
+      switchKey(s, "Show the GPS of the nodes from OpenClaw", s.info.show.gps === true, () => setShow({ gps: s.info.show.gps !== true })),
+      store.gpsSent.length ? null : el("p", "text", "OpenClaw does not send it yet. Ask your agent: ", el("b", "", "“Show the GPS of my nodes on my mesh station.”")),
+      el("p", "text", "Everybody in the room can then see where your node is, to about 10 m. To open the page, tap a mesh on the overview, then GPS. The position is not stored on the card."),
+      own.length ? el("p", "text", `${own.join(" and ")}: this station reads the node itself, so its page is always there.`) : null)];
   }
 
   /** The meshes that this station reads itself. Only there it can send. */
@@ -2886,6 +2899,7 @@
     if (s.view === "find") return findScreen(s, back, message);
     if (s.view === "town") return townScreen(s, back, message);
     if (s.view === "stations") return stationsScreen(s, back, message);
+    if (s.view === "gps") return gpsScreen(s, back, message);
     if (s.view === "reply") return replyScreen(s, back, message);
     if (s.view === "private") return privateScreen(s, back, message);
     if (s.view === "tools") return toolsScreen(s, back, message);
