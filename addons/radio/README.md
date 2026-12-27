@@ -4,7 +4,7 @@ A page in trial. It shows the receivers of an amateur radio on the display of th
 
 ![The page of receiver A. All names are invented](../../docs/images/radio.png)
 
-**State:** tried with a real RT-950 Pro on a Raspberry Pi 3: showing, tuning, the mode, the squelch, the use of receiver C, the APRS stations on the page and on the map, ACARS, and opening the pages for GPS, ACARS and SSTV on the radio. The APRS messages, the messages of the pager, the place for the radio, the way along with a satellite, and adding the radio on the display are tried only with a pretend radio or with the simulator of the Ferrite firmware, and receiving pictures only with a pretend radio. Since 2026.12.10 its files come with the station, and nothing of it runs until you add a radio.
+**State:** tried with a real RT-950 Pro on a Raspberry Pi 3: showing, tuning, the mode, the squelch, the use of receiver C, the APRS stations on the page and on the map, ACARS, opening the pages for GPS, ACARS and SSTV on the radio, and removing and adding the radio on the display. The APRS messages, the messages of the pager, the place for the radio, and the way along with a satellite are tried only with a pretend radio or with the simulator of the Ferrite firmware, and receiving pictures only with a pretend radio. Since 2026.12.10 its files come with the station, and nothing of it runs until you add a radio.
 
 ## What it does
 
