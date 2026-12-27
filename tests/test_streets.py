@@ -52,7 +52,7 @@ def layer(name, pairs, *found):
 def pmtiles(path, tile):
     """A file with the same tile everywhere."""
     packed = gzip.compress(tile)
-    root = gzip.compress(b"".join(map(varint, [1, 0, 4 ** 13, len(packed), 1])))
+    root = gzip.compress(b"".join(map(varint, [1, 0, 4 ** 15, len(packed), 1])))
     head = b"PMTiles\x03" + struct.pack("<8Q", 127, len(root), 0, 0, 0, 0, 127 + len(root), len(packed)) + bytes(24) + bytes([1, 2, 2, 1])
     path.write_bytes(head.ljust(127, b"\0") + root + packed)
     return str(path)
@@ -289,6 +289,7 @@ def test_the_settings_pass_on_only_what_makes_sense(admin, monkeypatch):
     def sleep(_):
         seen.append(json.loads(box.read_text()))
         box.unlink()
+        admin.DATA.with_name("map-place.json").write_text('{"lat": 51.5, "lon": -0.12}')
 
     monkeypatch.setattr(admin.time, "sleep", sleep)
     admin.own_map("place", id="0a1b2c3d", east=1.5, north=-2)

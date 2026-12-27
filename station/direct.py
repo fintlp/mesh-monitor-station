@@ -26,11 +26,13 @@ import os
 import resource
 import secrets
 import statistics
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -58,6 +60,7 @@ def part(name):
 
 plain = part("plain").plain
 around = part("around")
+towns = part("towns")
 
 
 def iso(when):
@@ -1160,10 +1163,11 @@ class StreetMap:
     """Loads the street map once, after somebody with the PIN has asked for it. Another process does the work, so that its memory is free again."""
 
     LIMIT_S = 15 * 60  # a slow connection on a small computer
+    STREETS_S = 60  # the names for the search, 1 to 3 MB
 
     def __init__(self, folder, memory, around):
         self.folder, self.memory, self.around = folder, memory, around
-        self.worker = None
+        self.worker = self.finder = None
 
     def tell(self, state, message=""):
         write(self.memory / "streets-state.json", json.dumps({"state": state, "message": message, "at": time.time()}))
@@ -1178,6 +1182,10 @@ class StreetMap:
                 return
             if told["do"] == "load" and not self.worker:
                 self.load()
+            elif told["do"] == "streets":
+                self.look_for_streets(told["town"])
+            elif told["do"] == "choose":
+                self.choose(told)
             elif told["do"] == "place":
                 spot = self.around.shown(told["id"], float(told["east"]), float(told["north"]))
                 if spot:
@@ -1190,13 +1198,60 @@ class StreetMap:
     def load(self):
         centre = self.around.cut_here()
         if not centre:
-            return self.tell("failed", "No position is known yet, neither of your node nor of another station.")
+            return self.tell("failed", "No position is known yet, neither of your node nor of another station. Choose the middle of the map first.")
         number = secrets.token_hex(4)
         worker = subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve()), "--cut", "--folder", str(self.folder)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         worker.stdin.write(json.dumps({"id": number, "lat": centre[0], "lon": centre[1]}))  # not as an argument, every program could read that
         worker.stdin.close()
         self.worker = worker, {"id": number, "lat": centre[0], "lon": centre[1]}, time.time()
         self.tell("loading")
+
+    def look_for_streets(self, number):
+        """The names of the streets of a town, for the search. In memory only. Another process loads them, and only the last town counts."""
+        town = towns.town(number)
+        if not town:
+            raise ValueError("no such town")
+        if self.finder:
+            self.finder.kill()
+        worker = self.finder = subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve()), "--streets"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        worker.stdin.write(json.dumps({"lat": town[1], "lon": town[2]}))
+        worker.stdin.close()
+        threading.Thread(target=self.collect, args=(worker, number), daemon=True).start()
+
+    def collect(self, worker, number):
+        kill = threading.Timer(self.STREETS_S, worker.kill)
+        kill.start()
+        try:
+            streets = json.loads(worker.stdout.read(8_000_000))
+        except (OSError, ValueError):
+            streets = None
+        kill.cancel()
+        worker.kill()
+        worker.wait()
+        worker.stdout.close()
+        if self.finder is worker:
+            write(self.memory / "streets-near.json", json.dumps({"town": number, "streets": streets, "at": time.time()}))
+            self.finder = None
+
+    def choose(self, told):
+        """Somebody has chosen the middle: a square, a town, or a street of it. The street map around it comes with it."""
+        square = towns.square(told.get("square"))
+        if square:
+            sort, (name, *spot) = "square", square
+        elif told.get("street") is not None:
+            near = json.loads((self.memory / "streets-near.json").read_text())
+            number = told["street"]
+            if near["town"] != told["town"] or isinstance(number, bool) or not isinstance(number, int) or not 0 <= number < len(near["streets"]):
+                raise ValueError("no such street")
+            street, _, *spot = near["streets"][number]
+            sort, name = "street", f"{street}, {towns.town(told['town'])[0]}"
+        else:
+            sort, (name, *spot) = "town", towns.town(told.get("town"))
+        spot = around.place(*spot)
+        write(self.folder / around.HOME_FILE, json.dumps({"lat": round(spot[0], 4), "lon": round(spot[1], 4), "name": plain(name, 80), "sort": sort}))
+        self.around.look(self.folder)
+        if not self.worker and self.around.far():
+            self.load()
 
     def follow(self):
         if not self.worker:
@@ -1221,13 +1276,27 @@ class StreetMap:
         self.around.look(self.folder)
 
 
-def cut_streets(folder, source=None):
-    """The other process: loads the region, checks it like one from the gateway, and puts it on the card."""
+def lower_limits():
     with contextlib.suppress(OSError):
         os.nice(15)  # the display comes first
     # The limit of the service does not count on a Raspberry Pi, because its system starts without that part of the kernel.
     if sys.platform == "linux":  # macOS, where the tests run too, refuses this limit
         resource.setrlimit(resource.RLIMIT_DATA, (CUT_BYTES, CUT_BYTES))
+
+
+def find_streets(source=None):
+    """The other process for the search: the names of the streets around a town, on one line. null when it did not work."""
+    lower_limits()
+    told, cutter = json.load(sys.stdin), part("street-map")
+    try:
+        print(json.dumps(towns.streets_around(cutter, told["lat"], told["lon"], source or cutter.SOURCE, plain)))
+    except (OSError, ValueError, IndexError, KeyError, StopIteration, RuntimeError, MemoryError, struct.error, zlib.error):
+        print("null")
+
+
+def cut_streets(folder, source=None):
+    """The other process: loads the region, checks it like one from the gateway, and puts it on the card."""
+    lower_limits()
     told = json.load(sys.stdin)
     try:
         cutter = part("street-map")
@@ -1363,7 +1432,10 @@ def main():
     top.add_argument("--folder", default="/var/lib/mesh-station")
     top.add_argument("--sources", default="/etc/mesh-station/sources.json")
     top.add_argument("--cut", action="store_true", help=argparse.SUPPRESS)
+    top.add_argument("--streets", action="store_true", help=argparse.SUPPRESS)
     args = top.parse_args()
+    if args.streets:
+        return find_streets()
     if args.cut:
         problem = cut_streets(Path(args.folder))
         print(problem or "", end="")
