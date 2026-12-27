@@ -74,6 +74,7 @@ The complete list, with defaults and tests, is in [docs/FEATURES.md](docs/FEATUR
 - A power supply that is strong enough. A Raspberry Pi 3B with display needs 5.1 V and 2.5 A. Nodes on USB need more, or a USB hub with its own supply. The display warns with Low power. If the station hangs or restarts again and again with a node on USB, unplug the node, wait until the display is up, and plug it in again. The supply can be too weak for both. On a Raspberry Pi 3 it can also be [its USB driver](docs/ARCHITECTURE.md#when-something-fails).
 - Optional: SSH access for yourself. Use a key, not a password, see [docs/SECURITY-DESIGN.md](docs/SECURITY-DESIGN.md#your-own-login).
 - Optional: a case, bought or printed, see [Cases](#cases).
+- Optional: a handheld radio beside the meshes, the [Radtel RT-950 Pro](https://www.radtels.com/products/radtel-rt-950-pro-27mhz-tx-rx-10w-walkie-talkie-am-fm-usb-lsb-cw-receive-gps-aprs-wireless-bluetooth-phone-programming-noaa-two-way-radio) with the free firmware [Ferrite](https://github.com/FerriteFW/ferrite), see [A radio beside the meshes](#a-radio-beside-the-meshes). Order it with the programming cable, which is not in the standard package. The station only listens. To transmit on the amateur radio bands yourself, you need a licence.
 
 ## Install
 
