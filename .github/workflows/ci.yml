@@ -32,13 +32,13 @@ jobs:
 
   # a real browser goes through the pages, while new numbers keep coming in
   click:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm  # like the computers of the station
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: bash tests/click/run.sh
+      - run: docker run --rm -v "$PWD":/w -w /w python:3.13 bash tests/click/run.sh  # as in CONTRIBUTING.md
 
   # the skill runs on the owner's computer, and the Python that comes with macOS is older than ours
   skill-macos:
