@@ -30,6 +30,10 @@ Three questions, and each has one place on the display:
 - **The signs for cable and WiFi** open the page Connection. Most of the time somebody only wants to know if the station is online, so it asks for no PIN and changes nothing. Its key Change leads to the settings, and those ask for the PIN. Like every page it takes the whole display. Nothing ever floats above a page with a way of its own to close it.
 - **The choice never hides that something is new or wrong.** The light at the top and the counts in the bar speak for all meshes. The source that is not shown has a number for its new messages and an orange dot for its warnings. On Messages, a channel that is not shown has such a number, too.
 - **Each mesh has its colour and shape on the map:** a circle in the colour of the text and a brown diamond. A mark with both holds stations of both. What an add-on puts on the map has shapes of its own: a blue triangle for others on the air, a hollow grey square for what stands there. Squares lie below and never join a group of stations.
+- **What goes on shows it.** A list that is longer than its place has keys for up and down beside it, and between them how far down it is, or which lines of how many. A line of keys that is too wide has arrows at its ends. At the end of the way, the key is pale. That holds for every page and every add-on, and a finger or a mouse can still pull.
+
+![A long list, with the keys beside it. All names are invented](images/long-list.png)
+
 - **Nothing to choose, nothing to see.** With one source there is no line at the top. If that is a mesh, Back leads from its pages to the overview. If it is a radio, its page is the first page. A page without content is not in the bar.
 - **After two minutes without a touch** the display is as it was at first: the first page, all sources, the settings locked. Only the signal finder stays for 15 minutes, because somebody is at the antenna meanwhile.
 
