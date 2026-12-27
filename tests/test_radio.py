@@ -904,7 +904,7 @@ def test_every_driver_offers_what_the_page_needs(program, path):
     assert set(program.DRIVERS) == {p.stem for p in DRIVERS}
     driver = load(path.relative_to(ROOT), path.stem)
     assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}")
-    assert set(driver.CAN) <= {"mode", "step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures", "gps", "screen", "acars", "use", "squelch"}
+    assert set(driver.CAN) <= {"mode", "step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures", "gps", "screen", "acars", "use", "squelch", "opens"}
     one = driver.Driver(lambda *_: 0, lambda *_: None)
     assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "messages", "pages",
                                              "place", "places", "rough", "unit", "stand", "turn", "feed", "do"))
@@ -1317,6 +1317,7 @@ def test_a_change_that_stops_half_way(talk, table, part, fault, why):
     assert why in table.view["message"] and len(count) == 1 and table.pretend.written == []
     assert not talk.CHANGING and table.view["uses"] is None
     table.pretend.answer = right
+    table.run(2)  # what it was asked while it was silent
     assert used(table, "Pager") == [settings("Pager")]
 
 
@@ -1425,6 +1426,174 @@ def test_only_side1_and_the_knob_can_be_pressed(program, talk):
     for wrong in (bytes([3, 64]), bytes([0, 65]), bytes([0, 64, 0]), bytes([0, 128])):
         with pytest.raises(program.Refused):
             desk.send(talk.SLOT, wrong, 1)
+
+
+MENU, RIGHT, BACK, ZERO, TWO, THREE, SIX, SEVEN, EIGHT = (bytes(key) for key in ((6, 2), (5, 2), (9, 3), (17, 2), (11, 2), (12, 2), (16, 2), (18, 2), (19, 2)))
+TO_GPS, TO_ACARS, TO_SSTV = [MENU, ZERO, SIX, TWO], [MENU, ZERO, THREE, EIGHT], [MENU, ZERO, THREE, SEVEN]
+
+
+def test_each_key_only_on_its_own_page(program, talk):
+    """Every key with everything that can follow it, on every page. Never the transmit key 0x80, # (21) or * (13)."""
+    desk = program.Desk(talk, lambda data: None)
+    every = [b"", *(bytes([key]) for key in range(256)), *(bytes([key, action]) for key in range(256) for action in range(256)), bytes([6, 2, 0]), bytes([0x80, 1, 0]), bytes([0x80, 1, 255])]
+    right = {"Home": {MENU}, "Quick": {ZERO}, "More": {THREE, SIX}, "GPS menu": {TWO}, "Tools": {SEVEN, EIGHT}, "GPS": {RIGHT, BACK}, "Sky": {BACK}, "ACARS": {BACK}, "SSTV": {BACK}}
+    assert set(talk.PRESSES) == set(right) == set(talk.TITLES.values())
+    for page in (*right, "Another page"):
+        talk.SHOWS[:] = [page]
+        assert {p for p in every if talk.ALLOWED[KEY](p)} == right.get(page, set())
+        talk.HELD.add(SIDE1_DOWN)
+        assert not any(talk.ALLOWED[KEY](p) for p in right.get(page, ())), "not while SIDE1 is held"
+        talk.HELD.clear()
+    desk.connect()
+    assert talk.SHOWS == []
+    with pytest.raises(program.Refused):
+        desk.send(KEY, MENU, 1)
+
+
+def opened(table, page, receiver=A, seconds=4):
+    table.pretend.keys.clear()
+    table.wish(do="open", page=page, receiver=receiver)
+    table.said = table.view["message"]
+    for _ in range(seconds):
+        table.run(1)
+        table.said = table.view["message"] or table.said
+    assert "Do not" not in json.dumps(table.view)
+    return table.view["page"], table.pretend.keys
+
+
+def test_pages_of_the_radio_open_and_close(table, talk):
+    table.radio.experiment(True)
+    table.pretend.listens = False
+    assert opened(table, "GPS") == ("GPS", TO_GPS) and table.radio.driver.detail
+    assert opened(table, "Sky") == ("Sky", [RIGHT]) and table.radio.driver.sky
+    assert opened(table, "ACARS") == ("ACARS", [BACK, *TO_ACARS]) and table.view["acars"]["listens"]
+    assert opened(table, "SSTV") == ("SSTV", [BACK, *TO_SSTV]) and not table.view["acars"]["listens"]
+    assert opened(table, "Home") == (None, [BACK]) and table.pretend.screen is None
+    assert opened(table, "Home") == (None, []) and table.view["message"] == "" and not table.view["opening"]
+    assert talk.SHOWS == []
+
+
+def test_a_page_that_somebody_opens_at_the_radio_can_be_left_from_here(table):
+    for page in ("GPS", "Sky", "ACARS", "SSTV"):
+        table.pretend.screen = page
+        table.run(7)
+        assert table.view["page"] == page if page != "Sky" else table.view["page"] in ("GPS", "Sky")
+        assert opened(table, "Home") == (None, [BACK])
+
+
+def test_the_receiver_for_the_pictures(table):
+    assert opened(table, "SSTV", B) == ("SSTV", TO_SSTV) and table.pretend.active == B
+    table.tell({"radio": radio(active=B)})
+    opened(table, "Home")
+    assert table.pretend.active == A, "the one from before is the active one again"
+    opened(table, "GPS", B)
+    assert table.pretend.active == A
+
+
+def test_not_with_the_receiver_that_aprs_holds(table):
+    """MENU would open the list of the stations there."""
+    pretend = table.pretend
+    pretend.active, pretend.mode_c = C, "APRS"
+    table.tell({"radio": radio(active=C), C: slot(None, 14480000, flags=16)})
+    for page, keys in (("GPS", TO_GPS), ("SSTV", TO_SSTV)):
+        assert opened(table, page, C) == (page, keys) and pretend.active == A
+        assert opened(table, "Home") == (None, [BACK]) and pretend.active == C
+    table.tell({A: slot(0, flags=128), B: slot(11, flags=128)})
+    assert opened(table, "GPS") == (None, []) and "Switch A or B on" in table.view["message"]
+
+
+@pytest.mark.parametrize("change,why", [({"state": "locked=1"}, "locked"), ({"keyed": "A"}, "transmitting"), ({"status": "st scr=Home act=A keyed=A xb=0"}, "transmitting"),
+                                        ({"status": "st scr=Home act=A keyed=- xb=1"}, "repeater"),
+                                        ({"screen": "More"}, "another page"), ({"screen": "Heard"}, "another page"), ({"mode_c": "APRS", "active": 2}, ""),
+                                        ({"over": 'popup "Keypad locked"\n'}, "over its first page")])
+def test_no_key_for_a_radio_that_is_busy(table, change, why):
+    for name, value in change.items():
+        setattr(table.pretend, name, value)
+    if "mode_c" in change:  # the station does not know yet that C is held, so only the hint of the radio tells
+        table.pretend.answer = lambda kind, payload, answer=table.pretend.answer: (0, payload[:1] + bytes(18)) if kind == 0x16 and len(payload) == 2 else answer(kind, payload)
+        why = "over its first page"
+    assert opened(table, "ACARS")[1] == [], "ACARS is not switched on"
+    assert opened(table, "GPS", seconds=9)[1] == [] and why in table.said and not table.view["opening"]
+
+
+@pytest.mark.parametrize("at", range(4))
+@pytest.mark.parametrize("instead", ["SSTV", "Heard", "Home"])
+def test_a_key_at_the_radio_ends_the_way(table, at, instead):
+    """Somebody presses a key just before ours arrives. After that, none follows."""
+    pretend = table.pretend
+
+    def meddle(payload):
+        if len(pretend.keys) == at:
+            pretend.screen = None if instead == "Home" else instead
+            pretend.active, pretend.mode_c = (C, "APRS") if instead == "Home" else (A, "")
+    pretend.before_key = meddle
+    _, keys = opened(table, "GPS", seconds=9)
+    assert keys == TO_GPS[:at + 1] and ("another page" in table.said or instead == "Home") and not table.view["opening"]
+
+
+@pytest.mark.parametrize("fault", [7, 9, None, "nothing"])
+@pytest.mark.parametrize("at", range(4))
+def test_a_key_for_a_page_that_gets_lost(table, fault, at):
+    answer, pretend = table.pretend.answer, table.pretend
+
+    def odd(kind, payload):
+        pretend.silent = ""
+        if kind == KEY and len(pretend.keys) == at:
+            pretend.keys.append(payload)
+            pretend.silent = "once" if fault is None else ""
+            return 0 if fault == "nothing" else fault or 0, b""
+        return answer(kind, payload)
+    pretend.answer = odd
+    _, keys = opened(table, "GPS", seconds=9)
+    assert keys == TO_GPS[:at + 1], "no key is sent twice"
+    assert table.said
+    assert not table.view["opening"] and table.view["state"] == "ready"
+
+
+def test_an_old_answer_of_the_radio_counts_for_nothing(table):
+    """The rest of its text took 2 seconds. Meanwhile somebody could have gone on."""
+    answer, pretend, lost = table.pretend.answer, table.pretend, []
+
+    def slow(kind, payload):
+        back = answer(kind, payload)
+        pretend.silent = ""
+        if (kind, payload) == (0x33, b"\0") and not lost:
+            lost.append(table.now)
+            pretend.silent = "once"
+        return back
+    pretend.answer = slow
+    pretend.before_key = lambda payload: pretend.keys or lost.append(len([one for one in pretend.heard if one == (0x33, b"\0")]))
+    assert opened(table, "GPS", seconds=6) == ("GPS", TO_GPS) and lost[1] >= 3, "asked again before the first key"
+
+
+def test_other_wishes_meanwhile(table):
+    table.pretend.before_key = lambda payload: table.radio.wish({"do": "step", "receiver": B, "by": 1}, table.now)
+    before = len(table.pretend.heard)
+    assert opened(table, "GPS") == ("GPS", TO_GPS)
+    assert not [one for one in table.pretend.heard[before:] if one[0] == 0x35]
+    table.pretend.before_key = lambda payload: None
+    at_squelch(table)
+    assert SIDE1_DOWN not in table.pretend.keys and "another page" in table.view["squelch"]["why"]
+    table.wish(do="squelch", receiver=A, on=False)
+    opened(table, "Home")
+    at_squelch(table)
+    assert opened(table, "GPS") == ("GPS", [SIDE1_UP, *TO_GPS]), "SIDE1 is let go first"
+
+
+@pytest.mark.parametrize("page", ["ACARS", "More", "Quick", "", None, 1, [], ["GPS"], {}, True])
+def test_strange_wishes_about_pages(table, page):
+    assert opened(table, page) == (None, []) and table.view["message"] == ""
+
+
+def test_who_may_not_open_pages(program, talk):
+    only = Table(program, talk, tune=False)
+    assert opened(only, "GPS") == (None, [])
+    old = Table(program, talk, connect=False)
+    answer = old.pretend.answer
+    old.pretend.answer = lambda kind, payload: (0, answer(kind, payload)[1].replace(b"0.9.18", b"0.9.17")) if kind == 1 else answer(kind, payload)
+    old.run(3)
+    old.tell({"radio": radio(), A: slot(0)})
+    assert "opens" not in old.view["can"] and opened(old, "GPS") == (None, [])
 
 
 def test_the_level_and_the_noise(table):

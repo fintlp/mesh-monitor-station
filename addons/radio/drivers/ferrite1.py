@@ -80,7 +80,7 @@ SETTINGS_PARTS = [struct.pack("<BHHB", SETTINGS, 0, at, PART) for at in range(0,
 EVERY = (1, 2, 5, 10, 15, 20, 30, 60)  # minutes between two beacons
 CHANGING = bytearray()  # the settings that the radio has just told, only while they are written back
 # The level of the squelch is in nothing that the link can read or write. The radio shows and changes it only while its key SIDE1 is
-# held and the knob is turned, so these two are the only keys that this program presses. The knob alone would tune the receiver.
+# held and the knob is turned. The knob alone would tune the receiver.
 SIDE1_DOWN, SIDE1_UP, KNOB = b"\0\1", b"\0\0", 0x81
 MAKE_ACTIVE = 64  # the keys of the radio count for its active receiver
 HELD = set()  # SIDE1, while the radio has confirmed that it is held
@@ -90,10 +90,25 @@ HOLD_S = 25  # the radio itself lets go after 30 seconds, so it is pressed again
 LONG_S = 1  # let go earlier and without a turn of the knob, SIDE1 would switch the monitor on for good
 LEVEL_S, SETTLE_S = 0.5, 0.2
 
+# Some pages of the radio can be opened from the station, with the same keys that somebody would press on it. The number of a key,
+# then 2 for a short press or 3 for a long one. Each key belongs to one page, and goes out only right after the radio has said that
+# it shows that page, because the same key means something else on the next one. MENU is also OK there, and # could start the repeater.
+MENU, RIGHT, BACK, ZERO, TWO, THREE, SIX, SEVEN, EIGHT = (bytes(key) for key in ((6, 2), (5, 2), (9, 3), (17, 2), (11, 2), (12, 2), (16, 2), (18, 2), (19, 2)))
+PRESSES = {"Home": (MENU,), "Quick": (ZERO,), "More": (THREE, SIX), "GPS menu": (TWO,), "Tools": (SEVEN, EIGHT), "GPS": (RIGHT, BACK), "Sky": (BACK,), "ACARS": (BACK,), "SSTV": (BACK,)}
+TITLES = {("Home", ""): "Home", ("Quick", "Quick"): "Quick", ("More", "More"): "More", ("Group", "GPS"): "GPS menu", ("Group", "Tools"): "Tools",
+          ("Gps", "GPS"): "GPS", ("Gps", "Sky"): "Sky", ("Acars", "ACARS"): "ACARS", ("Sstv", "SSTV"): "SSTV"}
+WAYS = {"GPS": {"Home": (MENU, "Quick"), "Quick": (ZERO, "More"), "More": (SIX, "GPS menu"), "GPS menu": (TWO, "GPS")},
+        "ACARS": {"Home": (MENU, "Quick"), "Quick": (ZERO, "More"), "More": (THREE, "Tools"), "Tools": (EIGHT, "ACARS")},
+        "SSTV": {"Home": (MENU, "Quick"), "Quick": (ZERO, "More"), "More": (THREE, "Tools"), "Tools": (SEVEN, "SSTV")}}
+WAYS["Sky"] = {**WAYS["GPS"], "GPS": (RIGHT, "Sky")}
+SHOWS = []  # the page that the radio has just told, only while one key for it goes out
+OPENING = "The radio is just opening a page. Try again."
+WAY_S, REACT_S, FRESH_S = 15, 3, 1  # for a whole way, until a key has done something, and so old may be what the radio has told
+
 # What the page may offer with this radio.
 CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wide"], ["NAM", "narrow, for the airband"]],
        "use": {"receiver": 2, "as": list(USES), "asks": ["APRS"]},
-       "squelch": LEVELS, "step": True, "zone": True, "channel": True, "scan": True, "mute": True, "off": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
+       "squelch": LEVELS, "opens": [*WAYS, "Home"], "step": True, "zone": True, "channel": True, "scan": True, "mute": True, "off": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
        "pictures": "On the radio, open SSTV with Menu 0 3 7, on a receiver that is tuned to the pictures.",
        "acars": "On the radio, open ACARS with Menu 0 3 8. While it is open, the receivers A, B and C pause, and APRS, too.",
        "screen": ["Height, speed, direction: Menu 0 6 2", "Satellites: Menu 0 6 2, then right arrow"],
@@ -106,7 +121,8 @@ CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wid
 # DATA_READ can look at the whole memory of the radio, with its messages and keys. Only the two places for received pictures are open.
 # STATUS can also give what stands on the screen. That is asked only after the radio has said that it shows its GPS, and any other page is dropped.
 # WRITE goes out only as the settings that the radio has just told, byte for byte, with nothing changed but what C is used for. See `written_back`.
-# KEY can press every key, the transmit key, too. Only SIDE1 down and up get through, and the knob only while SIDE1 is held.
+# KEY can press every key, the transmit key, too. Only SIDE1 down and up get through, the knob only while SIDE1 is held, and the few keys
+# of PRESSES, each only on its own page. See `key`.
 # Left out on purpose: every other KEY, CMD, BEACON, MSG_SEND, FRAME, every other WRITE (DATA_WRITE, too), and subscribing to anything
 # but the state: one bit there would hand the APRS transmitter to the station.
 def written_back(p):
@@ -121,8 +137,10 @@ def written_back(p):
             and (new.get(APRS_ON, 0), new.get(PAGER_ON, 0)) in ((0, 0), (0, 1), (1, 0)))
 
 
-def squelch_key(p):
-    return p in (SIDE1_DOWN, SIDE1_UP) or bool(HELD) and len(p) == 2 and p[0] == KNOB and 0 < abs(int.from_bytes(p[1:], "little", signed=True)) < LEVELS
+def key(p):
+    if HELD:
+        return p in (SIDE1_DOWN, SIDE1_UP) or len(p) == 2 and p[0] == KNOB and 0 < abs(int.from_bytes(p[1:], "little", signed=True)) < LEVELS
+    return p in PRESSES.get(SHOWS[0], ()) if SHOWS else p in (SIDE1_DOWN, SIDE1_UP)
 
 
 ALLOWED = {
@@ -141,7 +159,7 @@ ALLOWED = {
     DATA_READ: lambda p: len(p) == 6 and p[0] == 0 and p[5] > 0 and any(start <= int.from_bytes(p[1:5], "little") <= start + PICTURE_ROOM - p[5] for start in PICTURES),
     SUBSCRIBE: lambda p: len(p) == 3 and p[0] == WATCH_STATE and p[2] in (0, 1),
     # A mode goes only together with TO_VFO and the frequency. Alone, the radio would store it in the channel for good.
-    KEY: squelch_key,
+    KEY: key,
     SLOT: lambda p: (len(p) == 1 and p[0] < 3) or (len(p) == 2 and p[0] < 3 and p[1] == MAKE_ACTIVE) or len(p) in (6, 7) and p[0] < 3 and LOWEST <= int.from_bytes(p[2:6], "little") <= HIGHEST and (
         p[1] == TO_VFO | FREQUENCY if len(p) == 6 else p[1] == TO_VFO | FREQUENCY | MODE and p[6] in (0, 1, 2, 7)),
     TUNE: lambda p: (len(p) == 4 and p[0] < 3 and p[1] == BY_CHANNEL) or (len(p) == 3 and p[0] < 3 and (
@@ -367,6 +385,16 @@ def screen_page(text):
     """`GPS` for the page with the position, `Sky` for the one with the satellites, or None."""
     found = re.match(r'screen Gps "[^"]*" title="(GPS|Sky)"', text)
     return found and found[1]
+
+
+def read_page(text):
+    """Which of the pages in TITLES the radio shows, its state in words, and whether MENU opens the menu there. Nothing else of the text is used."""
+    found = re.match(r'screen (\w+) "[^"]*" title="([^"]*)"\nstate ([^\n]*)', text)
+    if not found:
+        return None, {}, False
+    words = {line.split(" ", 1)[0] for line in text.splitlines()}
+    menu = words <= {"", "screen", "state", "bar", "card", "aprs_card", "aprs_sq", "hints"} and bool(re.search(r'^hints (?:"[^"]*" "[^"]*" )*"OK" "Quick"', text, re.M))  # nothing lies over the page
+    return TITLES.get((found[1], found[2])), dict(word.split("=", 1) for word in found[3].split() if "=" in word), menu
 
 
 def amount(text, units):
@@ -614,8 +642,10 @@ class Driver:
         self.message, self.unit = "", None
         self.uses, self.changing = None, False  # what C is used for, once somebody has asked
         self.squelch, self.hold, self.after, self.barred = None, None, None, False  # for the page about the squelch, while it is open
+        self.page, self.way, self.moved = None, None, None  # the page that can be left from here, the way to one, and the receivers before and since
         CHANGING.clear()
         HELD.clear()
+        SHOWS.clear()
 
     def request(self, request, then, now, tries=1):
         self.number = self.send(*request, self.number + 1)
@@ -634,6 +664,9 @@ class Driver:
             if again["kind"] == WRITE:  # the radio takes the parts in order, once
                 self.unchanged("The radio did not answer. Look what C is used for now.", now)
                 return
+            if self.way and again["kind"] in (KEY, SLOT):
+                self.stop("The radio did not answer. Look which page it shows.", now)
+                return
             if again["kind"] == KEY and again["request"][1] != SIDE1_UP or again["kind"] == SLOT and len(again["request"][1]) == 2:
                 self.broken("The radio did not answer. Look at its squelch.", now)
                 return
@@ -650,6 +683,8 @@ class Driver:
             self.stayed = now
         elif self.hold and now >= self.hold["next"]:
             self.look_level(now)
+        elif self.way and now >= self.way["next"]:
+            self.look_page(now)
         elif self.queue:
             request, then = self.queue.popleft()
             self.request(request, then, now)
@@ -669,7 +704,7 @@ class Driver:
         elif self.radio and now - self.looked_up >= GPS_S:
             self.looked_up = now
             self.request((READ, GPS_RECORD), self.located, now)
-        elif self.told[0] in ("searching", "fix") and now - self.peeked >= GPS_LOOK_S:
+        elif (self.told[0] in ("searching", "fix") or self.can.get("opens")) and now - self.peeked >= GPS_LOOK_S:
             self.peeked = now
             self.request((STATUS, b"\x02"), self.peek, now)
         elif self.picture and now >= self.looked_in:
@@ -729,7 +764,11 @@ class Driver:
             self.looked_up = math.inf  # an older firmware does not know this
 
     def peek(self, status, payload, _now):
-        if status == OK and read_status(payload).get("scr") == "Gps":
+        shows = read_status(payload).get("scr") if status == OK else None
+        if status == OK and not self.way:
+            self.page = {"Gps": self.page if self.page in ("GPS", "Sky") else "GPS", "Acars": "ACARS", "Sstv": "SSTV"}.get(shows)
+            self.moved = self.page and self.moved
+        if shows == "Gps":
             self.queue.append(((STATUS, SCREEN_WORDS), self.shown(self.words, b"")))
 
     def shown(self, then, before):
@@ -746,6 +785,8 @@ class Driver:
 
     def words(self, text, now):
         page = screen_page(text)
+        if page and not self.way:
+            self.page = page
         if page == "GPS" and (found := read_position(text)):
             self.detail = {**found, "at": now}
         elif page == "Sky":
@@ -858,7 +899,7 @@ class Driver:
             self.state = "other"
         elif about["open"]:
             self.state, self.about = "ready", about["firmware"]
-            self.can = {name: what for name, what in CAN.items() if name not in ("use", "squelch") or self.about.lstrip("v") == SETTINGS_OF}
+            self.can = {name: what for name, what in CAN.items() if name not in ("use", "squelch", "opens") or self.about.lstrip("v") == SETTINGS_OF}
             self.queue.append(((INFO, b""), self.known))
             self.queue.append((many(ZONES, 0), self.listed(ZONES, 0)))
             self.queue.append((many(CHANNELS, 0), self.listed(CHANNELS, 0)))
@@ -924,6 +965,9 @@ class Driver:
 
     def do(self, wish, receiver, value, now):
         """One wish that radio.py has checked. Before it, a look at what the radio is doing."""
+        if self.way:
+            self.say(OPENING, now)
+            return
         if self.hold and wish != "mute":  # first let go of SIDE1
             self.finish_first(lambda later: self.do(wish, receiver, value, later), now)
             return
@@ -932,9 +976,9 @@ class Driver:
                    "step": lambda: turned(receiver, BY_STEP, value), "zone": lambda: turned(receiver, BY_ZONE, value),
                    "scan": lambda: turned(receiver, SCAN, int(value)), "mute": lambda: turned(receiver, SOUND, int(value)), "off": lambda: turned(receiver, SOUND, 2 if value else 0)}[wish]()
         self.queue = collections.deque(entry for entry in self.queue if entry[0][0] not in (STATUS, MORE))  # the newest tap counts
-        self.queue.appendleft(((STATUS, b"\x02"), self.looked(lambda: self.queue.appendleft((request, self.done)), "Squelch" if wish == "mute" else "Home")))
+        self.queue.appendleft(((STATUS, b"\x02"), self.looked(lambda: self.queue.appendleft((request, self.done)), *(["Squelch"] if wish == "mute" else []))))
 
-    def looked(self, then_do, also="Home"):
+    def looked(self, then_do, *also):
         """The radio could be repeating what it hears, or somebody holds it and is in a menu. Then nothing is tuned."""
         def then(status, payload, now):
             doing = read_status(payload) if status == OK else {}
@@ -942,7 +986,7 @@ class Driver:
                 self.say("The radio is transmitting. Tune it afterwards.", now)
             elif doing.get("xb") != "0":
                 self.say("The radio works as a repeater. Tuning would change where it transmits.", now)
-            elif doing.get("scr") not in ("Home", "Scan", also):
+            elif doing.get("scr") not in ("Home", "Scan", *also):
                 self.say("The radio shows another page. Go back to its first page.", now)
             else:
                 then_do()
@@ -963,7 +1007,7 @@ class Driver:
 
     def use(self, name, now):
         """C as a channel, for APRS or as a pager. APRS only if the radio would transmit just what the page has shown before the question."""
-        if self.changing:
+        if self.changing or self.way:
             return
         if self.hold:
             self.finish_first(lambda later: self.use(name, later), now)
@@ -1033,11 +1077,120 @@ class Driver:
                 self.hold["until"] = now + PAGE_S
                 if level is not None and self.squelch and self.squelch["level"] is not None:
                     self.hold.update(want=level, sure=True, next=min(self.hold["next"], now + SETTLE_S))
-        elif not self.changing and not self.barred:
+        elif not self.changing and not self.barred and not self.way:
             self.hold = {"receiver": receiver, "until": now + PAGE_S, "next": math.inf, "want": None, "last": None, "opening": True, "sure": True, "over": False,
                          "letting": False, "down": None, "turned": False, "steps": 0, "waits": 0, "before": self.radio.get("active")}
             self.queue = collections.deque(entry for entry in self.queue if entry[0][0] not in (STATUS, MORE))
             self.queue.appendleft(((STATUS, b"\x02"), self.at_home))
+
+    def open(self, goal, receiver, now):
+        """Opens a page on the radio, or goes back to its first one. SSTV listens to the active receiver, so `receiver` becomes that."""
+        if self.way or self.changing:
+            self.say(OPENING, now)
+        elif self.hold:
+            self.finish_first(lambda later: self.open(goal, receiver, later), now)
+        else:
+            self.message = ""
+            self.way = {"goal": goal, "receiver": receiver, "until": now + WAY_S, "next": math.inf, "asked": now, "from": None, "due": None, "late": now, "been": set()}
+            self.queue = collections.deque(entry for entry in self.queue if entry[0][0] not in (STATUS, MORE))
+            self.queue.appendleft(((STATUS, b"\x02"), self.may_open))
+
+    def may_open(self, status, payload, now):
+        ready = []
+        self.looked(lambda: ready.append(True), "Gps", "Acars", "Sstv")(status, payload, now)
+        if ready and self.way:
+            self.way["next"] = now
+        else:
+            self.way = None
+
+    def look_page(self, now):
+        self.way.update(asked=now, next=now + REACT_S)  # should this look get lost
+        if now > self.way["until"]:
+            self.stop("The radio has not opened the page. Look at it.", now)
+        else:
+            self.request((STATUS, SCREEN_WORDS), self.shown(self.page_seen, b""), now)
+
+    def page_seen(self, text, now):
+        """One step of the way. Whenever the radio shows something else than expected, it ends here, and no more key goes out."""
+        way, (page, state, menu) = self.way, read_page(text)
+        if not way:
+            return
+        if now - way["asked"] > FRESH_S:  # somebody could have pressed a key meanwhile
+            way["next"] = now
+        elif state.get("keyed") != "-" or state.get("locked") != "0":
+            self.stop("The keys of the radio are locked." if state.get("keyed") == "-" else "The radio is transmitting. Try again afterwards.", now)
+        elif way["due"] and page == way["from"]:
+            if now < way["late"]:
+                way["next"] = now + SETTLE_S
+            else:
+                self.stop("The radio has not taken a key. Look at it.", now)
+        elif page is None or way["due"] and page != way["due"]:
+            self.stop("The radio shows another page than expected. Look at it.", now)
+        elif page == way["goal"]:
+            self.arrived(page, state, now)
+        elif page in way["been"]:
+            self.stop("The radio shows another page than expected. Look at it.", now)
+        elif page in WAYS and not (page, way["goal"]) == ("GPS", "Sky"):
+            self.press_on(page, BACK, "Home", now)
+        elif way["goal"] == "Home":
+            self.stop("The radio shows another page than expected. Look at it.", now)
+        elif page != "Home":
+            self.press_on(page, *WAYS[way["goal"]][page], now)
+        elif state.get("mode") != "off":
+            self.stop("The radio is busy with something else. Go back to its first page.", now)
+        elif (use := self.usable(way["receiver"], "ABC".find(state.get("active", "-")))) is None:
+            self.stop("The radio has no receiver for this. Switch A or B on.", now)
+        elif "ABC"[use] != state.get("active"):
+            before = self.moved[0] if self.moved else "ABC".find(state.get("active", "-"))
+            self.moved = before, use
+            way["next"] = math.inf
+            self.queue.appendleft((active(use), self.stepped))
+        elif menu:
+            self.press_on(page, *WAYS[way["goal"]][page], now)
+        elif now < way["late"] + 2 * REACT_S:  # a word of the radio lies over its page for a moment
+            way["next"] = now + SETTLE_S
+        else:
+            self.stop("The radio shows something over its first page. Look at it.", now)
+
+    def usable(self, wanted, now_active):
+        """With a receiver that the radio holds for APRS, MENU opens the list of the stations. For the pictures, the chosen receiver is the one that listens."""
+        free = [number for number, one in sorted(self.receivers.items()) if not one["use"] and not one["off"]]
+        order = [wanted, now_active] if self.way["goal"] == "SSTV" else [now_active]
+        return next((number for number in [*order, *free] if number in free), None)
+
+    def press_on(self, page, pressed, due, now):
+        self.way["been"].add(page)
+        self.way.update({"from": page, "due": due, "late": now + REACT_S, "next": math.inf})
+        SHOWS[:] = [page]
+        try:
+            self.request((KEY, pressed), self.stepped, now)
+        finally:
+            SHOWS.clear()
+
+    def stepped(self, status, payload, now):
+        if not self.way:
+            return
+        if status == OK:
+            self.way["next"] = now
+        else:
+            self.stop("The radio is busy. Try again." if status == BUSY else payload.decode("ascii", "ignore") or "The radio has refused this.", now)
+
+    def arrived(self, page, state, now):
+        self.way, self.page = None, page if page != "Home" else None
+        self.peeked = self.listened = -math.inf
+        if page == "Home" and self.moved:
+            (before, since), self.moved = self.moved, None
+            if state.get("active") == "ABC"[since] and before in self.receivers:  # not if somebody has chosen another one
+                self.queue.appendleft((active(before), None))
+
+    def stop(self, why, now):
+        """No more key. The menu of the radio closes by itself after 30 seconds."""
+        if self.moved and not self.way["been"]:  # nothing has been pressed yet
+            self.queue.appendleft((active(self.moved[0]), None))
+            self.moved = None
+        self.way = None
+        self.peeked = -math.inf
+        self.say(why, now)
 
     def leave_squelch(self, _now):
         self.barred = False

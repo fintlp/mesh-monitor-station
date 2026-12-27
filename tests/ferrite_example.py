@@ -89,7 +89,7 @@ def radio(active=0, sends=False, percent=84, flags=0, gps=2, place=None):
 
 # Number, system, used, signal, azimuth and height of the satellites on the GPS page. All invented.
 SKY = [(3, "GPS", True, 42, 30, 70), (7, "GPS", True, 33, 200, 45), (9, "GPS", False, 15, 270, 20), (21, "BeiDou", True, 28, 120, 33), (22, "GPS", True, 25, 85, 10), (30, "BeiDou", False, 9, 80, 25)]
-HEAD = 'state frame=1 ago=5 dark=0\nbar lock=0 call=""\n'
+HEAD = 'state frame=1 ago=5 dark=0 locked=0 active=A keyed=- remote=0 mode=off\nbar lock=0 call=""\n'
 
 
 def screen_position():
@@ -119,6 +119,21 @@ def screen_sky(colours=("4d1f", "b4ff")):
         lines.append(f't {8 + 37 * at + (37 - width) // 2},257,{width},17,0,f79e,-,"{number}"')
     lines.append(f't 8,278,35,17,0,5b0d,-,"Used:" 51,282,9,9,{colours[0]},o 65,278,21,17,0,5b0d,-,"GPS" 100,282,9,9,{colours[1]},o 114,278,42,17,0,5b0d,-,"BeiDou"')
     return 'screen Gps "GPS satellites" title="Sky"\n' + HEAD + "\n".join(lines) + "\n"
+
+
+# What the radio calls its pages, and which key leads from one to the next. The numbers of the keys, and how they are pressed.
+PAGES = {"Home": ("Home", ""), "Quick": ("Quick", "Quick"), "More": ("More", "More"), "GPS menu": ("Group", "GPS"), "Tools": ("Group", "Tools"), "ACARS": ("Acars", "ACARS"), "SSTV": ("Sstv", "SSTV"),
+         "Heard": ("Heard", "APRS heard"), "GPS": ("Gps", "GPS"), "Sky": ("Gps", "Sky")}
+LEADS = {("Home", 6, 2): "Quick", ("Quick", 17, 2): "More", ("More", 16, 2): "GPS menu", ("More", 12, 2): "Tools", ("GPS menu", 11, 2): "GPS", ("Tools", 18, 2): "SSTV", ("Tools", 19, 2): "ACARS",
+         ("GPS", 5, 2): "Sky"}
+
+
+def screen_other(page, active=0, state="locked=0", keyed="-", menu=True, over=""):
+    """A page that is of no use for the station. What stands on it must not come out."""
+    scr, title = PAGES[page]
+    keys = f'hints "Hold ABC" "Edit" "OK" "{"Quick" if menu else "Heard"}" "<>" "Band"\n' if page == "Home" else ""
+    head = f'state frame=1 ago=5 dark=0 {state} active={"ABC"[active]} keyed={keyed} remote=0 mode=off'
+    return f'screen {scr} "Page" title="{title}"\n{head}\nbar lock=0 call="Do not say"\n{over}card A name="Do not read this"\n{keys}'
 
 
 def event(parts):
@@ -170,6 +185,7 @@ class Pretend:
         self.settings, self.aprs_settings, self.coming, self.written = settings(), aprs_settings(), b"", []  # `written`: each record that has arrived whole
         self.level, self.held, self.active, self.noise, self.keys = [4, 4, 2], False, 0, -121, []  # the squelch of A, B and C, and SIDE1
         self.squelch_page = False
+        self.mode_c, self.over, self.state, self.keyed, self.before_key = "", "", "locked=0", "-", lambda payload: None  # for the pages of the radio
         self.unit = bytes(range(1, 13))  # the number of its processor. None: a firmware that does not tell it
         self.status, self.tuned, self.silent, self.open, self.protocol = "st scr=Home act=A keyed=- remote=0 xb=0", (0, b""), False, 1, 1
 
@@ -199,9 +215,9 @@ class Pretend:
             if payload == b"\x02" and self.squelch_page:
                 return 0, b"\x00" + self.status.replace("scr=Home", "scr=Squelch").encode()
             if payload == b"\x02":
-                return 0, b"\x00" + (self.status.replace("scr=Home", "scr=Gps") if self.screen else self.status).encode()
+                return 0, b"\x00" + self.status.replace("scr=Home", f"scr={PAGES[self.screen or 'Home'][0]}").encode()
             sky = screen_sky() if payload == b"\x03" else screen_sky().split("t 8,")[0]
-            text = {None: 'screen Msgs "Messages" title="Inbox"\nrow 0 "Private" "Do not read this"\n', "GPS": screen_position(), "Sky": sky}[self.screen]
+            text = {"GPS": screen_position(), "Sky": sky}.get(self.screen) or screen_other(self.screen or "Home", self.active, self.state, self.keyed, not (self.active == 2 and self.mode_c), self.over)
             if self.squelch_page:
                 floor = f"Noise floor {self.noise} dBm" if self.level[self.active] else ""
                 text = f'screen Squelch "Squelch" title="Squelch"\n{HEAD}squelch level={self.level[self.active]} open={int(not floor)} s="S1" floor="{floor}"\nhints "Do not say" ""\n'
@@ -229,7 +245,15 @@ class Pretend:
         if kind == 0x16 and len(payload) == 1:
             return 0, payload + bytes(9) + struct.pack("<HHiB", *((885, 0), (0, 0), (0, 0x8000 | 0o23))[payload[0]], 0, 0)
         if kind == 0x30:
+            self.before_key(payload)
             self.keys.append(payload)
+            if payload[0] not in (0, 0x81):
+                if payload == b"\x09\x03":
+                    self.screen, self.listens = None, False
+                else:
+                    self.screen = "Heard" if (self.active == 2 and self.mode_c and not self.screen) else LEADS.get((self.screen or "Home", *payload), self.screen)
+                    self.listens = self.listens or self.screen == "ACARS"
+                return 0, b""
             if payload in (b"\0\1", b"\0\0"):
                 self.held = payload == b"\0\1"
                 self.squelch_page = self.squelch_page and self.held

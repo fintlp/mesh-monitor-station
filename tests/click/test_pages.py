@@ -180,7 +180,7 @@ def test_acars_only_after_the_note(show, stations, way, size):
     hand.press("APRS list")
     hand.sees("N0CALL-9")
     hand.press("Use receiver C for")
-    hand.sees("until you leave it on the radio")
+    hand.sees("until you leave it")
     hand.press("Back")
     hand.press("C, 131.550, ACARS")
     hand.sees("ZZ0123")
@@ -197,15 +197,48 @@ def test_acars_only_after_the_note(show, stations, way, size):
     hand.sees("N0CALL-9")
     hand.press("Use receiver C for")
     hand.press(main.get_by_role("button", name="ACARS"))
-    hand.sees("Menu 0 3 8")
-    station.radio.listens = True
+    hand.press("Open ACARS")
     hand.sees("ZZ0123")
+    assert station.radio.screen == "ACARS"
+    hand.press("Leave ACARS")
+    hand.sees("N0CALL-9")
+    assert station.radio.screen is None and not station.radio.listens
     settings()
     hand.press(switch)
     expect(switch).to_have_attribute("aria-checked", "false")
     hand.press("Home")
     hand.sees("Last minute")
     expect(hand.page.locator("#main")).not_to_contain_text("ACARS")
+
+
+@every_way
+def test_pages_on_the_radio(show, stations, way, size):
+    station = stations(f"opens-{way}-{size}", meshes=())
+    hand, radio = show(station, way, size), station.radio
+    hand.press(re.compile("^B, "))
+    hand.press(re.compile("^GPS$"))
+    hand.press("Open on the radio")
+    hand.sees("54 km/h")
+    assert radio.screen == "GPS"
+    hand.press("Satellites")
+    hand.sees("BeiDou")
+    assert radio.screen == "Sky"
+    hand.press("Leave GPS")
+    station.wait(lambda: radio.screen is None, "the first page")
+    hand.sees("Open on the radio")
+    hand.press("Back")
+    hand.press(re.compile("^Pictures$"))
+    hand.sees("B becomes that")
+    hand.press("Open SSTV")
+    hand.sees("SSTV is open on the radio")
+    assert radio.screen == "SSTV" and radio.active == 1
+    hand.press("Leave SSTV")
+    hand.sees("Open SSTV")
+    station.wait(lambda: radio.active == 0, "the old receiver")
+    radio.state = "locked=1"
+    hand.press("Open SSTV")
+    hand.sees("The keys of the radio are locked.")
+    assert radio.screen is None
 
 
 @every_way

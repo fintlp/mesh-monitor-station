@@ -330,6 +330,9 @@ class Desk:
             if (uses := can.get("use")) and receiver == uses["receiver"]:
                 self.use(uses, do, asked, now)
             return
+        if do == "open":
+            self.open(can, receiver, asked.get("page"), now)
+            return
         if do == "squelch":
             self.squelch(can, receiver, asked, now)
             return
@@ -354,6 +357,15 @@ class Desk:
             self.follows.pop(uses["receiver"], None)
             self.free = now + BETWEEN_S
             self.driver.use(name, now)
+
+    def open(self, can, receiver, page, now):
+        """A page of the radio itself, or its first one again. The driver knows which keys that takes."""
+        if not isinstance(page, str) or page not in can.get("opens", []) or page == "ACARS" and not self.acars:
+            return
+        if self.follows:
+            self.say("The radio follows a satellite. That page has to wait.", now)
+        else:
+            self.driver.open(page, receiver, now)
 
     def squelch(self, can, receiver, asked, now):
         """The page about the squelch says every 2 seconds that it is open. `level` is there when somebody has tapped one."""
@@ -471,7 +483,7 @@ class Desk:
         plan = next((plan for plan in self.follows.values() if plan.back is None), None)
         found = {"state": "resting" if self.resting else self.state, "tune": self.may_tune, "can": {**can, "follow": self.may_tune and bool(can.get("frequency"))}, "heard": self.activity.view(now),
                  "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None, "messages": None, "pages": None, "map": None,
-                 "pictures": self.album.view(), "receiving": False, "acars": None, "uses": None, "squelch": None,
+                 "pictures": self.album.view(), "receiving": False, "acars": None, "uses": None, "squelch": None, "page": None, "opening": False,
                  "follows": {"receiver": plan.receiver, "name": plan.name, "until": plan.until} if plan else None}
         if self.resting or not self.driver:
             return found
@@ -492,6 +504,8 @@ class Desk:
             found["uses"] = self.driver.uses
         if self.may_tune and can.get("squelch"):
             found["squelch"] = self.driver.squelch and {**self.driver.squelch, "why": plain(self.driver.squelch["why"], 100)}
+        if can.get("opens"):
+            found["page"], found["opening"] = self.driver.page, bool(self.driver.way)
         message = self.driver.message or (self.note[0] if now < self.note[1] else "")
         return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16), "radio": self.driver.radio, "complete": self.driver.complete, "message": plain(message, 100),
                 "receiving": "pictures" in self.driver.can and self.driver.receiving(now),
