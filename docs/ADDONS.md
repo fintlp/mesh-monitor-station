@@ -1,6 +1,6 @@
 # Pages of your own
 
-An add-on brings a page of its own to the display. It is not part of a release, and only root can install one. Several can stand side by side, each with its own tab.
+An add-on brings a page of its own to the display. It is not part of a release, and only root can install one. Several can stand side by side, each with its own key: at the bottom, or in the line at the top for one that [receives something itself](#what-it-consists-of).
 
 | Add-on | What it shows |
 | --- | --- |
@@ -36,6 +36,15 @@ statusPanelAddon({
 - `isActive(store)` is optional. While it says true, the display stays on this page, for example while a program is doing something that must not be interrupted.
 
 - `fault(store)` is optional, for an add-on that hears something itself, like a radio. The light at the top then counts it like a mesh: `""` while all is well, else what is wrong in two or three words, for example `not connected`.
+- `source` is optional: one word for the kind, for example `"radio"`. The add-on then hears something itself, so it stands in the line at the top beside the meshes and has no key at the bottom. If it is the only source, its page is the first page. These go with it, all optional, and each gets `(store, helpers)`:
+
+| Name | What it gives back |
+| --- | --- |
+| `card` | a list of elements for its card on the overview, at most four rows |
+| `messages` | the page Messages while this add-on is chosen, as a list of elements. Without it, that page stays with the meshes |
+| `news` | how many of its messages are new |
+| `reset` | nothing. It goes back to its first page, because somebody has tapped Home or another source, or nobody has touched the display for two minutes |
+
 - `layers(store)` is optional. It puts marks on the page Map, each layer with a key that switches it on and off:
 
 ```js
@@ -62,6 +71,6 @@ It arrives as the file `ask.json` in the folder behind the link. The station doe
 - **Only what root has installed.** A page can do on the display whatever the display itself can do. Install only what you trust.
 - **Text from others** goes in with `textContent`, never as HTML.
 - A page follows the [design rules](DESIGN.md), and a mistake in it does not take the other pages with it.
-- At most three pages have room, in the order of their names.
+- At the bottom, at most three pages have room, in the order of their names.
 - A new add-on appears within ten seconds, and a removed one goes as fast. After you have changed an `addon.js`, restart the display: `sudo systemctl restart mesh-station-kiosk.service`.
 - The folder `/etc/mesh-station/addon`, for one page without a name, works as before.
