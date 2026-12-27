@@ -7,13 +7,14 @@ What a driver has to offer is written in ../DRIVERS.md.
 import collections
 import contextlib
 import math
+import re
 import struct
 
 NAME = "Ferrite, link protocol 1"
 BAUD = 115200
 
 HELLO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT, HEARD, MSGS, LOG_READ, PHONE_POS, DATA_READ = 0x01, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51, 0x52, 0x53, 0x40, 0x37, 0x61
-READ = 0x10
+READ, MORE = 0x10, 0x32
 PROTOCOL = 1
 OK, BUSY, INVALID = 0, 7, 9
 NONE16, NONE32 = 0xFFFF, 0x7FFFFFFF
@@ -45,6 +46,14 @@ FIX = 2
 GPS = {0: "off", 1: "searching", FIX: "fix"}
 GPS_S = 5
 GPS_RECORD = struct.pack("<BHHB", 14, 0, 0, 14)  # how good the fix is, and how old. Two settings are in the same answer, and are left alone
+GPS_LOOK_S = 5  # how often it looks whether the radio shows its GPS
+SCREEN_WORDS, SCREEN_DRAWN = b"\0", b"\3"
+SCREEN_MOST = 6000  # bytes of the text about one screen
+DRAWN = re.compile(r'(-?\d+),(-?\d+),(\d+),(\d+),([0-9a-f]+)(?:,([0-9a-f]{4}))?(,o)?(?:,-)?(?:,"([^"]*)")?(?= |$)')
+METRES = {"m": 1, "ft": 0.3048}
+SPEEDS = {"km/h": 1, "mph": 1.609, "kn": 1.852}
+SYSTEMS = ("GPS", "BeiDou")
+SATELLITES = 12  # on that page
 GIVEN = 4  # a phone or this program has told the radio where it is
 # The two places in the memory for received pictures (SSTV). The radio fills them in turn, and always empties the older one.
 PICTURES = (0x1AF000, 0x1D8000)
@@ -59,6 +68,7 @@ DAY_WITH_PICTURES = struct.pack("<HB", 24 * 60, 1)  # no older than this, in min
 # What the page may offer with this radio.
 CAN = {"step": True, "zone": True, "channel": True, "scan": True, "mute": True, "off": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
        "pictures": "On the radio, open SSTV with Menu 0 3 7, on a receiver that is tuned to the pictures.",
+       "screen": ["Height, speed, direction: Menu 0 6 2", "Satellites: Menu 0 6 2, then right arrow"],
        "gps": "On the radio: Menu 0 6 1. On Auto, the GPS sleeps while the radio does not need it.",
        "rest": "The transmit key on the radio works again after 10 seconds.", "help": "Switch the radio on. It needs the Ferrite firmware, and KISS must not be on the cable."}
 
@@ -66,11 +76,13 @@ CAN = {"step": True, "zone": True, "channel": True, "scan": True, "mute": True, 
 # PHONE_POS is a place that the radio uses for itself while its GPS has none, for 2 minutes, and never on air. One byte more
 # would let its beacons send it, so the length is exact.
 # DATA_READ can look at the whole memory of the radio, with its messages and keys. Only the two places for received pictures are open.
+# STATUS can also give what stands on the screen. That is asked only after the radio has said that it shows its GPS, and any other page is dropped.
 # Left out on purpose: KEY (keys and the transmit key), CMD, BEACON, MSG_SEND, FRAME, every WRITE (DATA_WRITE, too), and subscribing to anything
 # but the state: one bit there would hand the APRS transmitter to the station.
 ALLOWED = {
     HELLO: lambda p: p[:9] == bytes([PROTOCOL]) + bytes(8) and p[9:].isalpha() and len(p) <= 24,
-    STATUS: lambda p: p == b"\x02",
+    STATUS: lambda p: p in (b"\x02", SCREEN_WORDS, SCREEN_DRAWN),  # what the radio is doing, and what its screen shows
+    MORE: lambda p: p == b"",  # the rest of that text
     READ: lambda p: p == GPS_RECORD,
     READ_MANY: lambda p: len(p) == 5 and p[0] in (CHANNELS, ZONES, PLACES),
     HEARD: lambda p: len(p) == 4 and p[0] < HEARD_MOST and p[1:] == DAY_WITH_PICTURES,
@@ -244,6 +256,90 @@ def read_fix(payload):
     return kind, None if age == NONE16 else age
 
 
+# The two GPS pages of the radio, from the text that the firmware gives about its screen. The link itself has only the position,
+# the age of the fix and the number of satellites. Height, speed, course and the sky are nowhere but on the screen, so they come
+# only while somebody has opened these pages on the radio. Every other page is dropped here, unread.
+
+def screen_page(text):
+    """`GPS` for the page with the position, `Sky` for the one with the satellites, or None."""
+    found = re.match(r'screen Gps "[^"]*" title="(GPS|Sky)"', text)
+    return found and found[1]
+
+
+def amount(text, units):
+    found = re.fullmatch(r"(-?\d{1,6}) ([a-z/]+)", text or "")
+    return round(int(found[1]) * units[found[2]]) if found and found[2] in units else None
+
+
+def counted(pattern, text):
+    found = re.search(pattern, text)
+    return int(found[1]) if found else None
+
+
+def read_position(text):
+    head = re.search(r'^gps "([^"]*)"', text, re.M)
+    rows = dict(re.findall(r'^row \d+ "([^"]*)" "([^"]*)"', text, re.M))
+    if not head:
+        return None
+    course = re.fullmatch(r"[NESW]{1,3} (\d{1,3})°", rows.get("Course", ""))
+    return {"seen": counted(r"\d+/(\d{1,2}) sats", head[1]) if "sats" in head[1] else counted(r"(\d{1,2}) in view", head[1]), "accuracy": counted(r"±(\d{1,4}) m", head[1]),
+            "height": amount(rows.get("Altitude"), METRES), "speed": amount(rows.get("Speed"), SPEEDS), "course": int(course[1]) % 360 if course else None, "still": rows.get("Course") == "stopped"}
+
+
+def drawing(text):
+    """The boxes and the words of the drawing, as (x, y, width, height, colour, round, word)."""
+    found = []
+    for line in re.findall(r"^t (.*)$", text, re.M):
+        for x, y, width, height, one, two, dot, word in DRAWN.findall(line):
+            found.append((int(x), int(y), int(width), int(height), two or one, bool(dot), word))
+    return found
+
+
+def read_sky(text):
+    """The satellites: number, system (empty while the radio does not use it), signal in dB-Hz, and azimuth and height in degrees or None.
+
+    What a colour means stands on the page itself, because it changes with the theme of the radio.
+    """
+    found = drawing(text)
+    seen, used, accuracy = counted(r'"(\d{1,2}) in view', text), counted(r"in view · (\d{1,2}) used", text), counted(r'"±(\d{1,4}) m"', text)
+    names = {}
+    for at, one in enumerate(found[:-1]):
+        if one[5] and found[at + 1][6] in SYSTEMS:
+            names[one[4]] = found[at + 1][6]
+    upright = next((one for one in found if one[2] == 1 and one[3] > 60), None)
+    if upright is None or len(names) != len(SYSTEMS):  # not the whole page, or another drawing
+        return None if seen != 0 and "No satellites in view" not in text else {"seen": 0, "used": 0, "accuracy": None, "satellites": []}
+    radius = upright[3] // 2
+    middle, level = upright[0], upright[1] + radius
+    labels = [one for one in found if one[6].isdigit()]
+    sky, bars = [one for one in labels if one[1] < level + radius], [one for one in labels if one[1] >= level + radius]
+    floor = max((one[1] + one[3] for one in found if not one[5] and not one[6] and 2 < one[2] < 230 and one[1] > level + radius), default=0)
+    columns = [one for one in found if not one[5] and not one[6] and 2 < one[2] < 230 and one[1] > level + radius and one[1] + one[3] == floor]
+    dots = [one for one in found if one[5] and one[1] < level + radius and one[4] in names]
+
+    def direction(x, y):
+        east, north = x - middle, level - y
+        far = math.hypot(east, north)
+        return (round(math.degrees(math.atan2(east, north))) % 360, max(0, round(90 - 90 * far / radius))) if far <= radius + 2 else (None, None)
+
+    places = {}
+    for x, y, width, _, _, _, word in sky:
+        beside = next((dot for dot in dots if dot[1] == y + 5 and dot[0] in (x - 10, x + width + 2)), None)
+        if beside:
+            places[int(word), names[beside[4]]] = direction(beside[0] + 4, beside[1] + 4)
+        else:  # the ring of one that is not used is not in the text. It is left of its number, or right of it near the edge
+            spots = [(x - 6, y + 9)] + ([(x + width + 6, y + 9)] if x + 2 * width + 12 > middle + radius - 12 else [])
+            spots = [spot for spot in map(lambda spot: direction(*spot), spots) if spot[0] is not None]
+            places[int(word), ""] = spots[0] if len(spots) == 1 else (None, None)  # both can be: then nobody knows
+    satellites = []
+    for x, _, width, _, _, _, word in bars[:SATELLITES]:
+        column = min(columns, key=lambda one: abs(one[0] + one[2] / 2 - x - width / 2), default=None)
+        if column:
+            system = names.get(column[4], "")
+            satellites.append([int(word), system, min(column[3], 99), *places.get((int(word), system), (None, None))])
+    return {"seen": seen, "used": used, "accuracy": accuracy, "satellites": satellites}
+
+
 def read_slot(part):
     flags, channel, zone, frequency, mode, _, signal = struct.unpack("<BHHIBBh", part[:13])
     heard, use = bool(flags & 4), "APRS" if flags & 16 else "Broadcast" if flags & 32 else ""
@@ -381,6 +477,7 @@ class Driver:
         self.paged = self.placed = -math.inf
         self.fixed = self.rough = False
         self.gps, self.fix, self.looked_up, self.answered = None, (None, None), -math.inf, None
+        self.told, self.detail, self.sky, self.peeked = ("", None, None), None, None, -math.inf
         self.wants, self.pictures = lambda key: True, collections.deque()  # radio.py says which pictures it has, and takes the new ones
         self.looked_in, self.place_now, self.picture, self.got, self.coming = -math.inf, 1, None, bytearray(), None
         self.asked = self.stayed = self.said = self.read = -math.inf
@@ -427,6 +524,9 @@ class Driver:
         elif self.radio and now - self.looked_up >= GPS_S:
             self.looked_up = now
             self.request((READ, GPS_RECORD), self.located, now)
+        elif self.told[0] in ("searching", "fix") and now - self.peeked >= GPS_LOOK_S:
+            self.peeked = now
+            self.request((STATUS, b"\x02"), self.peek, now)
         elif self.picture and now >= self.looked_in:
             self.fetch(now)
         elif now - self.looked_in >= PICTURES_S:
@@ -440,6 +540,33 @@ class Driver:
             self.know()
         elif status != BUSY:
             self.looked_up = math.inf  # an older firmware does not know this
+
+    def peek(self, status, payload, _now):
+        if status == OK and read_status(payload).get("scr") == "Gps":
+            self.queue.append(((STATUS, SCREEN_WORDS), self.shown(self.words, b"")))
+
+    def shown(self, then, before):
+        """Collects the text about the screen, which comes in pieces."""
+        def got(status, payload, now):
+            text = before + payload[1:]
+            if status != OK or len(text) > SCREEN_MOST or (payload[0] and not payload[1:]):
+                return
+            if payload[0]:
+                self.queue.append(((MORE, b""), self.shown(then, text)))
+            else:
+                then(text.decode("utf-8", "ignore"), now)
+        return got
+
+    def words(self, text, now):
+        page = screen_page(text)
+        if page == "GPS" and (found := read_position(text)):
+            self.detail = {**found, "at": now}
+        elif page == "Sky":
+            self.queue.append(((STATUS, SCREEN_DRAWN), self.shown(self.drawn_sky, b"")))
+
+    def drawn_sky(self, text, now):
+        if screen_page(text) == "Sky" and (found := read_sky(text)):
+            self.sky = {**found, "at": now}
 
     def know(self):
         """What the page may know of the GPS. Without a fix, the radio still tells a place if one is stored in it, or if it has been told one."""
@@ -606,7 +733,7 @@ class Driver:
         request = {"channel": lambda: to_channel(receiver, value), "frequency": lambda: tuned(receiver, value),
                    "step": lambda: turned(receiver, BY_STEP, value), "zone": lambda: turned(receiver, BY_ZONE, value),
                    "scan": lambda: turned(receiver, SCAN, int(value)), "mute": lambda: turned(receiver, SOUND, int(value)), "off": lambda: turned(receiver, SOUND, 2 if value else 0)}[wish]()
-        self.queue = collections.deque(entry for entry in self.queue if entry[0][0] != STATUS)  # the newest tap counts
+        self.queue = collections.deque(entry for entry in self.queue if entry[0][0] not in (STATUS, MORE))  # the newest tap counts
         self.queue.appendleft(((STATUS, b"\x02"), self.looked(request)))
 
     def looked(self, request):

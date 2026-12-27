@@ -48,12 +48,18 @@ def test_what_the_radios_say_about_their_gps(site, server, monkeypatch, tmp_path
     monkeypatch.setattr(server, "RADIO", tmp_path / "radio")
     ask = lambda: json.loads(site.call("GET", "/gps.json")[1])["radios"]  # noqa: E731
     assert ask() == []
-    told = {"state": "ready", "answeredS": 1, "help": "Help", "hint": "Menu", "lat": 51.478, "lon": -0.002, "gps": {"state": "fix", "used": 7, "fix": "3D", "from": "gps", "ageS": 3}}
-    for name, one in (("radio", told), ("radio-2", {**told, "lat": "x", "gps": {**told["gps"], "used": -4, "fix": "<b>" * 9, "ageS": None}}), ("radio-3", []), ("radio-4", {**told, "gps": 7})):
+    told = {"radio": "", "locator": "IO91WM", "screen": ["Menu 1", "Menu 2"],
+            "detail": {"seen": 12, "accuracy": 5, "height": 36, "speed": 3, "course": None, "ageS": 2, "still": False},
+            "sky": {"seen": 12, "used": 7, "accuracy": 5, "ageS": 9, "satellites": [[3, "GPS", 41, 30, 60], [9, "", 12, None, None]]}, "state": "ready", "answeredS": 1,
+            "help": "Help", "hint": "Menu", "lat": 51.478, "lon": -0.002,
+            "gps": {"state": "fix", "used": 7, "fix": "3D", "from": "gps", "ageS": 3}}
+    odd = {**told, "lat": "x", "sky": {**told["sky"], "satellites": [[1, "<i>", 7, 999, "x"], [2, "GPS", "x", 1, 1]]}, "gps": {**told["gps"], "used": -4, "fix": "<b>" * 9, "ageS": None}}
+    for name, one in (("radio", told), ("radio-2", odd), ("radio-3", []), ("radio-4", {**told, "gps": 7})):
         (tmp_path / name).mkdir()
         (tmp_path / name / "gps.json").write_text(json.dumps(one))
     first, second = ask()
     assert first == told
+    assert second["radio"] == "2" and [one[0] for one in second["sky"]["satellites"]] == [1] and second["sky"]["satellites"][0][3:] == [None, None]
     assert second["lat"] is second["lon"] is None and second["gps"]["used"] is None and len(second["gps"]["fix"]) <= 4
     old = time.time() - 60
     os.utime(tmp_path / "radio" / "gps.json", (old, old))

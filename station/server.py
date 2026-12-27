@@ -471,8 +471,23 @@ def older(seconds, by):
     return round(seconds + by) if is_number(seconds, 0, 1e6) else None
 
 
+def on_screen(told, by):
+    """What a radio shows on its own GPS pages: accuracy, height, speed and course, and the satellites, each as number, system, signal, azimuth and height."""
+    def pick(one, **limits):
+        return {name: one[name] if is_number(one.get(name), *limit) else None for name, limit in limits.items()} | {"ageS": older(one.get("ageS"), by)}
+
+    detail, sky = told.get("detail"), told.get("sky")
+    if detail is not None:
+        detail = {**pick(detail, seen=(0, 99), accuracy=(0, 9999), height=(-1000, 100_000), speed=(0, 5000), course=(0, 360)), "still": detail.get("still") is True}
+    if sky is not None:
+        satellites = [[number, plain(system, 10), signal, azimuth if is_number(azimuth, 0, 360) else None, height if is_number(height, 0, 90) else None]
+                      for number, system, signal, azimuth, height in sky["satellites"][:40] if is_number(number, 0, 999) and is_number(signal, 0, 99)]
+        sky = {**pick(sky, seen=(0, 99), used=(0, 99), accuracy=(0, 9999)), "satellites": satellites}
+    return {"detail": detail, "sky": sky}
+
+
 def positions():
-    """What each radio of the add-on Radio says about its connection and its GPS, for the page about the middle of the map. The place is exact to 100 m."""
+    """What each radio of the add-on Radio says about its connection and its GPS, for its page GPS and the one about the middle of the map. The place is exact to 10 m."""
     found = []
     for file in (RADIO / "gps.json", *sorted(RADIO.parent.glob(f"{RADIO.name}-[2-9]/gps.json"))):
         try:
@@ -480,8 +495,10 @@ def positions():
             gps, known = told["gps"], is_number(told["lat"], -90, 90) and is_number(told["lon"], -180, 180)
             reception = {"state": plain(gps["state"], 20), "used": gps["used"] if is_number(gps["used"], 0, 99) else None, "fix": plain(gps["fix"], 4),
                          "from": plain(gps["from"], 10), "ageS": older(gps["ageS"], age)} if gps else None
-            found.append({"state": plain(told["state"], 20) if age < 10 else "stopped", "answeredS": older(told["answeredS"], age), "gps": reception,
-                          "help": plain(told["help"], 200), "hint": plain(told["hint"], 200), "lat": told["lat"] if known else None, "lon": told["lon"] if known else None})
+            found.append({"radio": file.parent.name.removeprefix(RADIO.name).strip("-"), "gps": reception,
+                          "state": plain(told["state"], 20) if age < 10 else "stopped", "answeredS": older(told["answeredS"], age),
+                          "help": plain(told["help"], 200), "hint": plain(told["hint"], 200), "lat": told["lat"] if known else None, "lon": told["lon"] if known else None,
+                          "locator": plain(told.get("locator", ""), 6), "screen": [plain(one, 60) for one in told.get("screen", [])[:2]], **on_screen(told, age)})
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
             continue
     return found

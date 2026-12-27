@@ -10,7 +10,9 @@
   root.style.display = "contents";
   let tools = null;
   let store = { ageS: null, data: null };
-  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages"
+  let where = null; // what the radio says about its GPS, only while that page is open
+  let looked = 0;
+  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps"
   let station = null; // the APRS station that somebody has opened, by its name
   let post = false; // the page Messages of the station shows what this radio has read
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
@@ -147,7 +149,8 @@
       can.scan ? small(s.scans ? "Stop" : "Scan", wish({ do: "scan", on: !s.scans }), locked || s.off) : "", can.mute ? small(s.muted ? "Sound" : "Mute", wish({ do: "mute", on: !s.muted }), !may || s.sends || s.off) : "",
       can.channel ? small("Channels", () => { ask({ do: "zone-list", zone: s.zone }); go("channels")(); }) : "", can.frequency ? small("Frequency", go("type")) : "",
       can.off ? small(s.off ? "Switch on" : "Switch off", wish({ do: "off", on: !s.off }), locked || s.scans) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : "",
-      can.pictures ? styled(small(store.data.receiving ? "A picture is coming in" : fresh() ? "New picture" : "Pictures", go("pictures"), false), { gridColumn: "1 / -1" }) : "");
+      can.pictures ? styled(small(store.data.receiving ? "Picture coming" : fresh() ? "New picture" : "Pictures", go("pictures"), false), can.gps ? {} : { gridColumn: "1 / -1" }) : "",
+      can.gps ? styled(small("GPS", () => { where = null; go("gps")(); lookUp().then(() => paint()); }, false), can.pictures ? {} : { gridColumn: "1 / -1" }) : "");
   }
 
   function single(s) {
@@ -172,6 +175,83 @@
         box({ display: "flex", justifyContent: "space-between", fontSize: "14px", color: "var(--muted)", margin: "4px 0 3px" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now")),
         minute(s, 34), heard),
       keys(s))];
+  }
+
+  const seconds = (age) => (!isNumber(age) ? "" : age < 1 ? "now" : age < 60 ? `${age} s ago` : age < 3600 ? `${Math.round(age / 60)} min ago` : `${Math.round(age / 3600)} h ago`);
+
+  async function lookUp() {
+    const number = (/-(\d+)\/addon\.json$/.exec(address()) || ["", ""])[1];
+    try {
+      const response = await fetch("/gps.json", { cache: "no-store" });
+      const found = response.ok ? (await response.json()).radios.find((one) => one.radio === number) : null;
+      where = found || { state: "stopped" };
+    } catch {
+      where = { state: "stopped" };
+    }
+  }
+
+  function drawing(name, about, ...children) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [part_name, value] of Object.entries(about)) node.setAttribute(part_name, value);
+    node.append(...children);
+    return node;
+  }
+
+  const COLOURS = { GPS: "var(--third)", BeiDou: "var(--second)" };
+  const colour = (system) => COLOURS[system] || "var(--muted)";
+
+  /** North is up, and the middle is straight above. */
+  function sky(satellites) {
+    const [middle, radius] = [112, 94];
+    const ring = (part) => drawing("circle", { cx: middle, cy: middle, r: radius * part, fill: "none", stroke: "var(--line)" });
+    const letter = (text, x, y) => drawing("text", { x, y, "text-anchor": "middle", "font-size": 12, fill: "var(--muted)" }, text);
+    const dots = satellites.filter(([, , , azimuth, height]) => isNumber(azimuth) && isNumber(height)).flatMap(([number, system, , azimuth, height]) => {
+      const [far, turn] = [radius * (90 - height) / 90, azimuth * Math.PI / 180];
+      const [x, y] = [middle + far * Math.sin(turn), middle - far * Math.cos(turn)];
+      const left = x > middle + radius - 24;
+      return [drawing("circle", system ? { cx: x, cy: y, r: 5, fill: colour(system) } : { cx: x, cy: y, r: 4.5, fill: "none", stroke: "var(--muted)", "stroke-dasharray": "2 2" }),
+        drawing("text", { x: x + (left ? -8 : 8), y: y + 4, "font-size": 12, "text-anchor": left ? "end" : "start", fill: system ? "var(--ink)" : "var(--muted)" }, String(number))];
+    });
+    return drawing("svg", { viewBox: "0 0 224 224", width: 224, height: 200, role: "img", "aria-label": "Where the satellites are in the sky" }, ring(1), ring(2 / 3), ring(1 / 3),
+      drawing("path", { d: `M${middle} ${middle - radius}V${middle + radius}M${middle - radius} ${middle}H${middle + radius}`, stroke: "var(--line)" }),
+      letter("N", middle, 13), letter("S", middle, 220), letter("W", 8, 116), letter("E", 216, 116), ...dots);
+  }
+
+  /** How strong each one is. 50 dB-Hz fills the height. */
+  function strengths(satellites) {
+    return box({ display: "flex", gap: "5px", alignItems: "flex-end", height: "72px", marginTop: "4px" }, ...satellites.map(([number, system, signal]) =>
+      box({ flex: "1", minWidth: "0", maxWidth: "40px", textAlign: "center", fontSize: "12px", lineHeight: "16px", color: system ? "var(--ink)" : "var(--muted)" },
+        box({ height: `${Math.max(2, Math.min(50, signal) * 1.1)}px`, borderRadius: "2px 2px 0 0", background: system ? colour(system) : "var(--line)" }), String(number))));
+  }
+
+  /** Where the radio is, as far as it says: always the position, and the rest while it shows its own GPS pages. */
+  function gps() {
+    const back = key("Back", go("receiver"), "small");
+    if (!where) return [title("GPS", back), tools.el("p", "hint", "One moment.")];
+    const { state, gps: now, detail, sky: above, lat, lon, locator, hint, screen } = where;
+    if (state !== "ready" || !now) return [title("GPS", tools.el("span", "state unknown", "Not known"), back), tools.el("p", "hint", state === "ready" ? "The radio has not said anything about its GPS yet." : "The radio does not answer.")];
+    const satellites = above ? above.satellites : [];
+    const seen = [above, detail].filter((one) => one && isNumber(one.seen)).sort((a, b) => a.ageS - b.ageS)[0];
+    const count = seen && seen.ageS < 30 ? `${now.used} of ${seen.seen}` : now.used;
+    const fix = { fix: `${now.fix} fix`.trim(), searching: "No fix yet", off: "Off" }[now.state] || "Not known";
+    const degrees = (value, signs) => `${Math.abs(value).toFixed(4)}° ${signs[value < 0 ? 1 : 0]}`;
+    const entry = (name, text, small = "") => styled(tools.row(name, styled(tools.el("div", "v", text, small ? tools.el("small", "", ` ${small}`) : null), { fontSize: "19px" })), { padding: "3px 0" });
+    const old = detail && detail.ageS >= 30 ? seconds(detail.ageS) : "";
+    const missing = [detail, above].map((one, i) => (one && one.ageS < 30 ? "" : screen[i])).filter(Boolean);
+    const exact = [above, detail].filter((one) => one && isNumber(one.accuracy)).sort((a, b) => a.ageS - b.ageS)[0];
+    const winds = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
+    const size = (value, unit) => (detail && isNumber(value) ? [`${value} ${unit}`, old] : ["–"]);
+    const lines = [entry("Position", isNumber(lat) ? `${degrees(lat, "NS")}, ${degrees(lon, "EW")}` : "–"), entry("Locator", locator || "–"),
+      entry("Last position", now.from === "stored" ? "stored in the radio" : seconds(now.ageS) || "–"),
+      entry("Accuracy", ...(exact ? [`±${exact.accuracy} m`, exact.ageS >= 30 ? seconds(exact.ageS) : ""] : ["–"])), entry("Height", ...size(detail && detail.height, "m")), entry("Speed", ...size(detail && detail.speed, "km/h")),
+      entry("Direction", ...(!detail ? ["–"] : isNumber(detail.course) ? [`${detail.course}°`, old || winds[Math.round(detail.course / 45) % 8]] : [detail.still ? "not moving" : "–", detail.still ? old : ""]))];
+    const dot = (system) => styled(tools.el("i", ""), { display: "inline-block", width: "9px", height: "9px", borderRadius: "50%", background: colour(system), margin: "0 5px 0 0" });
+    const left = above ? box({ minWidth: "0" }, box({ display: "flex", justifyContent: "center" }, sky(satellites)), strengths(satellites),
+      box({ ...MUTED, fontSize: "13px", marginTop: "2px" }, dot("GPS"), "GPS\u2003", dot("BeiDou"), "BeiDou\u2003", satellites.some(([, system]) => !system) ? "grey: not used" : "", above.ageS >= 30 ? `\u2003${seconds(above.ageS)}` : ""),
+      missing.length ? box({ ...MUTED, fontSize: "13px", ...cut }, `On the radio: ${missing[0]}`) : "")
+      : box({ minWidth: "0", paddingTop: "10px" }, ...(now.state === "off" ? [tools.el("p", "text", hint)] : [tools.el("p", "text", "The radio tells more while it shows its own GPS pages."), ...missing.map((one) => tools.el("p", "text", one))]));
+    return [title("GPS", tools.el("span", `state${now.state === "fix" ? "" : now.state === "off" ? " off" : " unknown"}`, now.state === "off" ? fix : `${fix}, ${count} satellites`), back),
+      tools.el("div", "list", box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "310px minmax(0, 1fr)", gap: "0 26px", marginTop: "2px" }, left, box({ minWidth: "0" }, ...lines)))];
   }
 
   function log() {
@@ -417,7 +497,7 @@
     const nodes = wrong ? [tools.head("Radio", tools.el("span", "state off", wrong[0])), tools.el("p", "hint", wrong[1]),
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
-      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages }[view]();
+      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps }[view]();
     const shown = pageName();
     (tools.steady || ((change) => change()))(() => root.replaceChildren(...nodes.filter(Boolean))); // an older station has no `steady`
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;
@@ -431,6 +511,10 @@
       if (response.ok) store = await response.json();
     } catch {
       // panel.js looks too, and counts how old the data is
+    }
+    if (view === "gps" && !post && Date.now() - looked > 1900) {
+      looked = Date.now();
+      await lookUp();
     }
     paint();
   }, LOOK_MS);

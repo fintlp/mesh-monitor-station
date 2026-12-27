@@ -70,6 +70,12 @@ def centre(locator):
     return ((ord(b) - 65) * 10 + int(d) + (ord(f) - 65 + 0.5) / 24 - 90, (ord(a) - 65) * 20 + int(c) * 2 + (ord(e) - 65 + 0.5) / 12 - 180)
 
 
+def square(place):
+    """The way back: the locator of a place, like IO91WM."""
+    east, north = min(place[1] + 180, 359.9999), min(place[0] + 90, 179.9999)
+    return "".join((chr(65 + int(east // 20)), chr(65 + int(north // 10)), str(int(east % 20 // 2)), str(int(north % 10)), chr(65 + int(east % 2 * 12)), chr(65 + int(north % 1 * 24))))
+
+
 def way(path):
     """Heard from the station itself, or the last digipeater that has passed it on: the ones that did carry a star."""
     calls = path.split(",")
