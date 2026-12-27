@@ -13,7 +13,7 @@ import time
 
 import pytest
 from conftest import ROOT, load
-from ferrite_example import APRS, CHANNELS, NO_PICTURE, PLACE, SKY, Pretend, event, message, picture, radio, record, screen_position, screen_sky, slot, station
+from ferrite_example import AIR, APRS, CHANNELS, NO_PICTURE, PLACE, SKY, Pretend, air_message, event, message, picture, radio, record, screen_position, screen_sky, slot, station
 
 ADDON = ROOT / "addons" / "radio"
 KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD, MSG_DELETE, MSG_READ = 0x30, 0x31, 0x21, 0x36, 0x3B, 0x54, 0x55, 0x59, 0x5A
@@ -91,7 +91,7 @@ def test_only_the_list_leaves_the_program(program, path):
 
 
 def test_ferrite_can_not_be_asked_to_transmit(program, talk):
-    assert set(talk.ALLOWED) == {0x01, 0x02, 0x10, 0x16, 0x17, 0x32, 0x33, 0x35, 0x37, 0x40, 0x50, 0x52, 0x53, 0x61}
+    assert set(talk.ALLOWED) == {0x01, 0x02, 0x10, 0x16, 0x17, 0x32, 0x33, 0x35, 0x37, 0x39, 0x40, 0x50, 0x52, 0x53, 0x61}
     assert not set(talk.ALLOWED) & {KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD, MSG_DELETE, MSG_READ}
     sent = []
     desk = program.Desk(talk, sent.append)
@@ -105,6 +105,7 @@ def test_ferrite_can_not_be_asked_to_transmit(program, talk):
         (talk.HELLO, bytes([1]) + bytes(8) + b"KEY 1"), (talk.HELLO, bytes([1, 1]) + bytes(7) + b"station"), (talk.READ_MANY, struct.pack("<BHH", 5, 0, 9)),
         (talk.INFO, b"\x00"),
         (talk.PHONE_POS, bytes(15)), (talk.PHONE_POS, bytes(14) + b"\x01"), (talk.PHONE_POS, bytes(13)), (talk.PHONE_POS, struct.pack("<iihHH", 900_000_001, 0, 0, 0, 0)),  # byte 15 puts it on air
+        (talk.ACARS, b"\x00"), (talk.ACARS, bytes(2)), (talk.ACARS, bytes(4)), (talk.ACARS, bytes([16, 0, 0])), (talk.ACARS, struct.pack("<BH", 0, 1760)), (talk.SUBSCRIBE, bytes([64, 3, 0])),
         (talk.LOG_READ, b""), (talk.LOG_READ, bytes(6)), (talk.LOG_READ, bytes([255, 255, 255, 255, 1])),
         *((talk.DATA_READ, struct.pack("<BIB", *one)) for one in ((1, 0x1AF000, 64), (0, 0x1AF000, 0), (0, 0x1AEFFF, 64), (0, 0x201000 - 63, 64), (0, 0, 64), (0, 0x15D000, 64), (0, 0xFFFFFFFF, 1))),
         (talk.MORE, b"\x00"), (talk.READ, b""), (talk.READ, struct.pack("<BHHB", 1, 0, 0, 14)), (talk.READ, struct.pack("<BHHB", 14, 0, 0, 14) + b"\x00"), (0x11, struct.pack("<BHB", 14, 0, 1)),
@@ -897,7 +898,7 @@ def test_every_driver_offers_what_the_page_needs(program, path):
     assert set(program.DRIVERS) == {p.stem for p in DRIVERS}
     driver = load(path.relative_to(ROOT), path.stem)
     assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}")
-    assert set(driver.CAN) <= {"step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures", "gps", "screen"}
+    assert set(driver.CAN) <= {"step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures", "gps", "screen", "acars"}
     one = driver.Driver(lambda *_: 0, lambda *_: None)
     assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "messages", "pages",
                                              "place", "places", "rough", "unit", "stand", "turn", "feed", "do"))
@@ -1088,3 +1089,98 @@ def test_the_album_keeps_the_last_pictures_and_trusts_no_file(program, tmp_path)
         assert program.pictures.Album(tmp_path).view() == []
     nowhere = program.pictures.Album(tmp_path / "missing")
     assert nowhere.add({**one, "key": "1"}, bytes(640), 1.0) is False and nowhere.view() == []
+
+
+# ACARS
+
+ACARS = 0x39
+
+
+def asked(table):
+    return [payload for kind, payload in table.pretend.heard if kind == ACARS]
+
+
+def test_acars_is_not_asked_until_the_owner_wants_it(program, talk):
+    table = Table(program, talk)
+    table.run(30)
+    assert asked(table) == [] and table.view["acars"] is None
+    table.radio.experiment(True)
+    table.run(10)
+    assert len(table.view["acars"]["messages"]) == len(AIR)
+    table.radio.experiment(False)
+    assert table.view["acars"] is None and table.radio.driver.air is None, "gone at once"
+    before = len(asked(table))
+    table.run(30)
+    assert len(asked(table)) == before
+    assert "GATE" not in json.dumps(table.view)
+
+
+def test_acars_messages_are_clean_and_whole(table):
+    table.pretend.air.insert(0, air_message("H1", "\x1bD-<b>", "\x00\x07ZZ1", "ONE\r\n\x1b[31mTWO\x00\x7f<img>", 5))
+    table.radio.experiment(True)
+    table.run(10)
+    air = table.view["acars"]
+    assert air["listens"] is True and air["frequency"] == 131_550_000 and air["old"] is False
+    strange, first, answer, test, long, data, broken, ground = air["messages"]
+    assert strange["lines"] == ["ONE", "[31mTWO <img>"] and strange["craft"] == "D-<b>" and strange["flight"] == "ZZ1"
+    assert (first["craft"], first["flight"], first["lines"], first["ground"]) == ("D-ZZZZ", "ZZ0123", ["REQ GATE INFO", "ETA 1840 FUEL 042"], False) and 20 <= first["ageS"] <= 32
+    assert answer["ground"] and test["lines"] == [] and test["times"] == 3 and data["data"] and broken["broken"] and ground["craft"] == ""
+    assert long["lines"][0].startswith("EXAMPLE") and len(long["lines"][0]) == 220
+    assert len(table.radio.driver.air["messages"][4]["text"]) == 483, "in three pieces"
+
+
+def test_acars_is_read_again_only_when_the_list_has_changed(table):
+    table.radio.experiment(True)
+    table.run(10)
+    before = len(asked(table))
+    table.run(9)
+    assert set(asked(table)[before:]) == {b""}
+    table.pretend.air.insert(0, air_message("H1", "D-ZZZA", "ZZ0001", "NEW ONE", 1))
+    table.pretend.air_version += 1
+    table.run(6)
+    assert table.view["acars"]["messages"][0]["lines"] == ["NEW ONE"] and len(table.view["acars"]["messages"]) == len(AIR) + 1
+    table.pretend.air, table.pretend.listens = [], False  # cleared, and closed on the radio
+    table.pretend.air_version += 1
+    table.run(6)
+    assert table.view["acars"] == {"old": False, "listens": False, "frequency": 131_550_000, "messages": []}
+
+
+def test_a_list_that_changes_while_it_is_read_is_not_mixed(table):
+    table.radio.experiment(True)
+    answer, count = table.pretend.answer, []
+
+    def one_more(kind, payload):
+        if kind == ACARS and payload[:1] == b"\x02" and not count:
+            count.append(1)
+            table.pretend.air.insert(0, air_message("H1", "D-ZZZA", "ZZ0001", "NEW ONE", 1))
+            table.pretend.air_version += 1
+        return answer(kind, payload)
+    table.pretend.answer = one_more
+    table.run(12)
+    flights = [m["flight"] for m in table.view["acars"]["messages"]]
+    assert flights == ["ZZ0001", *(flight for _, _, flight, *_ in AIR)]
+
+
+def test_an_older_firmware_without_acars(table):
+    table.pretend.air = None
+    table.radio.experiment(True)
+    table.run(30)
+    assert len(asked(table)) == 1 and table.view["acars"] == {"old": True, "listens": False, "frequency": None, "messages": []} and table.view["state"] == "ready"
+
+
+def test_broken_acars_answers_do_no_harm(table):
+    dice = random.Random(9)
+    table.radio.experiment(True)
+    answer = table.pretend.answer
+    table.pretend.answer = lambda kind, payload: (0, dice.randbytes(dice.randrange(240))) if kind == ACARS else answer(kind, payload)
+    table.run(120)
+    assert table.view["state"] == "ready"
+    json.dumps(table.view, allow_nan=False)
+
+
+def test_only_yes_in_the_file_switches_acars_on(program, tmp_path):
+    program.TRIAL = tmp_path / "experimental.json"
+    assert program.wants_acars() is False
+    for text, wanted in (('{"acars": true}', True), ('{"acars": 1}', False), ('{"acars": false}', False), ("[]", False), ("", False), ("null", False)):
+        program.TRIAL.write_text(text)
+        assert program.wants_acars() is wanted
