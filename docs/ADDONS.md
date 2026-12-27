@@ -38,6 +38,7 @@ statusPanelAddon({
 
 - `fault(store)` is optional, for an add-on that hears something itself, like a radio. The light at the top then counts it like a mesh: `""` while all is well, else what is wrong in two or three words, for example `not connected`.
 - `label` is the name of the page, at most 16 signs. It can also be a function of `(store, helpers)`, if the name comes from your data.
+- A list with the class `list` gets keys for up and down beside it as soon as it is longer than its place. With `node.dataset.count = ""`, they also tell which of how many lines are in sight.
 - `source` is optional: one word for the kind, for example `"radio"`. The add-on then hears something itself, so it stands in the line at the top beside the meshes and has no key at the bottom. If it is the only source, its page is the first page. These go with it, all optional, and each gets `(store, helpers)`:
 
 | Name | What it gives back |
