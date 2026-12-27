@@ -139,7 +139,7 @@
     const waiting = seen.length + missing.length === 0 && nodes.gateway ? ["OpenClaw: no data"] : [];
     const count = seen.length + missing.length + waiting.length + others.length;
     if (count === 0 && store.settings) return ["", "Not set up"];
-    const faults = [...seen.filter(trouble).map((n) => `${n.label}: ${trouble(n).toLowerCase()}`), ...missing.map((id) => `${MESHES[id] || id}: no data`), ...waiting,
+    const faults = [...seen.filter(trouble).map((n) => `${n.label}: ${trouble(n).toLowerCase()}`), ...missing.map((id) => `${meshName(id)}: no data`), ...waiting,
       ...others.filter((one) => one.fault).map((one) => `${one.label}: ${one.fault}`)];
     const dead = faults.length === count;
     if (offline()) return [dead ? "bad" : "some", offline()]; // the cause, not what follows from it
@@ -679,6 +679,11 @@
   /** The channel of the page, or nothing for all of them. */
   const boardChannel = () => channelsOn().find((c) => store.show && c.id === store.show.channel);
 
+  const sameChannel = (a, b) => a.id === b.id && kindOf(a.mesh) === kindOf(b.mesh);
+
+  /** The channels of the page. Two nodes of one mesh can have the same one. */
+  const boardChannels = () => { const one = boardChannel(); return one ? channelsOn().filter((c) => sameChannel(c, one)) : channelsOn(); };
+
   /** No page when its channel is off. Texts of another channel must not take the place of the family. */
   const hasBoard = () => Boolean(store.private) || (channelsOn().length > 0 && Boolean(boardChannel() || !(store.show && store.show.channel)));
 
@@ -689,7 +694,7 @@
   function board() {
     const one = boardChannel();
     const only = store.show && store.show.channel;
-    const texts = (store.messages || []).filter((m) => (one ? m.channel === one.id && m.mesh === one.mesh : !only));
+    const texts = (store.messages || []).filter((m) => (one ? sameChannel({ id: m.channel, mesh: m.mesh }, one) : !only));
     return [...texts, ...(store.private ? store.private.messages : [])].sort((a, b) => b.at - a.at);
   }
 
@@ -715,8 +720,7 @@
 
   /** An empty board must not look like no news when the way to it is broken. */
   function boardTrouble() {
-    const one = boardChannel();
-    const meshes = [...new Set([...(one ? [one] : channelsOn()).map((c) => c.mesh), ...(store.private ? networks().filter((n) => n.direct).map((n) => n.id) : [])])];
+    const meshes = [...new Set([...boardChannels().map((c) => c.mesh), ...(store.private ? networks().filter((n) => n.direct).map((n) => n.id) : [])])];
     const broken = meshes.map((id) => networks().find((n) => n.id === id)).filter((n) => !n || trouble(n));
     if (broken.length === 0) return null;
     const [first] = broken;
@@ -731,8 +735,7 @@
 
   /** ALL, each channel, DIRECT: [name, label, whether a message belongs to it]. Nothing to choose, nothing to see. */
   function threads() {
-    const one = boardChannel();
-    const channels = (one ? [one] : channelsOn()).filter((c) => inView(c.mesh));
+    const channels = boardChannels().filter((c) => inView(c.mesh));
     const list = channels.map((c) => [`${c.mesh} ${c.id}`, said(c.name), (m) => !m.direct && m.mesh === c.mesh && m.channel === c.id]);
     if (store.private) list.unshift(["direct", "Direct", (m) => Boolean(m.direct)]);
     return list.length > 1 && !onlyBoard() ? [["", "All", () => true], ...list] : [];
@@ -759,8 +762,7 @@
 
   /** After a restart the page is empty although there were messages. Only a gateway sends its messages again. */
   function emptyBoard() {
-    const one = boardChannel();
-    const meshes = [...(one ? [one] : channelsOn()).map((c) => c.mesh), ...(store.private ? Object.keys(store.private.send) : [])].filter(inView);
+    const meshes = [...boardChannels().map((c) => c.mesh), ...(store.private ? Object.keys(store.private.send) : [])].filter(inView);
     const own = Boolean(store.private) || meshes.some((id) => networks().some((n) => n.id === id && n.direct));
     const sent = meshes.some((id) => networks().some((n) => n.id === id && !n.direct));
     const after = !sent ? "this page starts empty." : own ? "this page starts empty, and those through OpenClaw come back in about a minute." : "they come back in about a minute.";
@@ -784,7 +786,7 @@
       : head(store.private ? "Messages" : one ? said(one.name) : channelsOn().length === 1 ? said(channelsOn()[0].name) : "Messages", state);
     // Only direct messages: say why there are no others.
     const missing = store.private && channelsOn().length === 0 && !onlyBoard() ? el("p", "tiny", "No channel is switched on. You choose the channels in the settings: What to show, Channels.") : null;
-    if (!latest && !store.private && !(one ? [one] : channelsOn()).some((c) => inView(c.mesh))) {
+    if (!latest && !store.private && !boardChannels().some((c) => inView(c.mesh))) {
       const { label } = chosenMesh();
       return [title, el("p", "hint", one ? ["This page shows only the channel ", el("b", "", said(one.name)), "."] : `No channel of ${label} is switched on.`, " You choose the channels in the settings under ", el("b", "", "What to show"), ".")];
     }
@@ -821,7 +823,7 @@
     failed: "Not delivered. A node refused it, for example because it does not know the other one or its key.",
     unsure: "Not sure. The node did not answer, so it may have been sent.",
   } : {
-    sent: m.mesh === "meshcore" ? "Sent by the node. MeshCore does not confirm channel messages." : "Sent by the node. No other node has repeated it yet.",
+    sent: kindOf(m.mesh) === "meshcore" ? "Sent by the node. MeshCore does not confirm channel messages." : "Sent by the node. No other node has repeated it yet.",
     heard: "Sent and heard. Another node has repeated it.",
     unheard: "Not confirmed. The node tried three times, and no other node has repeated it.",
     failed: "Not sent. The node refused it.",
@@ -848,7 +850,7 @@
   /** Where somebody at the display may write to a station first. */
   const firstMeshes = () => (store.private && store.private.first ? Object.keys(store.private.send).filter((mesh) => inView(mesh) && readsNow(mesh)) : []);
   /** The channels of this page on which somebody at the display may write. */
-  const firstChannels = () => (boardChannel() ? [boardChannel()] : channelsOn()).filter((c) => inView(c.mesh) && mayReply({ mesh: c.mesh, channel: c.id }));
+  const firstChannels = () => boardChannels().filter((c) => inView(c.mesh) && mayReply({ mesh: c.mesh, channel: c.id }));
 
   const PEOPLE = 60; // rows at once, the others with FIND
 
@@ -889,7 +891,7 @@
       key("Write to this one", go("write"), "word main read")];
     }
     const several = new Set([...firstMeshes(), ...firstChannels().map((c) => c.mesh)]).size > 1;
-    const of = (mesh) => (several ? MESHES[mesh] : "");
+    const of = (mesh) => (several ? meshName(mesh) : "");
     const line = (name, details, press) => { const button = key("", press, "wide"); button.append(el("span", "cut", name), el("small", "", details.filter(Boolean).join(", "))); return button; };
     const channel = (c) => line(said(c.name), [of(c.mesh), "channel, everybody on it can read it"], go("write", { to: { first: true, mesh: c.mesh, channel: c.id, channelName: c.name } }));
     const person = (p) => {
@@ -936,10 +938,10 @@
     if (![sf, khz, coding].every(isNumber)) return null;
     // MeshCore: name and text in blocks of 16 bytes and 5 more. Meshtastic: a header of 16 bytes and about 11 around the text.
     // A direct message has no name in it, but on Meshtastic 12 bytes for the encryption.
-    const size = network.id === "meshcore" ? Math.ceil((5 + bytes(direct ? text : `${name}: ${text}`)) / 16) * 16 + 5 : bytes(text) + (direct ? 39 : 27);
+    const size = kindOf(network.id) === "meshcore" ? Math.ceil((5 + bytes(direct ? text : `${name}: ${text}`)) / 16) * 16 + 5 : bytes(text) + (direct ? 39 : 27);
     const symbol = 2 ** sf / khz / 1000;
     const symbols = 8 + Math.max(0, Math.ceil((8 * size - 4 * sf + 44) / (4 * (sf - (symbol > 0.016 ? 2 : 0)))) * coding);
-    const preamble = network.id === "meshcore" && sf <= 8 ? 32 : 16; // the longer one of the MeshCore versions
+    const preamble = kindOf(network.id) === "meshcore" && sf <= 8 ? 32 : 16; // the longer one of the MeshCore versions
     return (preamble + 4.25 + symbols) * symbol;
   }
 
@@ -1102,7 +1104,7 @@
       const bar = el("i", "");
       bar.style.width = `${(100 * counts[kind]) / counts[kinds[0]]}%`;
       const share = (100 * counts[kind]) / total;
-      return el("div", "row share", el("span", "", kind === "name" && network.id === "meshcore" ? "Adverts" : PACKETS[kind]), el("div", "bar", bar), value(whole(counts[kind])), el("small", "", share < 1 ? "< 1 %" : `${Math.round(share)} %`));
+      return el("div", "row share", el("span", "", kind === "name" && kindOf(network.id) === "meshcore" ? "Adverts" : PACKETS[kind]), el("div", "bar", bar), value(whole(counts[kind])), el("small", "", share < 1 ? "< 1 %" : `${Math.round(share)} %`));
     };
     const time = isNumber(sinceS) && sinceS < 23.5 * 3600 ? `last ${duration(sinceS)}` : "24 h";
     return el("div", "list", el("div", "k", `Packets received by kind, ${time}`), kinds.length > 0 ? kinds.map(line) : el("p", "hint", "No packets yet."));
@@ -1175,7 +1177,7 @@
   const TOOLS = { trace: "Trace route", around: "Who is around me", signal: "Signal finder" };
   const FINDER_MS = 15 * 60 * 1000; // somebody moves an antenna and does not touch the display
 
-  const answers = (network, station) => network.id !== "meshcore" || station.kind === "repeater" || station.kind === "room";
+  const answers = (network, station) => kindOf(network.id) !== "meshcore" || station.kind === "repeater" || station.kind === "room";
 
   async function loadBench() {
     if (!tool) return;
@@ -1264,7 +1266,7 @@
     const back = key("Back", () => { if (t.step === "pin") Object.assign(t, { step: "work", message: "" }); else if (t.station) return void openTool(network, t.kind); else tool = null; draw(); }, "small");
     const title = el("div", "head", el("h2", "cut", TOOLS[t.kind], t.station ? [": ", calledOr(t.station.name)] : ""), back);
     if (t.step === "choose") {
-      const all = bench.stations.filter((s) => (t.kind === "signal" ? s.hops === 0 || (network.id === "meshcore" && answers(network, s)) : answers(network, s) || s.hops > 0));
+      const all = bench.stations.filter((s) => (t.kind === "signal" ? s.hops === 0 || (kindOf(network.id) === "meshcore" && answers(network, s)) : answers(network, s) || s.hops > 0));
       const line = (s) => wideKey(t, el("span", "cut", calledOr(s.name)), [KINDS[s.kind], way(s), isNumber(s.ageS) ? ago(s.ageS) : ""].filter(Boolean).join(", "), () => openTool(network, t.kind, s));
       return [title, el("div", "list", all.length > 0 ? all.map(line) : el("p", "hint", !t.loaded ? "One moment…" : t.kind === "signal" ? "Your node has not heard a station directly yet." : "Your node does not know a station yet."))];
     }
@@ -1289,7 +1291,7 @@
       const found = asked ? [...asked.found].sort((a, b) => (b[2] ?? -99) - (a[2] ?? -99)) : [];
       return [title, found.length > 0 ? el("div", "who around titles", el("span", "name", "Station"), el("span", "", "Hears you"), el("span", "", "You hear it")) : null,
         el("div", "list", found.map(([name, kind, here, there]) => el("div", "row who around", el("span", "name", symbol(kind), el("span", "", calledOr(name))), el("span", "", decibels(there, network)), el("span", "", decibels(here, network)))),
-          t.id || t.waiting || t.message ? state : el("p", "text", network.id === "meshcore" ? "Your node asks once who hears it directly. Repeaters and sensors answer, the nodes of people do not."
+          t.id || t.waiting || t.message ? state : el("p", "text", kindOf(network.id) === "meshcore" ? "Your node asks once who hears it directly. Repeaters and sensors answer, the nodes of people do not."
             : "Your node asks once who hears it directly. Nodes with your main channel answer. The request is not passed on.")),
         send(t.id ? "Ask again" : "Ask on the air")];
     }
@@ -1326,7 +1328,7 @@
 
   /** An event of the station in words. Names and errors come from others. */
   function eventText(e) {
-    const label = MESHES[e.mesh] || "";
+    const label = meshName(e.mesh);
     const was = e.open ? "is" : "was";
     if (e.kind === "lost") return [`No data from ${label}: `, said(e.text)];
     if (e.kind === "power") return ["Low power: the power supply is too weak"];
@@ -1508,6 +1510,19 @@
 
   const ONE_CONNECTION = "A node serves one connection at a time. If OpenClaw or an app uses it, do not choose Network or USB.";
   const MESHES = { meshtastic: "Meshtastic", meshcore: "MeshCore" };
+  const PORTS = { meshtastic: 4403, meshcore: 5000 };
+
+  /** The mesh of a node. The first node has its name as the id, more are meshtastic-2 and so on, see nodes.py. */
+  const kindOf = (id) => String(id || "").split("-")[0];
+
+  /** What somebody has called this node, or else the name of its mesh. */
+  function meshName(id) {
+    const set = ((settings.info || {}).sources || {})[id];
+    const usual = MESHES[kindOf(id)] ? [MESHES[kindOf(id)], ...id.split("-").slice(1)].join(" ") : id || "";
+    return (set && set.label) || ((store.configured || {}).names || {})[id] || usual;
+  }
+
+  const nodesOf = (s) => Object.keys(s.info.sources);
 
   /** "usb-Maker_Product_SERIAL-if00" as a readable name and the end of the serial number. A device without a number has its socket there, see usb.py. */
   function usbName(id, name = "", socket = (id.match(/usb-\d+:([\d.]+):.*@/) || [])[1]) {
@@ -1524,19 +1539,22 @@
     draw();
   }
 
-  /** The four ways to read a mesh. The chosen one is marked. */
+  /** The ways to read a node. The chosen one is marked. Only the first node of a mesh can come through OpenClaw, and it stays in the settings when it is off. */
   function waysToRead(s, mesh) {
-    const source = s.info.sources[mesh];
+    const source = s.adding ? { mode: "", host: "", port: PORTS[mesh] } : s.info.sources[mesh];
+    const first = Boolean(MESHES[mesh]) && (!s.adding || s.info.sources[mesh].mode === "off");
     const way = (mode, title, detail, action) => {
       const button = key(title, () => { if (!s.waiting) action(); }, `choice${source.mode === mode ? " main" : ""}`);
       button.append(el("small", "", detail));
       return button;
     };
     return el("div", "menu two",
-      way("gateway", "Through OpenClaw", "a plugin uses this node", () => setSource(mesh, "gateway")),
+      first ? way("gateway", "Through OpenClaw", "a plugin uses this node", () => setSource(mesh, "gateway")) : null,
       way("direct", "Network", "WiFi or cable, monitoring only", () => { Object.assign(s, { view: "address", mesh, host: source.host, port: String(source.port), field: "host", message: "" }); draw(); }),
       way("usb", "USB cable", "plugged in here", () => openUsb(mesh)),
-      way("off", "No node", `do not show ${MESHES[mesh]}`, () => setSource(mesh, "off")));
+      s.adding || s.guide || source.mode === "off" ? null : way("name", "Name", said(meshName(mesh)), () => { Object.assign(s, { message: "", ...naming(source.name || "") }); draw(); }),
+      s.adding ? null : first ? way("off", "No node", `do not show ${MESHES[mesh]}`, () => setSource(mesh, "off"))
+        : way("remove", "Remove", "with its history", confirmFirst(`Remove ${meshName(mesh)} from this station? The numbers of its last 90 days are deleted. The node itself is not changed.`, "source-remove", { mesh }, "mesh")));
   }
 
   function usbScreen(s, back, message) {
@@ -1545,25 +1563,27 @@
       list.map((device) => {
         const [name, serial] = usbName(device.id, device.name);
         const button = key(name, () => { if (!s.waiting) setSource(s.mesh, "usb", { device: device.id }); }, "wide");
-        button.append(el("small", "", device.usedBy ? `${serial}, used for ${MESHES[device.usedBy] || "the radio"}` : serial));
+        button.append(el("small", "", device.usedBy ? `${serial}, used for ${device.usedBy === "radio" ? "the radio" : meshName(device.usedBy)}` : serial));
         return button;
       }),
       s.devices && !list.length ? el("p", "text", "No node found. Use a USB cable that carries data, not only power.") : null,
       list.length > 1 ? el("p", "text", "Not sure which one it is? Unplug the other node, go back and open this list again.") : null,
       list.some((device) => device.socket !== undefined) ? el("p", "text", "A device with a socket in its line has no serial number of its own. The station knows it by the socket, so leave it in this one.") : null,
-      s.mesh === "meshcore" ? el("p", "text", "MeshCore answers on USB only with the USB build of its firmware. With the Bluetooth and WiFi build, choose Network.") : null)];
+      kindOf(s.mesh) === "meshcore" ? el("p", "text", "MeshCore answers on USB only with the USB build of its firmware. With the Bluetooth and WiFi build, choose Network.") : null)];
   }
 
   async function setSource(mesh, mode, more = {}) {
-    const answer = await ask("source-set", { mesh, mode, ...more });
+    const { adding } = settings;
+    const answer = await ask(adding ? "source-add" : "source-set", { mesh, mode, ...more });
     if (answer.left) return;
     const message = settings.message;
     if (answer.ok) {
       settings.view = home("mesh");
       await reloadInfo();
+      if (adding) Object.assign(settings, { adding: false, mesh: answer.mesh, ...naming("") });
       if (settings.guide) settings.guide = guideStep(1);
     }
-    settings.message = message;
+    settings.message = adding && message === "Saved" ? "" : message; // else the page for the name has no room for its hint
     draw();
   }
 
@@ -1600,27 +1620,53 @@
     draw();
   }
 
+  /** The page where a node gets its name. */
+  const naming = (name) => ({ view: "source-name", name, layer: name ? "lower" : "upper", hanzi: false, spelt: "" });
+
   function meshScreen(s, back, message) {
     const info = s.info || {};
     const bound = info.binding && info.binding.bound;
+    const open = (change) => () => { if (!s.waiting) { Object.assign(s, { message: "", ...change }); draw(); } };
     const line = (mesh) => {
       const source = info.sources[mesh];
-      const text = { gateway: "through OpenClaw", off: "off", direct: `network, ${source.host}:${source.port}`, usb: `USB, ${usbName(source.device || "")[1]}` }[source.mode];
-      const button = key(MESHES[mesh], () => { if (!s.waiting) { Object.assign(s, { view: "source", mesh, message: "" }); draw(); } }, "wide");
-      button.append(el("small", "", text));
+      const text = { gateway: "through OpenClaw", direct: `network, ${source.host}:${source.port}`, usb: `USB, ${usbName(source.device || "")[1]}` }[source.mode];
+      const button = key(said(meshName(mesh)), open({ view: "source", mesh, adding: false }), "wide");
+      button.append(el("small", "", source.name ? `${MESHES[kindOf(mesh)]}, ${text}` : text));
       return button;
     };
     const pair = key("OpenClaw", () => { if (!s.waiting) { if (bound) { Object.assign(s, { view: "bound", message: "" }); draw(); } else startBind(); } }, "wide");
     pair.append(el("small", "", bound ? `bound to ${bound.name}` : "not bound, tap to bind"));
-    return [head("Mesh setup", back("menu")), message, el("div", "list", pair, Object.keys(MESHES).map(line),
-      el("p", "text", "One node per mesh. Read a mesh through OpenClaw when one of its plugins uses the node. Use the network or a USB cable when nothing else does."))];
+    return [head("Mesh setup", el("div", "buttons", key("Add", open({ view: "add" }), "small"), back("menu"))), message, el("div", "list", pair, meshesIn(s).map(line),
+      sources().filter((one) => one.one).map((one) => el("div", "item", said(one.label), el("span", "when", "add-on, set up with its installer"))),
+      el("p", "text", "Read a node through OpenClaw when one of its plugins uses it. That works with one node of each mesh. Use the network or a USB cable for nodes that nothing else uses."))];
+  }
+
+  /** One more node: first its mesh, then the ways to read it, then its name. */
+  function addScreen(s, back, message) {
+    const choose = (mesh) => wideKey(s, MESHES[mesh], s.info.sources[mesh].mode === "off" ? "through OpenClaw, network or USB" : "network or USB", () => { Object.assign(s, { view: "source", mesh, adding: true, message: "" }); draw(); });
+    return [head("Add a node", back("mesh")), message, el("div", "list", Object.keys(MESHES).map(choose),
+      el("p", "text", "A radio like the RT-950 Pro or an RTL-SDR stick is an add-on. Log in to this station with SSH and run its installer, as described at:"),
+      el("p", "command", `${REPO}/tree/main/addons`))];
+  }
+
+  function nameScreen(s, back, message) {
+    const save = async () => {
+      const answer = await ask("source-name", { mesh: s.mesh, name: s.name });
+      if (answer.left || !answer.ok) return void draw();
+      s.view = "mesh";
+      await reloadInfo();
+      store = await loadNetworks(); // the line at the top has the name, too
+      draw();
+    };
+    return [head(["Name of ", said(meshName(s.mesh))], back("mesh")), entry(s, "name"), s.waiting || s.message ? message : el("p", "message", "For example where it stands. Empty for the usual name."),
+      keyboard(s, "name", 16, "Save", () => { if (!s.waiting) save(); }, WORDS)];
   }
 
   /* What to show: the first page, the parts of the overview, and the channels. */
 
   const NUMBERS = [["day", "Heard 24 h, large"], ["hour", "Heard 1 h"], ["noise", "Noise"], ["channel", "Channel busy"], ["airtime", "Airtime"], ["battery", "Battery"]];
 
-  const meshesIn = (s) => Object.keys(MESHES).filter((mesh) => s.info.sources[mesh].mode !== "off");
+  const meshesIn = (s) => nodesOf(s).filter((mesh) => s.info.sources[mesh].mode !== "off");
 
   async function setShow(change) {
     const answer = await ask("show-set", change);
@@ -1630,8 +1676,11 @@
     draw();
   }
 
+  /** The channels that are switched on, of all nodes. */
+  const shownIn = (s) => Object.entries(s.info.ticker).flatMap(([mesh, list]) => (list || []).filter((c) => c.on).map((c) => ({ ...c, mesh })));
+
   function showScreen(s, back, message) {
-    const on = Object.entries(s.info.ticker).flatMap(([mesh, list]) => (list || []).filter((c) => c.on).map((c) => ({ ...c, mesh })));
+    const on = shownIn(s);
     const plan = s.info.show;
     const go = (view) => () => { Object.assign(s, { view, message: "" }); reloadInfo(); };
     const first = (id, label, off = false) => {
@@ -1653,7 +1702,7 @@
     return [head("What to show", back("menu")), s.message ? message : null, el("div", "list gap",
       el("div", "first", el("div", "", el("b", "", "First page"), el("small", "", empty || "The display returns here after two minutes")),
         el("div", "which", first("numbers", numbers), first("messages", "Messages"), first("map", "Map", !plan.map && plan.first !== "map"))),
-      meshes.length === 0 ? null : wideKey(s, "Numbers on the overview", meshes.map((mesh) => plan.numbers[mesh].length).join(" and ") + ` of ${NUMBERS.length}`, go("overview")),
+      meshes.length === 0 ? null : wideKey(s, "Numbers on the overview", [...new Set(meshes.map((mesh) => plan.numbers[mesh].length))].join(" and ") + ` of ${NUMBERS.length}`, go("overview")),
       wideKey(s, "Map", !plan.map ? "off" : store.mapSent || drawn().length ? "on" : "on, no stations yet", go("map")),
       throughOpenClaw() ? wideKey(s, "List of stations", !plan.stations ? "off" : store.stationsSent ? "on" : "on, nothing sent", go("stations")) : null,
       meshes.length === 0 ? null : wideKey(s, "Channels", on.length === 0 ? "no messages" : `${on.length} on`, go("ticker")),
@@ -1673,7 +1722,7 @@
     const { overview: line, numbers } = s.info.show;
     const latest = line.includes("message");
     return [head("Numbers on the overview", back("show")), s.message ? message : null, el("div", "list",
-      el("div", "ticks", meshesIn(s).map((mesh) => el("div", "", el("div", "k", MESHES[mesh]),
+      el("div", "ticks", meshesIn(s).map((mesh) => el("div", "", el("div", "k", said(meshName(mesh))),
         NUMBERS.map(([id, label]) => switchKey(s, label, numbers[mesh].includes(id), () => setShow({ mesh, part: id, on: !numbers[mesh].includes(id) })))))),
       switchKey(s, "Latest message", latest, () => setShow({ part: "message", on: !latest })))];
   }
@@ -1800,7 +1849,7 @@
 
   /** The same two switches for the list. A node that the station reads itself has shown its stations from the beginning. */
   function stationsScreen(s, back, message) {
-    const own = meshesIn(s).filter((mesh) => s.info.sources[mesh].mode !== "gateway").map((mesh) => MESHES[mesh]);
+    const own = meshesIn(s).filter((mesh) => s.info.sources[mesh].mode !== "gateway").map(meshName);
     return [head("List of stations", back("show")), s.message ? message : null, el("div", "list gap",
       switchKey(s, "Show the stations from OpenClaw", s.info.show.stations === true, () => setShow({ stations: s.info.show.stations !== true })),
       store.stationsSent ? null : el("p", "text", "OpenClaw does not send its stations yet. Ask your agent: ", el("b", "", "“Show the list of stations on my mesh station.”")),
@@ -1809,7 +1858,7 @@
   }
 
   /** The meshes that this station reads itself. Only there it can send. */
-  const readHere = (s) => Object.keys(MESHES).filter((mesh) => ["direct", "usb"].includes(s.info.sources[mesh].mode));
+  const readHere = (s) => nodesOf(s).filter((mesh) => ["direct", "usb"].includes(s.info.sources[mesh].mode));
 
   const shownHere = (s) => readHere(s).flatMap((mesh) => (s.info.ticker[mesh] || []).filter((c) => c.on).map((c) => ({ ...c, mesh })));
 
@@ -1831,7 +1880,7 @@
     return [head("Replies", back("show")), s.message ? message : null, el("div", "list gap",
       switchKey(s, "Reply on channels", plan.on, () => setReply({ on: !plan.on })),
       plan.on ? [el("div", "k", "Channels to write on"),
-        channels.map((c) => switchKey(s, [said(c.name), c.public ? `, public, ${MESHES[c.mesh]}` : `, own key, ${MESHES[c.mesh]}`], allowed(c), () => setReply({ mesh: c.mesh, channel: c.id, allowed: !allowed(c) }))),
+        channels.map((c) => switchKey(s, [said(c.name), c.public ? ", public, " : ", own key, ", said(meshName(c.mesh))], allowed(c), () => setReply({ mesh: c.mesh, channel: c.id, allowed: !allowed(c) }))),
         channels.length ? null : el("p", "text", "No channel is switched on under What to show, Channels."),
         switchKey(s, "Ask for the PIN each time", plan.pin, () => setReply({ pinEach: !plan.pin })),
         wideKey(s, "Quick answers", said(plan.quick.filter(Boolean).join(", ")), () => { Object.assign(s, { view: "quick", from: "reply", message: "" }); draw(); })] : null,
@@ -1850,7 +1899,7 @@
   /** Direct messages are for one person, but everybody in the room can read the display. So the text needs the PIN, unless this is switched off. */
   function privateScreen(s, back, message) {
     const plan = s.info.private;
-    const takesAll = !plan.on && readHere(s).includes("meshcore") && !(s.info.ticker.meshcore || []).some((c) => c.on);
+    const takesAll = !plan.on && readHere(s).some((mesh) => kindOf(mesh) === "meshcore" && !(s.info.ticker[mesh] || []).some((c) => c.on));
     const show = () => {
       if (takesAll) confirmFirst("A MeshCore node hands out each message only once. The station then takes them all, and an app that you connect later no longer gets them. Switch it on?", "private-set", { on: true }, "private")();
       else setPrivate({ on: !plan.on });
@@ -1898,14 +1947,14 @@
   function boardScreen(s, back, message) {
     const choose = (id, label, detail) => wideKey(s, label, detail, async () => { await setShow({ channel: id }); if (settings === s && !s.message) { s.view = "show"; draw(); } }, s.info.show.channel === id ? "main" : "");
     return [head("Channel on the page Messages", back("show")), s.message ? message : null, el("div", "list gap", choose("", "All channels", "that are switched on"),
-      Object.entries(s.info.ticker).flatMap(([mesh, list]) => (list || []).filter((c) => c.on).map((c) => choose(c.id, said(c.name), MESHES[mesh]))))];
+      shownIn(s).map((c, i, all) => (all.findIndex((other) => sameChannel(other, c)) < i ? null : choose(c.id, said(c.name), all.filter((other) => sameChannel(other, c)).map((other) => meshName(other.mesh)).join(" and ")))))];
   }
 
   /** One switch per channel, all off at first, because everybody in the room can read the display. */
   function tickerScreen(s, back, message) {
     const set = (mesh, channel) => {
       const change = { mesh, channel: channel.id, on: !channel.on };
-      const first = mesh === "meshcore" && s.info.sources.meshcore.mode !== "gateway" && !s.info.ticker.meshcore.some((c) => c.on);
+      const first = kindOf(mesh) === "meshcore" && s.info.sources[mesh].mode !== "gateway" && !s.info.ticker[mesh].some((c) => c.on);
       if (first) confirmFirst("A MeshCore node hands out each message only once. The station then takes them all, and an app that you connect later no longer gets them, direct messages too. Switch it on?", "ticker-set", change, "ticker")();
       else runJob("ticker-set", change, "ticker");
     };
@@ -1919,15 +1968,17 @@
       return el("p", "text", any ? "After you switch on a channel, its messages appear within about a minute." : "OpenClaw knows no channel of this node yet.");
     };
     return [head("Channels", back("show")), message, el("div", "list", Object.entries(s.info.ticker).map(([mesh, channels]) => [
-      el("div", "k", `${MESHES[mesh]}, ${s.info.throughOpenClaw[mesh] ? "through OpenClaw" : "read by this station"}`),
+      el("div", "k", said(meshName(mesh)), s.info.throughOpenClaw[mesh] ? ", through OpenClaw" : ", read by this station"),
       (channels || []).map((c) => switchKey(s, [said(c.name), c.public ? "" : " (own key)"], c.on, () => set(mesh, c))),
       about(mesh, Boolean(channels && channels.length)),
     ]), el("p", "text", "Everybody in the room can read the display. Direct messages have a page of their own under What to show. Nothing is stored on the card."))];
   }
 
   function sourceScreen(s, back, message) {
-    return [head(MESHES[s.mesh], back("mesh")), message, el("div", "list", waysToRead(s, s.mesh),
-      el("p", "text warn", ONE_CONNECTION))];
+    const mesh = kindOf(s.mesh);
+    const taken = (s.adding || s.mesh !== mesh) && s.info.sources[mesh].mode === "gateway";
+    return [head(s.adding ? `Add a ${MESHES[mesh]} node` : said(meshName(s.mesh)), back(s.adding ? "add" : "mesh")), message, el("div", "list", waysToRead(s, s.mesh),
+      taken ? el("p", "text warn", `One ${MESHES[mesh]} node already comes through OpenClaw. Do not enter that one here, because a node serves one connection at a time.`) : el("p", "text warn", ONE_CONNECTION))];
   }
 
   async function setIp(manual) {
@@ -1983,7 +2034,7 @@
     const pad = el("div", "pad", digits, key(".", () => { if (s.field === "host") press(".")(); }), key("0", press("0")),
       key("Delete", () => { s[s.field] = s[s.field].slice(0, -1); draw(); }, "word"));
     const save = key("Save", () => { if (!s.waiting) setSource(s.mesh, "direct", { host: s.host, port: Number(s.port) }); }, "word main");
-    return [head(MESHES[s.mesh], back(home("source"))), el("div", "pinrow", el("div", "", field("host", "IP address of the node"), field("port", "Port"), message, el("div", "keys", save)), pad)];
+    return [head(said(s.adding ? `New ${MESHES[s.mesh]} node` : meshName(s.mesh)), back(home("source"))), el("div", "pinrow", el("div", "", field("host", "IP address of the node"), field("port", "Port"), message, el("div", "keys", save)), pad)];
   }
 
   function bindScreen(s) {
@@ -1991,7 +2042,7 @@
     const left = info.binding ? info.binding.waitingS : 0;
     const bound = newBinding(s);
     const address = (info.address || [])[0] || "mesh-station.local";
-    const off = Object.keys(MESHES).filter((mesh) => (info.sources || {})[mesh] && info.sources[mesh].mode === "off").map((mesh) => MESHES[mesh]);
+    const off = Object.keys(info.sources || {}).filter((mesh) => info.sources[mesh].mode === "off").map(meshName);
     const hint = off.length ? ` ${off.join(" and ")} ${off.length > 1 ? "are" : "is"} off here, see Mesh setup.` : "";
     const cancel = key(left ? "Cancel" : "Back", () => { if (!s.waiting) stopBind("bind-stop"); }, "small");
     if (!left) {
@@ -2473,7 +2524,7 @@
         open(bound ? "Bind again" : "Show the code", bound ? "for another computer" : "valid for five minutes", startBind, !bound)], bound ? "Next" : "Skip");
     }
     if (s.guide === "check") {
-      const results = [...Object.keys(MESHES).map((mesh) => [MESHES[mesh], ...meshResult(mesh)]), ...receiving().map((one) => [one.label, one.fault || "works", one.fault ? "bad" : "ok"])];
+      const results = [...nodesOf(s).map((mesh) => [meshName(mesh), ...meshResult(mesh)]), ...receiving().map((one) => [one.label, one.fault || "works", one.fault ? "bad" : "ok"])];
       return page("Does it work?", [results.map(([label, text, state]) => el("div", state === "bad" ? "item open" : "item", label, el("span", "when", text))),
         el("p", "text", results.every((r) => r[2] === "ok") ? "Everything is connected." : "This page updates itself. You can also go on, the numbers appear as soon as they arrive.")]);
     }
@@ -2647,6 +2698,8 @@
     if (s.view === "text") return [head(s.title, back("info")), el("div", "list", el("pre", "licence", s.text))];
     if (s.view === "guide") return guideScreen(s, message);
     if (s.view === "mesh") return meshScreen(s, back, message);
+    if (s.view === "add") return addScreen(s, back, message);
+    if (s.view === "source-name") return nameScreen(s, back, message);
     if (s.view === "show") return showScreen(s, back, message);
     if (s.view === "overview") return overviewScreen(s, back, message);
     if (s.view === "map") return mapScreen(s, back, message);

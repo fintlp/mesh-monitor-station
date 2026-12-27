@@ -78,13 +78,14 @@ This page lists what the station can do. The way to each page on the display is 
 
 ## Where the numbers come from
 
-One node per network, and one way per network.
+Up to six sources together: nodes, radios and sticks. OpenClaw delivers at most one node of each network. All others are read here, over the network or USB.
 
 | Feature | Default | More | Tests |
 | --- | --- | --- | --- |
 | Through OpenClaw, with the plugin for Meshtastic or MeshCore | off | [OpenClaw](OPENCLAW.md) | `test_gateway` |
 | Directly over the network. It changes nothing on the node | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
 | Directly over a USB cable | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct`, `test_admin` |
+| Several nodes of one network, each with a name, its own entry at the top, history, channels and warnings | one of each network, through OpenClaw | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_nodes` |
 | Tells USB devices with the same name apart, by their socket, and never opens another device in its place | on | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_usb` |
 | Never disturbs a node that OpenClaw uses | on | [System architecture](ARCHITECTURE.md#the-ways) | `test_direct`, `test_admin` |
 | Pages of your own, up to three add-ons with a name side by side. One that hears something itself, like a radio, stands beside the meshes at the top and on the overview | off, not installed | [Pages of your own](ADDONS.md) | `test_server`, `test_panel` |
@@ -183,7 +184,7 @@ On the Raspberry Pi, as `sudo mesh-station-admin` and the command.
 - Show direct messages from OpenClaw, send one that others can read, or show node ids, keys or coordinates.
 - Give OpenClaw a way back: the station has no login on that computer.
 - Load anything from the internet except updates, firmware, and the street map when somebody with the PIN asks for it.
-- Read more than one node per network.
+- Take more than one node of a network from OpenClaw.
 
 ## Keeping this page right
 

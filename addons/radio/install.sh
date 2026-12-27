@@ -131,7 +131,7 @@ for n in $(installed); do
   places "$n"
   if [ "$n" != "$NUMBER" ]; then OTHERS+=("$SETTINGS"); fi
 done
-DEVICE="$(python3 -I "$USB" pick "$DEVICE" "$ETC/sources.json" "${OTHERS[@]}")" || exit 1
+DEVICE="$(python3 -I "$USB" pick "$DEVICE" "$ETC/sources.json" "$ETC/more-sources.json" "${OTHERS[@]}")" || exit 1
 
 places "$NUMBER"
 if [ "$NUMBER" = 1 ] && [ -e "$PAGE/addon.js" ] && ! grep -qi "The page Radio" "$PAGE/addon.js"; then

@@ -49,6 +49,11 @@ def km_to(centre, east, north):
     return centre[0] + north / 110.574, (centre[1] + east / (111.32 * math.cos(math.radians(centre[0]))) + 540) % 360 - 180
 
 
+def in_order(mesh):
+    """The same order as in nodes.py: the page takes its first mesh as the centre, too."""
+    return not mesh.startswith("meshtastic"), mesh
+
+
 def middle(stations):
     """The middle of the stations with a usable position. Half of them are further north, half further east."""
     spots = [s[1] for s in stations]
@@ -114,7 +119,7 @@ class Around:
     def cut_here(self):
         """The middle of a new street map: an own radio first, else the middle of the stations. Rounded."""
         with self.lock:
-            order = sorted(self.meshes, reverse=True)
+            order = sorted(self.meshes, key=in_order)
             known = [mesh for mesh in order if self.meshes[mesh]["home"] or self.hand]
             own = next(filter(None, map(self.centre, known)), None)
             spot = own or (self.radio if self.fixed else None) or (self.hand and self.hand[1:]) or next(filter(None, map(self.centre, order)), None) or self.radio
@@ -145,7 +150,7 @@ class Around:
         """What the display gets. With two nodes, first says how far the centre of the first mesh is from each centre, so that both fit on one map.
         streets says the same for the middle of the street map."""
         with self.lock:
-            centres = {mesh: self.centre(mesh) for mesh in sorted(self.meshes, reverse=True)}
+            centres = {mesh: self.centre(mesh) for mesh in sorted(self.meshes, key=in_order)}
             first, out = next(filter(None, centres.values()), None), {}
             for mesh, one in self.meshes.items():
                 if not one["total"]:
