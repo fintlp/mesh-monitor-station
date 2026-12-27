@@ -184,7 +184,7 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .ticks { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 12px; }
 .ticks .k { margin-top: 0; }
 .ticks .key, .ticks + .key { height: 40px; margin-bottom: 5px; }
-.upright .menu.many { grid-auto-rows: 50px; }
+.upright .menu.many { grid-auto-rows: 49px; }
 .upright .words.short { font-size: 38px; }
 .upright .words.middle { font-size: 30px; }
 .station span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; }
@@ -216,6 +216,16 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .hint b { color: var(--ink); font-weight: 600; }
 .list { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; min-height: 0; flex: 1; touch-action: pan-y; }
 .list .k { margin: 14px 0 4px; }
+/* The keys beside a list that goes on: up, down, and between them how far down it is. The list makes room, so nothing lies above it. */
+.long .list { padding-right: 54px !important; scrollbar-width: none; }
+.long .who.titles { padding-right: 54px; }
+#rail { position: absolute; width: 44px; padding: 4px 0 2px; display: flex; flex-direction: column; gap: 6px; }
+#rail[hidden] { display: none; }
+#rail .key { flex: 0 1 48px; min-height: 0; width: 100%; margin: 0; padding: 0; font-size: 14px; }
+#rail i[hidden], #rail span[hidden] { display: none; }
+#rail span { flex: 1 1 0; min-height: 0; display: grid; place-items: center; text-align: center; white-space: pre; font: 500 14px/1.4 var(--sans); color: var(--muted); }
+#rail i { position: relative; flex: 1 1 0; width: 4px; margin: 0 auto; border-radius: 2px; background: var(--line); }
+#rail i::after { content: ""; position: absolute; left: 0; width: 100%; top: var(--from); height: var(--part); min-height: 8px; border-radius: 2px; background: var(--muted); }
 .item { border-top: 1px solid var(--line); padding: 9px 0; font-size: 18px; line-height: 1.35; }
 .item .when { display: block; font: 14px var(--sans); color: var(--muted); margin-top: 3px; }
 .item .typed { font-family: var(--mono); }
@@ -381,7 +391,7 @@ svg text { font: 14px var(--sans); fill: var(--muted); }
 .upright .card:has(> :nth-child(7)) .big { min-height: 66px; padding: 3px 0; }
 .upright .share > span { flex-basis: 128px; }
 .upright .tiles { grid-template-columns: 1fr 1fr; }
-.upright .menu { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 60px; gap: 8px; }
+.upright .menu { grid-template-columns: minmax(0, 1fr); grid-auto-rows: 55px; gap: 8px; }
 .upright .menu.two { grid-auto-rows: 78px; }
 .upright .about { grid-template-columns: minmax(0, 1fr); }
 .upright .live { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 14px 0; }
