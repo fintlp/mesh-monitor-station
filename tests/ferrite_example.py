@@ -129,12 +129,13 @@ LEADS = {("Home", 6, 2): "Quick", ("Quick", 17, 2): "More", ("More", 16, 2): "GP
          ("GPS", 5, 2): "Sky"}
 
 
-def screen_other(page, active=0, state="locked=0", keyed="-", menu=True, over="", mode="off", hint=""):
+def screen_other(page, active=0, state="locked=0", keyed="-", menu=True, over="", mode="off", hint=""):  # with a receiver on a broadcast station, a line about that stands there, too
     """A page that is of no use for the station. What stands on it must not come out."""
     scr, title = PAGES[page]
     keys = f'hints "Hold ABC" "Edit" {hint or f'"OK" "{"Quick" if menu else "Heard"}"'} "<>" "Band"\n' if page == "Home" else ""
     head = f'state frame=1 ago=5 dark=0 {state} active={"ABC"[active]} keyed={keyed} remote=0 mode={mode if page == "Home" else "off"}'
-    return f'screen {scr} "Page" title="{title}"\n{head}\nbar lock=0 call="Do not say"\n{over}card A name="Do not read this"\n{keys}'
+    air = 'bcast C "Do not say" stereo=0\n' if mode == "fm" and page == "Home" else ""
+    return f'screen {scr} "Page" title="{title}"\n{head}\nbar lock=0 call="Do not say"\n{over}card A name="Do not read this"\n{air}{keys}'
 
 
 def event(parts):

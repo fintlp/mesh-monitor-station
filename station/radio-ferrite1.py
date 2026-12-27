@@ -91,9 +91,9 @@ PAGE_S = 6  # so long SIDE1 stays held after the last word of the page
 HOLD_S = 25  # the radio itself lets go after 30 seconds, so it is pressed again before
 LONG_S = 1  # let go earlier and without a turn of the knob, SIDE1 would switch the monitor on for good
 LEVEL_S, SETTLE_S = 0.5, 0.2
-HOME_LINES = {"", "screen", "state", "bar", "card", "aprs_card", "aprs_sq", "hints", "toast"}  # what the first page of the radio may show. With its quick menu over it, SIDE1 would switch the GPS
+HOME_LINES = {"", "screen", "state", "bar", "card", "aprs_card", "aprs_sq", "bcast", "hints", "toast"}  # what the first page of the radio may show. With its quick menu over it, SIDE1 would switch the GPS
 
-HOME_MODES = ("off", "strip")  # strip: the layout "Single + scope" shows a small spectrum there. In all others, the radio does something else beside its first page
+HOME_MODES = ("off", "strip", "fm")  # strip: the layout "Single + scope" shows a small spectrum there. fm: a receiver is on a broadcast station. In all others, the radio does something else
 
 # Some pages of the radio can be opened from the station, with the same keys that somebody would press on it. The number of a key,
 # then 2 for a short press or 3 for a long one. Each key belongs to one page, and goes out only right after the radio has said that
@@ -388,7 +388,7 @@ def read_fix(payload):
 
 def bare_home(text):
     """The first page of the radio, and nothing over it that gives its keys another meaning."""
-    return bool(re.match(r'screen Home "[^"]*" title=""\nstate [^\n]*\bmode=(off|strip)\b', text)) and {line.split(" ", 1)[0] for line in text.splitlines()} <= HOME_LINES
+    return bool(re.match(r'screen Home "[^"]*" title=""\nstate [^\n]*\bmode=(off|strip|fm)\b', text)) and {line.split(" ", 1)[0] for line in text.splitlines()} <= HOME_LINES
 
 
 def read_own_level(payload, channel):
@@ -405,14 +405,22 @@ def screen_page(text):
     return found and found[1]
 
 
+def named(words):
+    """What the radio reports, for the page: short words of small letters and nothing else."""
+    return ", ".join(word for word in sorted(words) if re.fullmatch(r"[a-z_]{1,12}", word)) or "something new"
+
+
 def read_page(text):
     """Which of the pages in TITLES the radio shows, its state in words, and whether MENU opens the menu there. Nothing else of the text is used."""
     found = re.match(r'screen (\w+) "[^"]*" title="([^"]*)"\nstate ([^\n]*)', text)
     if not found:
         return None, {}, False
     words = {line.split(" ", 1)[0] for line in text.splitlines()}
-    # Nothing lies over the page. There is room for three hints, so a pause for the spectrum or for a busy receiver takes the place of the one about OK, which still opens the menu.
-    menu = words <= HOME_LINES - {"toast"} and bool(re.search(r'^hints (?:"[^"]*" "[^"]*" )*(?:"OK" "Quick"|"#" "(?:Pause|Scope)")', text, re.M))
+    # Nothing lies over the page, and OK has no other meaning. With room for three hints, a pause for the spectrum or a busy receiver can take the place of the one about OK, which still opens the menu.
+    line = re.search(r'^hints((?: "[^"]*" "[^"]*")*)', text, re.M)
+    hints = re.findall(r'"([^"]*)" "([^"]*)"', line[1] if line else "")
+    ok = {word for key, word in hints if key == "OK"}
+    menu = words <= HOME_LINES - {"toast"} and (ok == {"Quick"} or not ok and any(hint in hints for hint in (("#", "Pause"), ("#", "Scope"))))
     return TITLES.get((found[1], found[2])), dict(word.split("=", 1) for word in found[3].split() if "=" in word), menu
 
 
@@ -1147,6 +1155,7 @@ class Driver:
     def page_seen(self, text, now):
         """One step of the way. Whenever the radio shows something else than expected, it ends here, and no more key goes out."""
         way, (page, state, menu) = self.way, read_page(text)
+        lines = {line.split(" ", 1)[0] for line in text.splitlines()}
         if not way:
             return
         if now - way["asked"] > FRESH_S:  # somebody could have pressed a key meanwhile
@@ -1171,7 +1180,7 @@ class Driver:
         elif page != "Home":
             self.press_on(page, *WAYS[way["goal"]][page], now)
         elif state.get("mode") not in HOME_MODES:
-            self.stop("The radio is busy with something else. Go back to its first page.", now)
+            self.stop(f"The radio is busy with something else ({named({state.get('mode', '')})}). Go back to its first page.", now)
         elif (use := self.usable(way["receiver"], "ABC".find(state.get("active", "-")))) is None:
             self.stop("The radio has no receiver for this. Switch A or B on.", now)
         elif "ABC"[use] != state.get("active"):
@@ -1184,7 +1193,7 @@ class Driver:
         elif now < way["late"] + 2 * REACT_S:  # a word of the radio lies over its page for a moment
             way["next"] = now + SETTLE_S
         else:
-            self.stop("The radio shows something over its first page. Look at it.", now)
+            self.stop(f"The radio shows something over its first page ({named(lines - HOME_LINES | (lines & {'toast'}) or {'hints'})}). Look at it.", now)
 
     def usable(self, wanted, now_active):
         """With a receiver that the radio holds for APRS, MENU opens the list of the stations. For the pictures, the chosen receiver is the one that listens."""

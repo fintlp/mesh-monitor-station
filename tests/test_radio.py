@@ -1544,18 +1544,34 @@ def test_pages_of_the_radio_open_and_close(table, talk):
     assert talk.SHOWS == []
 
 
-@pytest.mark.parametrize("mode, hint", [("strip", '"#" "Pause"'), ("strip", '"#" "Scope"'), ("off", '"#" "Scope"'), ("off", '"#" "Pause"')])
-def test_a_first_page_with_a_small_spectrum(table, mode, hint):
-    """The layout "Single + scope" of the radio. The station took it for something else and pressed nothing. The hint is another one while a receiver hears something, too."""
+@pytest.mark.parametrize("mode, hint", [("strip", '"#" "Pause"'), ("strip", '"#" "Scope"'), ("off", '"#" "Scope"'), ("off", '"#" "Pause"'), ("fm", ""), ("fm", '"#" "Pause"')])
+def test_a_first_page_with_a_small_spectrum_or_a_broadcast_station(table, mode, hint):
+    """The layout "Single + scope" of the radio, or a receiver on a broadcast station. The station took both for something else and pressed nothing.
+
+    The hint is another one while a receiver hears something, too."""
     table.pretend.mode, table.pretend.hint = mode, hint
     assert opened(table, "GPS") == ("GPS", TO_GPS) and opened(table, "Home") == (None, [BACK])
     assert at_squelch(table)["level"] == 4
 
 
-@pytest.mark.parametrize("mode", ["scope", "tone", "counter", "fm", "hf", "xb", "sat", "acars", "new"])
+@pytest.mark.parametrize("hint", ['"OK" "Heard" "#" "Pause"', '"#" "Pause" "OK" "Heard"', '"OK" "Send" "#" "Scope"', '"#" "Scope" "OK" "Send"', '"OK" "Quick" "OK" "Send"', '"#" "Clear"', '"Pause" "#"'])
+def test_no_key_where_ok_means_something_else(table, hint):
+    """What the radio says about OK counts more than what it says about #."""
+    table.pretend.mode, table.pretend.hint = "strip", hint
+    assert opened(table, "GPS", seconds=9) == (None, []) and "over its first page (hints)" in table.view["message"]
+
+
+def test_the_name_of_what_is_in_the_way(table, talk):
+    """What the radio reports comes from outside, so only short words of small letters are shown."""
+    table.pretend.over = "alert text=1\n"
+    assert opened(table, "GPS", seconds=9) == (None, []) and "over its first page (alert)" in table.view["message"]
+    assert talk.named({"<b>", "A b", "x" * 13, ""}) == "something new" and talk.named({"new", "alert"}) == "alert, new"
+
+
+@pytest.mark.parametrize("mode", ["scope", "tone", "counter", "hf", "xb", "sat", "acars", "new"])
 def test_a_first_page_that_does_something_else_gets_no_key(table, mode):
     table.pretend.mode = mode
-    assert opened(table, "GPS") == (None, []) and "busy with something else" in table.view["message"]
+    assert opened(table, "GPS") == (None, []) and f"busy with something else ({mode})" in table.view["message"]
     assert at_squelch(table)["level"] is None and set(table.pretend.keys) <= {SIDE1_UP}
 
 
