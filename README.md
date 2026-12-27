@@ -178,6 +178,7 @@ Up to six sources stand side by side in the line at the top: nodes, radios and s
 
 - **One more node:** **Mesh setup**, **Add**. Choose the network, then network or USB, then a name.
 - **Each by itself:** every node has its own numbers, history, channels, stations and warnings.
+- **What two of them hear appears once:** a message says **Heard by** and the names of the nodes, and a station has one mark on the map.
 - **Together with OpenClaw:** it delivers one node of each network, and the station reads the others itself.
 - **Two USB cables with the same name** are told apart by their socket.
 - **More names than fit:** pull the line at the top with a finger.
