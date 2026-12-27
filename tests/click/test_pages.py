@@ -258,6 +258,9 @@ def test_a_broadcast_station(show, stations, way, size):
     hand.press(re.compile("^C, 100.500"))
     for words in ("STEREO", "24 dB signal-to-noise", "48 dBµV", "<b>signs</b>"):
         hand.sees(words)
+    hand.sees("receives")
+    expect(hand.page.locator("#main")).not_to_contain_text("quiet")
+    expect(hand.page.locator("#main")).not_to_contain_text("Last minute")
     radio.along = '"" stereo=0 dbuv=20 snr=9'
     hand.sees("Mono")
     hand.sees("No text from this station")
