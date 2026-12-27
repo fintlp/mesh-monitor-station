@@ -85,11 +85,12 @@ def test_the_panel_learns_what_is_set_up_and_the_time_zone(site, server, monkeyp
         found = json.loads(site.call("GET", "/data.json")[1])
         return found["configured"], found["clock"]
 
-    assert state() == ({"direct": [], "off": [], "gateway": False}, {"synced": False, "zone": "America/Argentina/Salta"})
+    names = {"meshtastic": "Meshtastic", "meshcore": "MeshCore"}
+    assert state() == ({"direct": [], "off": [], "gateway": False, "names": names}, {"synced": False, "zone": "America/Argentina/Salta"})
     (tmp_path / "sources.json").write_text(json.dumps({"meshtastic": {"mode": "usb"}, "meshcore": {"mode": "gateway"}}))
     (tmp_path / "binding.json").write_text("{}")
     (tmp_path / "synchronized").touch()
-    assert state() == ({"direct": ["meshtastic"], "off": [], "gateway": True}, {"synced": True, "zone": "America/Argentina/Salta"})
+    assert state() == ({"direct": ["meshtastic"], "off": [], "gateway": True, "names": names}, {"synced": True, "zone": "America/Argentina/Salta"})
     (tmp_path / "sources.json").write_text("[1]")
     assert state()[0]["direct"] == []
 

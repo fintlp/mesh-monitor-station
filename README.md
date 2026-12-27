@@ -161,7 +161,7 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 
 **A node serves one connection at a time.** Over the network the station never changes a node. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports ([how to give it a node of its own](docs/OPENCLAW.md#a-node-of-its-own-for-one-mesh)), and it tries again only slowly when it loses a node.
 
-One node per network is supported.
+Several nodes of one network are possible: **Mesh setup**, **Add**. One of each network can come through OpenClaw, and the station reads the others itself.
 
 Meshtastic devices with the colour screen, for example a T-Deck, refuse the network connection. USB works, but the screen and the station share the messages, so some are missing on the screen.
 

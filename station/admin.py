@@ -22,6 +22,7 @@ import fcntl
 import getpass
 import hashlib
 import hmac
+import functools
 import ipaddress
 import importlib.util
 import json
@@ -65,6 +66,7 @@ DIM_JOB = "mesh-station-dim"
 WAKE_S = 30
 BIND_PORT = int(os.environ.get("MESH_STATION_BIND_PORT", "8138"))
 BIND_S = 5 * 60
+MEMORY = Path(os.environ.get("MESH_STATION_MEMORY", "/proc/meminfo"))
 SERIAL = Path(os.environ.get("MESH_STATION_SERIAL", "/dev/serial/by-id"))
 BIND_TRIES = 3
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0 O 1 I L
@@ -74,7 +76,9 @@ HOST_KEY = Path(os.environ.get("MESH_STATION_HOST_KEY", "/etc/ssh/ssh_host_ed255
 SOURCE = ("fintlp/mesh-monitor-station", "station")
 # The maintainer's public key. Every update must be signed with it, see scripts/sign-release.sh.
 SIGNERS = Path(__file__).resolve().with_name("release-signers")
-MESHES = {"meshtastic": 4403, "meshcore": 5000}
+MESHES = ("meshtastic", "meshcore")
+MOST_SOURCES = 6  # nodes, radios and sticks together
+FREE_MB = 150  # of memory, for one more node
 OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message")  # what a card on the overview can show
 MAX_TRIES = 5
 REPLY_S = 15  # to wait for the node. direct.py ignores a reply that is older than 20 seconds
@@ -554,13 +558,27 @@ def unbind():
 
 # ---- where the numbers come from ----------------------------------------------
 
+@functools.lru_cache
+def nodes():
+    return sibling("nodes")
+
+
 def sources():
-    """Per mesh: through the gateway (default), from the node over the network or USB, or off."""
-    try:
-        stored = json.loads((ETC / "sources.json").read_text())
-    except (OSError, ValueError):
-        stored = {}
-    return {mesh: {"mode": "gateway", "host": "", "port": port, **stored.get(mesh, {})} for mesh, port in MESHES.items()}
+    """Per node: through the gateway (default for the first one of a mesh), from the node over the network or USB, or off."""
+    stored = nodes().stored(ETC / "sources.json")
+    return {mesh: {"mode": "gateway", "host": "", "port": nodes().PORTS[nodes().kind(mesh)], **stored.get(mesh, {})} for mesh in sorted({*MESHES, *stored}, key=nodes().order)}
+
+
+def save_sources(stored):
+    """The first nodes and the others have a file each, see nodes.py."""
+    save(ETC / "sources.json", json.dumps({mesh: s for mesh, s in stored.items() if nodes().first(mesh)}), 0o644)
+    more = {mesh: s for mesh, s in stored.items() if not nodes().first(mesh)}
+    if more or (ETC / nodes().MORE).exists():
+        save(ETC / nodes().MORE, json.dumps(more), 0o644)
+
+
+def called(mesh):
+    return nodes().label(mesh, sources().get(mesh))
 
 
 def usb_list():
@@ -577,8 +595,9 @@ def usb_list():
     return {"devices": found}
 
 
-def source_set(mesh, mode, host="", port=None, device=None):
-    if mesh not in MESHES or mode not in ("gateway", "direct", "usb", "off"):
+def source_entry(mesh, mode, host="", port=None, device=None):
+    """The settings of one node, checked. A node serves one connection, so no two of them may lead to the same one."""
+    if mode not in (("gateway", "direct", "usb", "off") if nodes().first(mesh) else nodes().READ_HERE):
         raise Problem("Bad request")
     entry = {"mode": mode}
     if mode == "direct":
@@ -591,35 +610,106 @@ def source_set(mesh, mode, host="", port=None, device=None):
                 raise Problem("The IP address is not valid") from None
         if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
             raise Problem("The port must be between 1 and 65535")
+        other = next((one for one, s in sources().items() if one != mesh and s["mode"] == "direct" and (s["host"].lower(), s["port"]) == (host.lower(), port)), None)
+        if other:
+            raise Problem(f"{called(other)} has this address")
         entry.update(host=host, port=port)
     if mode == "usb":
         found = {d["id"]: d["usedBy"] for d in usb_list()["devices"]}
         if device not in found:
             raise Problem("This USB device is not connected")
         if found[device] not in (None, mesh):
-            raise Problem("The radio uses this USB device" if found[device] == "radio" else "The other mesh uses this USB device")
+            raise Problem("The radio uses this USB device" if found[device] == "radio" else f"{called(found[device])} uses this USB device")
         entry["device"] = device
-    if mode in ("direct", "usb") and mesh in gateway_meshes():
+    if mode in nodes().READ_HERE and mesh in gateway_meshes():
         raise Problem("OpenClaw uses this mesh. A node serves one connection, so read it through OpenClaw. For a node of its own, ask your agent to leave this mesh out first.")
-    stored = {name: {k: v for k, v in s.items()} for name, s in sources().items()}
-    stored[mesh] = entry
+    return entry
+
+
+def source_change(mesh, entry):
+    """Another node: what was switched on for the one before does not count for it. entry: None takes the node away."""
+    asked = bool(entry) and (private()["on"] or tools()["on"])
     ticker_forget(mesh)  # another node has other channels
-    reply_forget(mesh)
-    save(ETC / "sources.json", json.dumps(stored), 0o644)
-    if not any(s["mode"] in ("direct", "usb") for s in stored.values()) and not radio_on_map():  # nobody could see or delete them any more
+    reply_forget(mesh, bool(entry))
+    stored = {name: s for name, s in {**sources(), mesh: entry}.items() if s}
+    save_sources(stored)
+    if not any(s["mode"] in nodes().READ_HERE for s in stored.values()) and not radio_on_map():  # nobody could see or delete them any more
         own_map("forget-streets")
         own_map("forget-place")
     run("systemctl", "restart", *DIRECT_SERVICES)
+    return "Saved. Direct messages and requests on the air are off again." if asked else "Saved"
+
+
+def source_set(mesh, mode, host="", port=None, device=None):
+    now = sources().get(mesh) if nodes().right(mesh) else None
+    if not now:
+        raise Problem("Bad request")
+    entry = source_entry(mesh, mode, host, port, device)
+    return {"message": source_change(mesh, {**entry, **({"name": now["name"]} if now.get("name") and mode != "off" else {})})}
+
+
+def source_add(mesh, mode, host="", port=None, device=None):
+    """One more node of a mesh. The first one has priority, because only that one can come through OpenClaw."""
+    if mesh not in MESHES:
+        raise Problem("Bad request")
+    now = sources()
+    free = [mesh] if now[mesh]["mode"] == "off" else [one for one in (f"{mesh}-{n}" for n in range(2, nodes().EACH + 1)) if one not in now]
+    bound = (ETC / "binding.json").exists()
+    count = sum(s["mode"] in nodes().READ_HERE or s["mode"] == "gateway" and bound for s in now.values()) + len(radio_settings()) + (ETC / "sdr.json").exists()
+    if not free or count >= MOST_SOURCES:
+        raise Problem(f"At most {MOST_SOURCES} nodes, radios and sticks at one station")
+    if (memory := memory_free()) is not None and memory < FREE_MB:
+        raise Problem(f"This computer has only {memory} MB of memory left, too little for one more node")
+    return {"message": source_change(free[0], source_entry(free[0], mode, host, port, device)), "mesh": free[0]}
+
+
+def source_remove(mesh):
+    """Takes away one more node, with its history: the next one that gets this id is another node."""
+    if not nodes().right(mesh) or nodes().first(mesh) or mesh not in sources():
+        raise Problem("Bad request")
+    numbers = show()
+    message = source_change(mesh, None)
+    if mesh in numbers["numbers"]:
+        save(ETC / "show.json", json.dumps({**numbers, "numbers": {one: parts for one, parts in numbers["numbers"].items() if one != mesh}}), 0o644)
+    DATA.with_name(f"history-{mesh}.jsonl").unlink(missing_ok=True)
+    return {"message": message.replace("Saved", "Removed")}
+
+
+def source_name(mesh, name):
+    """What the display calls a node. An empty name brings back the usual one."""
+    if not nodes().right(mesh) or mesh not in sources() or not isinstance(name, str) or len(name) > 60:
+        raise Problem("Bad request")
+    name = sibling("plain").plain(name)
+    if len(name) > nodes().NAME:
+        raise Problem(f"At most {nodes().NAME} signs")
+    stored = sources()
+    stored[mesh] = {k: v for k, v in stored[mesh].items() if k != "name"} | ({"name": name} if name else {})
+    wanted = nodes().label(mesh, stored[mesh]).casefold()
+    if any(nodes().label(one, s).casefold() == wanted for one, s in stored.items() if one != mesh):
+        raise Problem("Another node has this name")
+    save_sources(stored)
     return {"message": "Saved"}
+
+
+def memory_free():
+    """In MB, or None where the system does not say it."""
+    try:
+        return int(re.search(r"^MemAvailable:\s+(\d+) kB", MEMORY.read_text(), re.M)[1]) // 1024
+    except (OSError, TypeError):
+        return None
+
+
+def known_node(mesh):
+    return isinstance(mesh, str) and mesh in sources()
 
 
 def ticker_choice():
     """Per mesh the ids of the channels whose messages the display shows."""
     try:
         stored = json.loads((ETC / "ticker.json").read_text())
-        return {mesh: [c for c in stored.get(mesh, []) if isinstance(c, str)] for mesh in MESHES}
+        return {mesh: [c for c in stored.get(mesh, []) if isinstance(c, str)] for mesh in sources()}
     except (OSError, ValueError, AttributeError, TypeError):
-        return {mesh: [] for mesh in MESHES}
+        return {mesh: [] for mesh in sources()}
 
 
 def ticker_channels(mesh):
@@ -652,7 +742,7 @@ def through_openclaw():
 
 
 def ticker_set(mesh, channel, on):
-    if mesh not in MESHES or not isinstance(channel, str) or not isinstance(on, bool):
+    if not known_node(mesh) or not isinstance(channel, str) or not isinstance(on, bool):
         raise Problem("Bad request")
     known = {c["id"] for c in ticker_channels(mesh) or []}
     if on and channel not in known:
@@ -673,8 +763,10 @@ def show():
         now = json.loads((ETC / "show.json").read_text())
     except (OSError, ValueError):
         now = {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "quiet": False, "chinese": False}
+    numbers = now.get("numbers") or {}
     # Before 2026.12.6 there was one list for both meshes. It stays, for "message" and for a station that goes back to an earlier version.
-    return {**now, "look": now["look"] if now.get("look") in ("bright", "dark") else "auto", "numbers": now.get("numbers") or {mesh: [part for part in now["overview"] if part != "message"] for mesh in MESHES}}
+    usual = [part for part in now["overview"] if part != "message"]
+    return {**now, "look": now["look"] if now.get("look") in ("bright", "dark") else "auto", "numbers": {mesh: numbers.get(mesh, [*usual]) for mesh in sources()}}
 
 
 def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=None, mesh=None, stations=None, look=None, chinese=None):
@@ -686,7 +778,7 @@ def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=No
             raise Problem("Bad request")
         now["first"] = first
     if part is not None:
-        if part not in OVERVIEW or not isinstance(on, bool) or (part != "message" and mesh not in MESHES):
+        if part not in OVERVIEW or not isinstance(on, bool) or (part != "message" and not known_node(mesh)):
             raise Problem("Bad request")
         shown = now["overview"] if part == "message" else now["numbers"][mesh]
         shown[:] = [p for p in OVERVIEW if (on if p == part else p in shown)]
@@ -802,7 +894,7 @@ def own_map(do, **content):
             raise Problem("Bad request")
     elif do not in ("load", "towns"):
         raise Problem("Bad request")
-    if not TICKER.is_dir() or not (radio_on_map() or any(source["mode"] in ("direct", "usb") for source in sources().values())):
+    if not TICKER.is_dir() or not (radio_on_map() or any(source["mode"] in nodes().READ_HERE for source in sources().values())):
         raise Problem("Only for a node or a radio that this station reads itself.")
     if do in ("towns", "streets-find"):
         return map_search(do, content.get("text"), whole["town"])
@@ -835,7 +927,7 @@ def own_map(do, **content):
 
 def ticker_forget(mesh):
     chosen = ticker_choice()
-    if chosen[mesh]:
+    if chosen.get(mesh):
         save(ETC / "ticker.json", json.dumps({**chosen, mesh: []}), 0o644)
 
 
@@ -848,10 +940,10 @@ def replies():
     """Whether the display may answer on a channel, and on which. direct.py reads the same file and checks it once more."""
     try:
         stored = json.loads((ETC / "reply.json").read_text())
-        channels = {mesh: [c for c in stored["channels"].get(mesh, []) if isinstance(c, str)] for mesh in MESHES}
+        channels = {mesh: [c for c in stored["channels"].get(mesh, []) if isinstance(c, str)] for mesh in sources()}
         return {"on": stored["on"] is True, "pin": stored["pin"] is not False, "quick": [str(q) for q in stored["quick"]][:len(QUICK)], "channels": channels}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return {"on": False, "pin": False, "quick": QUICK, "channels": {mesh: [] for mesh in MESHES}}
+        return {"on": False, "pin": False, "quick": QUICK, "channels": {mesh: [] for mesh in sources()}}
 
 
 def reply_set(on=None, pin=None, mesh=None, channel=None, allowed=None, quick=None):
@@ -863,9 +955,9 @@ def reply_set(on=None, pin=None, mesh=None, channel=None, allowed=None, quick=No
                 raise Problem("Bad request")
             now[name] = value
     if channel is not None:
-        if not isinstance(mesh, str) or mesh not in MESHES or not isinstance(channel, str) or not isinstance(allowed, bool):
+        if not known_node(mesh) or not isinstance(channel, str) or not isinstance(allowed, bool):
             raise Problem("Bad request")
-        if allowed and (channel not in ticker_choice()[mesh] or sources()[mesh]["mode"] not in ("direct", "usb")):
+        if allowed and (channel not in ticker_choice()[mesh] or sources()[mesh]["mode"] not in nodes().READ_HERE):
             raise Problem("Only for a channel that is switched on, of a node that this station reads itself")
         now["channels"][mesh] = sorted(set(now["channels"][mesh]) - {channel} | ({channel} if allowed else set()))
     if quick is not None:
@@ -912,7 +1004,7 @@ def private_read(ask):
     if rules["hide"]:
         check_pin(ask.get("pin"))
     mesh = ask.get("mesh")
-    if not isinstance(mesh, str) or mesh not in MESHES:
+    if not known_node(mesh):
         raise Problem("Bad request")
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
         for message in json.loads((TICKER / f"private-{mesh}.json").read_text())["messages"]:
@@ -921,14 +1013,14 @@ def private_read(ask):
     raise Problem("The station no longer has this message.")
 
 
-def reply_forget(mesh):
+def reply_forget(mesh, another=True):
     """Another node: neither its channels nor its direct messages nor requests on the air are switched on by themselves."""
-    if private()["on"]:
+    if another and private()["on"]:
         private_set(on=False)
-    if tools()["on"]:
+    if another and tools()["on"]:
         tools_set(on=False)
     now = replies()
-    if now["channels"][mesh]:
+    if now["channels"].get(mesh):
         save(ETC / "reply.json", json.dumps({**now, "channels": {**now["channels"], mesh: []}}), 0o644)
 
 
@@ -944,11 +1036,11 @@ def reply(ask):
         raise Problem("Replies are switched off.")
     if rules["pin"] or (direct["ask"] if first is not None else to is not None and direct["hide"]):
         check_pin(ask.get("pin"))
-    if not isinstance(mesh, str) or mesh not in MESHES or not isinstance(text, str) or not text.strip() or len(text) > 240 or not isinstance(ask.get("answers", ""), str):
+    if not known_node(mesh) or not isinstance(text, str) or not text.strip() or len(text) > 240 or not isinstance(ask.get("answers", ""), str):
         raise Problem("Bad request")
     if not isinstance(to, (str, type(None))) or not isinstance(first, (str, type(None))) or to is not None and first is not None:
         raise Problem("Bad request")
-    if sources()[mesh]["mode"] not in ("direct", "usb") or to is None and first is None and ask.get("channel") not in rules["channels"][mesh]:
+    if sources()[mesh]["mode"] not in nodes().READ_HERE or to is None and first is None and ask.get("channel") not in rules["channels"][mesh]:
         raise Problem("Replies are not switched on for this channel.")
     hand_over(mesh, {"text": text, **({"private": to} if to is not None else {"first": first} if first is not None else {"channel": ask["channel"], "answers": ask.get("answers", "")})}, "message")
     return {"message": ""}
@@ -981,9 +1073,9 @@ def tool(ask):
         raise Problem("Requests on the air are switched off.")
     if rules["pin"]:
         check_pin(ask.get("pin"))
-    if not isinstance(mesh, str) or mesh not in MESHES or ask.get("tool") not in ("trace", "around") or not isinstance(station, (str, type(None))):
+    if not known_node(mesh) or ask.get("tool") not in ("trace", "around") or not isinstance(station, (str, type(None))):
         raise Problem("Bad request")
-    if sources()[mesh]["mode"] not in ("direct", "usb"):
+    if sources()[mesh]["mode"] not in nodes().READ_HERE:
         raise Problem("Only for a node that this station reads itself.")
     return {"message": "", "id": hand_over(mesh, {"tool": ask["tool"], "station": station, "near": ask.get("near") is True}, "request")}
 
@@ -1015,7 +1107,7 @@ def gateway_meshes():
     try:
         if time.time() - DATA.stat().st_mtime > 24 * 3600:
             return set()
-        return {n.get("id") for n in json.loads(DATA.read_text())["networks"]}
+        return {n.get("id") for n in json.loads(DATA.read_text())["networks"]} & set(MESHES)  # one node of each
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return set()
 
@@ -1612,7 +1704,7 @@ def info():
         "network": network,
         "job": job_state(),
         "binding": bind_state(),
-        "sources": sources(),
+        "sources": {mesh: {**source, "label": nodes().label(mesh, source)} for mesh, source in sources().items()},
         "ticker": ticker_info(),
         "throughOpenClaw": through_openclaw(),
         "show": show(),
@@ -1849,6 +1941,14 @@ def request(raw):
     if action == "source-set":
         with exclusive():  # it restarts the reader, which must stay off while a node is flashed
             return source_set(ask.get("mesh"), ask.get("mode"), ask.get("host", ""), ask.get("port"), ask.get("device"))
+    if action == "source-add":
+        with exclusive():
+            return source_add(ask.get("mesh"), ask.get("mode"), ask.get("host", ""), ask.get("port"), ask.get("device"))
+    if action == "source-remove":
+        with exclusive():
+            return source_remove(ask.get("mesh"))
+    if action == "source-name":
+        return source_name(ask.get("mesh"), ask.get("name"))
     if action == "ticker-set":
         return ticker_set(ask.get("mesh"), ask.get("channel"), ask.get("on"))
     if action == "show-set":

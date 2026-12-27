@@ -62,6 +62,8 @@ class Events:
             for event in self.kept["events"]:
                 if event["kind"] == "lost" and event["until"] is None and event["mesh"] not in seen["meshes"]:
                     event.update(until=now, end="removed")
+            for way in [way for way in self.kept["known"] if "-" in way and way.split()[0] not in seen["meshes"]]:
+                del self.kept["known"][way]  # one more node was taken away, and the next one with its id is another one
             learned = self.stations(seen["stations"], now)
             if seen["synced"]:
                 self.kept["events"] = [e for e in self.kept["events"] if e["until"] is None or e.get("guess") or e["until"] > now - KEEP_S]
