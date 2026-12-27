@@ -10,8 +10,9 @@ The station's own code is under the [MIT licence](../LICENSE). This page lists e
 | JetBrains Mono (font) | SIL OFL 1.1, [text](../station/ofl-jetbrains-mono.txt) |
 | jieba 0.42.1 (words of the Chinese keys, and how often they are used) | MIT, [text](../station/chinese-licence.txt) |
 | pypinyin 0.56.0 (how these words are pronounced) | MIT, [text](../station/chinese-licence.txt) |
+| GeoNames (towns for the search of the map) | CC BY 4.0, geonames.org, shortened |
 
-`station/chinese.txt` is made from these two by `scripts/make-chinese.py`. There is no other code from third parties in it. The panel uses no JavaScript library.
+`station/towns-1.xz` to `towns-3.xz` hold only names, places to 0.01 degrees and a rough size. They are made by `scripts/make-towns.py` from geonamescache 3.0.2 and cities.json 1.1.67, which carry the data of GeoNames. `station/chinese.txt` is made from jieba and pypinyin by `scripts/make-chinese.py`. There is no other code from third parties in it. The panel uses no JavaScript library.
 
 ## The street map and the satellite picture, only after you ask for them
 

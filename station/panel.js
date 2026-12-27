@@ -1561,14 +1561,18 @@
     const here = mapped().filter((n) => n.direct);
     const go = (view) => () => { Object.assign(settings, { view, message: "" }); if (view === "place") picker.reset(); draw(); };
     const loading = store.streetsJob && store.streetsJob.state === "loading";
+    const place = store.mapPlace || {};
+    const radio = store.ownMap && !here.length; // only the add-on Radio
+    const middle = { radio: "GPS of the radio", hand: place.name || "the place you have shown", square: "locator of the radio" }[place.from] || "not known yet";
     return [head("Map", back("show")), s.message ? message : null, el("div", "list gap",
       switchKey(s, "Show the map", s.info.show.map === true, () => setShow({ map: s.info.show.map !== true })),
-      ways !== "gateway" && (s.info.show.map || store.streetsOwn) ? wideKey(s, "Street map", loading ? "loading…" : store.streetsOwn ? "loaded" : "not loaded", go("streets")) : null,
-      here.length ? wideKey(s, "Centre of the map", here.every((n) => n.map.centre === "own" && !n.map.byHand) ? "position of the node" : here.some((n) => n.map.byHand) ? "the place you have shown" : "middle of the stations", go("place")) : null,
-      store.mapSent || drawn().length ? null : el("p", "text", missing[ways]),
+      (store.ownMap && s.info.show.map) || store.streetsOwn ? wideKey(s, "Street map", loading ? "loading…" : store.streetsOwn ? (place.away ? "of another place" : "loaded") : "not loaded", go(radio && !store.streetsOwn && !loading && middle === "not known yet" ? "place" : "streets")) : null,
+      radio && s.info.show.map ? wideKey(s, "Middle of the map", middle, go("place")) : null,
+      here.length ? wideKey(s, "Centre of the map", here.every((n) => n.map.centre === "own" && !n.map.byHand) ? "position of the node" : here.some((n) => n.map.byHand) ? place.name || "the place you have shown" : "middle of the stations", go("place")) : null,
+      store.mapSent || drawn().length ? null : el("p", "text", radio ? "The map appears when the radio knows where it is. Without GPS reception, choose the middle of the map above." : missing[ways]),
       el("p", "text", "Everybody in the room can then see the names of the stations that share a position, how far away they are and in which direction. ",
-        ways === "gateway" ? "Your own coordinates are not sent to this station, and the stations are not stored on the card." : "The display gets no coordinates, and the stations are not stored on the card."),
-      el("p", "text", store.streets || store.satellite ? "A street map or a satellite picture is stored on the card. With it, everybody at the display also sees where you are. Your agent can delete it." : ways === "own" ? (store.streetsOwn ? "The street map is stored on the card. With it, everybody at the display also sees where you are." : "") : ["For roads and towns behind the stations, ask your agent: ", el("b", "", "“Show streets on the map of my mesh station.”")]))];
+        ways === "gateway" && !radio ? "Your own coordinates are not sent to this station, and the stations are not stored on the card." : "The display gets no coordinates, and the stations are not stored on the card."),
+      el("p", "text", store.streets || store.satellite ? "A street map or a satellite picture is stored on the card. With it, everybody at the display also sees where you are. Your agent can delete it." : ways === "own" || radio ? (store.streetsOwn ? "The street map is stored on the card. With it, everybody at the display also sees where you are." : "") : ["For roads and towns behind the stations, ask your agent: ", el("b", "", "“Show streets on the map of my mesh station.”")]))];
   }
 
   async function ownMap(ask_, view) {
@@ -1590,26 +1594,79 @@
     const failed = job.state === "failed" ? el("p", "message warn", job.message) : null;
     if (store.streetsOwn) {
       return [head("Street map", back("map")), s.message ? message : failed, el("div", "list gap",
+        store.mapPlace && store.mapPlace.away ? el("p", "text warn", `This street map belongs to another place: its middle is ${store.mapPlace.away} km away. Load it again for the place where the station is now.`) : null,
         el("p", "text", "The street map is on this station and needs no internet. If your node has moved or you want newer roads, load it again: about 10 MB."), from),
       el("div", "choices low", key("Delete", () => ownMap({ do: "forget-streets" }, "map"), "word"), key("Load again", () => ownMap({ do: "load" }, "streets"), "word"))];
     }
     return [head("Load the street map?", back("map")), s.message ? message : failed, el("div", "list gap", el("ul", "text",
-      el("li", "", "This station loads the roads, waters and towns around your node from the internet: about 10 MB, once."),
+      el("li", "", "This station loads the roads, waters and towns around it from the internet: about 10 MB, once."),
       el("li", "", "The server of the map sees your internet address and the region, exact to a few kilometres. It learns nothing about your mesh."),
       el("li", "", "The map stays on the card, less than 1 MB. Everybody at the display, and whoever has the card, can then see where you are."),
       el("li", "", "After that the map needs no internet. You can delete it here at any time.")), from),
     el("div", "choices low", key("Not now", () => { s.view = "map"; draw(); }, "word"), key("Load it", () => ownMap({ do: "load" }, "streets"), "word main"))];
   }
 
+  /** The middle of the map, for a node or a radio that does not know where it is: by name, by the locator, or with the cross on the street map. */
+  function middleScreen(s, back, message, here) {
+    const place = store.mapPlace || {};
+    const title = "Middle of the map";
+    if (here.length && here.every((n) => n.map.centre === "own" && !n.map.byHand)) return [head(title, back("map")), el("div", "list gap", el("p", "text", "Your node tells its own position, and the map counts from there."))];
+    const now = place.from === "radio" ? "The GPS of your radio tells the middle. What you choose here counts while it has no reception."
+      : place.from === "hand" ? (place.name ? ["You have chosen ", el("b", "", said(place.name)), "."] : "You have shown the place on the map.")
+        : place.from === "square" ? "The locator from the installation of the radio tells the middle. It can be some km off."
+          : here.length ? "Your node does not know its position, so the map counts from the middle of all stations." : "Your radio does not know where it is.";
+    const search = () => { Object.assign(s, { view: "find", town: null, near: false, seek: "", found: null, layer: "lower", hanzi: false, spelt: "", message: "" }); draw(); };
+    return [head(title, el("div", "buttons", place.from === "hand" ? key("Forget", () => ownMap({ do: "forget-place" }, "place"), "small") : null, back("map"))), s.message ? message : null, el("div", "list gap", el("p", "text", now),
+      wideKey(s, "Search by name", "town, street or locator", search),
+      wideKey(s, "Show it on the map", "with a cross", () => { Object.assign(s, { view: "cross", message: "" }); picker.reset(); draw(); }))];
+  }
+
+  /** First a town, from the list on this station, then a street of it if somebody wants. */
+  function findScreen(s, back, message) {
+    const again = key("Back", () => { Object.assign(s, s.found ? { found: null } : s.near ? { view: "town", near: false } : { view: "place" }, { message: "" }); draw(); }, "small");
+    const look = async () => {
+      if (s.waiting || s.seek.trim().length < 2) return;
+      const answer = await ask("own-map", s.near ? { do: "streets-find", town: s.town.number, text: s.seek } : { do: "towns", text: s.seek });
+      if (answer.left) return;
+      if (answer.ok) Object.assign(s, answer.found.length ? { found: answer.found } : { message: s.near ? "No street with this name within 5 km" : "Nothing found. Try a larger place nearby" });
+      draw();
+    };
+    if (!s.found) {
+      const hint = s.near ? `Streets within 5 km of ${s.town.name}` : "A town or village first, for example Innsbruck. Or your locator, like IO91WM";
+      return [head(s.near ? "Which street?" : "Which town?", again), entry(s, "seek"), s.waiting || s.message ? message : el("p", "message", hint), keyboard(s, "seek", 60, "Search", look, WORDS)];
+    }
+    const take = (one) => () => { Object.assign(s, { [s.near ? "street" : "town"]: one, view: "town", message: "", ...(s.near ? {} : { street: null }) }); draw(); };
+    return [head(s.near ? "Which street?" : "Which town?", again), el("div", "list", s.found.map((one) => wideKey(s, said(one.name), one.where, take(one))))];
+  }
+
+  /** What has been found, and what happens with it. Nothing has been loaded until here. */
+  function townScreen(s, back, message) {
+    const { town, street } = s;
+    const streets = async () => {
+      const answer = await ask("own-map", { do: "streets", town: town.number });
+      if (answer.left) return;
+      if (answer.ok) Object.assign(s, { view: "find", near: true, seek: "", found: null, layer: "lower", message: "" });
+      draw();
+    };
+    const choose = () => ownMap({ do: "choose", ...(town.square ? { square: town.square } : { town: town.number, street: street ? street.number : null }) }, "streets");
+    return [head(said(street ? street.name : town.name), key("Back", () => { Object.assign(s, { view: "find", near: false, message: "" }); draw(); }, "small")), s.waiting || s.message ? message : null, el("div", "list gap",
+      el("p", "text", street ? [street.where, town.name, town.where].filter((one, i, all) => one && all.indexOf(one) === i).join(", ") : town.where),
+      town.square ? null : wideKey(s, street ? "Another street" : "Choose a street, too", "loads 1 to 3 MB", streets),
+      el("p", "text", "If there is no street map of this place yet, the station loads it now: about 10 MB, once. The server of the map sees your internet address and the region, exact to a few kilometres. What you have typed stays on this station."),
+      el("p", "text", "Towns: GeoNames. Streets: © OpenStreetMap contributors.")),
+    el("div", "choices low", key("Take this place", choose, "word main"))];
+  }
+
   /** Where the node is, when it does not know that itself: the street map moves under a cross. */
   function placeScreen(s, back, message) {
     const here = mapped().filter((n) => n.direct);
-    const lost = here.find((n) => n.map.centre !== "own" || n.map.byHand);
-    const text = (words) => [head("Centre of the map", back("map")), s.message ? message : null, el("div", "list gap", el("p", "text", words))];
-    if (!lost) return text("Your node tells its own position, and the map counts from there.");
-    if (!lost.map.streets) return text("Your node does not know its position, so the map counts from the middle of all stations. Load the street map first. Then you can show here where your node is.");
+    if (s.view === "place") return middleScreen(s, back, message, here);
+    const lost = here.find((n) => n.map.centre !== "own" || n.map.byHand) || (here.length ? null : drawn()[0]);
+    const text = (words) => [head("Show it on the map", back("place")), s.message ? message : null, el("div", "list gap", el("p", "text", words))];
+    if (!lost) return text("The map has no middle yet. Search by name first.");
+    if (!lost.map.streets) return text("Load the street map of this place first. Then you can show here where the station is.");
     const save = () => { const spot = picker.middle(); if (spot && !s.waiting) ownMap({ do: "place", ...spot }, "map"); };
-    return [head("Where is your node?", el("div", "buttons", lost.map.byHand ? key("Forget", () => ownMap({ do: "forget-place" }, "map"), "small") : null, back("map"))),
+    return [head("Where is the station?", back("place")),
       el("div", "pick", picker.render([lost], lost.id, grounds()), el("i", "cross")),
       el("div", "pickline", el("p", "text", s.message || "Move the map until your place is under the cross."), key("This is my place", save, "word main"))];
   }
@@ -2466,7 +2523,9 @@
     if (s.view === "overview") return overviewScreen(s, back, message);
     if (s.view === "map") return mapScreen(s, back, message);
     if (s.view === "streets") return streetsScreen(s, back, message);
-    if (s.view === "place") return placeScreen(s, back, message);
+    if (s.view === "place" || s.view === "cross") return placeScreen(s, back, message);
+    if (s.view === "find") return findScreen(s, back, message);
+    if (s.view === "town") return townScreen(s, back, message);
     if (s.view === "stations") return stationsScreen(s, back, message);
     if (s.view === "reply") return replyScreen(s, back, message);
     if (s.view === "private") return privateScreen(s, back, message);
@@ -2587,7 +2646,8 @@
   function drawn() {
     const found = mapped();
     if (found.length || !store.show || !store.show.map || !layers().length) return found;
-    return [{ id: "", label: "", alone: true, map: { centre: "own", total: 0, stations: [] } }];
+    const place = store.mapPlace || {};
+    return [{ id: "", label: "", alone: true, direct: true, ground: store.streetsOwn ? (place.away ? "far" : "here") : "none", map: { centre: "own", total: 0, stations: [], ...(place.streets ? { streets: place.streets } : {}) } }];
   }
   const grounds = () => ({ streets: store.streets, satellite: store.satellite, "streets-own": store.streetsOwn });
 

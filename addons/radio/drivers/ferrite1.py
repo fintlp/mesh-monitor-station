@@ -458,6 +458,12 @@ class Driver:
     def say(self, message, now):
         self.message, self.said = message, now
 
+    def stand(self, home):
+        """Another place for a radio without a fix. It hears of it at once."""
+        self.home, self.placed = home, -math.inf
+        if not self.fixed:
+            self.place = home
+
     def feed(self, data, now):
         for kind, number, payload in self.frames.feed(data):
             with contextlib.suppress(ValueError, IndexError, struct.error):  # half an answer is no answer
