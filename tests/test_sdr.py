@@ -169,7 +169,8 @@ def test_the_program(program, tmp_path):
         asked = [line.split() for line in (tools / "asked").read_text().splitlines()]
         assert asked[-1][:6] == ["-M", "fm", "-f", str(438_025_000 + view["offset"]), "-s", str(RATE)] and str(program.WIDE) in asked[-2]
         (program.RUN / "ask.json").write_text('{"do": "search"}')
-        until(lambda v: str(program.WIDE) in (tools / "asked").read_text().split(asked[-1][3])[-1])
+        wide = sum(str(program.WIDE) in line for line in asked)
+        until(lambda v: sum(str(program.WIDE) in line for line in (tools / "asked").read_text().splitlines()) > wide)  # it may be over again before somebody looks
         assert TEXT not in "".join(file.read_text() for folder in (program.STATE, program.SETTINGS.parent) for file in folder.iterdir()), "no page is stored"
     finally:
         running.terminate()
