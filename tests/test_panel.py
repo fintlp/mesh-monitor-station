@@ -101,7 +101,7 @@ def test_the_empty_page_says_what_a_restart_does():
 def what_to_show(pages, meshes='["a"]', addons="{}"):
     """The page What to show as its lines, for each call of page(first, map, on)."""
     setup = f"const meshesIn = () => {meshes}, addons = new Map(Object.entries({addons}));" + """
-      const demo = null, NUMBERS = [1, 2], meshName = () => "A", store = { mapSent: true };
+      const demo = null, NUMBERS = [1, 2], meshName = () => "A", helpers = () => ({}), store = { mapSent: true };
       const el = (tag, name, ...children) => ({ name, text: children.flat().filter((c) => typeof c === "string").join(""), children: children.flat().filter(Boolean) });
       const key = (label, action, name) => ({ name, text: label }), wideKey = (s, label, detail) => ({ name: "wide", text: label, detail }), switchKey = (s, label) => ({ name: "switch", text: label });
       const head = () => null, back = () => null, readHere = meshesIn, writeOn = () => [], throughOpenClaw = () => true, said = (text) => text, setShow = () => {};
@@ -113,7 +113,7 @@ def what_to_show(pages, meshes='["a"]', addons="{}"):
                  says: title.children[1].text, keys: keys.children.map((k) => [k.text, !!k.disabled]) };
       };
     """
-    code = "\n".join([setup, part("const shownIn"), part("function showScreen("), f"console.log(JSON.stringify([{pages}]))"])
+    code = "\n".join([setup, *map(part, ("function tell(", "const nameOf", "const shownIn", "function showScreen(")), f"console.log(JSON.stringify([{pages}]))"])
     return json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
 
 
@@ -365,10 +365,10 @@ def test_messages_of_a_radio_can_be_the_first_page_of_a_station_without_a_mesh()
 
 
 def test_the_settings_for_meshes_wait_for_a_mesh():
-    radio = '{ "addon-radio": { page: { source: "radio", label: "Radio", messages: () => null } } }'
+    radio = '{ "addon-radio": { page: { source: "radio", label: ({ data }) => data.name, messages: () => null }, store: { data: { name: "Shack" } } } }'  # as the add-on has it: its owner can name it
     with_radio, on_messages, with_mesh = *what_to_show('page("numbers", true), page("messages", true)', "[]", radio), *what_to_show('page("numbers", true)', addons=radio)
     for line in ("Numbers on the overview", "Channels", "Hide the menu on Messages"):
         assert line in with_mesh["lines"] and line not in with_radio["lines"]
-    assert [name for name, _ in with_radio["keys"]] == ["Radio", "Messages", "Map"] and with_mesh["keys"][0][0] == "Numbers"
+    assert [name for name, _ in with_radio["keys"]] == ["Shack", "Messages", "Map"] and with_mesh["keys"][0][0] == "Numbers"
     assert on_messages["says"] == "The display returns here after two minutes"
     assert what_to_show('page("messages", true)', "[]")[0]["says"] == "No messages here, so you see the overview"
