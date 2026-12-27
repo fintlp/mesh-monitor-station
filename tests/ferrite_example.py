@@ -69,9 +69,10 @@ def slot(channel=None, frequency=14550000, signal=None, flags=0, mode=1):
                        -32768 if signal is None else signal) + name(text)
 
 
-def radio(active=0, sends=False, percent=84, flags=0, gps=2):
-    """With a place in it, which must not come out."""
-    return struct.pack("<BBBBHBBii", 1, active, flags | sends, percent, 7900, gps, 9, *((round(PLACE[0] * 1e7), round(PLACE[1] * 1e7)) if gps == 2 else (0x7FFFFFFF, 0x7FFFFFFF)))
+def radio(active=0, sends=False, percent=84, flags=0, gps=2, place=None):
+    """With a place in it, which must not come out. Without a fix there is one only if it is stored in the radio."""
+    place = PLACE if gps == 2 else place
+    return struct.pack("<BBBBHBBii", 1, active, flags | sends, percent, 7900, gps, 9, *((round(place[0] * 1e7), round(place[1] * 1e7)) if place else (0x7FFFFFFF, 0x7FFFFFFF)))
 
 
 def event(parts):
@@ -99,6 +100,7 @@ class Pretend:
         self.stations = [station(*one) for one in APRS]
         self.messages = [message(*one) for one in MESSAGES]
         self.log, self.place = [], None  # newest first
+        self.fix = 3, 4  # 3D, 4 seconds old. None: a firmware without this record
         self.zones, self.channels = ZONES, CHANNELS
         self.memory, self.writes = None, False  # from the first place for pictures on. None: a firmware without them
         self.status, self.tuned, self.silent, self.open, self.protocol = "st scr=Home act=A keyed=- remote=0 xb=0", (0, b""), False, 1, 1
@@ -125,6 +127,8 @@ class Pretend:
             return 0, bytes([self.protocol, 240, self.open, 7]) + b"v0.9.18" + b"\x01" + bytes(10)
         if kind == 0x33:
             return 0, b"\x00" + self.status.encode()
+        if kind == 0x10 and self.fix:
+            return 0, struct.pack("<HBBBBiiH", 14, 1, 1, self.fix[0], 0, *(round(degrees * 1e7) for degrees in PLACE), self.fix[1])
         if kind == 0x50:
             return 0, payload[:1] + b"\x01"
         if kind == 0x16 and len(payload) == 1:

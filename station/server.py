@@ -36,6 +36,7 @@ MAX_BYTES = 256 * 1024
 ETC = Path(os.environ.get("MESH_STATION_ETC", "/etc/mesh-station"))  # admin.py writes there
 BOOT = Path("/proc/sys/kernel/random/boot_id")  # another one after each start of the computer
 SYNCED = Path("/run/systemd/timesync/synchronized")  # there once the clock was set from the network
+RADIO = Path(os.environ.get("MESH_STATION_RADIO", "/run/mesh-station-radio"))  # the add-on Radio writes there. More radios: folders with a number at the end
 TICKER = Path(os.environ.get("MESH_STATION_TICKER", "/run/mesh-station-direct"))  # direct.py writes there
 MESHES = ("meshtastic", "meshcore")
 OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message")  # what a card on the overview can show
@@ -466,6 +467,26 @@ def map_place():
         return None
 
 
+def older(seconds, by):
+    return round(seconds + by) if is_number(seconds, 0, 1e6) else None
+
+
+def positions():
+    """What each radio of the add-on Radio says about its connection and its GPS, for the page about the middle of the map. The place is exact to 100 m."""
+    found = []
+    for file in (RADIO / "gps.json", *sorted(RADIO.parent.glob(f"{RADIO.name}-[2-9]/gps.json"))):
+        try:
+            age, told = max(0, time.time() - file.stat().st_mtime), json.loads(file.read_text())
+            gps, known = told["gps"], is_number(told["lat"], -90, 90) and is_number(told["lon"], -180, 180)
+            reception = {"state": plain(gps["state"], 20), "used": gps["used"] if is_number(gps["used"], 0, 99) else None, "fix": plain(gps["fix"], 4),
+                         "from": plain(gps["from"], 10), "ageS": older(gps["ageS"], age)} if gps else None
+            found.append({"state": plain(told["state"], 20) if age < 10 else "stopped", "answeredS": older(told["answeredS"], age), "gps": reception,
+                          "help": plain(told["help"], 200), "hint": plain(told["hint"], 200), "lat": told["lat"] if known else None, "lon": told["lon"] if known else None})
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            continue
+    return found
+
+
 def own_map():
     """The station can load a street map itself: it reads a node, or the add-on Radio may use the map."""
     try:
@@ -826,6 +847,8 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 return self.answer(200, "application/json", json.dumps(state).encode())
             if path == "/connection.json":
                 return self.answer(200, "application/json", json.dumps(CONNECTION.view()).encode())
+            if path == "/gps.json":
+                return self.answer(200, "application/json", json.dumps({"radios": positions()}).encode())
             if path == "/tools.json":
                 chosen = urllib.parse.parse_qs(self.path.partition("?")[2])
                 mesh, station = (chosen.get(name, [""])[0] for name in ("mesh", "station"))

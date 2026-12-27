@@ -9,7 +9,7 @@ So far there is one: `ferrite1.py`, for the Radtel RT-950 Pro with the Ferrite f
 | Name | What it is |
 | --- | --- |
 | `NAME`, `BAUD` | a name, and the speed of the serial port |
-| `CAN` | what the page may offer: `step`, `zone`, `channel`, `scan`, `mute`, `off` (leave out what the radio cannot do), `frequency` as a list of ranges, lowest and highest in Hz, `pictures` as the sentence that says how to receive pictures by SSTV, `help` as the sentence for a radio that does not answer, and `rest` as the sentence for letting go of the radio, or empty |
+| `CAN` | what the page may offer: `step`, `zone`, `channel`, `scan`, `mute`, `off` (leave out what the radio cannot do), `frequency` as a list of ranges, lowest and highest in Hz, `pictures` as the sentence that says how to receive pictures by SSTV, `gps` as the sentence that says how to switch the GPS on, `help` as the sentence for a radio that does not answer, and `rest` as the sentence for letting go of the radio, or empty |
 | `ALLOWED` | every request that may go to the radio, each with a check of its whole content |
 | `frame(kind, payload, number)` | makes the bytes of one request, returns them with the number that its answer will carry |
 | `Driver(send, changed, home)` | one connection, from the first word to the last. `home` is the place that the owner has given, or None |
@@ -28,7 +28,8 @@ A `Driver` has:
 - `messages`: the APRS messages to and from the radio, newest first, or None if it has no such list. Each has `incoming`, `name` (the other side), `text`, `at` (or None if the radio does not know when), `state` (`new`, `read`, `waiting`, `received`, `trying`, `failed`, `rejected`, `stopped` or empty) and `tries`. Reading them must not mark them as read.
 - `pages`: the pages of the radio amateurs' network, newest first, or None while the radio is no pager. Each has `number`, `at` and `text`. A driver drops every page of another network at once.
 - Only with `pictures` in `CAN`: `receiving(now)` says whether a picture is coming in, and `pictures` is a deque with those that have been read completely, each as a pair. First what is known: `key` (a text that tells this picture from all others), `mode`, `lines` (1 to 256), `whole` (false if the signal was lost), `frequency` in Hz or 0, `at` (Unix seconds by the clock of the radio, or 0). Then its points: rows from the top, 320 points each, RGB565 with the low byte first. `radio.py` takes them away. It also sets `wants(key)`, which says whether a picture is still missing. Reading one is slow, so everything else goes first.
-- `place`: where the radio is, or None. Only for the distances, the page does not get it. `rough` is true when it comes from `home`. `stand(home)` gives the driver another `home`, when somebody has chosen the place on the display.
+- `place`: where the radio is, or None. For the distances. Only the page **Middle of the map** in the settings gets it, to 100 m. `rough` is true when it comes from `home`. `stand(home)` gives the driver another `home`, when somebody has chosen the place on the display.
+- `gps`: None, or `state` (`off`, `searching`, `fix`), `used` (satellites), `fix` (`2D`, `3D` or empty), `at` (when the place was measured, on the clock of `now`, or None) and `from` (`gps`, `stored` for a place that is stored in the radio, `given` for one that it was told, or empty). `answered` is when the radio last said something. Both may be missing.
 - `places`: where channels stand, as number and (latitude, longitude). Empty if the radio does not store that.
 
 There can be one receiver or several. What the radio does not tell is None or empty, never an old value. If a radio does not confirm a tuning, the driver takes it as done only when the state says so.

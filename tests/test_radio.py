@@ -13,7 +13,7 @@ import time
 
 import pytest
 from conftest import ROOT, load
-from ferrite_example import APRS, CHANNELS, NO_PICTURE, Pretend, event, message, picture, radio, record, slot, station
+from ferrite_example import APRS, CHANNELS, NO_PICTURE, PLACE, Pretend, event, message, picture, radio, record, slot, station
 
 ADDON = ROOT / "addons" / "radio"
 KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD, MSG_DELETE, MSG_READ = 0x30, 0x31, 0x32, 0x36, 0x3B, 0x54, 0x55, 0x59, 0x5A
@@ -91,7 +91,7 @@ def test_only_the_list_leaves_the_program(program, path):
 
 
 def test_ferrite_can_not_be_asked_to_transmit(program, talk):
-    assert set(talk.ALLOWED) == {0x01, 0x16, 0x17, 0x33, 0x35, 0x37, 0x40, 0x50, 0x52, 0x53, 0x61}
+    assert set(talk.ALLOWED) == {0x01, 0x10, 0x16, 0x17, 0x33, 0x35, 0x37, 0x40, 0x50, 0x52, 0x53, 0x61}
     assert not set(talk.ALLOWED) & {KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD, MSG_DELETE, MSG_READ}
     sent = []
     desk = program.Desk(talk, sent.append)
@@ -356,7 +356,7 @@ def test_the_aprs_messages(table):
     table.pretend.messages = [message(1, 0, i, f"N0CALL-{i}", "x" * 60) for i in range(80)]
     table.run(60)
     assert [m["name"] for m in table.view["messages"]] == [f"N0CALL-{i}" for i in range(50)]
-    assert {kind for kind, _ in table.pretend.heard} <= {0x01, 0x16, 0x17, 0x33, 0x50, 0x52, 0x53, 0x61}  # it reads, and marks nothing as read
+    assert {kind for kind, _ in table.pretend.heard} <= {0x01, 0x10, 0x16, 0x17, 0x33, 0x50, 0x52, 0x53, 0x61}  # it reads, and marks nothing as read
 
 
 def test_strange_aprs_messages(table):
@@ -556,6 +556,54 @@ def test_a_chosen_place_counts_more_than_the_locator_and_less_than_the_gps(progr
     table.tell({"radio": radio(gps=1)})
     table.radio.stand(None, locator)
     assert table.radio.driver.place == locator and table.view["map"]["blurKm"] == 5
+
+
+def test_what_the_radio_says_about_its_gps(program, talk):
+    """For the page about the middle of the map: the connection, the reception and the place, one by one."""
+    table = Table(program, talk, home=program.aprs.centre("IO91WM"), here=True)
+    table.run(6)
+    seen = program.position(table.radio, table.now)
+    assert seen["state"] == "ready" and seen["answeredS"] <= 4 and (seen["lat"], seen["lon"]) == (round(PLACE[0], 3), round(PLACE[1], 3))
+    assert seen["gps"] == {"state": "fix", "used": 9, "fix": "3D", "from": "gps", "ageS": seen["gps"]["ageS"]} and 4 <= seen["gps"]["ageS"] <= 10
+    table.tell({"radio": radio(gps=1)})
+    seen = program.position(table.radio, table.now)
+    assert seen["gps"] == {"state": "searching", "used": 9, "fix": "", "from": "", "ageS": None} and seen["lat"] is None
+    table.pretend.fix = 0, 0xFFFF
+    table.tell({"radio": radio(gps=0, place=(51.4, -0.2))})
+    table.run(6)
+    seen = program.position(table.radio, table.now)
+    assert (seen["gps"]["state"], seen["gps"]["from"], seen["lat"], seen["lon"]) == ("off", "stored", 51.4, -0.2) and "Menu 0 6 1" in seen["hint"]
+
+
+def test_a_place_that_the_radio_was_told_is_not_its_own(program, talk):
+    home = program.aprs.centre("IO91WM")
+    table = Table(program, talk, home=home, here=True)
+    table.tell({"radio": radio(gps=1, place=home)})  # it gives back what this program has told it
+    seen = program.position(table.radio, table.now)
+    assert seen["gps"]["from"] == "given" and seen["lat"] is None
+    table.pretend.fix = 4, 20  # a phone
+    table.tell({"radio": radio(gps=1, place=(51.4, -0.2))})
+    table.run(6)
+    assert program.position(table.radio, table.now)["gps"]["from"] == "given"
+
+
+def test_the_connection_in_plain_steps(program, talk):
+    table = Table(program, talk, here=True)
+    table.run(5)
+    table.pretend.silent = True
+    table.run(20)
+    assert program.position(table.radio, table.now)["state"] == "silent" and program.position(table.radio, table.now)["gps"] is None
+    table.radio.lost(table.now, "unplugged")
+    assert program.position(table.radio, table.now)["state"] == "unplugged"
+
+
+def test_an_older_firmware_without_the_age_of_the_fix(program, talk):
+    table = Table(program, talk, here=True)
+    table.pretend.fix = None
+    table.run(30)
+    assert [kind for kind, _ in table.pretend.heard].count(0x10) == 1
+    seen = program.position(table.radio, table.now)
+    assert seen["gps"]["state"] == "fix" and seen["gps"]["fix"] == "" and seen["gps"]["ageS"] is None and seen["lat"] is not None
 
 
 def test_a_full_radio_stays_quick(program, talk):
@@ -790,7 +838,7 @@ def test_another_kind_of_radio_needs_only_a_driver(program):
 def test_every_driver_offers_what_the_page_needs(program, path):
     assert set(program.DRIVERS) == {p.stem for p in DRIVERS}
     driver = load(path.relative_to(ROOT), path.stem)
-    assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}") and set(driver.CAN) <= {"step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures"}
+    assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}") and set(driver.CAN) <= {"step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures", "gps"}
     one = driver.Driver(lambda *_: 0, lambda *_: None)
     assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "messages", "pages",
                                              "place", "places", "rough", "stand", "turn", "feed", "do"))

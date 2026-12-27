@@ -446,10 +446,28 @@ def tell_place(driver, told):
     return now
 
 
-def tell(view):
-    new = RUN / "radio.new"
+def tell(view, name="radio"):
+    new = RUN / f"{name}.new"
     new.write_text(json.dumps(view))
-    new.replace(RUN / "radio.json")
+    new.replace(RUN / f"{name}.json")
+
+
+def position(desk, now):
+    """For the page about the middle of the map: does the radio answer, what does its GPS do, and which place does it tell, to 100 m.
+    A place that it has only been told is left out."""
+    driver, module = desk.driver, desk.module
+    state = "resting" if desk.resting else driver.state if driver and desk.state == "silent" else desk.state
+    found = {"state": state, "answeredS": None, "gps": None, "lat": None, "lon": None, "help": module.CAN.get("help", ""), "hint": module.CAN.get("gps", "")}
+    if state != "ready":
+        return found
+    gps, answered = getattr(driver, "gps", None), getattr(driver, "answered", None)
+    if answered is not None:
+        found["answeredS"] = max(0, round(now - answered))
+    if gps:
+        found["gps"] = {"state": gps["state"], "used": gps["used"], "fix": gps["fix"], "from": gps["from"], "ageS": None if gps["at"] is None else max(0, round(now - gps["at"]))}
+        if gps["from"] in ("gps", "stored") and aprs.sound(driver.place):
+            found["lat"], found["lon"] = (round(degrees, 3) for degrees in driver.place)
+    return found
 
 
 def wished():
@@ -497,6 +515,8 @@ def main():
             desk.turn(now)
         if now - told >= TELL_S:
             tell(desk.view(now))
+            if here:
+                tell(position(desk, now), "gps")
             told = now
         if port is None:
             time.sleep(0.2)

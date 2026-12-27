@@ -95,7 +95,7 @@ def test_nothing_of_a_mesh_leaves_the_page_while_the_example_is_shown():
     # Every action that the page sends is either one of the settings, with ask(), or goes through this list.
     listed = set(re.findall(r'"([a-z-]+)"', part("const OF_THE_MESH")))
     assert set(re.findall(r'[^.\w]post\(\{ action: "([a-z-]+)"', PANEL)) <= listed | {"pin-first"}
-    assert {path for path in re.findall(r"fetch\([`\"](/[a-z]+\.json)", PANEL)} == {"/data.json", "/licences.json", "/connection.json"}  # about this computer, not about a mesh
+    assert {path for path in re.findall(r"fetch\([`\"](/[a-z]+\.json)", PANEL)} == {"/data.json", "/licences.json", "/connection.json", "/gps.json"}  # about this computer and its radio, not about a mesh
 
 
 def test_the_example_ends_when_something_is_set_up():

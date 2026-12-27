@@ -13,6 +13,7 @@ NAME = "Ferrite, link protocol 1"
 BAUD = 115200
 
 HELLO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT, HEARD, MSGS, LOG_READ, PHONE_POS, DATA_READ = 0x01, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51, 0x52, 0x53, 0x40, 0x37, 0x61
+READ = 0x10
 PROTOCOL = 1
 OK, BUSY, INVALID = 0, 7, 9
 NONE16, NONE32 = 0xFFFF, 0x7FFFFFFF
@@ -41,6 +42,10 @@ PAGES_LOOKS = 12  # answers for one look into the log
 NEWEST = 0xFFFFFFFF
 PLACE_S = 30  # the radio forgets a place after 2 minutes
 FIX = 2
+GPS = {0: "off", 1: "searching", FIX: "fix"}
+GPS_S = 5
+GPS_RECORD = struct.pack("<BHHB", 14, 0, 0, 14)  # how good the fix is, and how old. Two settings are in the same answer, and are left alone
+GIVEN = 4  # a phone or this program has told the radio where it is
 # The two places in the memory for received pictures (SSTV). The radio fills them in turn, and always empties the older one.
 PICTURES = (0x1AF000, 0x1D8000)
 PICTURE_ROOM, PICTURE_HEAD, PICTURE_AT = 0x29000, 64, 0x1000  # bytes of one place, of its head, and where its points begin
@@ -54,6 +59,7 @@ DAY_WITH_PICTURES = struct.pack("<HB", 24 * 60, 1)  # no older than this, in min
 # What the page may offer with this radio.
 CAN = {"step": True, "zone": True, "channel": True, "scan": True, "mute": True, "off": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
        "pictures": "On the radio, open SSTV with Menu 0 3 7, on a receiver that is tuned to the pictures.",
+       "gps": "On the radio: Menu 0 6 1. On Auto, the GPS sleeps while the radio does not need it.",
        "rest": "The transmit key on the radio works again after 10 seconds.", "help": "Switch the radio on. It needs the Ferrite firmware, and KISS must not be on the cable."}
 
 # What may be asked. Each line looks at the whole request, so that no byte more gets through.
@@ -65,6 +71,7 @@ CAN = {"step": True, "zone": True, "channel": True, "scan": True, "mute": True, 
 ALLOWED = {
     HELLO: lambda p: p[:9] == bytes([PROTOCOL]) + bytes(8) and p[9:].isalpha() and len(p) <= 24,
     STATUS: lambda p: p == b"\x02",
+    READ: lambda p: p == GPS_RECORD,
     READ_MANY: lambda p: len(p) == 5 and p[0] in (CHANNELS, ZONES, PLACES),
     HEARD: lambda p: len(p) == 4 and p[0] < HEARD_MOST and p[1:] == DAY_WITH_PICTURES,
     MSGS: lambda p: len(p) == 2 and int.from_bytes(p, "little") < MESSAGES_MOST,  # reading marks nothing as read
@@ -229,6 +236,14 @@ def read_place(part):
     return None if NONE32 in (north, east) else (north / 1e7, east / 1e7)
 
 
+def read_fix(payload):
+    """What the radio says about its position: 2D or 3D (or GIVEN, or 0 for none), and its age in seconds."""
+    length, _, _, kind, _, _, _, age = struct.unpack("<HBBBBiiH", payload[:16])
+    if length < 14:
+        raise ValueError
+    return kind, None if age == NONE16 else age
+
+
 def read_slot(part):
     flags, channel, zone, frequency, mode, _, signal = struct.unpack("<BHHIBBh", part[:13])
     heard, use = bool(flags & 4), "APRS" if flags & 16 else "Broadcast" if flags & 32 else ""
@@ -241,11 +256,11 @@ RADIO_PART, SLOT_PART = 16, 29
 
 
 def read_parts(payload):
-    """An event with the state: which parts, then the parts. Returns ((radio, its place, whether its GPS has one) or None, {slot: ...})."""
+    """An event with the state: which parts, then the parts. Returns ((radio, its place, its GPS, the satellites that it uses) or None, {slot: ...})."""
     mask, at, radio, slots = payload[0], 1, None, {}
     if mask & 1:
         part = payload[at:at + RADIO_PART]
-        radio, at = (read_radio(part), read_place(part), part[6] == FIX), at + RADIO_PART
+        radio, at = (read_radio(part), read_place(part), GPS.get(part[6], ""), part[7]), at + RADIO_PART
     for slot in range(3):
         if mask & 2 << slot:
             slots[slot], at = read_slot(payload[at:at + SLOT_PART]), at + SLOT_PART
@@ -365,6 +380,7 @@ class Driver:
         self.stations, self.messages, self.place, self.tones, self.pages = None, None, home, {}, None
         self.paged = self.placed = -math.inf
         self.fixed = self.rough = False
+        self.gps, self.fix, self.looked_up, self.answered = None, (None, None), -math.inf, None
         self.wants, self.pictures = lambda key: True, collections.deque()  # radio.py says which pictures it has, and takes the new ones
         self.looked_in, self.place_now, self.picture, self.got, self.coming = -math.inf, 1, None, bytearray(), None
         self.asked = self.stayed = self.said = self.read = -math.inf
@@ -408,11 +424,30 @@ class Driver:
         elif self.home and self.radio and not self.fixed and now - self.placed >= PLACE_S:
             self.placed = now
             self.request(is_at(self.home), None, now)
+        elif self.radio and now - self.looked_up >= GPS_S:
+            self.looked_up = now
+            self.request((READ, GPS_RECORD), self.located, now)
         elif self.picture and now >= self.looked_in:
             self.fetch(now)
         elif now - self.looked_in >= PICTURES_S:
             self.looked_in, self.place_now = now, 1 - self.place_now
             self.request(memory(PICTURES[self.place_now], PICTURE_HEAD), self.pictured, now)
+
+    def located(self, status, payload, now):
+        if status == OK:
+            kind, age = read_fix(payload)
+            self.fix = kind, None if age is None else now - age
+            self.know()
+        elif status != BUSY:
+            self.looked_up = math.inf  # an older firmware does not know this
+
+    def know(self):
+        """What the page may know of the GPS. Without a fix, the radio still tells a place if one is stored in it, or if it has been told one."""
+        state, used, place = self.told
+        kind, at = self.fix
+        told = kind == GIVEN or bool(place and self.home) and all(abs(a - b) < 1e-6 for a, b in zip(place, self.home, strict=True))
+        self.gps = {"state": state, "used": used, "fix": f"{kind}D" if self.fixed and kind in (2, 3) else "", "at": at if self.fixed else None,
+                    "from": "" if not place else "gps" if self.fixed else "given" if told else "stored"}
 
     def pictured(self, status, payload, now):
         """The head of one place for pictures."""
@@ -466,6 +501,7 @@ class Driver:
 
     def feed(self, data, now):
         for kind, number, payload in self.frames.feed(data):
+            self.answered = now
             with contextlib.suppress(ValueError, IndexError, struct.error):  # half an answer is no answer
                 if kind == EVENT:
                     if self.state == "ready" and payload[0] == 6:
@@ -477,7 +513,10 @@ class Driver:
 
     def news(self, radio, slots, now):
         if radio:
-            self.radio, place, self.fixed = radio
+            self.radio, place, state, used = radio
+            self.fixed = state == GPS[FIX]
+            self.told = state, used, place
+            self.know()
             self.place, self.rough = place or self.home, not self.fixed and self.home is not None
             if self.radio["holds"] != "Pager":
                 self.pages = None

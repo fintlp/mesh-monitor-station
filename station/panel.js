@@ -1700,16 +1700,54 @@
   }
 
   /** The middle of the map, for a node or a radio that does not know where it is: by name, by the locator, or with the cross on the street map. */
+  let radioGps = { at: 0, data: null }; // only while the page about the middle of the map is open
+
+  async function loadRadioGps() {
+    radioGps.at = Date.now();
+    let data = { radios: [] };
+    try {
+      const response = await fetch("/gps.json", { cache: "no-store" });
+      if (response.ok) data = await response.json();
+    } catch { /* the page says that nothing comes */ }
+    radioGps.data = data;
+    if (gpsOpen()) draw();
+  }
+
+  const gpsOpen = () => current === "settings" && settings.view === "place" && !settings.waiting && store.ownMap && !mapped().some((n) => n.direct);
+
+  /** What the radio says about where it is, line by line, so that one sees at which step it hangs: the cable, the answer, the reception. */
+  function radioLines() {
+    if (!radioGps.data) return [row("Radio", el("div", "v", "–"))];
+    const all = radioGps.data.radios;
+    const one = all.find((r) => r.gps && r.gps.state === "fix") || all.find((r) => r.gps) || all[0] || { state: "stopped" };
+    const line = (label, text, more) => row(label, el("div", "v", text, more ? el("small", "", ` ${more}`) : null));
+    const since = (seconds) => (isNumber(seconds) ? (seconds < 1 ? "now" : seconds < 60 ? `${seconds} s ago` : `${duration(seconds)} ago`) : "");
+    const [state, help] = { ready: ["Connected", ""], unplugged: ["Not connected", "Connect the radio with its programming cable."],
+      failed: ["No access", "The station cannot open this USB device. Is another program using it?"], silent: ["No answer", one.help],
+      other: ["Wrong version", "The firmware of the radio speaks another version of its language."], resting: ["Let go", "The station leaves the radio alone. Connect again on its page."],
+    }[one.state] || ["No data", "The program that reads the radio does not run. Restart the station."];
+    const { gps } = one;
+    const used = gps && gps.used && gps.state !== "off" ? `${gps.used} satellite${gps.used === 1 ? "" : "s"} used` : "";
+    const [fix, hint] = !gps ? ["", ""] : { off: ["Off", one.hint], searching: ["No fix yet", "It looks for satellites. That can take minutes and needs a free view of the sky."],
+      fix: [`${gps.fix} fix`.trim(), ""] }[gps.state] || ["Not known", ""];
+    const spot = isNumber(one.lat) && isNumber(one.lon) ? `${one.lat.toFixed(3)}, ${one.lon.toFixed(3)}` : "";
+    return [line("Radio", state, one.state === "ready" && isNumber(one.answeredS) ? `answered ${since(one.answeredS)}` : ""),
+      gps ? line("GPS", fix, used) : null,
+      spot ? line("Position", spot, gps.from === "stored" ? "stored in the radio" : since(gps.ageS)) : null,
+      help || hint ? el("p", "text", help || hint) : null];
+  }
+
   function middleScreen(s, back, message, here) {
     const place = store.mapPlace || {};
     const title = "Middle of the map";
     if (here.length && here.every((n) => n.map.centre === "own" && !n.map.byHand)) return [head(title, back("map")), el("div", "list gap", el("p", "text", "Your node tells its own position, and the map counts from there."))];
-    const now = place.from === "radio" ? "The GPS of your radio tells the middle. What you choose here counts while it has no reception."
+    const now = place.from === "radio" ? "Your radio tells the middle. What you choose here counts while it has no reception."
       : place.from === "hand" ? (place.name ? ["You have chosen ", el("b", "", said(place.name)), "."] : "You have shown the place on the map.")
         : place.from === "square" ? "The locator from the installation of the radio tells the middle. It can be some km off."
           : here.length ? "Your node does not know its position, so the map counts from the middle of all stations." : "Your radio does not know where it is.";
+    const live = store.ownMap && !here.length;
     const search = () => { Object.assign(s, { view: "find", town: null, near: false, seek: "", found: null, layer: "lower", hanzi: false, spelt: "", message: "" }); draw(); };
-    return [head(title, el("div", "buttons", place.from === "hand" ? key("Forget", () => ownMap({ do: "forget-place" }, "place"), "small") : null, back("map"))), s.message ? message : null, el("div", "list gap", el("p", "text", now),
+    return [head(title, el("div", "buttons", place.from === "hand" ? key("Forget", () => ownMap({ do: "forget-place" }, "place"), "small") : null, back("map"))), s.message ? message : null, el("div", "list gap", el("p", "text", now), live ? radioLines() : null,
       wideKey(s, "Search by name", "town, street or locator", search),
       wideKey(s, "Show it on the map", "with a cross", () => { Object.assign(s, { view: "cross", message: "" }); picker.reset(); draw(); }))];
   }
@@ -3122,6 +3160,7 @@
   }, 2000);
   setInterval(() => { // often until the internet has answered, then now and then
     if (current === "connection" && connection.at && Date.now() - connection.at > (connection.data && connection.data.internet === null && !connection.data.failed ? 1500 : 10_000)) loadConnection();
+    if (gpsOpen() && Date.now() - radioGps.at > 1900) loadRadioGps();
   }, 1000);
   setInterval(() => { if (store.settings) { refreshFlash(); refreshJob(); } }, 2000);
 })();
