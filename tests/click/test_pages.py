@@ -1,9 +1,10 @@
 """Through all pages, by mouse, finger and keyboard, lying and upright, while new numbers keep coming in."""
+import json
 import re
 
 import pytest
 from playwright.sync_api import expect
-from station import PIN
+from station import PIN, RADIO
 
 WAYS = [("mouse", "lying"), ("finger", "lying"), ("keyboard", "lying"), ("finger", "upright")]
 every_way = pytest.mark.parametrize(("way", "size"), WAYS, ids=[f"{way}-{size}" for way, size in WAYS])
@@ -247,6 +248,65 @@ def test_pages_on_the_radio(show, stations, way, size):
     hand.press("Open SSTV")
     hand.sees("The keys of the radio are locked.")
     assert radio.screen is None
+
+
+@every_way
+def test_a_radio_is_added_and_removed(show, stations, way, size):
+    station = stations(f"adds-{way}-{size}", meshes=(), cable=True)
+    hand = show(station, way, size)
+    main = hand.page.locator("#main")
+
+    def mesh_setup():
+        hand.press("Settings")
+        hand.enter(PIN)
+        hand.press("OK")
+        hand.press("Mesh setup")
+
+    def words():
+        return [json.loads(line) for line in (station.etc / "installer.log").read_text().splitlines()]
+    mesh_setup()
+    hand.press("Add")
+    hand.press(re.compile("^Amateur radio"))
+    hand.sees("Which cable is the radio on?")
+    hand.sees("The station opens only the cable that you choose.")
+    hand.press(main.get_by_role("button", name=re.compile("free")))
+    hand.sees("The station never presses the transmit key.")
+    hand.press("Back")
+    hand.sees("Which cable is the radio on?")
+    assert not (station.etc / "installer.log").exists(), "nothing happens before the last choice"
+    hand.press(main.get_by_role("button", name=re.compile("free")))
+    hand.press(re.compile("^Show and tune"))
+    hand.sees("The radio has a page now")
+    assert words() == [[RADIO, "number", "1", "beside", "quiet"]]
+    station.start_radio()
+    hand.press(re.compile("^A, "))
+    hand.sees("Repeaters")
+    mesh_setup()
+    hand.press("Add")
+    hand.press(re.compile("^Amateur radio"))
+    expect(main.get_by_role("button", name=re.compile("used for a radio"))).to_be_disabled()
+    hand.press("Back")
+    hand.press("Back")
+    hand.sees("shows and tunes")
+    hand.press(main.get_by_role("button", name=re.compile("shows and tunes")))
+    tune, here = (hand.page.get_by_role("switch", name=name) for name in ("Everybody at the display can tune", "It stands beside this station"))
+    expect(here).to_have_attribute("aria-checked", "true")
+    hand.press(tune)
+    expect(tune).to_have_attribute("aria-checked", "false")
+    hand.press(here)
+    expect(here).to_have_attribute("aria-checked", "false")
+    stored = {"device": RADIO, "driver": "ferrite1", "tune": False, "locator": "", "here": False, "name": ""}
+    station.wait(lambda: json.loads((station.etc / "radio.json").read_text()) == stored, "the new choice")
+    hand.press(re.compile("^Remove"))
+    hand.sees("The radio itself is not changed.")
+    hand.press("Cancel")
+    hand.sees("only shows")
+    hand.press(main.get_by_role("button", name=re.compile("only shows")))
+    hand.press(re.compile("^Remove"))
+    hand.press("Yes")
+    hand.sees("The radio is gone from this station")
+    assert words()[1:] == [["remove", "1", "quiet"]]
+    expect(hand.light()).to_have_text("Not set up")
 
 
 @every_way

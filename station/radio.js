@@ -150,8 +150,8 @@
     return {
       unplugged: ["No radio", "Connect the radio with its programming cable."],
       failed: ["No access", "The station cannot open this USB device. Is another program using it?"],
-      "usb-other": ["Another device", "Something else is in the USB socket of the radio. Put the cable back into its old socket, or run the installer of this page again."],
-      "usb-twins": ["Which one?", "Two USB devices have the same name. Run the installer of this page again, and choose the socket."],
+      "usb-other": ["Another device", "Something else is in the USB socket of the radio. Put the cable back into its old socket, or remove the radio under Mesh setup and add it again."],
+      "usb-twins": ["Which one?", "Two USB devices have the same name. Remove the radio under Mesh setup and add it again, with the right socket."],
       swapped: ["Another radio", `This is not the radio that was here before. Have two radios changed places? Then put the cables back. If this one belongs here, tap the key, and it is ${called(store)} from now on.`],
       silent: ["No answer", data.can.help],
       other: ["Wrong version", "The firmware of the radio speaks another version of its language. The station has to learn it first."],

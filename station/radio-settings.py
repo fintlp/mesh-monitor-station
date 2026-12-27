@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Keeps the settings of the radio in a file, and puts them back. Only by hand, with sudo. The page and the station never start this.
 
-    sudo python3 -I settings.py keep             reads the settings, and changes nothing
-    sudo python3 -I settings.py back FILE        puts them back, after a question
+    sudo python3 -I radio-settings.py keep             reads the settings, and changes nothing
+    sudo python3 -I radio-settings.py back FILE        puts them back, after a question
 
 The file holds the call sign, so only root can read it, and nothing of it is shown. It has the one record that the choice for
 receiver C writes. Channels, messages and the settings of APRS are not in it, because the station never writes them.
@@ -157,7 +157,7 @@ def main():
         sys.exit("Run this with sudo.")
     radio = part(HERE / "radio.py")
     device, name, *_ = radio.settings()
-    driver = radio.part(name)
+    driver = radio.part(f"radio-{name}")
     unit = "mesh-station-radio.service"
     whole = b""
     try:

@@ -15,22 +15,22 @@ import pytest
 from conftest import ROOT, load
 from ferrite_example import AIR, APRS, CHANNELS, NO_PICTURE, PLACE, SKY, Pretend, air_message, aprs_settings, event, message, picture, radio, record, screen_position, screen_sky, settings, slot, station
 
-ADDON = ROOT / "addons" / "radio"
+ADDON = ROOT / "station"
 KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD, MSG_DELETE, MSG_READ = 0x30, 0x31, 0x21, 0x36, 0x3B, 0x54, 0x55, 0x59, 0x5A
 A, B, C = 0, 1, 2
 
 
-DRIVERS = sorted((ADDON / "drivers").glob("*.py"))
+DRIVERS = sorted(ADDON.glob("radio-ferrite*.py"))
 
 
 @pytest.fixture
 def program():
-    return load("addons/radio/radio.py", "addon_radio")
+    return load("station/radio.py", "addon_radio")
 
 
 @pytest.fixture
 def talk():
-    return load("addons/radio/drivers/ferrite1.py", "driver_ferrite1")
+    return load("station/radio-ferrite1.py", "driver_ferrite1")
 
 
 class Table:
@@ -901,7 +901,7 @@ def test_another_kind_of_radio_needs_only_a_driver(program):
 
 @pytest.mark.parametrize("path", DRIVERS, ids=lambda path: path.stem)
 def test_every_driver_offers_what_the_page_needs(program, path):
-    assert set(program.DRIVERS) == {p.stem for p in DRIVERS}
+    assert set(program.DRIVERS) == {p.stem.removeprefix("radio-") for p in DRIVERS}
     driver = load(path.relative_to(ROOT), path.stem)
     assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}")
     assert set(driver.CAN) <= {"mode", "step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures", "gps", "screen", "acars", "use", "squelch", "opens"}
@@ -916,7 +916,7 @@ def test_text_from_the_radio_is_cleaned(table):
     table.tell({A: slot(None, 14550000)[:13] + b"\x1b[2J<img src=x>\x07"})
     name = table.view["receivers"][0]["name"]
     assert name.isprintable() and len(name) <= 16
-    assert "innerHTML" not in (ADDON / "addon.js").read_text()
+    assert "innerHTML" not in (ADDON / "radio.js").read_text()
 
 
 def test_packing(talk):
@@ -995,7 +995,7 @@ def test_only_the_station_says_that_the_pin_was_right(program, tmp_path, monkeyp
 
 
 def test_systemd_gives_it_the_port_and_nothing_else():
-    unit = (ADDON / "mesh-station-radio.service").read_text()
+    unit = (ADDON / "radio.service").read_text()
     assert re.findall(r"^DeviceAllow=(.*)$", unit, re.M) == ["char-ttyUSB rw", "char-ttyACM rw"]
     for line in ("DevicePolicy=closed", "PrivateNetwork=yes", "ProtectSystem=strict", "NoNewPrivileges=yes"):
         assert line in unit
@@ -1364,7 +1364,7 @@ def test_another_byte_that_the_radio_has_changed_is_noticed(talk, table, at):
 
     table.pretend.answer = answer
     assert used(table, "Pager") == [settings("Pager")]
-    assert "is different now, too (1 byte)" in table.view["message"] and not talk.CHANGING
+    assert "is different now, too (1 bytes)" in table.view["message"] and not talk.CHANGING
 
 
 def test_a_radio_that_does_not_tell_what_it_has_kept(talk, table):

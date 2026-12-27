@@ -4,7 +4,7 @@
 One wish can make the radio send by itself: receiver C for APRS, after a question that says what the radio would send.
 
 The page asks through one small file in memory. This program checks each wish and hands it to the driver of the radio.
-This file knows no radio: each kind of radio, and each version of its language, has a driver in the folder drivers.
+This file knows no radio: each kind of radio, and each version of its language, has a driver in a file of its own, radio-NAME.py.
 What may be said to the radio at all is the list ALLOWED of the driver, and the one way out is Desk.send.
 """
 import collections
@@ -61,9 +61,8 @@ PAUSE_S = 2  # a shorter gap belongs to the same call
 
 
 def part(name):
-    """A driver, a file beside this one, or a file of the station: on the Raspberry Pi, or in the repository."""
-    top = HERE.parent.parent
-    file = next(p for p in (HERE / "drivers" / f"{name}.py", HERE / f"{name}.py", top / "current" / f"{name}.py", top / "station" / f"{name}.py") if p.exists())
+    """A file beside this one."""
+    file = HERE / f"{name}.py"
     spec = importlib.util.spec_from_file_location(name, file)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -72,8 +71,8 @@ def part(name):
 
 plain = part("plain").plain
 usb = part("usb")
-aprs = part("aprs")
-pictures = part("pictures")
+aprs = part("radio-aprs")
+pictures = part("radio-pictures")
 
 
 class Activity:
@@ -559,7 +558,7 @@ def settings():
                     return stored["device"], stored["driver"], stored.get("tune") is True, aprs.centre(locator) if locator else None, stored.get("here") is True, called(stored.get("name"))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
-    raise SystemExit(f"{SETTINGS.name} is missing or wrong. Run install.sh of the add-on again.")
+    raise SystemExit(f"{SETTINGS.name} is missing or wrong. Remove the radio and add it again.")
 
 
 def chosen_place():
@@ -638,7 +637,7 @@ def wished():
 
 def main():
     device, driver, tune, home, here, name = settings()
-    driver = part(driver)
+    driver = part(f"radio-{driver}")
     port = None
 
     def write(data):

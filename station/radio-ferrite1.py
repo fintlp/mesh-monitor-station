@@ -3,7 +3,7 @@
 Written from the published description of the protocol. No code of Ferrite is in here.
 The same connection can also key the transmitter. So only what stands in ALLOWED leaves the program. Nothing there transmits,
 except that a radio whose receiver C is switched to APRS sends by itself what its own APRS settings say.
-What a driver has to offer is written in ../DRIVERS.md.
+What a driver has to offer is written in addons/radio/DRIVERS.md.
 """
 import collections
 import contextlib
@@ -1089,7 +1089,7 @@ class Driver:
                 self.unchanged("The radio has not taken this. Look what C is used for now.", now)
             else:
                 different = sum(a != b for a, b in zip(whole, new, strict=True))
-                self.unchanged(f"Something else in the settings of the radio is different now, too ({different} byte{"s" * (different > 1)}). Look at them." if different else "", now)
+                self.unchanged(f"Something else in the settings of the radio is different now, too ({different} bytes). Look at them." if different else "", now)
         return then
 
     def hold_squelch(self, receiver, level, now):

@@ -77,6 +77,7 @@ STATIC = {
     "/ofl-jetbrains-mono.txt": ("ofl-jetbrains-mono.txt", "text/plain; charset=utf-8"),
     "/jetbrains-mono.woff2": ("jetbrains-mono.woff2", "font/woff2"),
 }
+JOB_FILE = Path(os.environ.get("MESH_STATION_PROGRESS", "/run/mesh-station-job.json"))  # admin.py writes it
 
 
 def version():
@@ -881,7 +882,7 @@ def ask_addon(folder, raw):
         return False
 
 
-def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh-flash/status.json"), job_file=Path("/run/mesh-station-job.json"), events=None):
+def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh-flash/status.json"), job_file=JOB_FILE, events=None):
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class Handler(BaseHTTPRequestHandler):

@@ -15,12 +15,12 @@ FIRST = bytes(i % 251 for i in range(LONG))
 
 @pytest.fixture
 def talk():
-    return load("addons/radio/drivers/ferrite1.py", "driver_ferrite1")
+    return load("station/radio-ferrite1.py", "driver_ferrite1")
 
 
 @pytest.fixture
 def keeper():
-    return load("addons/radio/settings.py", "radio_settings")
+    return load("station/radio-settings.py", "radio_settings")
 
 
 class Radio:

@@ -62,8 +62,32 @@ COMMANDS = {"sudo": '#!/bin/sh\nshift\nexec "$@"\n', "nmcli": NMCLI, "ip": '#!/b
             "systemctl": '#!/bin/sh\necho "$@" >> "$MESH_STATION_ETC/systemctl.log"\n'}
 
 
+# The installer of the radio needs a real system, and tests/test_radios.py runs it. This one only notes its words, and then does what the page sees of it.
+INSTALLER = """#!{python}
+import json, os, pathlib, sys
+etc, words = pathlib.Path(os.environ["MESH_STATION_ETC"]), sys.argv[2:]
+with open(etc / "installer.log", "a") as log:
+    log.write(json.dumps(words) + "\\n")
+stored, page = etc / "radio.json", etc / "addon"
+if words[0] == "remove":
+    stored.unlink()
+    [file.unlink() for file in page.iterdir()]
+else:
+    stored.write_text(json.dumps({{"device": words[0], "driver": "ferrite1", "tune": "show" not in words, "locator": "", "here": "beside" in words, "name": ""}}))
+    run = pathlib.Path(os.environ["RUNTIME_DIRECTORY"])
+    for name, target in {{"addon.js": "{root}/station/radio.js", "addon.json": run / "radio.json", "ask": run}}.items():
+        (page / name).symlink_to(target)
+"""
+# A job runs at once: admin.py starts it as "systemd-run OPTIONS /usr/bin/python3 -I admin.py job NAME WORDS".
+JOBS = """#!/bin/sh
+while [ "$1" != /usr/bin/python3 ]; do shift; done
+shift
+exec "{python}" "$@" >> "$MESH_STATION_ETC/jobs.log" 2>&1
+"""
+
+
 def driver():
-    spec = importlib.util.spec_from_file_location("click_driver", ROOT / "addons/radio/drivers/ferrite1.py")
+    spec = importlib.util.spec_from_file_location("click_driver", ROOT / "station/radio-ferrite1.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -119,9 +143,9 @@ class LiveRadio(ferrite.Pretend):
 
 
 class Station:
-    """`meshes` and `radio`: what is connected. `new`: nobody has chosen a PIN yet."""
+    """`meshes` and `radio`: what is connected. `cable`: a radio is on its cable, and nobody has added it. `new`: nobody has chosen a PIN yet."""
 
-    def __init__(self, folder, meshes=("meshtastic", "meshcore"), radio=True, new=False):
+    def __init__(self, folder, meshes=("meshtastic", "meshcore"), radio=True, new=False, cable=False):
         self.folder, self.meshes, self.count, self.extra = folder, meshes, 0, []
         self.programs, self.radio, self.running = [], None, True
         self.etc, self.ticker, self.run = (folder / name for name in ("etc", "ticker", "run"))
@@ -134,10 +158,12 @@ class Station:
         for name in ("etc", "ticker", "serial", "opt", "state", "nm", "flash", "backlight"):
             self.env[f"MESH_STATION_{name.upper()}"] = str(folder / name)
         self.env["MESH_STATION_RADIO"] = str(self.run)
-        for name in ("progress", "sshd", "timesync", "night"):
+        self.env["MESH_STATION_PROGRESS"] = str(folder / "data" / "progress.json")
+        for name in ("sshd", "timesync", "night"):
             self.env[f"MESH_STATION_{name.upper()}"] = str(folder / "unused" / name)
         self.env["MESH_STATION_DATA"] = str(folder / "data" / "data.json")
-        for name, text in {**COMMANDS, "admin": f'#!/bin/sh\nexec "{sys.executable}" "{ROOT}/station/admin.py" "$@"\n'}.items():
+        for name, text in {**COMMANDS, "admin": f'#!/bin/sh\nexec "{sys.executable}" "{ROOT}/station/admin.py" "$@"\n',
+                           "bash": INSTALLER.format(python=sys.executable, root=ROOT), "systemd-run": JOBS.format(python=sys.executable)}.items():
             (commands / name).write_text(text)
             (commands / name).chmod(0o755)
         if not new:
@@ -151,7 +177,9 @@ class Station:
                                     "numbers": dict.fromkeys(("meshtastic", "meshcore"), parts)})
         self.addon = self.etc / "addon"
         self.addon.mkdir()
-        if radio:
+        if cable:
+            self.radio = LiveRadio(self.folder / "serial")
+        elif radio:
             self.connect_radio()
         self.send()
         with socket.socket() as free:
@@ -188,9 +216,12 @@ class Station:
     def connect_radio(self):
         self.radio = LiveRadio(self.folder / "serial")
         self.settings("radio.json", {"device": RADIO, "driver": "ferrite1", "tune": True, "locator": "", "here": True})
-        for name, target in {"addon.js": ROOT / "addons/radio/addon.js", "addon.json": self.run / "radio.json", "ask": self.run}.items():
+        for name, target in {"addon.js": ROOT / "station/radio.js", "addon.json": self.run / "radio.json", "ask": self.run}.items():
             (self.addon / name).symlink_to(target)
-        self.start("addons/radio/radio.py")
+        self.start_radio()
+
+    def start_radio(self):
+        self.start("station/radio.py")
         self.wait(lambda: (self.run / "radio.json").exists() and json.loads((self.run / "radio.json").read_text())["complete"], "the radio")
 
     # What "OpenClaw" sends, over the same way as the real one: the program that its SSH key may start.
