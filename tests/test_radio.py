@@ -440,6 +440,14 @@ def test_only_the_pages_of_the_radio_amateurs(table):
     assert table.view["pages"] is None
 
 
+def test_the_two_frequencies_of_the_paging_network(table):
+    """Austria has its own one."""
+    table.pretend.log = [record(4, "SECRET between", frequency=43900000), record(3, "austria", frequency=43802500), record(2, "others", frequency=43998750), record(1, "SECRET next to it", frequency=43803750)]
+    table.tell({"radio": radio(flags=16), C: slot(None, 43802500, flags=16)})
+    table.run(5)
+    assert [p["text"] for p in table.view["pages"]] == ["austria", "others"]
+
+
 def test_a_long_log_is_not_read_to_the_end(table):
     table.pretend.log = [record(n, "x") for n in range(900, 0, -1)]
     table.tell({"radio": radio(flags=16), C: slot(None, 43998750, flags=16)})

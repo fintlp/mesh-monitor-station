@@ -252,7 +252,7 @@
     const { pages } = store.data;
     return used(s, pages.map((one) => box({ display: "flex", gap: "14px", padding: "9px 0", borderBottom: "1px solid var(--line)", fontSize: "17px", lineHeight: "1.35" },
       box({ flex: "1", minWidth: "0", overflowWrap: "anywhere" }, said(one.text || "–")), box({ ...MUTED, flex: "none", width: "72px", textAlign: "right" }, String(one.number)), box({ ...MUTED, flex: "none", width: "88px", textAlign: "right" }, ago(one.ageS)))),
-    "No page yet. The station shows only pages of the radio amateurs' network DAPNET, on 439.9875 MHz.", pages.length ? `${pages.length} page${pages.length === 1 ? "" : "s"} of the radio amateurs' network in 24 hours` : "The radio decodes the pages.");
+    "No page yet. The station shows only pages of the radio amateurs' network DAPNET: on 438.025 MHz in Austria, on 439.9875 MHz in most other countries. Set the frequency on the radio.", pages.length ? `${pages.length} page${pages.length === 1 ? "" : "s"} of the radio amateurs' network in 24 hours` : "The radio decodes the pages. APRS pauses meanwhile.");
   }
 
   const clock = (at) => {
@@ -425,6 +425,8 @@
   window.statusPanelAddon({
     label: "Radio",
     layers,
+    /** For the light at the top. Letting go is what somebody wanted, so it is no fault. */
+    fault: ({ ageS, data }) => (!data || !isNumber(ageS) || ageS > OLD_S ? "no data" : { unplugged: "not connected", failed: "no access", silent: "no answer", other: "wrong version" }[data.state] || ""),
     render(found, helpers) {
       tools = helpers;
       store = found;

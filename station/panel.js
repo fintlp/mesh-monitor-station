@@ -112,6 +112,18 @@
   /** This computer itself has no network, so all numbers get old. */
   const offline = () => ({ "no-wifi": "No WiFi", "no-cable": "No network" })[(store.network || {}).state] || "";
 
+  /** The add-ons that hear something themselves, like a radio, each with what is wrong with it. A mistake in one of them is a fault, too. */
+  function receiving() {
+    return [...addons.values()].filter((one) => one.page.fault && one.seen).map((one) => {
+      try {
+        return { label: one.page.label, fault: String(one.page.fault(one.store) || "").slice(0, 24) };
+      } catch (error) {
+        console.error(error);
+        return { label: one.page.label, fault: "no data" };
+      }
+    });
+  }
+
   /** One light for everything: grey not set up, green all fine, orange some trouble, red no node gives data. */
   function overall() {
     const seen = networks();
@@ -120,14 +132,18 @@
     if (health.hot) return ["some", "Too hot"];
     const nodes = store.configured || { direct: [], gateway: true };
     const missing = nodes.direct.filter((id) => !seen.some((n) => n.id === id));
-    if (seen.length + missing.length === 0 && !nodes.gateway && store.settings) return ["", "Not set up"];
-    const faults = [...seen.filter(trouble).map((n) => `${n.label}: ${trouble(n).toLowerCase()}`), ...missing.map((id) => `${MESHES[id] || id}: no data`)];
-    const dead = faults.length === seen.length + missing.length;
+    const others = receiving();
+    const waiting = seen.length + missing.length === 0 && nodes.gateway ? ["OpenClaw: no data"] : [];
+    const count = seen.length + missing.length + waiting.length + others.length;
+    if (count === 0 && store.settings) return ["", "Not set up"];
+    const faults = [...seen.filter(trouble).map((n) => `${n.label}: ${trouble(n).toLowerCase()}`), ...missing.map((id) => `${MESHES[id] || id}: no data`), ...waiting,
+      ...others.filter((one) => one.fault).map((one) => `${one.label}: ${one.fault}`)];
+    const dead = faults.length === count;
     if (offline()) return [dead ? "bad" : "some", offline()]; // the cause, not what follows from it
-    if (dead) return ["bad", "No data"];
+    if (dead) return ["bad", others.length === 1 && count === 1 ? faults[0] : "No data"];
     if (faults.length > 0) return ["some", faults[0]];
-    const count = seen.reduce((sum, n) => sum + openWarnings(n).length, 0);
-    return count ? ["some", count === 1 ? "1 warning" : `${count} warnings`] : ["ok", seen.every((n) => n.link) ? "All OK" : "Data OK"];
+    const warnings = seen.reduce((sum, n) => sum + openWarnings(n).length, 0);
+    return warnings ? ["some", warnings === 1 ? "1 warning" : `${warnings} warnings`] : ["ok", seen.every((n) => n.link) ? "All OK" : "Data OK"];
   }
 
   /** What is wrong with this computer itself. That stays visible in the example, too. */
@@ -2320,8 +2336,8 @@
         open(bound ? "Bind again" : "Show the code", bound ? "for another computer" : "valid for five minutes", startBind, !bound)], bound ? "Next" : "Skip");
     }
     if (s.guide === "check") {
-      const results = Object.keys(MESHES).map((mesh) => [mesh, ...meshResult(mesh)]);
-      return page("Does it work?", [results.map(([mesh, text, state]) => el("div", state === "bad" ? "item open" : "item", MESHES[mesh], el("span", "when", text))),
+      const results = [...Object.keys(MESHES).map((mesh) => [MESHES[mesh], ...meshResult(mesh)]), ...receiving().map((one) => [one.label, one.fault || "works", one.fault ? "bad" : "ok"])];
+      return page("Does it work?", [results.map(([label, text, state]) => el("div", state === "bad" ? "item open" : "item", label, el("span", "when", text))),
         el("p", "text", results.every((r) => r[2] === "ok") ? "Everything is connected." : "This page updates itself. You can also go on, the numbers appear as soon as they arrive.")]);
     }
     return page("Ready", [el("div", "ready", el("div", "", el("p", "text", "The station is set up. Worth doing next:"),
@@ -2818,6 +2834,7 @@
     const one = addons.get(id);
     if (!one) return;
     one.store = await load(one.data, one.store);
+    one.seen = true;
     let active = false;
     try { active = Boolean(one.page.isActive && one.page.isActive(one.store)); } catch (error) { console.error(error); }
     if (active && !one.wasActive) { leaveSettings(); current = id; }
