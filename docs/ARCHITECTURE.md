@@ -29,6 +29,7 @@ Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serv
 | `station/direct.py` | Raspberry Pi | reads a node without OpenClaw |
 | `station/around.py` | Raspberry Pi | turns the positions that a node tells into distance and direction, for the map |
 | `station/street-map.py` | Raspberry Pi | cuts the street map of a region, when somebody asks for it. The same file as in the skill |
+| `station/streets-near.py` | Raspberry Pi | adds every street within 5 km, with its name, for the close view. Uses the functions of `street-map.py` |
 | `station/events.py` | Raspberry Pi | keeps the list for the page What happened. A part of `server.py` |
 | `station/plain.py` | Raspberry Pi | makes text from strangers safe to show, in every language |
 | `station/panel.html`, `panel.js`, `panel.css` | Chromium | the whole display. Plain JavaScript, no framework, no build step |
