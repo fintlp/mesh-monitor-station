@@ -9,7 +9,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
   const APART = 5; // km. A station with the same name in the lists of two nodes, and not further away, is one that has moved or tells its place less exactly
   const REACH = 28; // how far beside a mark a finger may land
   const CLOSEST = 200; // pixels per km. Positions come in steps of 100 m, so more would only look exact
-  const CLOSEST_STREETS = 600; // with every street on the map. There it is the streets that somebody wants to see
+  const CLOSEST_STREETS = 1600; // the page is half a km wide then. Only with every street on the map. There it is the streets that somebody wants to see
   const SIGNS = 150; // pixels per km. From here on, the streets have their names
   const NAMED = 40; // with more squares than this on the picture, their names would only be in the way
   const LIMITS = [300, 500]; // stations of one mesh that the skill sends, before version 1.4.0 and since
@@ -249,7 +249,16 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       }
       return { points, box };
     };
-    const clean = levels.map(({ km, names, perKm = 100, signs = [], ...kinds }) => ({ km, names, signs, ...Object.fromEntries(Object.entries(kinds).map(([kind, lines]) => [kind, lines.map(line(perKm))])) }));
+    /** The streets with a name, each with its line. A map that was loaded earlier has only one place for a name, so a short line stands for it. */
+    const called = ({ perKm, titles, titled, signs = [] }, lines) => (titles ? ["motor", "road", "street"].flatMap((kind) => titled[kind].map((number, i) => ({ name: titles[number], ...lines[kind][i] })))
+      : signs.map(([name, east, north, turn, long]) => {
+        const [dx, dy] = [Math.cos, Math.sin].map((part) => part((turn * Math.PI) / 180) * Math.min(long, 0.12) * perKm / 2);
+        return { name, ...line(perKm)([east * perKm - dx, north * perKm - dy, 2 * dx, 2 * dy]) };
+      }));
+    const clean = levels.map(({ km, names, perKm = 100, titles, titled, signs, ...kinds }) => {
+      const lines = Object.fromEntries(Object.entries(kinds).map(([kind, all]) => [kind, all.map(line(perKm))]));
+      return { km, names, ...lines, called: called({ perKm, titles, titled, signs }, lines) };
+    });
     cuts[kind] = { id, levels: clean.sort((a, b) => a.km - b.km) };
   };
 
@@ -272,7 +281,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       }
     }
     const moved = shift(streets(), "streets");
-    sheet = { paper, x, y, scale, sharp, W, H, key, names: [], signs: [], moved };
+    sheet = { paper, x, y, scale, sharp, W, H, key, names: [], called: [], moved };
     if (!moved) return;
     const [cx, cy] = [x - moved[0], y - moved[1]]; // the middle of the picture on the street map
     const [halfW, halfH] = [wide / 2 / scale, high / 2 / scale];
@@ -301,7 +310,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       pen.setLineDash(dash);
       pen.stroke();
     }
-    Object.assign(sheet, { names: level.names, signs: level.signs });
+    Object.assign(sheet, { names: level.names, called: level.called });
   }
 
   /** Puts that picture under the stations. While fingers zoom, the finished picture is stretched. */
@@ -318,7 +327,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     const zoomed = scale / sheet.scale;
     const [wide, high] = [W * 1.5 * zoomed, H * 1.5 * zoomed];
     pen.drawImage(sheet.paper, W / 2 + (sheet.x - x) * scale - wide / 2, H / 2 - (sheet.y - y) * scale - high / 2, wide, high);
-    return { names: sheet.names, signs: sheet.signs, moved: sheet.moved, photo: name === "Sat" };
+    return { names: sheet.names, called: sheet.called, moved: sheet.moved, photo: name === "Sat" };
   }
 
   function later() {
@@ -332,6 +341,48 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     if (pen.measureText(text).width <= room) return text;
     while (letters.length && pen.measureText(`${letters.join("")}…`).width > room) letters.pop();
     return `${letters.join("").trimEnd()}…`;
+  }
+
+  const AGAIN = 260; // pixels. A long street has its name again after this
+  const BEND = 9; // pixels. So far a street may be beside its name, where it bends
+
+  /** The best place for a name along its street, as near as possible to the middle of what is seen of it: { at, angle, boxes } or null. */
+  function along(line, wide, W, H, free, others) {
+    const ways = [0];
+    for (let i = 1; i < line.length; i++) ways.push(ways[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
+    const whole = ways[ways.length - 1];
+    if (wide > whole * 1.3) return null; // much longer than its street
+    const point = (way) => {
+      let i = 1;
+      while (i < ways.length - 1 && ways[i] < way) i++;
+      const part = (way - ways[i - 1]) / (ways[i] - ways[i - 1] || 1); // under 0 and over 1 it goes on straight
+      return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * part, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * part];
+    };
+    const spare = Math.max(0, whole - wide);
+    const middles = Array.from({ length: Math.ceil(spare / 16) + 1 }, (_, i, all = Math.ceil(spare / 16)) => (spare ? wide / 2 + (spare * i) / all : whole / 2));
+    const seen = middles.map((way) => [way, point(way)]).filter(([, [px, py]]) => px > 0 && py > 0 && px < W && py < H);
+    if (!seen.length) return null;
+    const centre = seen[Math.floor(seen.length / 2)][0];
+    let best = null;
+    for (const [way, middle] of seen.sort((a, b) => Math.abs(a[0] - centre) - Math.abs(b[0] - centre))) {
+      const [[ax, ay], [bx, by]] = [point(way - wide / 2), point(way + wide / 2)];
+      const long = Math.hypot(bx - ax, by - ay);
+      if (long < wide * 0.85) continue;
+      const beside = ([px, py]) => ((bx - ax) * (py - ay) - (by - ay) * (px - ax)) / long;
+      const off = [middle, ...line.filter((_, i) => ways[i] > way - wide / 2 && ways[i] < way + wide / 2)].map(beside);
+      const [low, high] = [Math.min(0, ...off), Math.max(0, ...off)];
+      if (high - low > 2 * BEND || (best && high - low >= best.bend - 2)) continue;
+      const [dx, dy, aside] = [(bx - ax) / long, (by - ay) / long, (low + high) / 2];
+      const spot = [(ax + bx) / 2 - dy * aside, (ay + by) / 2 + dx * aside];
+      if (others.some(([ox, oy]) => Math.hypot(spot[0] - ox, spot[1] - oy) < AGAIN)) continue;
+      const count = Math.ceil(wide / 14); // small boxes along the name, because one around it would be far too large for a name that runs at an angle
+      const boxes = Array.from({ length: count + 1 }, (_, i) => (i / count - 0.5) * wide).map((far) => [spot[0] + dx * far - 7, spot[1] + dy * far - 7, spot[0] + dx * far + 7, spot[1] + dy * far + 7]);
+      if (!boxes.every(free)) continue;
+      const angle = Math.atan2(dy, dx);
+      best = { at: spot, angle: angle > Math.PI / 2 ? angle - Math.PI : angle <= -Math.PI / 2 ? angle + Math.PI : angle, boxes, bend: high - low };
+      if (best.bend < 3) break;
+    }
+    return best;
   }
 
   function paint() {
@@ -392,7 +443,7 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
       const r = i * step * scale;
       circle(hx, hy, r);
       pen.stroke();
-      const text = `${Math.round(i * step * 10) / 10} km`;
+      const text = step < 0.1 ? `${Math.round(i * step * 1000)} m` : `${Math.round(i * step * 10) / 10} km`;
       const half = pen.measureText(text).width / 2 + 4;
       // On the ring at the top, or where it is still in the picture.
       for (const turn of [0, 0.25, -0.25, 0.5, 1, 0.75, -0.75, -0.5]) {
@@ -531,22 +582,26 @@ window.stationMap = ({ el, key, said, duration, redraw }) => {
     if (ground && ground.moved && !photo && scale >= SIGNS) {
       pen.font = '12px Inter, "DejaVu Sans", sans-serif';
       Object.assign(pen, { fillStyle: tone.ink, strokeStyle: tone.bg, lineWidth: 4, lineJoin: "round" });
-      for (const [name, east, north, turn, long] of ground.signs) {
-        const [tx, ty] = at({ east: east + ground.moved[0], north: north + ground.moved[1] });
-        if (tx < 0 || ty < 0 || tx > W || ty > H) continue;
-        const wide = pen.measureText(name).width;
-        if (wide > long * scale * 1.2) continue; // longer than its street
-        const angle = (-turn * Math.PI) / 180;
-        const [dx, dy] = [(wide * Math.abs(Math.cos(angle)) + 16 * Math.abs(Math.sin(angle))) / 2, (wide * Math.abs(Math.sin(angle)) + 16 * Math.abs(Math.cos(angle))) / 2];
-        const box = [tx - dx, ty - dy, tx + dx, ty + dy];
-        if (!free(box)) continue;
-        taken.push(box);
-        pen.save();
-        pen.translate(tx, ty);
-        pen.rotate(angle);
-        pen.strokeText(name, 0, 0);
-        pen.fillText(name, 0, 0);
-        pen.restore();
+      const spot = ({ points }) => Array.from({ length: points.length / 2 }, (_, i) => at({ east: points[2 * i] + ground.moved[0], north: points[2 * i + 1] + ground.moved[1] }));
+      const [cx, cy] = [x - ground.moved[0], y - ground.moved[1]];
+      const near = ground.called.filter(({ box }) => box[0] < cx + W / 2 / scale && box[2] > cx - W / 2 / scale && box[1] < cy + H / 2 / scale && box[3] > cy - H / 2 / scale)
+        .map((street) => ({ name: street.name, wide: pen.measureText(street.name).width, line: spot(street) }));
+      const written = new Map(); // where each name stands
+      for (const again of [false, true]) { // first every street once, then long ones a second time
+        for (const { name, wide, line } of near) {
+          const others = written.get(name) || [];
+          if (Boolean(others.length) !== again) continue;
+          const found = along(line, wide, W, H, (box) => free(box), others);
+          if (!found) continue;
+          taken.push(...found.boxes);
+          written.set(name, [...others, found.at]);
+          pen.save();
+          pen.translate(...found.at);
+          pen.rotate(found.angle);
+          pen.strokeText(name, 0, 0);
+          pen.fillText(name, 0, 0);
+          pen.restore();
+        }
       }
     }
     pen.lineWidth = 1;

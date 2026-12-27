@@ -55,7 +55,7 @@ This page lists what the station can do. The way to each page on the display is 
 | The map says when a mesh is missing because nothing was heard | on, with the map | [The map](OPENCLAW.md#the-map) | - |
 | Page Map: stations with distance and direction | off. Through OpenClaw two locks | [The map](OPENCLAW.md#the-map) | `test_map` |
 | The map for a node that the station reads itself | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_map`, `test_direct` |
-| Every street within 5 km with its name, on the close view of the map. Not through OpenClaw | with that street map | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_streets` |
+| Every street within 5 km, with its name along it if OpenStreetMap has one, on the close view of the map. Not through OpenClaw | with that street map | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_streets` |
 | Street map for a node that the station reads itself, and This is my place for a node without a position | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_streets` |
 | Middle of the map by name: a town from a list on the station, then a street, or the locator. No address service. Not through OpenClaw | with the map, a tap each time | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_towns` |
 | Page GPS of the add-on Radio: position, locator, fix and satellites, and while the radio shows its own GPS pages accuracy, height, speed, direction and the sky with the signal of each satellite | with the add-on Radio | [Add-on Radio](../addons/radio/README.md) | `test_radio`, `test_server` |

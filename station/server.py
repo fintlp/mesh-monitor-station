@@ -541,11 +541,11 @@ def own_map():
 
 
 def streets_near(file):
-    """Whether the street map that this station has loaded has the small streets, too. Before 2026.12.10 it had only the larger roads."""
+    """What the street map that this station has loaded has around it: 0 only the larger roads, 1 also the small streets, 2 those with all their names."""
     try:
-        return json.loads(file.read_text()).get("near") is True
-    except (OSError, ValueError, AttributeError):
-        return False
+        return int(json.loads(file.read_text()).get("near", 0))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return 0
 
 
 def streets_job():
@@ -671,8 +671,10 @@ def streets_level(level):
     if fine and not is_number(level["perKm"], 100, 1000):
         raise ValueError("steps")
     if fine:
-        out.update(perKm=level["perKm"], signs=[[plain(name, 60), *numbers] for name, *numbers in level["signs"][:2000]
-                                                if plain(name, 60) and len(numbers) == 4 and all(is_number(one, -MAP_KM, MAP_KM) for one in numbers)])
+        titles, titled = level["titles"][:5000], {key: level["titled"][key] for key in ("motor", "road", "street")}
+        if any(len(some) > len(level[key]) or not all(type(one) is int and 0 <= one < len(titles) for one in some) for key, some in titled.items()):
+            raise ValueError("titles")
+        out.update(perKm=level["perKm"], titles=[plain(name, 60) for name in titles], titled=titled)
     for key in (*STREETS_LINES, "street") if fine else STREETS_LINES:
         for line in level[key]:
             if not isinstance(line, list) or len(line) % 2 or not all(type(step) is int and abs(step) <= 1_000_000 for step in line):
