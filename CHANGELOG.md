@@ -26,7 +26,7 @@
 - Its list of channels shows with arrows that there are more zones than fit into the line, and begins at the chosen one. With a mouse, a click on an arrow or the wheel moves the line. Until now a mouse could not reach the zones behind the edge.
 - **Every long list has keys for up and down** beside it, on all pages: channels, stations, messages, settings, help. Between them you see how far down you are, for example 1–8 of 39. Until now nothing showed that a list goes on.
 - **With a mouse, hold and pull** moves every list and every line of keys, as a finger does. Until now that needed a wheel or the thin bar at the right.
-- **Help and about** knows the new pages: example data, the page Connection, a radio beside the meshes, the search on the map, and the tools. The list of licences has the add-ons, too.
+- **Help and about** knows the new pages: example data, the page Connection, a radio beside the meshes, the search on the map, the tools, several nodes of one network, and the page Pager. The list of licences has the add-ons, too.
 - **No tap gets lost any more.** When the page got new numbers between pressing a key and letting it go, nothing happened. That was about one tap in ten, and more with a slow one. New numbers now wait until the finger is up.
 - **The light at the top knows the radio, too.** A station with only a radio says All OK in place of Not set up, and **Radio: not connected** when the cable is gone. The last page but one of the setup assistant lists it as well.
 - **With a keyboard, Tab stays where it is** when the page gets new numbers. Until now it went back to the first key every few seconds, or twice a second on the page Radio.

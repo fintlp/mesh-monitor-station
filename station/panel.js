@@ -2496,6 +2496,11 @@
       "USB: plug the node in here, then choose USB cable. MeshCore needs the USB build of its firmware for this.",
       "A node serves one connection at a time. Close the app on your phone, or both push each other off.",
       "Meshtastic with the colour screen, for example on a T-Deck, refuses the network. USB works, but the screen and the station share the messages, so some are missing on the screen."]],
+    ["Several nodes of one network", [
+      "Settings, Mesh setup, Add. Choose Meshtastic or MeshCore, then network or USB, then a name, for example the place where the node stands.",
+      "Each node has its own entry at the top, and its own history, channels and warnings. Tap a node in Mesh setup to give it another name, or to remove one that you have added. Removing deletes its history, too.",
+      "OpenClaw delivers one node of each network. This station reads the others itself. Do not add the node that OpenClaw uses, or both push each other off.",
+      "Up to six sources fit: nodes, radios and sticks together. With little free memory, the station adds no more. If the names at the top are wider than the display, pull that line with a finger."]],
     ["A radio beside the meshes", [
       "The add-on Radio shows an amateur radio on its programming cable, for now the RT-950 Pro with the Ferrite firmware. It is in trial and not part of a release. How to install it with SSH is in the repository, in the folder addons/radio.",
       "The radio then stands in the line at the top and has a card on the overview. While it is chosen, Messages shows its APRS messages and pages, and Map what it has heard.",
@@ -2503,7 +2508,14 @@
       "While the station is connected, the transmit key of the radio does not work. Let go ends the connection, and 10 seconds later the key works again. Look at the frequency on the radio before you send.",
       "Not connected: check the cable, if the radio is on, and that KISS is off or not on the cable.",
       "More zones than fit into the line: tap an arrow, or hold the line and pull.",
+      "Up to three radios can stand side by side, each with a name. If two of them have changed cables, nothing is tuned until the cables are back or you tap It belongs here.",
       "The add-on Satellites, in the folder addons/satellites, shows when amateur radio satellites pass over. It needs no radio."]],
+    ["Pages with an RTL-SDR stick", [
+      "The add-on Pager shows what DAPNET sends, the paging network of the radio amateurs. It needs an RTL-SDR stick on USB and an antenna for 70 cm. It is in trial and not part of a release. How to install it with SSH is in the repository, in the folder addons/sdr.",
+      "The stick only receives. The pages of the last 24 hours are in memory and gone after a restart.",
+      "Cheap sticks are a little off their frequency. The station measures that with the first page that it can read, so the first one can take a while. Adjust again repeats it, for example with another stick.",
+      "Quiet: no transmitter on the frequency at the moment. If it never says Receives, try a better antenna or a place at the window.",
+      "Not connected: plug in the stick. No access: pull it out and plug it in again."]],
     ["Messages on the display", [
       "Settings, What to show, Channels. One switch per channel, public or private. All are off at first.",
       "Through OpenClaw, you permit this there first. Ask your agent: Let me choose the channels at my mesh station. A new message takes about a minute.",
@@ -2519,7 +2531,7 @@
     ["The map", [
       "It shows how far away stations are and in which direction. North is up, and the house is your radio. Turn it on in Settings, What to show, Map. For a mesh through OpenClaw, your agent must allow it, too: Show the map on my mesh station.",
       "With two meshes, Overview at the top shows both: the first one as circles, the second one as diamonds. Each tap on All shows all stations of the next mesh, then Near goes back.",
-      "With a street map, the button Map shows roads, waters and towns, and Rings hides them. For a node that this station reads itself, load it in Settings, What to show, Map. Through OpenClaw, ask your agent: Show streets on the map of my mesh station. With only a radio, this station loads it, too. It is loaded once and then lies on this station. © OpenStreetMap contributors, openstreetmap.org/copyright.",
+      "With a street map, the button Map shows roads, waters and towns, and Rings hides them. For a node that this station reads itself, load it in Settings, What to show, Map. Through OpenClaw, ask your agent: Show streets on the map of my mesh station. With only a radio, this station loads it, too. It is loaded once and then lies on this station. The map that this station loads itself has every street within 5 km, with its name: zoom in to see them. If they are missing: What to show, Map, Street map, Load again. © OpenStreetMap contributors, openstreetmap.org/copyright.",
       "If your node or radio does not know where it is: Settings, What to show, Map, Middle of the map or Centre of the map. Search by the name of the town, then the street if you want, or type your locator. What you type stays on this station. Towns: GeoNames, geonames.org, CC BY 4.0, shortened.",
       "An add-on can put its own marks on the map, for example repeaters or APRS stations. Each kind has a key that switches it on and off.",
       "Sat shows a satellite picture, also only after you ask your agent for it. Near you, one pixel is about 25 m, so you see woods, fields and towns, but no houses. © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021), and Sentinel-2 mosaic, contains modified Copernicus data 2020 processed by Sentinel Hub, both CC BY 4.0.",

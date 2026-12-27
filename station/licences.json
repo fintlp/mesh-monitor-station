@@ -42,6 +42,8 @@
   {"name": "urllib3", "licence": "MIT"},
   {"name": "websockets", "licence": "BSD-3-Clause"},
   {"name": "sgp4 (orbits, only with the add-on Satellites)", "licence": "MIT", "part": "addon"},
+  {"name": "rtl-sdr (receives, only with the add-on Pager)", "licence": "GPL-2.0-or-later", "part": "addon"},
+  {"name": "multimon-ng (reads the pages, only with the add-on Pager)", "licence": "GPL-2.0-or-later", "part": "addon"},
   {"name": "Noto Sans and other scripts (fonts)", "licence": "SIL OFL 1.1", "part": "system"},
   {"name": "Noto CJK (font)", "licence": "SIL OFL 1.1", "part": "system"},
   {"name": "Noto Color Emoji (font)", "licence": "SIL OFL 1.1, Apache-2.0", "part": "system"},
