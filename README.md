@@ -1,6 +1,6 @@
 # Mesh Monitor Station
 
-A small touch display on the wall that shows how your LoRa mesh is doing: one [Meshtastic](https://meshtastic.org) node and one [MeshCore](https://meshcore.io) node, on a Raspberry Pi. If you like, an amateur radio stands beside them.
+A small touch display on the wall that shows how your LoRa mesh is doing: your [Meshtastic](https://meshtastic.org) and [MeshCore](https://meshcore.io) nodes, side by side on a Raspberry Pi. If you like, an amateur radio stands beside them.
 
 ![The station in its black case, a rendered picture with example values](docs/images/case-black.jpg)
 
@@ -15,6 +15,7 @@ A small touch display on the wall that shows how your LoRa mesh is doing: one [M
 | build one | [What you need](#what-you-need), [Install](#install), [Cases](#cases) |
 | connect your nodes | [Three ways to get the numbers](#three-ways-to-get-the-numbers), [Connect to OpenClaw](docs/OPENCLAW.md), [What to switch on, and where](docs/WHAT-TO-SWITCH-ON.md) |
 | read and write messages | [Reply](#reply-from-the-display), [Direct messages](#direct-messages), [New message](#new-message), [Write Chinese](#write-chinese), [A notice board at home](#a-notice-board-at-home) |
+| watch several nodes or radios | [Several nodes and radios](#several-nodes-and-radios) |
 | check your mesh | [Tools](#tools): trace route, who is around me, signal finder |
 | see an amateur radio, too | [A radio beside the meshes](#a-radio-beside-the-meshes), [Pages of your own](docs/ADDONS.md) |
 | look after it | [Updates](#updates), [Before you unplug it](#before-you-unplug-it), [Nodes on USB: backup and firmware](#nodes-on-usb-backup-and-firmware) |
@@ -48,13 +49,14 @@ By day the display is bright, at night dark, or always one of them if you like t
 - **Replies:** if you want, answer on a channel from the display, with a quick answer or your own text. Only for nodes that the station reads directly, and off at first.
 - **Direct messages:** if you want, also the messages to your node, with the text hidden until somebody enters the PIN, and answers to them. For the same nodes, and off at first.
 - **Write first:** New message starts a message, on a channel or to a person that your node knows. To a person it is off at first and asks for the PIN.
-- **Map:** if you want, the stations around your radio with distance and direction. The display gets no coordinates. A street map from OpenStreetMap can lie behind them. It is loaded once, by your gateway or by the station, and then needs no internet. Through OpenClaw there is also a satellite picture for it. If your node does not know where it is, search for your town and street, or type your locator. The search needs no address service.
+- **Map:** if you want, the stations around your radio with distance and direction. The display gets no coordinates. A street map from OpenStreetMap can lie behind them. It is loaded once, by your gateway or by the station, and then needs no internet. The one that the station loads itself has every street within 5 km, with its name. Through OpenClaw there is also a satellite picture for it. If your node does not know where it is, search for your town and street, or type your locator. The search needs no address service.
 - **List of stations:** every station that your radio knows, with its kind, signal, battery and hops, and when it was heard. A word next to the signal says if it is strong, good or weak. Filters for the last hour, direct contacts and repeaters, and the weather from stations with a sensor.
 - **Node pages:** what the small display of a node shows, larger and with trends: radio, traffic by kind of packet, and the node itself. For nodes that the station reads directly.
 - **Tools:** trace the route to a station, see who hears you directly, and find the best place for an antenna. For the same nodes. What sends is off at first.
 - **History:** the last 24 hours and 30 days, per network.
 - **What happened:** one list with the newest on top, also after a restart: a node or the WiFi that was gone and is back, low power, heat, a restart, an update, and stations that are new. When the numbers come through OpenClaw, the open and past radio warnings are in it, too.
-- **An amateur radio beside the meshes,** as an add-on in trial: its receivers, who was heard, APRS and the channels, on a page of its own and on the map. Another add-on shows when amateur radio satellites pass over. More in [A radio beside the meshes](#a-radio-beside-the-meshes).
+- **Several nodes of one network:** for example one in the house and one on the hill, each with a name, its own history, channels and warnings.
+- **An amateur radio beside the meshes,** as an add-on in trial: its receivers, who was heard, APRS and the channels, on a page of its own and on the map. Up to three radios fit, and another add-on shows the pages of the radio amateurs' paging network with an RTL-SDR stick. A third one shows when amateur radio satellites pass over. More in [A radio beside the meshes](#a-radio-beside-the-meshes).
 - **Example data:** try every page with two invented meshes, before you have a node.
 - **All languages and emojis**, also from right to left. Text from strangers is cleaned first.
 - **Settings behind a PIN:** WiFi, automatic (DHCP) or manual address, node addresses, pairing with OpenClaw, system updates, station updates, a security check, time zone and time server, a bright or dark display, brightness, restart, shut down.
@@ -168,6 +170,18 @@ One node per network is supported.
 
 Meshtastic devices with the colour screen, for example a T-Deck, refuse the network connection. USB works, but the screen and the station share the messages, so some are missing on the screen.
 
+## Several nodes and radios
+
+Up to six sources stand side by side in the line at the top: nodes, radios and sticks together. A tap on one shows only this one.
+
+- **One more node:** **Mesh setup**, **Add**. Choose the network, then network or USB, then a name.
+- **Each by itself:** every node has its own numbers, history, channels, stations and warnings.
+- **Together with OpenClaw:** it delivers one node of each network, and the station reads the others itself.
+- **Two USB cables with the same name** are told apart by their socket.
+- **More names than fit:** pull the line at the top with a finger.
+
+With little free memory, the station adds no more sources. A Raspberry Pi 3 gives 1.2 A for all its USB sockets together, so several devices need a hub with its own supply. This is tested with pretend nodes and radios, not yet with real ones side by side.
+
 ## A radio beside the meshes
 
 ![The station between a handheld amateur radio and a MeshCore node. A rendered picture with example values, the radio is simplified](docs/images/station-node-radio.jpg)
@@ -181,9 +195,12 @@ With the add-on [Radio](addons/radio/README.md), a Radtel RT-950 Pro with the [F
 - **Tune it with a tap:** a channel, a zone, or a frequency that you type.
 - **APRS:** the stations with distance and direction, also on the map, and the messages to read.
 - **It never transmits.** Only a short list of requests may go to the radio, and none of them presses the transmit key.
+- **Up to three radios,** each with a name, for example one on APRS and one on the pager. If two of them have changed cables, the station notices it and tunes neither.
 - **Without a mesh, too:** a station with only a radio works, with the street map.
 
 It is in trial and not part of a release: you install it with SSH, from a copy of this repository. What is tried with a real radio, and what is not, is in [its guide](addons/radio/README.md).
+
+The add-on [Pager](addons/sdr/README.md) lists what DAPNET sends, the paging network of the radio amateurs. It needs an RTL-SDR stick, only receives, and finds out by itself how far the stick is off its frequency. It is in trial and not tried with a real stick yet.
 
 The add-on [Satellites](addons/satellites/README.md) shows when the ISS and nine other amateur radio satellites pass over, and what to set on your radio. It needs no radio, and it is in trial, too. How to make a page of your own is in [docs/ADDONS.md](docs/ADDONS.md).
 
