@@ -15,6 +15,7 @@ mkdir -p /usr/local/lib/mesh-station-first-start
 cat > /usr/local/lib/mesh-station-first-start/run.py <<'END_OF_PROGRAM'
 """Mesh Monitor Station: the installation on a new card. Made by the file vendor-data, gone when it is done."""
 import hashlib
+import http.client
 import json
 import re
 import shutil
@@ -78,7 +79,7 @@ def download(url, limit=1024 * 1024):
             data = answer.read(limit + 1)
     except urllib.error.HTTPError as error:
         raise Problem(f"GitHub answers with error {error.code}.") from None
-    except OSError as error:
+    except (OSError, http.client.HTTPException) as error:  # the second one: cut off in the middle
         print(f"{url}: {error}", flush=True)
         raise Offline("No connection to the internet yet.") from None
     if len(data) > limit:
@@ -127,7 +128,9 @@ def get_release():
 
 
 def progress(lines):
-    """How far apt is, from its own words, because a slow line can take many minutes. Empty when it is not at work."""
+    """How far apt is, from its own words, because a slow line can take many minutes. Empty when it is not at work.
+
+    It goes through all packages three times, so the number of the part shows that it does not start over."""
     begin = max((i for i, line in enumerate(lines) if line.startswith("== ")), default=0)
     total, counts = 0, {"Get:": 0, "Unpacking ": 0, "Setting up ": 0}
     for line in lines[begin:]:
@@ -136,9 +139,9 @@ def progress(lines):
             total, counts = int(found[1]) + int(found[2]), dict.fromkeys(counts, 0)
         for word in counts:
             counts[word] += line.startswith(word)
-    names = {"Setting up ": "Setting up", "Unpacking ": "Unpacking", "Get:": "Downloading"}
+    names = {"Setting up ": "Part 3 of 3, setting up", "Unpacking ": "Part 2 of 3, unpacking", "Get:": "Part 1 of 3, downloading"}
     now = next((word for word in names if counts[word]), None)
-    return f"{names[now]} {min(counts[now], total)} of {total}" if total and now else ""
+    return f"{names[now]}: {min(counts[now], total)} of {total}" if total and now else ""
 
 
 def install(place, started):
@@ -150,8 +153,8 @@ def install(place, started):
             lines = log.read_text(errors="replace").splitlines()
             step = next((line[3:] for line in reversed(lines) if line.startswith("== ")), "Starting")
             if step != "Starting the display":
-                minutes = int((time.monotonic() - started) / 60)
-                show("Mesh Monitor Station", "", step, progress(lines), "", f"This takes 10 to 30 minutes, {minutes} so far.", "LEAVE THE POWER ON")
+                minutes, seconds = divmod(int(time.monotonic() - started), 60)
+                show("Mesh Monitor Station", "", step, progress(lines), "", f"This takes 10 to 30 minutes. Time so far: {minutes} min {seconds:02} s", "LEAVE THE POWER ON")
             time.sleep(1)
     text = log.read_text(errors="replace")
     print(text, flush=True)
