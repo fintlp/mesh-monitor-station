@@ -1,16 +1,25 @@
 # Mesh Monitor Station
 
-**All your radios on one touch display: what came in, who is around, and what needs a look.**
+**A command and management center for mesh networks and amateur radio, on one touch display, with a link to your own AI agent.**
 
 ![The station between a handheld amateur radio and a MeshCore node. A rendered picture with example values](docs/images/station-node-radio.jpg)
 
 **[Build your own](#install)** · [What you need](#what-you-need) · [What it can do](#what-it-can-do) · [Latest version](https://github.com/fintlp/mesh-monitor-station/releases/latest)
 
-## Why
+## From information station to command center
 
-A LoRa mesh carries text messages from radio to radio, without internet, phone network or subscription. But a mesh fails quietly: a link drops or the band gets noisy, and you find out when a message doesn't arrive. And when you come home, your radios don't tell you what you missed.
+It began as an information station for [Meshtastic](https://meshtastic.org) and [MeshCore](https://meshcore.io) nodes. Such a mesh carries text messages from radio to radio, without internet, phone network or subscription. But it fails quietly: a link drops or the band gets noisy, and you find out when a message doesn't arrive. And when you come home, your radios don't tell you what you missed.
 
-This station does. It is a small display for the desk or the wall that keeps listening while you are busy or away. One look tells you whether your network is fine, who is around and what came in. It shows [Meshtastic](https://meshtastic.org) and [MeshCore](https://meshcore.io) side by side, or just the one that you use, and an amateur radio can join them.
+Then one radio after the other joined in. Today the station brings together on one display for the desk or the wall:
+
+- **Mesh networks:** Meshtastic and MeshCore side by side. See if all is well, read and answer messages, look after your nodes.
+- **APRS:** the radio amateurs around you, on the same map as your mesh.
+- **POCSAG and DAPNET:** the pager messages of the radio amateurs' own network.
+- **SSTV:** pictures sent by radio, at times from the International Space Station.
+- **ACARS:** the short messages between aircraft and their airlines, as an experiment that is off at first.
+- **Your AI agent:** [OpenClaw](docs/OPENCLAW.md) can be on the same mesh and pass on to the display what it hears.
+
+Start with one node and add what you like. The radio parts are [add-ons in trial](#a-radio-beside-the-meshes). They only receive, and some have met only a simulated radio so far.
 
 ## What you get
 
