@@ -124,7 +124,7 @@ Nothing has to be installed. Connect the radio with its cable, then:
 2. Choose the cable. The list has only what the station has found itself, and a cable that something uses already cannot be chosen.
 3. **Show and tune**: everybody at the display can tune the radio. **Only show**: nobody can change it from here.
 
-After a few seconds, the radio is in the line at the top. The radio then has a line under **Mesh setup**. Behind it you change both later: whether the display may tune, and whether the radio stands beside this station, so that its stations go on the map. **Remove** takes away the page, its settings and the pictures.
+After a few seconds, the radio is in the line at the top. The radio then has a line under **Mesh setup**. Behind it you change both later: whether the display may tune, and whether the radio stands beside this station, so that its stations go on the map. **Remove** takes away the page, its settings and the pictures. What you have chosen as the middle of the map stays.
 
 Many programming cables have no serial number. The station then knows the cable by its USB socket, and the page says so. Leave it in this socket.
 

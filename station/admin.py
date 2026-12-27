@@ -887,6 +887,8 @@ def radio_set(number, tune=None, here=None):
     except (ValueError, TypeError):
         raise Problem("The settings of this radio are damaged. Remove it and add it again.") from None
     save(file, json.dumps(stored) + "\n", 0o644)
+    if here:
+        radio_place()
     run("systemctl", "restart", "mesh-station-radio.service" if number == 1 else f"mesh-station-radio-{number}.service")
     return {"message": "Saved", "radios": radios()}
 
@@ -903,6 +905,7 @@ def radio_script(*words):
 def radio_add_job(number, device, *words):
     step("Adding the radio")
     radio_script(device, "number", number, *words)
+    radio_place()  # chosen before there was a radio
     return "The radio has a page now"
 
 

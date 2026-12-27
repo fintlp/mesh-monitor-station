@@ -1722,7 +1722,7 @@
     return [head(said(name), back("mesh")), message, el("div", "list",
       switchKey(s, "Everybody at the display can tune", one.tune, set("tune")),
       switchKey(s, "It stands beside this station", one.here, set("here")),
-      wideKey(s, "Remove", "with its pictures", confirmFirst(`Remove ${name} from this station? The pictures that it has received are deleted. The radio itself is not changed.`, "radio-remove", { radio: Number(s.radio) }, "mesh")),
+      wideKey(s, "Remove", "with its pictures", confirmFirst(`Remove ${name} from this station? The pictures that it has received are deleted. The middle of the map stays. The radio itself is not changed.`, "radio-remove", { radio: Number(s.radio) }, "mesh")),
       el("p", "text", "Beside this station: then the stations that the radio hears can go on the map, around its own place. The map is under What to show."),
       el("p", "text", `Its cable: ${usbName(one.device).filter(Boolean).join(", ")}. For another cable, remove the radio and add it again.`))];
   }
