@@ -95,7 +95,7 @@ What you may listen to is not the same in every country.
 
 ## Keep the settings of the radio before the first change
 
-The station changes only four switches, and compares what the radio has kept. If you still want a way back to all settings, keep them in a file on the Raspberry Pi. Reading changes nothing:
+The station changes only four switches, and looks afterwards whether the radio has taken them. If you still want a way back to all settings, keep them in a file on the Raspberry Pi. Reading changes nothing:
 
 ```bash
 sudo python3 -I /opt/mesh-station/addons/radio/settings.py keep

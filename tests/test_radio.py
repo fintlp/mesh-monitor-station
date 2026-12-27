@@ -1320,6 +1320,26 @@ def test_a_change_that_stops_half_way(talk, table, part, fault, why):
     assert used(table, "Pager") == [settings("Pager")]
 
 
+def test_a_radio_that_keeps_its_use_is_noticed(table):
+    """It says yes to the writing, and is still what it was."""
+    before, right = table.pretend.settings, table.pretend.answer
+
+    def answer(kind, payload):
+        found = right(kind, payload)
+        table.pretend.settings = before
+        return found
+
+    table.pretend.answer = answer
+    assert used(table, "Pager") == [settings("Pager")]
+    assert "has not taken this" in table.view["message"]
+
+
+def test_a_station_that_only_shows_changes_no_use_and_no_mode(program, talk):
+    table = Table(program, talk, tune=False)
+    assert [table.wish(receiver=C, **wish) for wish in ({"do": "uses"}, {"do": "use", "use": "APRS", "sure": True}, {"do": "mode", "mode": "AM"})] == [[], [], []]
+    assert used(table, "APRS", sure=True) == []
+
+
 def test_only_what_the_radio_has_told_can_be_written(program, talk):
     """The list itself holds the settings against what the radio has said, whatever a driver does."""
     sent = []
