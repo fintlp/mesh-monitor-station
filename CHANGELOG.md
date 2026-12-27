@@ -4,7 +4,6 @@
 
 - **Look around without a node:** **Show example data** on the first page of a new station shows two invented meshes, so that you can try every page. It is always marked, nothing is sent or stored, and it ends as soon as you set up a node or OpenClaw. On a station with nodes, the switch is under **What to show**. More in [Look around without a node](README.md#look-around-without-a-node).
 - **Several add-ons side by side,** each with its own tab. Until now there was room for one. An add-on that is already installed goes on as before. How to make a page of your own: [docs/ADDONS.md](docs/ADDONS.md).
-- **An add-on can put marks on the map,** for example repeaters or APRS stations. Each kind has a key that switches it on and off, and a tap on a mark tells more. The map then also appears without a mesh, with the station in the middle. Without such an add-on, the map is as before.
 - **Streets for a station with only a radio:** the street map no longer needs a node or OpenClaw. The GPS of the radio tells the middle. The station loads the map itself, about 10 MB once, and only after a tap.
 - **Search for the middle of the map** by name: a town, then a street of it, or your locator. For a radio without GPS reception and for a node without a position. No address service is asked: the towns are on the station, and the names of the streets come from the same file as the street map.
 - When a station has moved, the map says that its streets belong to another place.
