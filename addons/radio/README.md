@@ -72,6 +72,8 @@ sudo bash addons/radio/install.sh
 sudo bash addons/radio/install.sh usb-NAME
 ```
 
+Many programming cables have no serial number. The station then knows the cable by its USB socket, and the script says so. Leave it in this socket, or run the script again after you have moved it. If two cables have the same name, the script lists both, each with its socket.
+
 To show the radio only, and never tune it:
 
 ```bash

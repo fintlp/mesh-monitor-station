@@ -20,11 +20,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SETTINGS = Path(os.environ.get("MESH_STATION_ETC", "/etc/mesh-station")) / "radio.json"
-SERIAL = Path(os.environ.get("MESH_STATION_SERIAL", "/dev/serial/by-id"))
 DRIVERS = ("ferrite1",)
 RUN = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/mesh-station-radio"))
 STATE = Path(os.environ.get("STATE_DIRECTORY", "/var/lib/mesh-station-radio"))
-USB_NAME = re.compile(r"usb-[A-Za-z0-9_.:+-]{1,200}")
 LOCATOR = re.compile(r"[A-R]{2}[0-9]{2}[A-X]{2}")
 AGAIN_S = 5
 TELL_S = 0.4
@@ -64,6 +62,7 @@ def part(name):
 
 
 plain = part("plain").plain
+usb = part("usb")
 aprs = part("aprs")
 pictures = part("pictures")
 
@@ -415,7 +414,7 @@ def open_port(path, baud=115200):
 def settings():
     try:
         stored = json.loads(SETTINGS.read_text())
-        if USB_NAME.fullmatch(stored["device"]):
+        if usb.right(stored["device"]):
             if stored["driver"] in DRIVERS:
                 locator = stored.get("locator") or ""
                 if not locator or LOCATOR.fullmatch(locator):
@@ -485,8 +484,11 @@ def main():
         if port is None and now - opened >= AGAIN_S:
             opened = now
             try:
-                port = open_port(SERIAL / device, driver.BAUD)
-                desk.connect()
+                if os.path.exists(usb.path(device)) and (wrong := usb.trouble(device)):  # not a word to a device that may be something else
+                    desk.state = f"usb-{wrong}"
+                else:
+                    port = open_port(usb.path(device), driver.BAUD)
+                    desk.connect()
             except FileNotFoundError:
                 desk.state = "unplugged"
             except (OSError, termios.error):

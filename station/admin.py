@@ -81,7 +81,6 @@ REPLY_S = 15  # to wait for the node. direct.py ignores a reply that is older th
 MAX_CHANNELS = 8  # through OpenClaw, mesh-station.py sends no more
 LOCKED_S = 5 * 60
 TAG = re.compile(r"v(20\d\d)\.(\d{1,2})\.(\d{1,4})")
-USB_NAME = re.compile(r"usb-[A-Za-z0-9_.:+-]{1,200}")
 FILE_NAME = re.compile(r"[a-z0-9][a-z0-9.-]{0,60}")
 # The installer and the system files. Their list is one of the signed files of the station, so the signature covers them, too.
 SETUP_LIST = "setup-files.txt"
@@ -565,13 +564,18 @@ def sources():
 
 
 def usb_list():
-    """Serial devices by their fixed name, so that a node keeps its place when cables are moved."""
-    try:
-        names = sorted(p.name for p in SERIAL.iterdir() if USB_NAME.fullmatch(p.name))
-    except OSError:
-        names = []
-    used = {s["device"]: mesh for mesh, s in sources().items() if s["mode"] == "usb"}
-    return {"devices": [{"id": n, "usedBy": used.get(n)} for n in names[:10]]}
+    """Serial devices by a name that stays the same, so that a node keeps its place when cables are moved. Without a serial number it is the socket, see usb.py."""
+    usb = sibling("usb")
+    usb.SERIAL = SERIAL
+    used = {mesh: s.get("device") for mesh, s in sources().items() if s["mode"] == "usb"}
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        used["radio"] = json.loads((ETC / "radio.json").read_text()).get("device")
+    found = []
+    for device in usb.devices()[:10]:
+        socket = re.search(r"usb-[0-9]+:([0-9.]+):", device.id) if device.id != device.name else None
+        found.append({"id": device.id, "usedBy": next((who for who, stored in used.items() if usb.means(stored, device)), None),
+                      **({"name": device.name, "socket": socket[1] if socket else ""} if device.id != device.name else {})})
+    return {"devices": found}
 
 
 def source_set(mesh, mode, host="", port=None, device=None):
@@ -594,7 +598,7 @@ def source_set(mesh, mode, host="", port=None, device=None):
         if device not in found:
             raise Problem("This USB device is not connected")
         if found[device] not in (None, mesh):
-            raise Problem("The other mesh uses this USB device")
+            raise Problem("The radio uses this USB device" if found[device] == "radio" else "The other mesh uses this USB device")
         entry["device"] = device
     if mode in ("direct", "usb") and mesh in gateway_meshes():
         raise Problem("OpenClaw uses this mesh. A node serves one connection, so read it through OpenClaw. For a node of its own, ask your agent to leave this mesh out first.")

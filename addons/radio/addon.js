@@ -73,6 +73,8 @@
     return {
       unplugged: ["No radio", "Connect the radio with its programming cable."],
       failed: ["No access", "The station cannot open this USB device. Is another program using it?"],
+      "usb-other": ["Another device", "Something else is in the USB socket of the radio. Put the cable back into its old socket, or run the installer of this page again."],
+      "usb-twins": ["Which one?", "Two USB devices have the same name. Run the installer of this page again, and choose the socket."],
       silent: ["No answer", data.can.help],
       other: ["Wrong version", "The firmware of the radio speaks another version of its language. The station has to learn it first."],
       resting: ["Let go", `The station leaves the radio alone. ${data.can.rest || ""}`],
@@ -452,7 +454,7 @@
     label: "Radio",
     layers,
     /** For the light at the top. Letting go is what somebody wanted, so it is no fault. */
-    fault: ({ ageS, data }) => (!data || !isNumber(ageS) || ageS > OLD_S ? "no data" : { unplugged: "not connected", failed: "no access", silent: "no answer", other: "wrong version" }[data.state] || ""),
+    fault: ({ ageS, data }) => (!data || !isNumber(ageS) || ageS > OLD_S ? "no data" : { unplugged: "not connected", failed: "no access", silent: "no answer", other: "wrong version", "usb-other": "another device", "usb-twins": "which USB device?" }[data.state] || ""),
     source: "radio", // it hears something itself, so it stands at the top, beside the meshes
     news: ({ data }) => ((data && data.messages) || []).filter((one) => one.incoming && one.state === "new").length,
     reset() { [view, receiver, typed] = ["receiver", null, ""]; },

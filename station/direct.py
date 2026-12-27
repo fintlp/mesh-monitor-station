@@ -36,7 +36,6 @@ import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
-USB = Path("/dev/serial/by-id")
 MAP_FILE = "map-direct.json"  # server.py reads it
 CUT_BYTES = 300 * 1024 * 1024  # memory for loading a street map. It needs about 90 MB
 STREETS_FILE = "streets-own.json"  # the street map that this station has loaded itself
@@ -59,6 +58,8 @@ def part(name):
 
 
 plain = part("plain").plain
+usb = part("usb")
+NOT_THIS = {"other": "another device is in its USB socket", "twins": "two USB devices have this name. Choose the right one in the settings"}
 around = part("around")
 towns = part("towns")
 
@@ -1351,7 +1352,7 @@ class Station:
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return False
 
-    def watch(self, mesh, host, port, read=None, sleep=time.sleep):
+    def watch(self, mesh, host, port, read=None, sleep=time.sleep, trouble=lambda: ""):
         read = read or READERS[mesh]
         heard, history = Heard(), History(self.folder / f"history-{mesh}.jsonl")
         ticker = Ticker(mesh, self.memory, self.choice)
@@ -1366,6 +1367,10 @@ class Station:
                 self.save(mesh, {"link": {"connected": False}, "error": "the node is not plugged in", "history": history.view(time.time())})
                 plugged_in(host, WAITS_S[-1], 0, sleep)
                 failures = 0
+                continue
+            if port is None and (wrong := trouble()):  # it is not opened: whatever is there gets no word from here
+                self.save(mesh, {"link": {"connected": False}, "error": NOT_THIS[wrong], "history": history.view(time.time())})
+                sleep(AWAY_S)
                 continue
             started = time.time()
 
@@ -1452,9 +1457,10 @@ def main():
     write(folder / "direct.json", json.dumps({"version": 1, "networks": []}))
     for mesh in READERS:
         source = sources.get(mesh) or {}
-        where = {"direct": (source.get("host"), source.get("port")), "usb": (str(USB / source.get("device", "")), None)}.get(source.get("mode"))
+        device = source.get("device") or ""
+        where = {"direct": (source.get("host"), source.get("port")), "usb": (usb.path(device), None)}.get(source.get("mode"))
         if where:
-            threading.Thread(target=station.watch, args=(mesh, *where), daemon=True).start()
+            threading.Thread(target=station.watch, args=(mesh, *where), kwargs={"trouble": lambda device=device: usb.trouble(device)}, daemon=True).start()
     streets = StreetMap(folder, station.memory, station.around)
     while True:  # settings restart the service, but not the switch of the map
         if station.memory:
