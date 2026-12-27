@@ -170,8 +170,10 @@ class Events:
             self.state(key, "lost", True, text, now, min(began, max(self.started, since)) if since else began, mesh=mesh)
 
     def stations(self, lists, now):
-        """lists: per way the names and the seconds since each was heard. Returns whether a fingerprint is new."""
+        """lists: per way the names and the seconds since each was heard. Returns whether a fingerprint is new.
+        A station that another node of the same mesh knows is not new, only for this node."""
         learned = False
+        mesh = lambda way: way.split()[0].split("-")[0]  # noqa: E731
         for way, rows in lists.items():
             known = self.kept["known"].get(way)
             if known is None:
@@ -181,7 +183,8 @@ class Events:
                 mark = hashlib.sha256(f"{self.kept['salt']} {name}".encode()).hexdigest()[:12]
                 if mark not in known["seen"]:
                     learned = True
-                    if now - known["since"] >= LEARN_S and age is not None and age < FRESH_S:
+                    others = (one["seen"] for other, one in self.kept["known"].items() if other != way and mesh(other) == mesh(way))
+                    if now - known["since"] >= LEARN_S and age is not None and age < FRESH_S and not any(mark in seen for seen in others):
                         fresh.append(name)
                 known["seen"].pop(mark, None)
                 known["seen"][mark] = None

@@ -86,6 +86,7 @@ Up to six sources together: nodes, radios and sticks. OpenClaw delivers at most 
 | Directly over the network. It changes nothing on the node | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
 | Directly over a USB cable | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct`, `test_admin` |
 | Several nodes of one network, each with a name, its own entry at the top, history, channels and warnings | one of each network, through OpenClaw | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_nodes` |
+| What several nodes of one network hear appears once: a message with **Heard by**, one mark for a station on the map, and a new station only when none of them knew it. An answer goes out through one node | on, with several nodes | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_joined` |
 | Tells USB devices with the same name apart, by their socket, and never opens another device in its place | on | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_usb` |
 | Never disturbs a node that OpenClaw uses | on | [System architecture](ARCHITECTURE.md#the-ways) | `test_direct`, `test_admin` |
 | Pages of your own, up to three add-ons with a name side by side. One that hears something itself, like a radio, stands beside the meshes at the top and on the overview | off, not installed | [Pages of your own](ADDONS.md) | `test_server`, `test_panel` |

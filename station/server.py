@@ -42,6 +42,7 @@ OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message") 
 MAP_FILE = "map-gateway.json"  # receive writes it into the same folder, so it is never on the card
 OWN_MAP_FILE = "map-direct.json"  # the same from direct.py, for the nodes that the station reads itself
 STATIONS_FILE = "stations-gateway.json"  # the same for the list of all stations
+TWIN_S = 2 * 60  # so much later can the second node hear a message, or its clock be wrong
 MAP_LASTS_S = 15 * 60  # both are forgotten after this time
 SENT = ("sent", "heard", "delivered", "unheard", "failed", "unsure")  # what is known about a reply from this station
 KINDS = ("client", "router", "repeater", "room", "tracker", "sensor")
@@ -287,8 +288,34 @@ def heard(off=()):
                               if m["channel"] in ids and m["at"] > time.time() - 24 * 3600]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return [], []
-    return channels, [{**{k: m[k] for k in ("id", "mesh", "channel", "channelName", "name", "text", "at")}, **({"state": m["state"]} if m["state"] in SENT else {})}
-                      for m in sorted(found, key=lambda m: m["at"], reverse=True)]
+    shown = []
+    for copies in joined(found):
+        m = next((m for m in copies if m["state"] in SENT), copies[0])
+        shown.append({**{k: m[k] for k in ("id", "mesh", "channel", "channelName", "name", "text")}, "at": min(c["at"] for c in copies), **({"state": m["state"]} if m["state"] in SENT else {}),
+                      **({"copies": [{k: c[k] for k in ("id", "mesh", "channel")} for c in copies]} if len(copies) > 1 else {})})
+    return channels, sorted(shown, key=lambda m: m["at"], reverse=True)
+
+
+def twins(a, b):
+    """Is it the same message, heard by two nodes of one mesh? The words always count, so that nobody can hide a message behind the number of another one.
+    Meshtastic has such a number. MeshCore and OpenClaw have none, so there the sender and about the same time decide."""
+    if a["mesh"] == b["mesh"] or nodes.kind(a["mesh"]) != nodes.kind(b["mesh"]) or (a["channelName"], a["text"]) != (b["channelName"], b["text"]):
+        return False
+    if a.get("mark") and b.get("mark"):
+        return a["mark"] == b["mark"]
+    return abs(a["at"] - b["at"]) <= TWIN_S and (a["name"] == b["name"] or "Unknown" in (a["name"], b["name"]))
+
+
+def joined(messages):
+    """Groups of the same message, at most one of each node. The nodes come in their usual order. The nearest in time belong together when somebody writes the same thing twice."""
+    groups = []
+    for m in sorted(messages, key=lambda m: (nodes.order(m["mesh"]), m["at"])):
+        fitting = [g for g in groups if all(m["mesh"] != c["mesh"] for c in g) and any(twins(m, c) for c in g)]
+        if fitting:
+            min(fitting, key=lambda g: abs(g[0]["at"] - m["at"])).append(m)
+        else:
+            groups.append([m])
+    return groups
 
 
 def private():
