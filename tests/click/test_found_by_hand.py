@@ -25,8 +25,13 @@ def zones(hand):
 
 
 def is_inside(hand, key):
-    return key.evaluate("""(node) => { const [box, line] = [node, node.closest(".threads")].map((one) => one.getBoundingClientRect());
-      return box.left >= line.left - 1 && box.right <= line.right + 1; }""")
+    """A key that the page has just replaced has no place any more, so this looks again."""
+    for _ in range(20):
+        inside = key.evaluate("""(node) => { const [box, line] = [node, node.closest(".threads")].map((one) => one.getBoundingClientRect());
+          return box.width && line.width ? box.left >= line.left - 1 && box.right <= line.right + 1 : null; }""")
+        if inside is not None:
+            return inside
+    raise AssertionError(f"{key} has no place on the page")
 
 
 @pytest.mark.parametrize("way", ["mouse", "finger"])
