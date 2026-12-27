@@ -852,7 +852,8 @@ class Driver:
         """One look at the whole list, in a few answers. The page gets it when it is complete."""
         def then(status, payload, now):
             if status != OK:
-                self.read = math.inf  # an older firmware does not know this
+                if status != BUSY:  # then the next look is in some seconds, as always
+                    self.read = math.inf  # an older firmware does not know this
                 return
             count, more = read_stations(payload, now)
             every = before + more

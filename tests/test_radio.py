@@ -1353,3 +1353,13 @@ def test_only_what_the_radio_has_told_can_be_written(program, talk):
         assert not goes(wrong)
     talk.CHANGING.clear()
     assert not goes(part(0))
+
+
+def test_a_busy_radio_is_asked_for_its_stations_again(table):
+    right = table.pretend.answer
+    table.pretend.answer = lambda kind, payload: (7, b"") if kind == 0x52 else right(kind, payload)
+    table.run(25)
+    table.pretend.answer = right
+    table.pretend.stations.insert(0, station("N0CALL-1", "/>", 0))
+    table.run(25)
+    assert table.view["aprs"]["stations"][0]["name"] == "N0CALL-1"
