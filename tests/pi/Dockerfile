@@ -1,7 +1,8 @@
 # A computer like a new Raspberry Pi with Raspberry Pi OS Lite, as far as a container can be one: the same Debian, systemd, NetworkManager, and SSH there but off.
+# The sandbox: on a Raspberry Pi, the browser makes its own. Some computers, such as those of GitHub, forbid that inside a container.
 FROM debian:trixie
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl dbus libpam-systemd network-manager openssh-server python3 sudo systemd systemd-sysv systemd-timesyncd udev \
+ && apt-get install -y --no-install-recommends ca-certificates chromium-sandbox curl dbus libpam-systemd network-manager openssh-server python3 sudo systemd systemd-sysv systemd-timesyncd udev \
  && rm -rf /var/lib/apt/lists/* /usr/sbin/policy-rc.d /etc/ssh/ssh_host_* \
  && systemctl disable ssh.service \
  && mkdir -p /boot/firmware \
