@@ -309,3 +309,10 @@ def test_the_page_messages_shows_one_channel_of_all_nodes_that_have_it():
     code = "\n".join([setup, *map(part, parts), f"console.log(JSON.stringify({steps}))"])
     seen = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
     assert seen == [2, ["meshtastic-2", "meshtastic"], 4, 4]
+
+
+def test_the_keys_beside_a_list_tell_which_lines_are_in_sight():
+    lines = '[["k", -30], ["", -8], ["", 15], ["", 45], ["", 75], ["", 105], ["text", 140]].map(([className, top]) => ({ className, getBoundingClientRect: () => ({ top, bottom: top + 30 }) }))'
+    code = f"const node = (dataset) => ({{ dataset, children: {lines}, getBoundingClientRect: () => ({{ top: 0, bottom: 100 }}) }});"
+    out = subprocess.run(["node", "-e", f"{code}\n{part('function inSight(')}\nconsole.log(JSON.stringify([inSight(node({{ count: '' }})), inSight(node({{}}))]))"], capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == [[2, 4, 5], None]  # a line counts when three quarters of it are in sight, titles and hints never do
