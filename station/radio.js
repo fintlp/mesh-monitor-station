@@ -3,6 +3,7 @@
 "use strict";
 {
   const OLD_S = 30;
+  const ANSWER_MS = 5000; // a browser has only a few connections, and one that hangs must not hold up the others
   const LOOK_MS = 500; // while the page is open, so that the signal moves
   const S9 = -93; // dBm, above 30 MHz
   const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
@@ -33,6 +34,8 @@
   let doomed = null; // the one that the next tap on Delete deletes
   let seen = null; // the newest one when somebody last looked
   const points = new Map(); // what has been drawn, by the number of the picture
+  let wanted = null; // the zone that somebody has tapped, until the station shows it
+  let looks = false; // a look at the numbers is on its way
   let drawn = ""; // what the long list of channels was drawn from
 
   let lifted = 0;
@@ -69,13 +72,26 @@
 
   async function ask(wish) {
     try {
-      await fetch(tools.ask || "/addon", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(wish) });
+      await fetch(tools.ask || "/addon", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(wish), signal: AbortSignal.timeout(ANSWER_MS) });
     } catch {
       // the next look shows that nothing has changed
     }
   }
 
   const go = (next) => () => { view = next; typed = ""; noPin(); keepSquelch(); paint(true); };
+
+  /** Opens a zone in the list of channels. The page shows at once that the tap has arrived, and says it again until the station has done it. */
+  function openZone(zone) {
+    wanted = { zone, told: Date.now() };
+    ask({ do: "zone-list", zone });
+  }
+
+  function keepZone() {
+    if (wanted && (view !== "channels" || post || (store.data && store.data.zone === wanted.zone))) wanted = null;
+    if (wanted && Date.now() - wanted.told > 1400) openZone(wanted.zone);
+  }
+
+  const openedZone = () => (wanted ? wanted.zone : store.data && store.data.zone);
 
   /** While the page about the squelch is open, the radio is told every 2 seconds. It lets go of its key as soon as this stops. */
   function keepSquelch(open = view === "squelch" && !post) {
@@ -264,7 +280,11 @@
       can.step ? small(`▲ ${step}`, wish({ do: "step", by: 1 })) : "", can.zone ? small(s.channel === null ? "Band ▸" : "Zone ▸", wish({ do: "zone", by: 1 })) : "",
       can.step ? small(`▼ ${step}`, wish({ do: "step", by: -1 })) : "", can.zone ? small(s.channel === null ? "◂ Band" : "◂ Zone", wish({ do: "zone", by: -1 })) : "",
       can.scan ? small(s.scans ? "Stop" : "Scan", wish({ do: "scan", on: !s.scans }), locked || s.off) : "", can.mute ? small(s.muted ? "Sound" : "Mute", wish({ do: "mute", on: !s.muted }), !may || s.sends || s.off) : "",
-      can.channel ? small("Channels", () => { ask({ do: "zone-list", zone: s.zone }); go("channels")(); }) : "", can.frequency ? small("Frequency", go("type")) : "",
+      can.channel ? small("Channels", () => { // a receiver that is tuned by frequency has no zone, so the list opens where it was, or at the first one
+        const { zones, zone } = store.data;
+        openZone(s.zone ?? (zone !== null && zones.some(([number]) => number === zone) ? zone : zones.length ? zones[0][0] : null));
+        go("channels")();
+      }) : "", can.frequency ? small("Frequency", go("type")) : "",
       can.off ? small(s.off ? "Switch on" : "Switch off", wish({ do: "off", on: !s.off }), locked || s.scans) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : "",
       can.pictures ? styled(small(store.data.receiving ? "Picture coming" : fresh() ? "New picture" : "Pictures", go("pictures"), false), can.gps ? {} : { gridColumn: "1 / -1" }) : "",
       can.gps ? styled(small("GPS", () => { where = null; go("gps")(); lookUp().then(() => paint()); }, false), can.pictures ? {} : { gridColumn: "1 / -1" }) : "");
@@ -706,18 +726,20 @@
 
   function channels() {
     const s = chosen();
-    const { zones, channels: found, zone, complete, tune: may } = store.data;
+    const { zones, complete, tune: may } = store.data;
+    const [zone, comes] = [openedZone(), openedZone() !== store.data.zone];
+    const found = comes ? [] : store.data.channels;
     const locked = !may || Boolean(s.locked) || s.sends;
     const groups = zones.map(([number, name, count]) => {
       const button = tools.el("button", number === zone ? "on" : "", said(name || `Zone ${number + 1}`), ` ${count}`);
-      button.addEventListener("click", () => ask({ do: "zone-list", zone: number }));
+      button.addEventListener("click", () => { openZone(number); paint(true); });
       return button;
     });
     const list = found.map(([number, name, frequency]) => styled(key([said(name || `Channel ${number + 1}`), styled(tools.el("small", "", mhz(frequency)), { color: "inherit", opacity: ".7" })],
       () => { ask({ do: "channel", receiver, channel: number }); go("receiver")(); }, `wide${number === s.channel ? " on" : ""}`, locked), { height: "50px", fontSize: "17px", minWidth: "0" }));
     return [title(`Channel for ${s.label}`, key("Back", go("receiver"), "small")),
       sideways(groups, root.dataset.page !== pageName()),
-      list.length ? many(box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: "6px 10px", padding: "2px" }, ...list)) : tools.el("p", "hint", complete ? "Choose a zone above." : "The channels are being read.")];
+      list.length ? many(box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: "6px 10px", padding: "2px" }, ...list)) : tools.el("p", "hint", comes ? "One moment." : complete ? "Choose a zone above." : "The channels are being read.")];
   }
 
   function type() {
@@ -736,7 +758,7 @@
       tools.el("div", "pad", ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "←"].map((sign) => key(sign, press(sign))))), { marginTop: "8px" })];
   }
 
-  const pageName = () => `${post}${kind}${behind}${view}${view === "station" ? station : ""}${receiver}${store.data && store.data.zone}`;
+  const pageName = () => `${post}${kind}${behind}${view}${view === "station" ? station : ""}${receiver}${openedZone()}`;
 
   function paint(now = false) {
     if (!tools || (touching && !now)) return;
@@ -746,7 +768,7 @@
     const d = store.data;
     if (view === "how" && d && !d.acars) view = "receiver"; // somebody has switched it off
     if (d && !(d.acars && d.acars.listens)) behind = false;
-    const list = view === "channels" && !post && !wrong ? JSON.stringify([d.zone, d.complete, d.zones, d.channels.length, d.tune, receiver, chosen().channel, chosen().locked, chosen().sends, upright()]) : "";
+    const list = view === "channels" && !post && !wrong ? JSON.stringify([openedZone(), d.zone, d.complete, d.zones, d.channels.length, d.tune, receiver, chosen().channel, chosen().locked, chosen().sends, upright()]) : "";
     if (list && list === drawn && !now) return; // up to 256 keys, not twice a second
     drawn = list;
     const nodes = wrong ? [tools.head(called(store), tools.el("span", "state off", wrong[0])), tools.el("p", "hint", wrong[1]),
@@ -763,12 +785,17 @@
   setInterval(async () => {
     keepSquelch(root.isConnected && view === "squelch" && !post);
     if (!root.isConnected) { view = "receiver"; noPin(); return; }
+    keepZone();
+    if (looks) return; // one after the other, or old numbers could come after new ones
+    looks = true;
     try {
-      const response = await fetch(address(), { cache: "no-store" });
+      const response = await fetch(address(), { cache: "no-store", signal: AbortSignal.timeout(ANSWER_MS) });
       if (response.ok) store = await response.json();
     } catch {
       // panel.js looks too, and counts how old the data is
     }
+    looks = false;
+    keepZone();
     if (view === "gps" && !post && Date.now() - looked > 1900) {
       looked = Date.now();
       await lookUp();

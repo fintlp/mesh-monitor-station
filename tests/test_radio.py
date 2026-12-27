@@ -977,6 +977,21 @@ def test_a_wish_counts_once_and_only_when_it_is_fresh(program, tmp_path, monkeyp
         assert program.wished() is None and not file.exists()
 
 
+def test_a_wish_that_comes_while_one_is_read_is_not_lost(program, tmp_path, monkeypatch):
+    monkeypatch.setattr(program, "RUN", tmp_path)
+    file, right = tmp_path / "ask.json", program.Path.read_bytes
+    file.write_text('{"do": "first"}')
+
+    def read(path):
+        raw = right(path)
+        file.write_text('{"do": "second"}')
+        return raw
+    with monkeypatch.context() as moment:
+        moment.setattr(program.Path, "read_bytes", read)
+        assert program.wished()["do"] == "first"
+    assert program.wished()["do"] == "second" and program.wished() is None and not list(tmp_path.iterdir())
+
+
 def test_only_the_station_says_that_the_pin_was_right(program, tmp_path, monkeypatch):
     monkeypatch.setattr(program, "RUN", tmp_path)
     page, station = tmp_path / "ask.json", tmp_path / "allowed.json"
@@ -1425,6 +1440,23 @@ def test_a_busy_radio_is_asked_for_its_stations_again(table):
     assert table.view["aprs"]["stations"][0]["name"] == "N0CALL-1"
 
 
+def test_a_busy_radio_is_asked_for_its_channels_again(program, talk):
+    """One `busy` counted as the end of the list, so channels were missing until the next connection."""
+    table, busy = Table(program, talk, connect=False), []
+    right = table.pretend.answer
+
+    def answer(kind, payload):
+        if kind == talk.READ_MANY and busy.count(payload[:1]) < 2:
+            busy.append(payload[:1])
+            return 7, b""
+        return right(kind, payload)
+    table.pretend.answer = answer
+    table.run(1.5)
+    assert not table.view["complete"]
+    table.run(6)
+    assert table.view["complete"] and [zone[1] for zone in table.view["zones"]] == ["Repeaters", "Simplex", "Air", "Marine", "No zone"] and len(busy) == 6
+
+
 # The squelch. Its level can be reached only with two keys of the radio
 
 SIDE1_DOWN, SIDE1_UP = b"\0\1", b"\0\0"
@@ -1510,6 +1542,21 @@ def test_pages_of_the_radio_open_and_close(table, talk):
     assert opened(table, "Home") == (None, [BACK]) and table.pretend.screen is None
     assert opened(table, "Home") == (None, []) and table.view["message"] == "" and not table.view["opening"]
     assert talk.SHOWS == []
+
+
+@pytest.mark.parametrize("mode, hint", [("strip", '"#" "Pause"'), ("strip", '"#" "Scope"'), ("off", '"#" "Scope"'), ("off", '"#" "Pause"')])
+def test_a_first_page_with_a_small_spectrum(table, mode, hint):
+    """The layout "Single + scope" of the radio. The station took it for something else and pressed nothing. The hint is another one while a receiver hears something, too."""
+    table.pretend.mode, table.pretend.hint = mode, hint
+    assert opened(table, "GPS") == ("GPS", TO_GPS) and opened(table, "Home") == (None, [BACK])
+    assert at_squelch(table)["level"] == 4
+
+
+@pytest.mark.parametrize("mode", ["scope", "tone", "counter", "fm", "hf", "xb", "sat", "acars", "new"])
+def test_a_first_page_that_does_something_else_gets_no_key(table, mode):
+    table.pretend.mode = mode
+    assert opened(table, "GPS") == (None, []) and "busy with something else" in table.view["message"]
+    assert at_squelch(table)["level"] is None and set(table.pretend.keys) <= {SIDE1_UP}
 
 
 def test_a_page_that_somebody_opens_at_the_radio_can_be_left_from_here(table):

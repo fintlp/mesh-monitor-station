@@ -3269,9 +3269,9 @@
     return chosenStore();
   }
 
-  async function load(path, before) {
+  async function load(path, before, more = {}) {
     try {
-      const response = await fetch(path, { cache: "no-store" });
+      const response = await fetch(path, { cache: "no-store", ...more });
       if (!response.ok) throw new Error(String(response.status));
       return await response.json();
     } catch {
@@ -3322,8 +3322,10 @@
 
   async function refreshAddon(id) {
     const one = addons.get(id);
-    if (!one) return;
-    one.store = await load(one.data, one.store);
+    if (!one || one.looks) return; // one after the other: a browser has only a few connections, and a tap needs one, too
+    one.looks = true;
+    one.store = await load(one.data, one.store, { signal: AbortSignal.timeout(5000) });
+    one.looks = false;
     one.seen = true;
     let active = false;
     try { active = Boolean(one.page.isActive && one.page.isActive(one.store)); } catch (error) { console.error(error); }

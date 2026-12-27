@@ -623,10 +623,12 @@ def position(desk, now):
 def wished():
     """The wish of the page, once. It is deleted before anything happens. What admin.py has let through after the PIN comes in a file of its own."""
     for file, behind_pin in ((RUN / "allowed.json", True), (RUN / "ask.json", False)):
+        taken = file.with_suffix(".taken")
         try:
-            about = file.lstat()
-            raw = file.read_bytes()[:4096]
-            file.unlink()
+            file.replace(taken)  # first out of the way, or a wish that comes right now would be deleted unread
+            about = taken.lstat()
+            raw = taken.read_bytes()[:4096]
+            taken.unlink()
             asked = json.loads(raw)
         except (OSError, ValueError, RecursionError):
             continue

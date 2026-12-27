@@ -34,6 +34,7 @@ HELLO_S = 3
 STAY_S = 4  # the radio forgets a listener after 10 seconds
 LISTS = {ZONES: 512, CHANNELS: 4000, PLACES: 4000}
 SAID_S = 8
+BUSY_S = 1  # until a busy radio is asked again for its lists
 HEARD_S = 20  # how often the list of the APRS stations is read
 HEARD_MOST = 100  # the radio keeps 50
 MESSAGES_MOST = 50  # the newest ones
@@ -91,6 +92,8 @@ HOLD_S = 25  # the radio itself lets go after 30 seconds, so it is pressed again
 LONG_S = 1  # let go earlier and without a turn of the knob, SIDE1 would switch the monitor on for good
 LEVEL_S, SETTLE_S = 0.5, 0.2
 HOME_LINES = {"", "screen", "state", "bar", "card", "aprs_card", "aprs_sq", "hints", "toast"}  # what the first page of the radio may show. With its quick menu over it, SIDE1 would switch the GPS
+
+HOME_MODES = ("off", "strip")  # strip: the layout "Single + scope" shows a small spectrum there. In all others, the radio does something else beside its first page
 
 # Some pages of the radio can be opened from the station, with the same keys that somebody would press on it. The number of a key,
 # then 2 for a short press or 3 for a long one. Each key belongs to one page, and goes out only right after the radio has said that
@@ -385,7 +388,7 @@ def read_fix(payload):
 
 def bare_home(text):
     """The first page of the radio, and nothing over it that gives its keys another meaning."""
-    return bool(re.match(r'screen Home "[^"]*" title=""\nstate [^\n]*\bmode=off\b', text)) and {line.split(" ", 1)[0] for line in text.splitlines()} <= HOME_LINES
+    return bool(re.match(r'screen Home "[^"]*" title=""\nstate [^\n]*\bmode=(off|strip)\b', text)) and {line.split(" ", 1)[0] for line in text.splitlines()} <= HOME_LINES
 
 
 def read_own_level(payload, channel):
@@ -408,7 +411,8 @@ def read_page(text):
     if not found:
         return None, {}, False
     words = {line.split(" ", 1)[0] for line in text.splitlines()}
-    menu = words <= HOME_LINES - {"toast"} and bool(re.search(r'^hints (?:"[^"]*" "[^"]*" )*"OK" "Quick"', text, re.M))  # nothing lies over the page
+    # Nothing lies over the page. There is room for three hints, so a pause for the spectrum or for a busy receiver takes the place of the one about OK, which still opens the menu.
+    menu = words <= HOME_LINES - {"toast"} and bool(re.search(r'^hints (?:"[^"]*" "[^"]*" )*(?:"OK" "Quick"|"#" "(?:Pause|Scope)")', text, re.M))
     return TITLES.get((found[1], found[2])), dict(word.split("=", 1) for word in found[3].split() if "=" in word), menu
 
 
@@ -644,6 +648,7 @@ class Driver:
         self.send, self.changed, self.can, self.home = send, changed, CAN, home
         self.state, self.about, self.radio, self.receivers = "silent", "", {}, {}
         self.zones, self.channels, self.places, self.complete = {}, {}, {}, False
+        self.later = collections.deque()  # requests that the radio was too busy for, each with its time
         self.waiting, self.queue, self.frames, self.number = None, collections.deque(), Frames(), 0
         self.stations, self.messages, self.place, self.tones, self.pages = None, None, home, {}, None
         self.paged = self.placed = -math.inf
@@ -700,6 +705,8 @@ class Driver:
             self.look_level(now)
         elif self.way and now >= self.way["next"]:
             self.look_page(now)
+        elif self.later and now >= self.later[0][0]:
+            self.request(*self.later.popleft()[1], now)
         elif self.queue:
             request, then = self.queue.popleft()
             self.request(request, then, now)
@@ -927,7 +934,10 @@ class Driver:
     def listed(self, what, first):
         found, most = {CHANNELS: self.channels, ZONES: self.zones, PLACES: self.places}[what], LISTS[what]
 
-        def then(status, payload, _now):
+        def then(status, payload, now):
+            if status == BUSY:  # nothing has come, so the list is not at its end
+                self.later.append((now + BUSY_S, (many(what, first), self.listed(what, first))))
+                return
             following, records = read_list(what, payload) if status == OK else (NONE16, [])
             for number, *rest in records:
                 if number < most:
@@ -1160,7 +1170,7 @@ class Driver:
             self.stop("The radio shows another page than expected. Look at it.", now)
         elif page != "Home":
             self.press_on(page, *WAYS[way["goal"]][page], now)
-        elif state.get("mode") != "off":
+        elif state.get("mode") not in HOME_MODES:
             self.stop("The radio is busy with something else. Go back to its first page.", now)
         elif (use := self.usable(way["receiver"], "ABC".find(state.get("active", "-")))) is None:
             self.stop("The radio has no receiver for this. Switch A or B on.", now)
