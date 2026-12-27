@@ -85,6 +85,12 @@ def test_what_a_receiver_is_used_for(show, full, way, size):
     hand.sees("438.025 MHz")
     hand.press(hand.page.locator("#main").get_by_role("button", name="Pager"))
     hand.sees("No page yet")
+    for frequency in ("439.9875", "438.025"):
+        hand.press("Frequency of the pager")
+        hand.sees("no other frequency to choose")
+        hand.press(re.compile(f"^{frequency} MHz"))
+        hand.sees("No page yet")
+        hand.press(re.compile(f"^C, {frequency}"))
     hand.press("Use receiver C for")
     hand.press(hand.page.locator("#main").get_by_role("button", name="Channel"))
     hand.sees("Tuned by frequency")
