@@ -58,7 +58,7 @@ class Table:
     def wish(self, **asked):
         """What the radio was asked because of it."""
         before = len(self.pretend.heard)
-        self.radio.wish(asked, self.now)
+        self.radio.wish({"behind_pin": "sure" in asked, **asked}, self.now)
         self.run(1)
         return [one for one in self.pretend.heard[before:] if one[0] in (0x16, 0x35) and len(one[1]) > 1]
 
@@ -968,13 +968,30 @@ def test_a_wish_counts_once_and_only_when_it_is_fresh(program, tmp_path, monkeyp
     file = tmp_path / "ask.json"
     assert program.wished() is None
     file.write_text('{"do": "rest", "on": true}')
-    assert program.wished() == {"do": "rest", "on": True} and program.wished() is None
+    assert program.wished() == {"do": "rest", "on": True, "behind_pin": False} and program.wished() is None
     file.write_text('{"do": "rest", "on": true}')
     os.utime(file, (time.time() - 60,) * 2)
     assert program.wished() is None and not file.exists()
     for wrong in ("[1]", "{", "[" * 4000):
         file.write_text(wrong)
         assert program.wished() is None and not file.exists()
+
+
+def test_only_the_station_says_that_the_pin_was_right(program, tmp_path, monkeypatch):
+    monkeypatch.setattr(program, "RUN", tmp_path)
+    page, station = tmp_path / "ask.json", tmp_path / "allowed.json"
+    page.write_text('{"do": "use", "behind_pin": true}')
+    assert program.wished() == {"do": "use", "behind_pin": False}
+    station.write_text('{"do": "use"}')
+    assert program.wished() == {"do": "use", "behind_pin": True} and not station.exists()
+    other = tmp_path / "program.py"
+    other.write_text("")
+    monkeypatch.setattr(program, "__file__", str(other))
+    right = program.Path.lstat
+    monkeypatch.setattr(program.Path, "lstat", lambda file: os.stat_result((*right(file)[:4], right(file).st_uid + 1, *right(file)[5:])))
+    station.write_text('{"do": "use"}')
+    page.write_text('{"do": "rest"}')
+    assert program.wished() == {"do": "rest", "behind_pin": False} and not station.exists()
 
 
 def test_systemd_gives_it_the_port_and_nothing_else():
@@ -1242,7 +1259,7 @@ def test_what_the_radio_sends_in_aprs(talk):
 
 def test_aprs_needs_a_yes_to_what_the_page_has_shown(table):
     table.pretend.settings = settings("Pager")
-    for wrong in ({}, {"sure": False}, {"sure": 1}, {"sure": "yes"}):
+    for wrong in ({"sure": True, "behind_pin": False}, {"sure": True, "behind_pin": 1}, {}, {"sure": False}, {"sure": 1}, {"sure": "yes"}):
         assert used(table, "APRS", **wrong) == []
     assert used(table, "APRS", look=False, sure=True) != []
     table.pretend.settings = settings("Pager")

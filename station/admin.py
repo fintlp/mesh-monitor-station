@@ -1099,6 +1099,18 @@ def tool(ask):
     return {"message": "", "id": hand_over(mesh, {"tool": ask["tool"], "station": station, "near": ask.get("near") is True}, "request")}
 
 
+def addon_wish(name, wish):
+    """A wish that an add-on fulfils only behind the PIN. Its folder belongs to the program without rights, so nothing there is followed."""
+    if not isinstance(name, str) or not re.fullmatch(r"([a-z][a-z0-9-]{0,19})?", name) or not isinstance(wish, dict) or len(json.dumps(wish)) > 2000:
+        raise Problem("Bad request")
+    try:
+        place = (ETC / "addons" / name if name else ETC / "addon").joinpath("ask").resolve(strict=True)
+        save(place / "allowed.json", json.dumps(wish), 0o644)
+    except OSError:
+        raise Problem("The program of this page is not running.") from None
+    return {"message": ""}
+
+
 def hand_over(mesh, content, what):
     """Gives direct.py one thing to send and waits until it is sent or refused. Returns the number of the letter."""
     if not TICKER.is_dir():
@@ -1983,6 +1995,8 @@ def request(raw):
         return tools_set(ask.get("on"), ask.get("pinEach"))
     if action == "experimental-set":
         return experimental_set(ask.get("acars"))
+    if action == "addon-wish":
+        return addon_wish(ask.get("addon"), ask.get("wish"))
     if action == "setup-done":
         return setup_done()
     raise Problem("Unknown action")
