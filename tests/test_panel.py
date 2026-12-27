@@ -97,7 +97,7 @@ def test_the_empty_page_says_what_a_restart_does():
 
 def test_no_line_moves_when_the_first_page_changes():
     setup = """
-      const NUMBERS = [1, 2], MESHES = { a: "A" }, store = { mapSent: true };
+      const demo = null, NUMBERS = [1, 2], MESHES = { a: "A" }, store = { mapSent: true };
       const el = (tag, name, ...children) => ({ name, text: children.flat().filter((c) => typeof c === "string").join(""), children: children.flat().filter(Boolean) });
       const key = (label, action, name) => ({ name, text: label }), wideKey = (s, label, detail) => ({ name: "wide", text: label, detail }), switchKey = (s, label) => ({ name: "switch", text: label });
       const head = () => null, back = () => null, meshesIn = () => ["a"], readHere = () => ["a"], writeOn = () => [], throughOpenClaw = () => true, said = (text) => text, setShow = () => {};
@@ -207,9 +207,18 @@ def test_the_focus_of_a_keyboard_stays_when_the_page_is_drawn_again():
       const node = (name, keyboard = true) => ({ textContent: name, isConnected: true, getAttribute: () => null, matches: () => keyboard, focus() { document.activeElement = this; } });
       const document = { body: {}, activeElement: null, querySelectorAll: () => page };
       const after = (names, at, next, keyboard) => { page = names.map((name) => node(name, keyboard)); document.activeElement = page[at];
-        steady(() => { page = next.map((name) => node(name)); document.activeElement = document.body; }); return page.indexOf(document.activeElement); };
+        steady(() => { page.forEach((old) => { old.isConnected = false; }); page = next.map((name) => node(name)); document.activeElement = document.body; }); return page.indexOf(document.activeElement); };
     """
     code = "\n".join([setup, part("function steady("), """console.log(JSON.stringify([after(["Back", "A", "B"], 2, ["Back", "A", "New", "B"]), after(["Back", "145.600"], 1, ["Back", "145.625"]),
       after(["Back", "On", "On"], 2, ["Back", "On", "On"]), after(["Back", "A"], 1, ["Back"]), after(["Back", "A"], 1, ["Back", "A"], false)]));"""])
     found = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
     assert found == [3, 1, 2, -1, -1]  # the last one was a finger or a mouse, so no key gets a frame
+
+
+def test_nothing_is_drawn_while_a_key_is_held():
+    """Else the browser does not count the click, because the key at its end is another one."""
+    code = "\n".join(["let pressed = false, late = false, lifted = 0, drawn = 0, lastTouch = Date.now(); const drawAll = () => { drawn += 1; }, steady = (change) => change();",
+                      part("function letGo("), part("function draw("), "const seen = [];",
+                      "draw(); pressed = true; draw(); draw(); seen.push(drawn); letGo(); seen.push(drawn); letGo(); seen.push(drawn);",
+                      "pressed = true; lastTouch -= 11_000; draw(); seen.push(drawn); console.log(JSON.stringify(seen));"])
+    assert json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout) == [1, 2, 2, 3]

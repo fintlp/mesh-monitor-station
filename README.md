@@ -87,6 +87,17 @@ The assistant checks the network, asks how to read each node, pairs with OpenCla
 
 ![The setup assistant](docs/images/setup.png)
 
+### Look around without a node
+
+No node at hand yet? Tap **Show example data** on the first page. The display then shows two invented meshes, and you can try every page: numbers, history, map, messages and tools.
+
+![The overview with example data, marked at the top](docs/images/example-data.png)
+
+- **Example data** and the key **End** stay at the top. On pages without that line, the word Example is in the title. The settings and the pages of add-ons are the real ones.
+- You can write messages and use the tools, but nothing is sent or stored. The page says so each time.
+- It ends with **End**, after a restart, and by itself as soon as you set up a node or OpenClaw.
+- On a station that already has nodes, the switch is in the settings under **What to show**. There it also ends after two minutes without a touch.
+
 ### On a system that is already running
 
 With SSH, in a copy of this repository:

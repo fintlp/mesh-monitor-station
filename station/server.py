@@ -61,6 +61,7 @@ STATIC = {
     "/": ("panel.html", "text/html; charset=utf-8"),
     "/panel.js": ("panel.js", "text/javascript; charset=utf-8"),
     "/map.js": ("map.js", "text/javascript; charset=utf-8"),
+    "/demo.js": ("demo.js", "text/javascript; charset=utf-8"),
     "/chinese.js": ("chinese.js", "text/javascript; charset=utf-8"),
     "/chinese.txt": ("chinese.txt", "text/plain; charset=utf-8"),
     "/chinese-licence.txt": ("chinese-licence.txt", "text/plain; charset=utf-8"),

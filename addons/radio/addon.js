@@ -21,8 +21,9 @@
   const points = new Map(); // what has been drawn, by the number of the picture
   let drawn = ""; // what the long list of channels was drawn from
 
-  root.addEventListener("pointerdown", () => { touching = true; });
-  for (const end of ["pointerup", "pointercancel"]) window.addEventListener(end, () => setTimeout(() => { touching = false; }, 60));
+  let lifted = 0;
+  root.addEventListener("pointerdown", () => { clearTimeout(lifted); touching = true; });
+  for (const end of ["pointerup", "pointercancel"]) window.addEventListener(end, () => { clearTimeout(lifted); lifted = setTimeout(() => { touching = false; }, 60); });
 
   const mhz = (frequency) => {
     if (!isNumber(frequency)) return "–";

@@ -14,8 +14,9 @@
   let choosing = false; // which receiver shall follow
   let touching = false;
 
-  root.addEventListener("pointerdown", () => { touching = true; });
-  for (const end of ["pointerup", "pointercancel"]) window.addEventListener(end, () => setTimeout(() => { touching = false; }, 60));
+  let lifted = 0;
+  root.addEventListener("pointerdown", () => { clearTimeout(lifted); touching = true; });
+  for (const end of ["pointerup", "pointercancel"]) window.addEventListener(end, () => { clearTimeout(lifted); lifted = setTimeout(() => { touching = false; }, 60); });
 
   const RADIO = "/addon"; // the program of the page Radio, and with .json what it knows
   const EARLY_S = 600; // so long before a pass a receiver can begin to wait for it
