@@ -1389,8 +1389,9 @@
   const ONE_CONNECTION = "A node serves one connection at a time. If OpenClaw or an app uses it, do not choose Network or USB.";
   const MESHES = { meshtastic: "Meshtastic", meshcore: "MeshCore" };
 
-  /** "usb-Maker_Product_SERIAL-if00" as a readable name and the end of the serial number. */
-  function usbName(id) {
+  /** "usb-Maker_Product_SERIAL-if00" as a readable name and the end of the serial number. A device without a number has its socket there, see usb.py. */
+  function usbName(id, name = "", socket = (id.match(/usb-\d+:([\d.]+):.*@/) || [])[1]) {
+    if (id.includes("@")) return [name ? name.replace(/^usb-([^_]*_)?/, "").replace(/-(if|port).*$/, "").split("_").join(" ") : "", socket ? `socket ${socket}` : "in its socket"];
     const parts = id.replace(/^usb-/, "").replace(/-(if|port).*$/, "").split("_");
     const serial = parts.length > 1 ? parts.pop() : "";
     return [parts.join(" "), serial.slice(-8)];
@@ -1422,13 +1423,14 @@
     const list = s.devices || [];
     return [head("USB devices", back(home("source"))), message, el("div", "list",
       list.map((device) => {
-        const [name, serial] = usbName(device.id);
+        const [name, serial] = usbName(device.id, device.name);
         const button = key(name, () => { if (!s.waiting) setSource(s.mesh, "usb", { device: device.id }); }, "wide");
-        button.append(el("small", "", device.usedBy ? `${serial}, used for ${MESHES[device.usedBy]}` : serial));
+        button.append(el("small", "", device.usedBy ? `${serial}, used for ${MESHES[device.usedBy] || "the radio"}` : serial));
         return button;
       }),
       s.devices && !list.length ? el("p", "text", "No node found. Use a USB cable that carries data, not only power.") : null,
       list.length > 1 ? el("p", "text", "Not sure which one it is? Unplug the other node, go back and open this list again.") : null,
+      list.some((device) => device.socket !== undefined) ? el("p", "text", "A device with a socket in its line has no serial number of its own. The station knows it by the socket, so leave it in this one.") : null,
       s.mesh === "meshcore" ? el("p", "text", "MeshCore answers on USB only with the USB build of its firmware. With the Bluetooth and WiFi build, choose Network.") : null)];
   }
 
@@ -2396,6 +2398,7 @@
       "Network: Settings, Mesh setup, the mesh, Network. Type the IP address of the node.",
       "The usual port is 4403 for Meshtastic and 5000 for MeshCore.",
       "USB: plug the node in here, then choose USB cable. MeshCore needs the USB build of its firmware for this.",
+      "Some cables have no serial number of their own. The list then names the socket. Leave such a cable in it, or choose it again after you have moved it.",
       "A node serves one connection at a time. Close the app on your phone, or both push each other off.",
       "Meshtastic with the colour screen, for example on a T-Deck, refuses the network. USB works, but the screen and the station share the messages, so some are missing on the screen."]],
     ["Messages on the display", [

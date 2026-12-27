@@ -84,6 +84,7 @@ One node per network, and one way per network.
 | Through OpenClaw, with the plugin for Meshtastic or MeshCore | off | [OpenClaw](OPENCLAW.md) | `test_gateway` |
 | Directly over the network. It changes nothing on the node | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
 | Directly over a USB cable | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct`, `test_admin` |
+| Tells USB devices with the same name apart, by their socket, and never opens another device in its place | on | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_usb` |
 | Never disturbs a node that OpenClaw uses | on | [System architecture](ARCHITECTURE.md#the-ways) | `test_direct`, `test_admin` |
 | Pages of your own, up to three add-ons with a name side by side | off, not installed | [Pages of your own](ADDONS.md) | `test_server` |
 | Marks of an add-on on the map, each layer with its own key, also without a mesh | off, needs an add-on that has some | [Pages of your own](ADDONS.md) | `test_layers` |

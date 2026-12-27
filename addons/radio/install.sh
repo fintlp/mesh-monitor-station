@@ -16,6 +16,7 @@ SETTINGS=/etc/mesh-station/radio.json
 RUN=/run/mesh-station-radio
 ALBUM=/var/lib/mesh-station-radio
 UNIT=mesh-station-radio.service
+USB=/opt/mesh-station/current/usb.py
 # The only driver so far: Ferrite on the Radtel RT-950 Pro, link protocol 1.
 DRIVER=ferrite1
 
@@ -63,24 +64,17 @@ while [ "$#" -gt 0 ]; do
   esac
   shift
 done
-if ! grep -q "def ask_addon" /opt/mesh-station/current/server.py; then
+if [ ! -f "$USB" ]; then
   echo "This station is too old for the page Radio. Update it first."
   exit 1
 fi
 if [ -z "$DEVICE" ]; then
   echo "Connect the radio and run this again with its name:"
-  ls /dev/serial/by-id 2> /dev/null || echo "(no USB device found)"
+  python3 -I "$USB"
   exit 1
 fi
-if ! [[ "$DEVICE" =~ ^usb-[A-Za-z0-9_.:+-]{1,200}$ ]] || [ ! -e "/dev/serial/by-id/$DEVICE" ]; then
-  echo "This USB device is not connected."
-  exit 1
-fi
-# A mesh would talk to the radio in another language.
-if grep -qF "\"$DEVICE\"" /etc/mesh-station/sources.json 2> /dev/null; then
-  echo "A mesh uses this USB device. Choose another one under Mesh setup first."
-  exit 1
-fi
+# A cable without a serial number gets the name of its socket here. A mesh would talk to the radio in another language, so its device is refused.
+DEVICE="$(python3 -I "$USB" pick "$DEVICE" /etc/mesh-station/sources.json)" || exit 1
 
 install -d -m 755 /opt/mesh-station/addons "$PLACE"
 install -m 644 "$HERE/radio.py" "$HERE/aprs.py" "$HERE/pictures.py" "$PLACE/"
@@ -99,4 +93,7 @@ systemctl daemon-reload
 systemctl enable "$UNIT"
 systemctl restart "$UNIT"
 systemctl restart mesh-station-kiosk.service
+case "$DEVICE" in
+  *@*) echo "This cable has no serial number of its own, so the station knows it by its USB socket. Leave it in this one, or run this again after you have moved it." ;;
+esac
 echo "Done. The page Radio is in the bar at the bottom of the display."
