@@ -104,3 +104,20 @@ def test_the_map_without_a_mesh_needs_the_switch_and_an_add_on():
                       """const seen = [drawn().length]; store = { show: { map: false } }; seen.push(drawn().length); store = {}; seen.push(drawn().length);
       store = { show: { map: true } }; marks = []; seen.push(drawn().length); marks = [1]; found = [{ id: "one" }]; seen.push(drawn()[0].id); console.log(JSON.stringify(seen));"""])
     assert json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout) == [1, 0, 0, 0, "one"]
+
+
+FAR_HUTS = """layer({ marks: [["Near hut", 6], ["Far hut", 100]].map(([name, east], id) => ({ ...layer().marks[0], id, name, east, north: 0 })) })"""
+
+
+@pytest.mark.parametrize("station", ['{ id: "", label: "", alone: true, map: { centre: "own", total: 0, stations: [] } }', 'mesh("one", "own", FAR)'])
+def test_all_shows_the_marks_too_however_far(station):
+    """The nearest one and the last one are both in the picture: the far one at its right edge."""
+    before, after, hidden = look(f"""(() => {{ const map = open([{station}], "", [{FAR_HUTS}]); const before = map.tap(766, 222); find(map.root, "All").on.click(); map.draw();
+      const after = map.tap(766, 222); map.tap(400, 60); find(map.root, "Huts").on.click(); find(map.root, "All").on.click(); map.draw(); return [before, after, map.tap(766, 222)]; }})()""")
+    assert "Far hut" not in before and "Far hut" in after and "Far hut" not in hidden
+
+
+def test_the_start_view_without_a_mesh_fits_the_marks():
+    """166 pixels for 100 km, so the far one is right of the middle and not outside."""
+    alone = '{ id: "", label: "", alone: true, map: { centre: "own", total: 0, stations: [] } }'
+    assert "Far hut" in look(f"""open([{alone}], "", [{FAR_HUTS}]).tap(566, 200)""")
