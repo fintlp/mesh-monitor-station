@@ -266,6 +266,10 @@ def test_meshcore_library_against_a_pretend_node(direct, over, shown, tmp_path):
                       2: struct.pack("<BB7I", 24, 2, 500, 40, 30, 10, 450, 50, 7)}[body[1]])
             elif body[0] == 0x14:
                 send(struct.pack("<BH", 12, 4120))
+            elif body[0] == 0x28:
+                send(b"\x15gps:1,gps_interval:1")
+            elif body[0] == 0x27:  # voltage, then the GPS: 0.0001 degrees and cm
+                send(bytes([0x8B, 0]) + b"K" * 6 + bytes([1, 116, 1, 156, 1, 136]) + b"".join(n.to_bytes(3, "big", signed=True) for n in (514780, -16, 4610)))
             elif body[0] == 0x1F:
                 name, secret = channels[body[1]]
                 send(bytes([18, body[1]]) + name.ljust(32, b"\0") + secret)
@@ -297,7 +301,8 @@ def test_meshcore_library_against_a_pretend_node(direct, over, shown, tmp_path):
     told = json.loads((tmp_path / "ticker-meshcore.json").read_text())
     assert told["channels"] == [{"id": "0:Public:public", "name": "Public", "public": True}, {"id": "1:Family:private", "name": "Family", "public": False}]
     assert [(m["name"], m["text"]) for m in told["messages"]] == [("Hill", "Good morning")] * shown
-    questions = {0x01, 0x16, 0x38, 0x14, 0x04, 0x1F}  # nothing that sends or changes
+    assert direct.told_gps(heard.gps, 0) == {**dict.fromkeys(("speed", "course", "spread", "used", "blurKm", "ageS")), "state": "on", "height": 46.1, "stored": False, "lat": 51.478, "lon": -0.0016}
+    questions = {0x01, 0x16, 0x38, 0x14, 0x04, 0x1F, 0x27, 0x28}  # nothing that sends or changes
     assert set(commands) == questions | ({0x0A} if shown else set())  # taking the messages only when a channel is on
     assert len(queue) == (0 if shown else 3)
 
@@ -331,6 +336,7 @@ def test_meshtastic_library_against_a_pretend_node(direct, over, tmp_path):
                                                 position=mesh_pb2.Position(latitude_i=514779000, longitude_i=-15000)))
                 lora = config_pb2.Config.LoRaConfig(use_preset=True, region="EU_868", hop_limit=3)
                 send(config=config_pb2.Config(lora=lora))
+                send(config=config_pb2.Config(position=config_pb2.Config.PositionConfig(gps_mode="ENABLED")))
                 send(node_info=mesh_pb2.NodeInfo(num=2, user=mesh_pb2.User(id="!00000002", long_name="Bad\n\x1bname"), last_heard=now - 30, snr=6.5, hops_away=2,
                                                 position=mesh_pb2.Position(latitude_i=515007290, longitude_i=-1246250, precision_bits=13)))
                 send(node_info=mesh_pb2.NodeInfo(num=3, user=mesh_pb2.User(id="!00000003"), last_heard=now - 30, via_mqtt=True))
@@ -341,6 +347,10 @@ def test_meshtastic_library_against_a_pretend_node(direct, over, tmp_path):
                 telemetry = mesh_pb2.Data(portnum="TELEMETRY_APP", payload=telemetry_pb2.Telemetry(time=now, device_metrics=own).SerializeToString())
                 weather = telemetry_pb2.EnvironmentMetrics(temperature=-3.26, relative_humidity=81.4)
                 weather = mesh_pb2.Data(portnum="TELEMETRY_APP", payload=telemetry_pb2.Telemetry(time=now, environment_metrics=weather).SerializeToString())
+                place = {"latitude_i": 514779000, "longitude_i": -15000, "altitude": 46}
+                for sender, more in ((1, {**place, "PDOP": 140, "ground_speed": 54, "ground_track": 22_500_000, "sats_in_view": 11, "precision_bits": 32}), (2, {**place, "latitude_i": 1})):
+                    data = mesh_pb2.Data(portnum="POSITION_APP", payload=mesh_pb2.Position(**more).SerializeToString())
+                    send(packet=mesh_pb2.MeshPacket(**{"from": sender}, to=0xFFFFFFFF, id=7, rx_time=now, decoded=data))
                 for sender, more in ((2, {"decoded": weather}), (2, {"decoded": telemetry}), (1, {"decoded": telemetry}), (2, {"decoded": telemetry, "via_mqtt": True}), (2, {"encrypted": b"SECRET"})):
                     send(packet=mesh_pb2.MeshPacket(**{"from": sender}, to=0xFFFFFFFF, id=8, rx_time=now, **more))
                 for to, channel, text, emoji in ((1, 0, "a secret for you", 0), (0xFFFFFFFF, 1, "family only", 0), (0xFFFFFFFF, 0, "\U0001f44d", 1), (0xFFFFFFFF, 0, "Good\nmorning", 0)):
@@ -352,10 +362,13 @@ def test_meshtastic_library_against_a_pretend_node(direct, over, tmp_path):
     told = json.loads((tmp_path / "ticker-meshtastic.json").read_text())
     assert told["channels"] == [{"id": "0:LongFast:public", "name": "LongFast", "public": True}, {"id": "1:Family:private", "name": "Family", "public": False}]
     assert [(m["name"], m["text"]) for m in told["messages"]] == [("Bad name", "Good morning")]
-    assert heard.kinds.view(time.time())["counts"] == {"telemetry": 2, "hidden": 1, "text": 4}  # not its own one, nor the one from the internet
+    assert heard.kinds.view(time.time())["counts"] == {"position": 1, "telemetry": 2, "hidden": 1, "text": 4}  # not its own one, nor the one from the internet
     assert values == {
         "noiseDbm": None, "channelPercent": 11.2, "ownPercent": 0.5, "battery": {"usb": True}, "packets": None, "packets1h": None,
         "node": {"name": "My node", "model": "HELTEC V4", "role": "Router", "firmware": "2.7.26", "uptimeS": 7200, "region": "EU 868", "preset": "Long fast", "hopLimit": 3}}
+    told = direct.told_gps(heard.gps, time.time())
+    assert told.pop("ageS") <= 10
+    assert told == {"state": "on", "height": 46, "speed": 54, "course": 225, "spread": 1.4, "used": 11, "blurKm": 0, "stored": False, "lat": 51.4779, "lon": -0.0015}
     ((name, _, *more),) = heard.weather.values()
     assert (name, more) == ("Bad name", [-3.3, 81.4, None])
     assert heard.count(HOUR) == 1
