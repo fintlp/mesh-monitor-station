@@ -1652,7 +1652,7 @@
     const middle = { radio: "GPS of the radio", hand: place.name || "the place you have shown", square: "locator of the radio" }[place.from] || "not known yet";
     return [head("Map", back("show")), s.message ? message : null, el("div", "list gap",
       switchKey(s, "Show the map", s.info.show.map === true, () => setShow({ map: s.info.show.map !== true })),
-      (store.ownMap && s.info.show.map) || store.streetsOwn ? wideKey(s, "Street map", loading ? "loading…" : store.streetsOwn ? (place.away ? "of another place" : "loaded") : "not loaded", go(radio && !store.streetsOwn && !loading && middle === "not known yet" ? "place" : "streets")) : null,
+      (store.ownMap && s.info.show.map) || store.streetsOwn ? wideKey(s, "Street map", loading ? "loading…" : store.streetsOwn ? (place.away ? "of another place" : store.streetsNear ? "loaded" : "without small streets") : "not loaded", go(radio && !store.streetsOwn && !loading && middle === "not known yet" ? "place" : "streets")) : null,
       radio && s.info.show.map ? wideKey(s, "Middle of the map", middle, go("place")) : null,
       here.length ? wideKey(s, "Centre of the map", here.every((n) => n.map.centre === "own" && !n.map.byHand) ? "position of the node" : here.some((n) => n.map.byHand) ? place.name || "the place you have shown" : "middle of the stations", go("place")) : null,
       store.mapSent || drawn().length ? null : el("p", "text", radio ? "The map appears when the radio knows where it is. Without GPS reception, choose the middle of the map above." : missing[ways]),
@@ -1681,11 +1681,12 @@
     if (store.streetsOwn) {
       return [head("Street map", back("map")), s.message ? message : failed, el("div", "list gap",
         store.mapPlace && store.mapPlace.away ? el("p", "text warn", `This street map belongs to another place: its middle is ${store.mapPlace.away} km away. Load it again for the place where the station is now.`) : null,
-        el("p", "text", "The street map is on this station and needs no internet. If your node has moved or you want newer roads, load it again: about 10 MB."), from),
+        store.streetsNear ? null : el("p", "text warn", "This street map has only the larger roads. Load it again, and it has every street within 5 km, with its name."),
+        el("p", "text", "The street map is on this station and needs no internet. If your node has moved or you want newer roads, load it again: 10 to 15 MB."), from),
       el("div", "choices low", key("Delete", () => ownMap({ do: "forget-streets" }, "map"), "word"), key("Load again", () => ownMap({ do: "load" }, "streets"), "word"))];
     }
     return [head("Load the street map?", back("map")), s.message ? message : failed, el("div", "list gap", el("ul", "text",
-      el("li", "", "This station loads the roads, waters and towns around it from the internet: about 10 MB, once."),
+      el("li", "", "This station loads the roads, waters and towns around it from the internet, and every street within 5 km: 10 to 15 MB, once."),
       el("li", "", "The server of the map sees your internet address and the region, exact to a few kilometres. It learns nothing about your mesh."),
       el("li", "", "The map stays on the card, less than 1 MB. Everybody at the display, and whoever has the card, can then see where you are."),
       el("li", "", "After that the map needs no internet. You can delete it here at any time.")), from),
