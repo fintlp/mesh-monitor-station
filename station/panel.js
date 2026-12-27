@@ -643,7 +643,7 @@
     return el("div", "live",
       el("section", "", row("Heard 1 h", value(network.heard1h)), row("Heard 24 h", value(network.heard24h)), row("Noise", value(network.noiseDbm, "dBm", warned(network, "noise"))),
         row("Channel busy", value(network.channelPercent, "%")), botAirtime(network), row("Battery", batteryValue(network))),
-      all.length === 0 ? el("section", "", el("div", "k", "Last heard"), el("div", "list", lastHeard(network).map(stationRow(network))))
+      all.length === 0 ? el("section", "", el("div", "k", "Last heard"), counted("list", lastHeard(network).map(stationRow(network))))
         : el("section", "", names.length > 1 ? el("div", "range channels", choose("", "All"), names.map((name) => choose(name, said(name)))) : el("div", "k", said(names[0])),
           el("div", "list chat", shown.map(bubble))));
   }
@@ -777,7 +777,7 @@
       return item;
     };
     const read = fresh && !onlyBoard() ? readAll(answer ? "" : "main") : null; // one main action on a page
-    return [title, large, earlier.length ? el("div", "list", earlier.slice(0, 20).map(line)) : null,
+    return [title, large, earlier.length ? counted("list", earlier.slice(0, 20).map(line)) : null,
       missing, boardTrouble(), read && answer ? el("div", "both", read, answer) : read || answer];
   }
 
@@ -1122,7 +1122,7 @@
     const left = chosen === "all" ? count("all") - all.length : 0;
     return [buttons.length > 1 ? el("div", "range filters", buttons) : null,
       el("div", "who titles", el("span", "name", "Station"), columns.map(([title, , name]) => el("span", name || "", title))),
-      el("div", "list", all.filter(kinds[chosen][1]).map(line), left > 0 ? el("p", "text", `And ${left} more that were heard longer ago.`) : null)];
+      counted("list", all.filter(kinds[chosen][1]).map(line), left > 0 ? el("p", "text", `And ${left} more that were heard longer ago.`) : null)];
   }
 
   function nodePage(network) {
@@ -1364,6 +1364,13 @@
   leaveSettings();
   // While the setup assistant runs, the other screens lead back to it.
   const home = (view) => (settings.guide ? "guide" : view);
+
+  /** A list of equal things: the keys beside it say how many there are. */
+  function counted(name, ...lines) {
+    const node = el("div", name, ...lines);
+    node.dataset.count = "";
+    return node;
+  }
 
   function key(label, action, className = "") {
     const button = el("button", `key ${className}`.trim(), label);
@@ -3047,6 +3054,81 @@
   });
   addEventListener("pointerup", () => { pull = null; setTimeout(() => { pulled = false; }); });
   addEventListener("click", (event) => { if (pulled) event.stopPropagation(); }, true); // whoever has pulled did not mean the key under the mouse
+  /* A list that is longer than its place gets keys for up and down beside it, on every page and for every add-on. They stay while the page is drawn again, so no tap gets lost. */
+  const rail = $("rail");
+  let gliding = 0; // counts up, so that a new tap ends the old way
+
+  const longList = () => [...$("main").querySelectorAll(".list")].filter((node) => node.clientHeight > 0 && node.scrollHeight > node.clientHeight + 4).pop();
+
+  function drawRail() {
+    const main = $("main");
+    const places = [...main.querySelectorAll(".list")].map((node) => [node, node.scrollTop]);
+    main.classList.remove("long"); // measured without the keys, or they would come and go
+    const long = Boolean(longList());
+    main.classList.toggle("long", long);
+    for (const [node, top] of places) if (node.scrollTop !== top) node.scrollTop = top;
+    rail.hidden = !long;
+    if (!long) return;
+    const node = longList();
+    let [left, top] = [node.offsetWidth - 44, 0];
+    for (let at = node; at && at !== $("stage"); at = at.offsetParent) [left, top] = [left + at.offsetLeft, top + at.offsetTop];
+    Object.assign(rail.style, { left: `${left}px`, top: `${top}px`, height: `${node.clientHeight}px` });
+    lookRail();
+  }
+
+  /** From which to which line a list shows, and how many it has. Only for a list of equal things, which says so with data-count. */
+  function inSight(node) {
+    if (!("count" in node.dataset)) return null;
+    const lines = [...(node.children.length === 1 ? node.children[0] : node).children].filter((line) => !/^(k|text|hint)$/.test(line.className));
+    const { top, bottom } = node.getBoundingClientRect();
+    const seen = lines.map((line, i) => [line.getBoundingClientRect(), i + 1]).filter(([place]) => { // at least three quarters of the line
+      const spare = (place.bottom - place.top) / 4;
+      return place.top >= top - spare && place.bottom <= bottom + spare;
+    });
+    return seen.length ? [seen[0][1], seen[seen.length - 1][1], lines.length] : null;
+  }
+
+  function lookRail() {
+    const node = longList();
+    if (rail.hidden || !node) return;
+    const [up, way, where, down] = rail.children;
+    [up.disabled, down.disabled] = [node.scrollTop < 2, node.scrollTop > node.scrollHeight - node.clientHeight - 2];
+    way.style.setProperty("--from", `${100 * node.scrollTop / node.scrollHeight}%`);
+    way.style.setProperty("--part", `${100 * node.clientHeight / node.scrollHeight}%`);
+    const count = inSight(node);
+    [way.hidden, where.hidden] = [Boolean(count), !count];
+    const words = count ? `${count[0]}–${count[1]}\nof ${count[2]}` : "";
+    if (where.textContent !== words) where.textContent = words;
+  }
+
+  /** Most of a page up or down. It asks for the list at every step, because new numbers put a new one in its place. */
+  function glide(way) {
+    const first = longList();
+    if (!first) return;
+    const mine = ++gliding;
+    const goal = Math.max(0, Math.min(first.scrollHeight - first.clientHeight, first.scrollTop + way * first.clientHeight * 0.8));
+    const step = () => {
+      const node = longList();
+      if (mine !== gliding || !node) return;
+      const rest = goal - node.scrollTop;
+      const before = node.scrollTop;
+      node.scrollTop += Math.abs(rest) < 4 ? rest : Math.sign(rest) * Math.ceil(Math.abs(rest) * 0.3);
+      if (Math.abs(rest) >= 4 && node.scrollTop !== before) requestAnimationFrame(step);
+    };
+    step();
+  }
+
+  const railKey = (sign, name, way) => {
+    const button = key(sign, () => glide(way), "small");
+    button.setAttribute("aria-label", name);
+    return button;
+  };
+  rail.append(railKey("▲", "Up", -1), el("i", ""), el("span", ""), railKey("▼", "Down", 1));
+  $("main").addEventListener("scroll", lookRail, true);
+  addEventListener("pointerdown", (event) => { if (!rail.contains(event.target)) gliding += 1; }, true); // the finger is stronger
+  new MutationObserver(drawRail).observe($("main"), { childList: true, subtree: true });
+  new ResizeObserver(drawRail).observe($("main"));
+
   addEventListener("contextmenu", (event) => event.preventDefault());
   addEventListener("resize", fit);
   fit();
