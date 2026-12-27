@@ -179,7 +179,7 @@
       styled(tools.el("span", "", c.label), { flexBasis: "30px" }), tools.el("span", "kind", mhz(c.frequency)), tools.el("span", "", isNumber(c.signal) ? strength(c.signal) : "–"),
       tools.el("span", "", long(c.lastS)), styled(tools.el("span", "", c.on ? "now" : ago(c.ageS)), { flexBasis: "96px" }));
     return [title("Heard", key("Back", go("receiver"), "small")),
-      store.data.heard.length ? tools.el("div", "list", store.data.heard.slice(0, 100).map(line)) : tools.el("p", "hint", "Nothing heard yet. The list holds the last 24 hours, without sound.")];
+      store.data.heard.length ? many(store.data.heard.slice(0, 100).map(line)) : tools.el("p", "hint", "Nothing heard yet. The list holds the last 24 hours, without sound.")];
   }
 
   const measured = ({ warmth, humidity, pressure }) =>
@@ -195,7 +195,7 @@
         box({ lineHeight: "1.2", flex: "none" }, box({ fontSize: "28px", fontWeight: "600" }, mhz(s.frequency)), box({ fontSize: "14px", color: "var(--muted)" }, [s.mode, s.use].filter(Boolean).join(", "))),
         box({ flex: "1", minWidth: "0", visibility: upright() ? "hidden" : "visible" }, minute(s, 28), box({ display: "flex", justifyContent: "space-between", fontSize: "13px", color: "var(--muted)" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now"))),
         extra, can.mute ? small(s.muted ? "Sound" : "Mute", () => ask({ do: "mute", receiver, on: !s.muted }), !may || s.sends) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : ""),
-      lines.length ? tools.el("div", "list", lines) : tools.el("p", "hint", empty),
+      lines.length ? many(lines) : tools.el("p", "hint", empty),
       tools.el("p", "note", why ? tools.el("span", "warn", why) : count)];
   }
 
@@ -222,7 +222,7 @@
   /** The APRS messages to and from this radio. Only to read. */
   function messages() {
     const all = letters();
-    return [title("APRS messages", key("Back", go("receiver"), "small")), all.length ? tools.el("div", "list", all.map(letter)) : tools.el("p", "hint", "No message yet."),
+    return [title("APRS messages", key("Back", go("receiver"), "small")), all.length ? many(all.map(letter)) : tools.el("p", "hint", "No message yet."),
       tools.el("p", "note", "Answer on the radio. The station only reads, so a message stays new until you open it there.")];
   }
 
@@ -232,7 +232,7 @@
     const unread = all.filter((one) => one.incoming && one.state === "new").length;
     const part = (name, lines) => (lines.length ? [all.length && found.length ? styled(tools.el("div", "k", name), { marginTop: "10px" }) : "", ...lines] : []);
     return [tools.head("Messages", unread ? tools.el("span", "state new", `${unread} new`) : null),
-      all.length + found.length ? tools.el("div", "list", part("Pager", found.map(bleep)), part("APRS", all.map(letter)))
+      all.length + found.length ? many(part("Pager", found.map(bleep)), part("APRS", all.map(letter)))
         : tools.el("p", "hint", store.data.messages ? "No message yet. Here you see the APRS messages to and from the radio, and the pages of the radio amateurs' network." : "This radio does not hand over its APRS messages."),
       all.length ? tools.el("p", "note", "Answer on the radio. A message stays new until you open it there.") : ""];
   }
@@ -332,6 +332,13 @@
             styled(small(doomed === one.id ? "Tap again to delete" : "Delete", drop), { gridColumn: "1 / -1" })))))];
   }
 
+  /** A list of equal things. The station puts keys for up and down beside it, and tells how many there are. */
+  function many(...lines) {
+    const node = tools.el("div", "list", ...lines);
+    node.dataset.count = "";
+    return node;
+  }
+
   /** A line of keys that can be wider than the display. The arrows show that there is more, and move it for a mouse, too. */
   function sideways(keys, fresh) {
     const strip = styled(tools.el("div", "range threads", keys), { flex: "1", margin: "0", padding: "2px", order: "0" });
@@ -377,7 +384,7 @@
       () => { ask({ do: "channel", receiver, channel: number }); go("receiver")(); }, `wide${number === s.channel ? " on" : ""}`, locked), { height: "50px", fontSize: "17px", minWidth: "0" }));
     return [title(`Channel for ${s.label}`, key("Back", go("receiver"), "small")),
       sideways(groups, root.dataset.page !== pageName()),
-      list.length ? tools.el("div", "list", box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: "6px 10px", padding: "2px" }, ...list)) : tools.el("p", "hint", complete ? "Choose a zone above." : "The channels are being read.")];
+      list.length ? many(box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: "6px 10px", padding: "2px" }, ...list)) : tools.el("p", "hint", complete ? "Choose a zone above." : "The channels are being read.")];
   }
 
   function type() {
