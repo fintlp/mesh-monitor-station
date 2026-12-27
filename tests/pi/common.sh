@@ -1,5 +1,5 @@
-#!/bin/bash
-# Runs inside the simulated computer: installs the station, looks at it, and installs it once more.
+# shellcheck shell=bash
+# For install.sh and update.sh, inside the simulated computer: how to look at the station, and what is right.
 set -euo pipefail
 problems=0
 
@@ -32,23 +32,9 @@ timeout 60 sh -c 'until systemctl is-system-running 2> /dev/null | grep -qE "run
 echo "== The computer runs: $(. /etc/os-release && echo "$PRETTY_NAME"), $(dpkg --print-architecture)"
 
 cp -r /repository /root/station  # as a download, so nothing gets into the folder of the repository
-cd /root/station
 
-echo "== First installation"
-ANY_ARCH=yes bash install.sh
-echo "== Does it work?"
-look
-check "a PIN can be set at the display" ask '{"action": "pin-first", "pin": "123456"}'
-check "the calm start is in the options of the computer" grep -q "quiet" /boot/firmware/cmdline.txt
-
-echo "== Second installation"
-settings > /tmp/before
-ANY_ARCH=yes bash install.sh
-echo "== Does it still work?"
-look
-settings > /tmp/after
-check "the PIN and all settings are as before" diff /tmp/before /tmp/after
-
-echo
-if [ "$problems" -gt 0 ]; then echo "$problems checks failed."; exit 1; fi
-echo "All checks passed."
+finish() {
+  echo
+  if [ "$problems" -gt 0 ]; then echo "$problems checks failed."; exit 1; fi
+  echo "All checks passed."
+}
