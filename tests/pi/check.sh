@@ -20,7 +20,7 @@ look() {
   check "the page answers" answers
   sleep 20  # time for the browser, and for a service that fails again and again
   for unit in mesh-station-server.service mesh-station-direct.service mesh-station-kiosk.service; do check "$unit has not started again" quiet "$unit"; done
-  check "the browser shows the page" pgrep --uid mesh-kiosk --full "type=renderer"
+  check "the browser runs" pgrep --uid mesh-kiosk --full "type=renderer"
   check "the firewall lets nobody in unasked" sh -c 'nft list table inet mesh_station | grep -q "policy drop"'
   check "SSH takes keys only" sh -c 'sshd -T | grep -qx "passwordauthentication no"'
   check "the installed files are the ones of this version" sh -c "cd /opt/mesh-station/current && sed 's/ /  /' MANIFEST | sha256sum --quiet --check"
