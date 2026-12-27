@@ -99,6 +99,7 @@ class Pretend:
         self.stations = [station(*one) for one in APRS]
         self.messages = [message(*one) for one in MESSAGES]
         self.log, self.place = [], None  # newest first
+        self.zones, self.channels = ZONES, CHANNELS
         self.memory, self.writes = None, False  # from the first place for pictures on. None: a firmware without them
         self.unit = bytes(range(1, 13))  # the number of its processor. None: a firmware that does not tell it
         self.status, self.tuned, self.silent, self.open, self.protocol = "st scr=Home act=A keyed=- remote=0 xb=0", (0, b""), False, 1, 1
@@ -158,7 +159,7 @@ class Pretend:
             return 0, struct.pack("<H", len(self.messages)) + back
         if kind == 0x17:
             what, first, _ = struct.unpack("<BHH", payload)
-            table = {3: {n: zone_record(text) for n, text in ZONES.items()}, 2: {n: channel_record(n, *c) for n, c in CHANNELS.items()}, 7: {n: place_record(at) for n, at in PLACES.items()}}[what]
+            table = {3: {n: zone_record(text) for n, text in self.zones.items()}, 2: {n: channel_record(n, *c) for n, c in self.channels.items()}, 7: {n: place_record(at) for n, at in PLACES.items()}}[what]
             back, following = b"", EMPTY
             for number, record in sorted(table.items()):
                 if number < first:

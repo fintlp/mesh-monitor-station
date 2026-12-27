@@ -1,0 +1,125 @@
+"""Through all pages, by mouse, finger and keyboard, lying and upright, while new numbers keep coming in."""
+import re
+
+import pytest
+from playwright.sync_api import expect
+from station import PIN
+
+WAYS = [("mouse", "lying"), ("finger", "lying"), ("keyboard", "lying"), ("finger", "upright")]
+every_way = pytest.mark.parametrize(("way", "size"), WAYS, ids=[f"{way}-{size}" for way, size in WAYS])
+
+
+@every_way
+def test_the_pages_of_the_meshes(show, full, way, size):
+    hand = show(full, way, size)
+    hand.sees("Heard 24 h")
+    hand.press("Meshtastic")
+    hand.sees("Dinner is ready!")
+    for page, words in (("Radio", "Noise"), ("Traffic", "Positions"), ("Stations", "Hilltop Router"), ("Live", "Heard 1 h")):
+        hand.press(hand.page.locator(".pages").get_by_role("button", name=page, exact=True))
+        hand.sees(words)
+    hand.press("MeshCore")
+    hand.sees("Blue sky up here")
+    hand.press("Home")
+    hand.sees("Heard 24 h")
+    hand.press("Messages")
+    hand.sees("Dinner is ready!")
+    hand.press("LongFast")
+    hand.sees("Good reception down here today")
+    expect(hand.page.locator("#main")).not_to_contain_text("Dinner")
+    hand.press("What happened")
+    hand.sees("Noise is higher than usual")
+    hand.press("Connection")
+    hand.sees("192.0.2.10")
+    hand.press("Back")
+    hand.sees("What happened")
+
+
+@every_way
+def test_the_pages_of_the_radio(show, full, way, size):
+    hand = show(full, way, size)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.sees("Last minute")
+    hand.press("Channels")
+    hand.sees("Channel for A")
+    hand.press("Back")
+    hand.press("Frequency")
+    for digit in "145.5":
+        hand.press(hand.page.locator(".pad").get_by_role("button", name=digit, exact=True))
+    expect(hand.page.locator("#main .dots")).to_have_text("145.5")
+    hand.press("Back")
+    hand.press("Pictures")
+    hand.sees("No picture yet")
+    hand.press("Back")
+    hand.press(re.compile("^C, 144.800"))
+    hand.sees("N0CALL-9")
+    hand.press("APRS messages")
+    hand.sees("Back at seven, see you there")
+    hand.press("Messages")
+    hand.sees("On the way to the top")
+    hand.press("Home")
+    hand.sees("Heard 24 h")
+
+
+@every_way
+def test_the_map(show, full, way, size):
+    hand = show(full, way, size)
+    hand.press("Map")
+    hand.sees("on the map")
+    for key in ("7 d", "1 h", "24 h", "+", "−", "All"):
+        hand.press(hand.page.locator("#main").get_by_role("button", name=key, exact=True))
+    hand.sees("Meshtastic in the centre")
+    hand.press("All")
+    hand.sees("MeshCore in the centre")
+    hand.press("Near")
+    expect(hand.page.locator("#main")).not_to_contain_text("in the centre")
+
+
+@every_way
+def test_the_settings_behind_the_pin(show, full, way, size):
+    hand = show(full, way, size)
+    hand.press("Settings")
+    hand.enter("999999")
+    hand.press("OK")
+    hand.sees("Wrong PIN")
+    hand.enter(PIN)
+    hand.press("OK")
+    for page, words in (("Mesh setup", "OpenClaw"), ("What to show", "First page"), ("Network", "WiFi"), ("System update", "System update"), ("Time", "Time zone"), ("Display, restart", "Appearance")):
+        hand.press(page)
+        hand.sees(words)
+        hand.press("Back")
+        hand.sees("Setup assistant")
+    hand.press("Lock")
+    hand.sees("Help and about")
+
+
+@every_way
+def test_the_example_data(show, stations, way, size):
+    hand = show(stations("empty", meshes=(), radio=False), way, size)
+    expect(hand.light()).to_have_text("Not set up")
+    hand.press("Show example data")
+    expect(hand.page.locator("#bar")).to_contain_text("Example data")
+    hand.press("Meshtastic")
+    for page, words in (("Node", "Example board"), ("Tools", "Trace route"), ("Stations", "Hilltop Router")):
+        hand.press(hand.page.locator(".pages").get_by_role("button", name=page, exact=True))
+        hand.sees(words)
+    hand.press("Messages")
+    hand.press("New message")
+    hand.sees("New message to")
+    hand.press("Family")
+    for sign in "hi":
+        hand.press(hand.page.get_by_role("button", name=sign, exact=True))
+    hand.press("Send")
+    hand.sees("Example, nothing was sent.")
+    hand.press("End")
+    hand.sees("No data yet")
+
+
+def test_a_new_station_asks_for_a_pin_twice(show, tmp_path, stations):
+    hand = show(stations("new", meshes=(), radio=False, new=True), "finger")
+    hand.press("Set up")
+    for word in ("Choose a PIN", "The same PIN again"):
+        hand.sees(word)
+        hand.enter(PIN)
+        hand.press("OK")
+    hand.sees("Welcome")
