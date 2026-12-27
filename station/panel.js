@@ -2820,6 +2820,7 @@
       "The usual port is 4403 for Meshtastic and 5000 for MeshCore.",
       "USB: plug the node in here, then choose USB cable. MeshCore needs the USB build of its firmware for this.",
       "Some cables have no serial number of their own. The list then names the socket. Leave such a cable in it, or choose it again after you have moved it.",
+      "The page GPS of such a node shows its position, locator and height, with Meshtastic also satellites, speed and direction. Everybody at the display can see it.",
       "A node serves one connection at a time. Close the app on your phone, or both push each other off.",
       "Meshtastic with the colour screen, for example on a T-Deck, refuses the network. USB works, but the screen and the station share the messages, so some are missing on the screen."]],
     ["Several nodes of one network", [
@@ -2832,6 +2833,8 @@
       "The page Radio shows an amateur radio on its programming cable, for now the RT-950 Pro with the Ferrite firmware. It is in trial. Settings, Mesh setup, Add, Amateur radio: choose the cable, then whether the display may tune or only shows. The same place removes it.",
       "The radio then stands in the line at the top and has a card on the overview. While it is chosen, Messages shows its APRS messages and pages, and Map what it has heard.",
       "Everybody at the display can tune it, unless you have chosen Only show. The station does not press its transmit key. With receiver C for APRS, the radio itself sends the beacons and receipts that are set on it. The page asks first and wants the PIN.",
+      "On the page of a receiver: the channel or the frequency, the mode and the squelch. While it is on a broadcast station, you also see stereo and the text that the station sends. Use, on the page of C, makes it a channel, APRS or a pager.",
+      "Pictures shows what the radio has received by SSTV. GPS shows the position and the satellites. The station can open these pages on the radio and leave them again. Do not press keys on the radio in that moment.",
       "While the station is connected, the transmit key of the radio does not work. Let go ends the connection, and 10 seconds later the key works again. Look at the frequency on the radio before you send.",
       "ACARS, the messages between aircraft and their airlines, is under Experimental in the settings. It is off at first and at your own risk: check the law of your country before you switch it on. Then open it on the page of receiver C, under Use, or on the radio with Menu 0 3 8.",
       "Not connected: check the cable, if the radio is on, and that KISS is off or not on the cable.",

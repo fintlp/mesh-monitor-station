@@ -19,7 +19,7 @@ Then one radio after the other joined in. Today the station brings together on o
 - **ACARS:** the short messages between aircraft and their airlines, as an experiment that is off at first.
 - **Your AI agent:** [OpenClaw](docs/OPENCLAW.md) can be on the same mesh and pass on to the display what it hears.
 
-Start with one node and add what you like. The radio parts are [add-ons in trial](#a-radio-beside-the-meshes).
+Start with one node or one radio and add what you like. The radio parts are [in trial](#a-radio-beside-the-meshes).
 
 ## What you get
 
@@ -29,7 +29,7 @@ Start with one node and add what you like. The radio parts are [add-ons in trial
 | A family channel becomes a notice board that you can read from across the room, and answer right there. | Lost links, weak power and new stations wait in one list, with the time they began. |
 | **You see who is out there** | **Your amateur radio joins in** |
 | ![The page Map with roads, rivers and towns from OpenStreetMap](docs/images/map-streets.png) | ![The overview with both meshes and the radio](docs/images/radio-overview.png) |
-| The stations around you, with distance and direction, on a street map that works without internet once it is loaded. | Who called while nobody was in the room, the APRS stations nearby, and a tap to tune. An [add-on in trial](#a-radio-beside-the-meshes) for the Radtel RT-950 Pro. |
+| The stations around you, with distance and direction, on a street map that works without internet once it is loaded. | Who called while nobody was in the room, the APRS stations nearby, and a tap to tune. [In trial](#a-radio-beside-the-meshes), for the Radtel RT-950 Pro. |
 
 All values in the pictures are invented.
 
@@ -41,7 +41,7 @@ All values in the pictures are invented.
 
 No node yet? [Example data](#look-around-without-a-node) lets you look around first. The steps in detail are under [Install](#install).
 
-**Status: early version.** Installation, display and touch are tested on a Raspberry Pi 3B with the official 7 inch display. The connection to a node also works with a real T-Deck. In addition, the connections to nodes and to OpenClaw are tested with automated tests, pretend nodes and a real SSH login.
+**Status: early version.** Installation, display and touch are tested on a Raspberry Pi 3B with the official 7 inch display. The connection to a node also works with a real T-Deck, and the page Radio with a real RT-950 Pro. In addition, the connections to nodes and to OpenClaw are tested with automated tests, pretend nodes and a real SSH login.
 
 ## On this page
 
@@ -85,7 +85,8 @@ By day the display is bright, at night dark, or always one of them if you like t
 - **What happened:** what was gone and is back, what is still open, and which stations are new, also after a restart.
 - **[Tools](#tools):** trace the route to a station, see who hears you, and find the best place for an antenna.
 - **[Several nodes and radios](#several-nodes-and-radios):** for example one node in the house and one on the hill, each with its own name and history.
-- **[Add-ons](#a-radio-beside-the-meshes), in trial:** an amateur radio, the pages of the DAPNET paging network, and the passes of amateur radio satellites. You can also [make a page of your own](docs/ADDONS.md).
+- **[An amateur radio](#a-radio-beside-the-meshes), in trial:** see and tune its receivers, with APRS, pager, SSTV and ACARS. You add it on the display.
+- **[Add-ons](docs/ADDONS.md), in trial:** the pager messages of DAPNET with an RTL-SDR stick, and the passes of amateur radio satellites. You can also make a page of your own.
 - **Easy to look after:** a setup assistant, settings behind a PIN, signed updates with a way back, and help on the display itself.
 - **For everybody at home:** bright by day and dark at night, with all languages and emojis in the messages.
 
@@ -217,8 +218,12 @@ On the page [Radio](addons/radio/README.md), a Radtel RT-950 Pro with the [Ferri
 
 - **At a glance:** the overview shows what each receiver is tuned to, with a green light on the one that hears something.
 - **Who was heard** while nobody was in the room, with name, signal and length. No sound is recorded.
-- **Tune it with a tap:** a channel, a zone, or a frequency that you type.
+- **Tune it with a tap:** a channel, a zone, or a frequency that you type. Mode and squelch are there, too, with the noise floor.
+- **Broadcast stations** show stereo and the text that they send along, for example the title of the song.
 - **APRS:** the stations with distance and direction, also on the map, and the messages to read.
+- **One receiver, three uses:** receiver C is a channel, listens to APRS, or shows the pager messages of DAPNET.
+- **SSTV:** the last 20 pictures that the radio has received.
+- **GPS:** position, locator and the satellites in the sky. The station can open this page, SSTV and ACARS on the radio, and leave them again.
 - **ACARS, experimental:** the short messages between aircraft and their airlines. Off at first, at your own risk, because in many countries messages that are not meant for you are protected.
 - **The station presses no transmit key.** Only a short list of requests may go to the radio. One tap can make the radio send by itself: receiver C for APRS, if you have set beacons or receipts on the radio. The page says what it would send and asks first.
 - **Up to three radios,** each with a name, for example one on APRS and one on the pager. If two of them have changed cables, the station notices it and tunes neither.
@@ -365,7 +370,7 @@ Optional, for spare and test nodes: with `sudo bash install.sh --flash` the stat
 
 ![The parts of the station and the ways between them](docs/images/architecture.svg)
 
-The station shows: numbers come in, and nothing goes on air, except what somebody starts at the display after you have switched it on: a reply, or a request of the page Tools. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the parts, the ways and the borders of trust.
+The station shows: numbers come in, and nothing goes on air, except what somebody starts at the display after you have switched it on: a message, a request of the page Tools, or APRS on an amateur radio. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the parts, the ways and the borders of trust.
 
 ## Security
 
