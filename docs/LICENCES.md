@@ -83,6 +83,8 @@ Only with `install.sh --flash`:
 | Noto Color Emoji (font) | SIL OFL 1.1, Apache-2.0 |
 | Noto Sans and other scripts (fonts) | SIL OFL 1.1 |
 | cage | MIT |
+| rtl-sdr, only with the add-on [Pager](../addons/sdr/README.md) | GPL-2.0-or-later |
+| multimon-ng, only with the add-on [Pager](../addons/sdr/README.md) | GPL-2.0-or-later |
 
 The rest, such as Python, systemd, OpenSSH, NetworkManager, nftables and sudo, is part of the operating system. The licence of every package is on the station in `/usr/share/doc`.
 
