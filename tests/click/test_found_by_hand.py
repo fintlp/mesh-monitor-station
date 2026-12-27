@@ -1,5 +1,7 @@
 """Faults that somebody has found with a finger, a mouse or a keyboard on a real station, and no test before. Each one stays here."""
+import json
 import re
+import time
 
 import pytest
 from playwright.sync_api import expect
@@ -101,6 +103,58 @@ def test_the_middle_of_the_map_shows_what_the_radio_says(show, only_radio):
         hand.sees(words)
     hand.press("Search by name")
     hand.sees("Which town?")
+
+
+def test_the_first_page_can_be_the_radio_under_its_own_name(show, only_radio):
+    """The key showed the program behind the name."""
+    hand = show(only_radio)
+    hand.press("Settings")
+    hand.enter(PIN)
+    hand.press("OK")
+    hand.press("What to show")
+    expect(hand.page.locator("#main .which button")).to_have_text(["Radio", "Messages", "Map"])
+
+
+def slow(answer=None):
+    """The settings take two seconds to answer, or they refuse."""
+    def late(route):
+        if '"info"' not in route.request.post_data and '"show-set"' in route.request.post_data:
+            time.sleep(2)
+            if answer:
+                return route.fulfill(json=answer)
+        return route.continue_()
+    return lambda page: page.route("**/admin", late)
+
+
+def test_a_change_in_the_settings_shows_at_once(show, stations):
+    """On a small computer the answer takes a second, and until then nothing showed that the key was pressed."""
+    station = stations("changes", meshes=())
+    hand = show(station, prepare=slow())
+    hand.press("Settings")
+    hand.enter(PIN)
+    hand.press("OK")
+    hand.press("What to show")
+    chosen = hand.page.locator("#main .which button.main")
+    for name in ("Messages", "Map"):  # the second one while the first one is still on its way
+        hand.press(hand.page.locator("#main .which button", has_text=name))
+        expect(chosen).to_have_text(name, timeout=500)
+    station.wait(lambda: json.loads((station.etc / "show.json").read_text())["first"] == "map", "both changes")
+    hand.page.wait_for_timeout(500)
+    expect(chosen).to_have_text("Map")
+
+
+def test_a_refused_change_goes_back(show, stations):
+    hand = show(stations("changes", meshes=()), prepare=slow({"ok": False, "message": "Not now"}))
+    hand.press("Settings")
+    hand.enter(PIN)
+    hand.press("OK")
+    hand.press("What to show")
+    chosen = hand.page.locator("#main .which button.main")
+    before = chosen.inner_text()
+    hand.press(hand.page.locator("#main .which button", has_text="Radio" if before != "Radio" else "Messages"))
+    expect(chosen).not_to_have_text(before, timeout=500)
+    hand.sees("Not now")
+    expect(chosen).to_have_text(before)
 
 
 @pytest.mark.parametrize("page", ["Map", "Settings"])
