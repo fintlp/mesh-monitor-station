@@ -58,7 +58,7 @@ class Table:
     def wish(self, **asked):
         """What the radio was asked because of it."""
         before = len(self.pretend.heard)
-        self.radio.wish(asked, self.now)
+        self.radio.wish({"behind_pin": "sure" in asked, **asked}, self.now)
         self.run(1)
         return [one for one in self.pretend.heard[before:] if one[0] in (0x16, 0x35) and len(one[1]) > 1]
 
@@ -968,13 +968,30 @@ def test_a_wish_counts_once_and_only_when_it_is_fresh(program, tmp_path, monkeyp
     file = tmp_path / "ask.json"
     assert program.wished() is None
     file.write_text('{"do": "rest", "on": true}')
-    assert program.wished() == {"do": "rest", "on": True} and program.wished() is None
+    assert program.wished() == {"do": "rest", "on": True, "behind_pin": False} and program.wished() is None
     file.write_text('{"do": "rest", "on": true}')
     os.utime(file, (time.time() - 60,) * 2)
     assert program.wished() is None and not file.exists()
     for wrong in ("[1]", "{", "[" * 4000):
         file.write_text(wrong)
         assert program.wished() is None and not file.exists()
+
+
+def test_only_the_station_says_that_the_pin_was_right(program, tmp_path, monkeypatch):
+    monkeypatch.setattr(program, "RUN", tmp_path)
+    page, station = tmp_path / "ask.json", tmp_path / "allowed.json"
+    page.write_text('{"do": "use", "behind_pin": true}')
+    assert program.wished() == {"do": "use", "behind_pin": False}
+    station.write_text('{"do": "use"}')
+    assert program.wished() == {"do": "use", "behind_pin": True} and not station.exists()
+    other = tmp_path / "program.py"
+    other.write_text("")
+    monkeypatch.setattr(program, "__file__", str(other))
+    right = program.Path.lstat
+    monkeypatch.setattr(program.Path, "lstat", lambda file: os.stat_result((*right(file)[:4], right(file).st_uid + 1, *right(file)[5:])))
+    station.write_text('{"do": "use"}')
+    page.write_text('{"do": "rest"}')
+    assert program.wished() == {"do": "rest", "behind_pin": False} and not station.exists()
 
 
 def test_systemd_gives_it_the_port_and_nothing_else():
@@ -1242,7 +1259,7 @@ def test_what_the_radio_sends_in_aprs(talk):
 
 def test_aprs_needs_a_yes_to_what_the_page_has_shown(table):
     table.pretend.settings = settings("Pager")
-    for wrong in ({}, {"sure": False}, {"sure": 1}, {"sure": "yes"}):
+    for wrong in ({"sure": True, "behind_pin": False}, {"sure": True, "behind_pin": 1}, {}, {"sure": False}, {"sure": 1}, {"sure": "yes"}):
         assert used(table, "APRS", **wrong) == []
     assert used(table, "APRS", look=False, sure=True) != []
     table.pretend.settings = settings("Pager")
@@ -1333,6 +1350,28 @@ def test_a_radio_that_keeps_its_use_is_noticed(table):
     table.pretend.answer = answer
     assert used(table, "Pager") == [settings("Pager")]
     assert "has not taken this" in table.view["message"]
+
+
+@pytest.mark.parametrize("at", [0, 199, 200, 374, 377, 481])
+def test_another_byte_that_the_radio_has_changed_is_noticed(talk, table, at):
+    right = table.pretend.answer
+
+    def answer(kind, payload):
+        found = right(kind, payload)
+        if kind == WRITE and table.pretend.written:
+            table.pretend.settings = bytes(byte ^ (i == at) for i, byte in enumerate(table.pretend.settings))
+        return found
+
+    table.pretend.answer = answer
+    assert used(table, "Pager") == [settings("Pager")]
+    assert "is different now, too (1 byte)" in table.view["message"] and not talk.CHANGING
+
+
+def test_a_radio_that_does_not_tell_what_it_has_kept(talk, table):
+    right = table.pretend.answer
+    table.pretend.answer = lambda kind, payload: (3, b"") if kind == 0x10 and table.pretend.written else right(kind, payload)
+    assert used(table, "Pager") == [settings("Pager")]
+    assert "does not say what it has kept" in table.view["message"] and not talk.CHANGING
 
 
 def test_a_station_that_only_shows_changes_no_use_and_no_mode(program, talk):
@@ -1599,7 +1638,7 @@ def test_who_may_not_open_pages(program, talk):
 def test_the_level_and_the_noise(table):
     pretend = table.pretend
     assert table.view["squelch"] is None and pretend.keys == []
-    assert at_squelch(table) == {"receiver": A, "why": "", "sure": True, "level": 4, "open": False, "signal": "S1", "noise": -121}
+    assert at_squelch(table) == {"receiver": A, "why": "", "sure": True, "stored": False, "level": 4, "open": False, "signal": "S1", "noise": -121}
     assert pretend.keys == [SIDE1_DOWN, knob(1), knob(-1)] and pretend.level == [4, 4, 2], "opened with one step, which is taken back"
     assert "Do not say" not in json.dumps(table.view)
     for level in (7, 0, 9):
@@ -1627,6 +1666,62 @@ def test_the_highest_level_is_not_sure(table):
         table.wish(do="squelch", receiver=A, on=False)
     table.pretend.level[0] = 0
     assert at_squelch(table)["level"] == 0
+
+
+@pytest.mark.parametrize("own", [0, 5, 8, 9])
+def test_a_channel_with_a_squelch_of_its_own(table, own):
+    """The radio stores each turn of the knob in such a channel. Only looking must leave it as it was, also at the highest level."""
+    table.pretend.own[30] = own
+    table.tell({"radio": radio(), A: slot(30)})
+    found = at_squelch(table)
+    assert (found["level"], found["sure"], found["stored"]) == (own, True, True)
+    table.wish(do="squelch", receiver=A, on=False)
+    assert table.pretend.own[30] == own and table.pretend.level == [4, 4, 2]
+    at_squelch(table)
+    found = at_squelch(table, level=3)
+    assert (found["level"], found["stored"]) == (3, True) and table.pretend.own[30] == 3 and table.pretend.level == [4, 4, 2]
+
+
+def test_a_channel_without_one_stays_as_it_is(table):
+    table.tell({"radio": radio(), A: slot(30)})
+    at_squelch(table)
+    assert at_squelch(table, level=7)["stored"] is False
+    assert table.pretend.own == {} and table.pretend.level == [7, 4, 2]
+
+
+def test_a_receiver_that_leaves_its_channel_meanwhile(table):
+    table.pretend.own[30] = 9
+    table.tell({"radio": radio(), A: slot(30)})
+    right = table.pretend.answer
+
+    def answer(kind, payload):
+        if (kind, payload) == (KEY, SIDE1_DOWN):
+            table.pretend.on_channel[A] = 31
+        return right(kind, payload)
+    table.pretend.answer = answer
+    found = at_squelch(table)
+    assert (found["level"], found["stored"]) == (4, False) and table.pretend.own == {30: 9} and table.pretend.level == [4, 4, 2]
+
+
+@pytest.mark.parametrize("over", ['qmenu "PF1" "GPS" "on"\n', 'popup "Something new"\n'])
+def test_something_over_the_first_page_gets_no_key(table, over):
+    """In the quick menu of the radio, SIDE1 switches the GPS and the knob the light."""
+    table.pretend.over = over
+    assert "over its first page" in at_squelch(table)["why"]
+    assert set(table.pretend.keys) <= {SIDE1_UP}
+    table.wish(do="squelch", receiver=A, on=False)
+    table.pretend.over = 'toast "Do not say"\n'
+    assert at_squelch(table)["level"] == 4
+
+
+def test_a_look_that_gets_lost_does_not_hold_the_page(table):
+    right = table.pretend.answer
+    table.pretend.answer = lambda kind, payload: (7, b"") if kind == 0x33 and payload != b"\x02" else right(kind, payload)
+    at_squelch(table, seconds=6)
+    table.wish(do="squelch", receiver=A, on=False)
+    table.pretend.answer = right
+    table.run(8)
+    assert at_squelch(table)["level"] == 4
 
 
 def test_a_closed_page_lets_go_by_itself(table):

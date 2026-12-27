@@ -12,11 +12,13 @@
   let store = { ageS: null, data: null };
   let where = null; // what the radio says about its GPS, only while that page is open
   let looked = 0;
-  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "mode", "use", "sure", "squelch", "how"
+  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "mode", "use", "sure", "pin", "squelch", "how"
   let station = null; // the APRS station that somebody has opened, by its name
   let post = false; // the page Messages of the station shows what this radio has read
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
   let typed = "";
+  let pin = { typed: "", message: "", waiting: false }; // only while its page is open, and for 2 minutes
+  let forget = 0;
   let opened = ""; // the message of an aircraft that is shown whole
   let cut2 = false; // somebody has been told that the picture that comes in would end
   let behind = false; // while ACARS is in the place of a receiver: somebody wants to see its old page, for example the APRS stations
@@ -73,7 +75,7 @@
     }
   }
 
-  const go = (next) => () => { view = next; typed = ""; keepSquelch(); paint(true); };
+  const go = (next) => () => { view = next; typed = ""; noPin(); keepSquelch(); paint(true); };
 
   /** While the page about the squelch is open, the radio is told every 2 seconds. It lets go of its key as soon as this stops. */
   function keepSquelch(open = view === "squelch" && !post) {
@@ -85,6 +87,43 @@
       ask({ do: "squelch", receiver: holding, on: false });
       [holding, aim] = [null, null];
     }
+  }
+
+  function noPin() {
+    clearTimeout(forget);
+    forget = 0;
+    pin = { typed: "", message: "", waiting: false };
+  }
+
+  /** A wish that the station hands over only after it has checked the PIN itself. */
+  async function askWithPin(wish, then) {
+    const now = pin;
+    if (now.waiting || !now.typed) return;
+    const secret = now.typed;
+    Object.assign(now, { typed: "", message: "One moment.", waiting: true });
+    paint(true);
+    let answer;
+    try {
+      const response = await fetch("/admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "addon-wish", addon: number ? `radio-${number}` : "", wish, pin: secret }) });
+      answer = await response.json();
+    } catch {
+      answer = {};
+    }
+    if (pin !== now) return; // somebody has left the page meanwhile
+    if (answer.ok) return void then();
+    Object.assign(now, { message: answer.message === "Unknown action" ? "Update the station first." : answer.message || "No answer from the station", waiting: false });
+    paint(true);
+  }
+
+  function pinPage() {
+    const s = chosen();
+    const now = pin;
+    const press = (digit) => key(digit, () => { if (!now.waiting && now.typed.length < 12) { Object.assign(now, { typed: now.typed + digit, message: "" }); paint(true); } });
+    const done = () => askWithPin({ do: "use", receiver: s.number, use: "APRS", sure: true }, go("receiver"));
+    forget = forget || setTimeout(go("receiver"), 120000);
+    return [title("Switch the radio to APRS", key("Cancel", go("use"), "small")),
+      tools.el("div", "pinrow", tools.el("div", "", tools.el("div", "text", "The radio can then transmit by itself."), tools.el("div", "k", "PIN of the station"), tools.el("div", "dots", "•".repeat(now.typed.length) || " "), tools.el("p", "message", now.message)),
+        tools.el("div", "pad", ...[..."123456789"].map(press), key("Delete", () => { now.typed = now.typed.slice(0, -1); paint(true); }, "word"), press("0"), key("APRS", done, "word main", now.waiting || s.sends)))];
   }
   const receivers = () => store.data.receivers || [];
 
@@ -269,7 +308,7 @@
     const line = (name, value, note) => box({ display: "flex", alignItems: "baseline", gap: "12px", padding: "9px 0", borderBottom: "1px solid var(--line)", fontSize: "17px" },
       box({ flex: "none", width: upright() ? "96px" : "150px", color: "var(--muted)" }, name), styled(tools.el("b", "", value), { fontSize: "22px" }), tools.el("span", "", styled(tools.el("span", "", note), MUTED)));
     const why = (now && now.why) || (s.off || s.scans ? `Receiver ${s.label} ${s.off ? "is off" : "scans"}. Change that first.` : ready ? "" : message);
-    const own = s.channel === null || s.use ? "" : " If the channel has a squelch of its own in the radio, that one counts.";
+    const own = now && now.stored ? " This channel keeps a squelch of its own, so a new level is stored in the channel, on every receiver that uses it." : "";
     return [title(`Squelch of ${s.label}`, can.mute ? key(s.muted ? "Sound" : "Mute", () => ask({ do: "mute", receiver: s.number, on: !s.muted }), "small", s.sends) : "", key("Back", go("receiver"), "small")),
       box({ display: "grid", gridTemplateColumns: `repeat(${upright() ? 5 : 10}, minmax(0, 1fr))`, gap: "8px", padding: "2px", marginTop: "14px" }, ...levels),
       box({ display: "flex", justifyContent: "space-between", padding: "4px 4px 8px", ...MUTED }, tools.el("span", "", "0 always open"), tools.el("span", "", "9 only strong signals")),
@@ -325,13 +364,12 @@
     const s = chosen();
     const { uses } = store.data;
     if (!uses || !uses.sends) return use();
-    const yes = () => { ask({ do: "use", receiver: s.number, use: "APRS", sure: true }); go("receiver")(); };
     const line = (text) => box({ fontSize: "18px", padding: "4px 0" }, text);
     return [title("Switch the radio to APRS?", key("Back", go("use"), "small")),
       tools.el("div", "list", styled(tools.el("b", "", "The radio then sends by itself:"), { display: "block", padding: "8px 0 4px", fontSize: "18px" }), ...uses.sends.map(line),
         uses.off.length ? line(`Off: ${uses.off.join(", ")}`) : "", uses.power ? line(`Power: ${uses.power}`) : "",
         box({ ...MUTED, padding: "6px 0" }, "This is set on the radio, and the station changes none of it. Sending needs a licence.")),
-      box({ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", padding: "8px 2px 2px", flex: "none" }, styled(key("No", go("use"), "word"), { height: "54px" }), styled(key("Yes, APRS", yes, "word main", s.sends), { height: "54px" }))];
+      box({ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", padding: "8px 2px 2px", flex: "none" }, styled(key("No", go("use"), "word"), { height: "54px" }), styled(key("Yes, APRS", go("pin"), "word main", s.sends), { height: "54px" }))];
   }
 
   /** FM, AM and the like for one receiver. */
@@ -715,7 +753,7 @@
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && store.data.state === "swapped" ? styled(key("It belongs here", () => ask({ do: "keep" }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
-      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, squelch, how }[view]();
+      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how }[view]();
     const shown = pageName();
     (tools.steady || ((change) => change()))(() => root.replaceChildren(...nodes.filter(Boolean))); // an older station has no `steady`
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;
@@ -724,7 +762,7 @@
 
   setInterval(async () => {
     keepSquelch(root.isConnected && view === "squelch" && !post);
-    if (!root.isConnected) { view = "receiver"; return; }
+    if (!root.isConnected) { view = "receiver"; noPin(); return; }
     try {
       const response = await fetch(address(), { cache: "no-store" });
       if (response.ok) store = await response.json();
@@ -758,7 +796,7 @@
     fault: ({ ageS, data }) => (!data || !isNumber(ageS) || ageS > OLD_S ? "no data" : { unplugged: "not connected", failed: "no access", silent: "no answer", other: "wrong version", swapped: "another radio", "usb-other": "another device", "usb-twins": "which USB device?" }[data.state] || ""),
     source: "radio", // it hears something itself, so it stands at the top, beside the meshes
     news: ({ data }) => ((data && data.messages) || []).filter((one) => one.incoming && one.state === "new").length,
-    reset() { [view, receiver, typed, opened, behind, kind] = ["receiver", null, "", "", false, "All"]; },
+    reset() { noPin(); [view, receiver, typed, opened, behind, kind] = ["receiver", null, "", "", false, "All"]; },
     /** The card on the overview: what each receiver is on, and a green light while it hears something. */
     card({ data }, helpers) {
       tools = helpers;

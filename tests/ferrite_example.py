@@ -69,8 +69,9 @@ def zone_record(text):
     return name(text) + bytes(12)
 
 
-def channel_record(number, zone, frequency, text):
-    return struct.pack("<HHI", number, 0xFFFF if zone is None else zone, frequency) + name(text) + bytes(17)
+def channel_record(number, zone, frequency, text, squelch=10):
+    """`squelch`: 0 to 9, or 10 for that of the receiver."""
+    return struct.pack("<HHI", number, 0xFFFF if zone is None else zone, frequency) + name(text) + bytes(12) + bytes([squelch]) + bytes(4)
 
 
 def slot(channel=None, frequency=14550000, signal=None, flags=0, mode=1):
@@ -184,7 +185,8 @@ class Pretend:
         self.air, self.air_version, self.listens = [air_message(*one) for one in AIR], 7, True  # None: a firmware without ACARS on the cable
         self.settings, self.aprs_settings, self.coming, self.written = settings(), aprs_settings(), b"", []  # `written`: each record that has arrived whole
         self.level, self.held, self.active, self.noise, self.keys = [4, 4, 2], False, 0, -121, []  # the squelch of A, B and C, and SIDE1
-        self.squelch_page = False
+        self.on_channel = {}  # the number of the channel, by receiver
+        self.squelch_page, self.own = False, {}  # `own`: the channels with a squelch of their own, by number
         self.mode_c, self.over, self.state, self.keyed, self.before_key = "", "", "locked=0", "-", lambda payload: None  # for the pages of the radio
         self.unit = bytes(range(1, 13))  # the number of its processor. None: a firmware that does not tell it
         self.status, self.tuned, self.silent, self.open, self.protocol = "st scr=Home act=A keyed=- remote=0 xb=0", (0, b""), False, 1, 1
@@ -194,6 +196,7 @@ class Pretend:
         return self.talk.pack(body + struct.pack("<H", self.talk.checksum(body))) + b"\0"
 
     def tell(self, parts):
+        self.on_channel.update({n: struct.unpack("<H", parts[n][1:3])[0] for n in range(3) if n in parts})
         return self.pack(0x51, 0, event(parts))
 
     def feed(self, data):
@@ -205,6 +208,15 @@ class Pretend:
             if not self.silent:
                 answer += self.pack(kind | 0x80, number, bytes([status]) + back)
         return answer
+
+    def now_level(self):
+        return self.own.get(self.on_channel.get(self.active), self.level[self.active])
+
+    def set_level(self, level):
+        if (channel := self.on_channel.get(self.active)) in self.own:
+            self.own[channel] = level
+        else:
+            self.level[self.active] = level
 
     def answer(self, kind, payload):
         if kind == 0x01:
@@ -219,8 +231,8 @@ class Pretend:
             sky = screen_sky() if payload == b"\x03" else screen_sky().split("t 8,")[0]
             text = {"GPS": screen_position(), "Sky": sky}.get(self.screen) or screen_other(self.screen or "Home", self.active, self.state, self.keyed, not (self.active == 2 and self.mode_c), self.over)
             if self.squelch_page:
-                floor = f"Noise floor {self.noise} dBm" if self.level[self.active] else ""
-                text = f'screen Squelch "Squelch" title="Squelch"\n{HEAD}squelch level={self.level[self.active]} open={int(not floor)} s="S1" floor="{floor}"\nhints "Do not say" ""\n'
+                floor = f"Noise floor {self.noise} dBm" if self.now_level() else ""
+                text = f'screen Squelch "Squelch" title="Squelch"\n{HEAD}squelch level={self.now_level()} open={int(not floor)} s="S1" floor="{floor}"\nhints "Do not say" ""\n'
             self.rest = text.encode()
         if kind in (0x32, 0x33):
             now, self.rest = self.rest[:230], self.rest[230:]
@@ -260,7 +272,7 @@ class Pretend:
                 return 0, b""
             if self.held:  # without SIDE1, the knob tunes
                 self.squelch_page = True
-                self.level[self.active] = max(0, min(9, self.level[self.active] + struct.unpack("b", payload[1:])[0]))
+                self.set_level(max(0, min(9, self.now_level() + struct.unpack("b", payload[1:])[0])))
             return 0, b""
         if kind == 0x16 and len(payload) == 2:
             self.active = payload[0]
@@ -301,7 +313,8 @@ class Pretend:
             return 0, struct.pack("<H", len(self.messages)) + back
         if kind == 0x17:
             what, first, _ = struct.unpack("<BHH", payload)
-            table = {3: {n: zone_record(text) for n, text in self.zones.items()}, 2: {n: channel_record(n, *c) for n, c in self.channels.items()}, 7: {n: place_record(at) for n, at in PLACES.items()}}[what]
+            table = {3: {n: zone_record(text) for n, text in self.zones.items()},
+                     2: {n: channel_record(n, *c, self.own.get(n, 10)) for n, c in self.channels.items()}, 7: {n: place_record(at) for n, at in PLACES.items()}}[what]
             back, following = b"", EMPTY
             for number, record in sorted(table.items()):
                 if number < first:

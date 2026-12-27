@@ -136,9 +136,16 @@ def back(link, whole, sure):
     return different
 
 
-def really(different):
+def transmits(driver, whole):
+    """What is on in these settings, and lets the radio transmit without its transmit key."""
+    names = {driver.APRS_ON: "APRS", driver.TRACKER_ON: "Tracker, which sends your position", driver.KISS_ON: "KISS, with which an app transmits"}
+    return " and ".join(name for at, name in names.items() if whole[at])
+
+
+def really(different, sends):
     print(f"{different} of the settings' bytes are different now. All of them go back to the file, also what you have changed on the radio since.")
-    print("If APRS was on then, the radio can transmit by itself again.")
+    if sends:
+        print(f"On in the file: {sends}. With that, the radio can transmit by itself again.")
     return input("Type yes to go on: ").strip() == "yes"
 
 
@@ -164,7 +171,7 @@ def main():
                 if asked[0] == "keep":
                     print(f"Kept in {keep(link, FOLDER)}")
                 else:
-                    done = back(link, whole, really)
+                    done = back(link, whole, lambda different: really(different, transmits(driver, whole)))
                     print("Nothing was changed." if done is None else "The settings were the same already." if done == 0 else "The settings are back, and the radio has confirmed them.")
             finally:
                 os.close(port)

@@ -124,3 +124,13 @@ def test_only_these_requests_leave(keeper, talk):
     link = keeper.Link(talk, 0, FIRST)
     assert link.allowed(talk.WRITE, struct.pack("<BHHH", 1, 0, 0, LONG) + FIRST[:200])
     assert not link.allowed(talk.WRITE, struct.pack("<BHHH", 5, 0, 0, LONG) + FIRST[:200])
+
+
+@pytest.mark.parametrize("at, word", [(304, "APRS"), (418, "Tracker"), (375, "KISS"), (376, "")])
+def test_the_question_names_what_can_transmit(keeper, talk, monkeypatch, capsys, at, word):
+    whole = bytes(int(i == at) for i in range(talk.SETTINGS_LONG))
+    monkeypatch.setattr("builtins.input", lambda _: "yes")
+    assert keeper.really(3, keeper.transmits(talk, whole)) is True
+    said = capsys.readouterr().out
+    assert word in said and ("transmit by itself" in said) is bool(word)
+

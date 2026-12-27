@@ -1,7 +1,8 @@
 """Driver: a radio with the Ferrite firmware on its programming cable, link protocol 1. Tried for the Radtel RT-950 Pro.
 
 Written from the published description of the protocol. No code of Ferrite is in here.
-The same connection can also key the transmitter. So only what stands in ALLOWED leaves the program, and nothing there transmits.
+The same connection can also key the transmitter. So only what stands in ALLOWED leaves the program. Nothing there transmits,
+except that a radio whose receiver C is switched to APRS sends by itself what its own APRS settings say.
 What a driver has to offer is written in ../DRIVERS.md.
 """
 import collections
@@ -89,6 +90,7 @@ PAGE_S = 6  # so long SIDE1 stays held after the last word of the page
 HOLD_S = 25  # the radio itself lets go after 30 seconds, so it is pressed again before
 LONG_S = 1  # let go earlier and without a turn of the knob, SIDE1 would switch the monitor on for good
 LEVEL_S, SETTLE_S = 0.5, 0.2
+HOME_LINES = {"", "screen", "state", "bar", "card", "aprs_card", "aprs_sq", "hints", "toast"}  # what the first page of the radio may show. With its quick menu over it, SIDE1 would switch the GPS
 
 # Some pages of the radio can be opened from the station, with the same keys that somebody would press on it. The number of a key,
 # then 2 for a short press or 3 for a long one. Each key belongs to one page, and goes out only right after the radio has said that
@@ -381,6 +383,19 @@ def read_fix(payload):
 # the age of the fix and the number of satellites. Height, speed, course and the sky are nowhere but on the screen, so they come
 # only while somebody has opened these pages on the radio. Every other page is dropped here, unread.
 
+def bare_home(text):
+    """The first page of the radio, and nothing over it that gives its keys another meaning."""
+    return bool(re.match(r'screen Home "[^"]*" title=""\nstate [^\n]*\bmode=off\b', text)) and {line.split(" ", 1)[0] for line in text.splitlines()} <= HOME_LINES
+
+
+def read_own_level(payload, channel):
+    """The squelch that a channel keeps for itself, 0 to 9, or None if it uses that of the receiver."""
+    record = payload[5:46]
+    if payload[2:5] != struct.pack("<HB", channel, 41) or len(record) != 41 or record[:2] != payload[2:4]:
+        return None
+    return record[36] if record[36] < LEVELS else None
+
+
 def screen_page(text):
     """`GPS` for the page with the position, `Sky` for the one with the satellites, or None."""
     found = re.match(r'screen Gps "[^"]*" title="(GPS|Sky)"', text)
@@ -393,7 +408,7 @@ def read_page(text):
     if not found:
         return None, {}, False
     words = {line.split(" ", 1)[0] for line in text.splitlines()}
-    menu = words <= {"", "screen", "state", "bar", "card", "aprs_card", "aprs_sq", "hints"} and bool(re.search(r'^hints (?:"[^"]*" "[^"]*" )*"OK" "Quick"', text, re.M))  # nothing lies over the page
+    menu = words <= HOME_LINES - {"toast"} and bool(re.search(r'^hints (?:"[^"]*" "[^"]*" )*"OK" "Quick"', text, re.M))  # nothing lies over the page
     return TITLES.get((found[1], found[2])), dict(word.split("=", 1) for word in found[3].split() if "=" in word), menu
 
 
@@ -1059,13 +1074,22 @@ class Driver:
                 self.write(name, new, at + PART)
             else:
                 CHANGING.clear()
-                self.queue.appendleft(((READ, USES_NOW), self.compared(name)))
+                self.queue.appendleft(((READ, SETTINGS_PARTS[0]), self.compared(new, b"")))
         self.queue.appendleft(((WRITE, struct.pack("<BHHH", SETTINGS, 0, at, SETTINGS_LONG) + new[at:at + PART]), then))
 
-    def compared(self, name):
+    def compared(self, new, before):
+        """Reads all of it back. Each byte has to be the one that was sent."""
         def then(status, payload, now):
-            found = read_uses(payload) if status == OK else None
-            self.unchanged("" if found and found["now"] == name else "The radio has not taken this. Look what C is used for now.", now)
+            whole = before + payload[2:]
+            if status != OK or payload[:2] != struct.pack("<H", SETTINGS_LONG) or len(whole) != min(len(before) + PART, SETTINGS_LONG):
+                self.unchanged("The radio does not say what it has kept. Look at its settings.", now)
+            elif len(whole) < SETTINGS_LONG:
+                self.queue.appendleft(((READ, SETTINGS_PARTS[len(whole) // PART]), self.compared(new, whole)))
+            elif any(whole[i] != new[i] for i in SWITCHES):
+                self.unchanged("The radio has not taken this. Look what C is used for now.", now)
+            else:
+                different = sum(a != b for a, b in zip(whole, new, strict=True))
+                self.unchanged(f"Something else in the settings of the radio is different now, too ({different} byte{"s" * (different > 1)}). Look at them." if different else "", now)
         return then
 
     def hold_squelch(self, receiver, level, now):
@@ -1078,7 +1102,7 @@ class Driver:
                 if level is not None and self.squelch and self.squelch["level"] is not None:
                     self.hold.update(want=level, sure=True, next=min(self.hold["next"], now + SETTLE_S))
         elif not self.changing and not self.barred and not self.way:
-            self.hold = {"receiver": receiver, "until": now + PAGE_S, "next": math.inf, "want": None, "last": None, "opening": True, "sure": True, "over": False,
+            self.hold = {"receiver": receiver, "until": now + PAGE_S, "next": math.inf, "want": None, "last": None, "opening": True, "sure": True, "own": None, "over": False,
                          "letting": False, "down": None, "turned": False, "steps": 0, "waits": 0, "before": self.radio.get("active")}
             self.queue = collections.deque(entry for entry in self.queue if entry[0][0] not in (STATUS, MORE))
             self.queue.appendleft(((STATUS, b"\x02"), self.at_home))
@@ -1211,7 +1235,29 @@ class Driver:
             self.squelch = {"receiver": self.hold["receiver"], "level": None, "why": self.message or "The radio scans. Stop that first."}
             self.finish(now)
         else:  # also if it seems to be the active one already: what the radio has told can be a moment old
-            self.queue.appendleft((active(self.hold["receiver"]), self.sure(self.press)))
+            self.queue.appendleft((active(self.hold["receiver"]), self.sure(self.look_over)))
+
+    def look_over(self, now):
+        """What lies over the first page, and whether the channel keeps a level of its own. Turning the knob would then change the stored channel."""
+        def seen(text, now):
+            channel = self.receivers.get(self.hold["receiver"], {}).get("channel")
+            if not bare_home(text):
+                self.broken("The radio shows something over its first page. Look at it, then go back and try again.", now)
+            elif channel is None:
+                self.press(now)
+            else:
+                self.queue.appendleft(((READ_MANY, struct.pack("<BHH", CHANNELS, channel, 1)), kept(channel)))
+
+        def kept(channel):
+            def then(status, payload, now):
+                if status == OK:
+                    self.hold["own"] = read_own_level(payload, channel)
+                    self.press(now)
+                else:
+                    self.broken("The radio is busy. Go back and try again.", now)
+            return then
+        self.hold["next"] = now + 3  # should this look get lost
+        self.queue.appendleft(((STATUS, SCREEN_WORDS), self.shown(seen, b"")))
 
     def sure(self, then):
         """Goes on only if the radio has done it."""
@@ -1257,7 +1303,11 @@ class Driver:
                 hold.update(last=level, next=now + SETTLE_S)
                 return
             hold["opening"] = False
-            if hold["want"] is None:  # one step back. From the highest level, there was perhaps no step
+            if hold["own"] is not None and level != min(hold["own"] + 1, LEVELS - 1):  # it has left that channel meanwhile
+                hold["own"] = None
+            if hold["want"] is None and hold["own"] is not None:
+                hold["want"] = hold["own"]
+            elif hold["want"] is None:  # one step back. From the highest level, there was perhaps no step
                 hold.update(want=max(0, level - 1) if level < LEVELS - 1 else level, sure=level < LEVELS - 1)
         if hold["want"] not in (None, level):
             if hold["waits"]:
@@ -1269,7 +1319,7 @@ class Driver:
                 return
             self.say("The radio has not taken this level.", now)
         hold.update(want=None, steps=0, waits=0, next=now + LEVEL_S)
-        self.squelch = {"receiver": hold["receiver"], "why": "", "sure": hold["sure"], **found}
+        self.squelch = {"receiver": hold["receiver"], "why": "", "sure": hold["sure"], "stored": hold["own"] is not None, **found}
         if hold["over"] or now > hold["until"]:
             self.let_go(now)
         elif now - hold["down"] > HOLD_S:
