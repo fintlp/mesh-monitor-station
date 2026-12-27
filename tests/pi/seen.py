@@ -4,6 +4,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 DATA = Path("/var/lib/mesh-station")
@@ -40,6 +41,13 @@ def missing(before, now, where=""):
     return [] if before == now else [f"{where}: {json.dumps(before)[:200]} is now {json.dumps(now)[:200]}"]
 
 
+def last_day(found, now):
+    """The page shows the hours of the last day. The test may run past a full hour, so the oldest one may go meanwhile."""
+    for node in found["nodes"].values():
+        node["history"]["hours"] = [row for row in node["history"]["hours"] if datetime.fromisoformat(row[0]).timestamp() > now - 24 * HOUR]
+    return found
+
+
 def history():
     """Four days of numbers, as direct.py writes them: hour, noise, heard in an hour and in a day, channel, packets, battery."""
     hour = int(time.time() // HOUR)
@@ -59,7 +67,8 @@ def gateway():
 
 
 def compare():
-    lines = missing(json.loads(KEPT.read_text()), settled())
+    found, now = settled(), time.time()
+    lines = missing(last_day(json.loads(KEPT.read_text()), now), last_day(found, now))
     print("\n".join(lines))
     return 1 if lines else 0
 
