@@ -2,6 +2,8 @@
 Description=Mesh monitor station: connection to a node over the network or USB
 After=network-online.target systemd-modules-load.service
 Wants=network-online.target
+# Every change of a setting starts it again. Five quick ones would else switch it off for good. After a fault it waits anyway, see RestartSec.
+StartLimitIntervalSec=0
 
 [Service]
 User=mesh-station
