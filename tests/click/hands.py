@@ -9,6 +9,24 @@ IMPATIENT_MS = 250
 IMPATIENT = f"{{ const slow = window.setInterval; window.setInterval = (action, ms, ...more) => slow(action, Math.min(ms, {IMPATIENT_MS}), ...more); }}"
 MOST_TABS = 90
 
+# Whatever is drawn at any time, also in the pictures and in the words that only a screen reader reads: code and missing values are no words for the display.
+WATCH = r"""{
+  const wrong = /=>|\bundefined\b|\bnull\b(?! and void)|\bNaN\b|\bInfinity\b|\[object |\bfunction\b ?\(|\$\{|Invalid Date/;
+  const found = window.brokenWords = new Set();
+  const look = (words, where) => { const at = String(words).search(wrong); if (at >= 0) found.add(`${where}: "${String(words).slice(Math.max(0, at - 40), at + 40)}"`); };
+  const page = () => (document.querySelector("#main h2") || document.body).textContent.slice(0, 40);
+  const check = () => {
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) if (!walk.currentNode.parentElement.closest("script, style")) look(walk.currentNode.data, page());
+    for (const name of ["aria-label", "placeholder", "title"]) for (const node of document.querySelectorAll(`[${name}]`)) look(node.getAttribute(name), page());
+  };
+  const all = { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["aria-label"] };
+  addEventListener("DOMContentLoaded", () => { new MutationObserver(check).observe(document.body, all); check(); });
+  const { fillText } = CanvasRenderingContext2D.prototype;
+  CanvasRenderingContext2D.prototype.fillText = function (words, ...more) { look(words, "a picture"); return fillText.call(this, words, ...more); };
+}"""
+BROKEN = "() => [...(window.brokenWords || [])].map((one) => `broken words on ${one}`)"
+
 # What sticks out of the display, or lies under its bar. Lists may be longer than the page, and what is cut off with dots is meant to be.
 STICKS_OUT = """() => {
   const room = document.querySelector("#main").getBoundingClientRect();
