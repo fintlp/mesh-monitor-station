@@ -203,8 +203,10 @@ class Connection:
 
     def answers(self):
         """A full HTTPS greeting, because the login page of a hotel takes every connection, too."""
+        safe = ssl.create_default_context()
+        safe.minimum_version = ssl.TLSVersion.TLSv1_2
         try:
-            with socket.create_connection((self.HOST, 443), timeout=5) as line, ssl.create_default_context().wrap_socket(line, server_hostname=self.HOST):
+            with socket.create_connection((self.HOST, 443), timeout=5) as line, safe.wrap_socket(line, server_hostname=self.HOST):
                 return True
         except OSError:
             return False
