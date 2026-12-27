@@ -1054,6 +1054,7 @@
     if (open === "live") return [...parts, livePage(network)];
     if (open === "stations") return [...parts, ...stationsPage(network)];
     if (open === "node") return [...parts, nodePage(network)];
+    if (open === "gps") return [...parts, nodeGpsPage(network)];
     if (open === "tools") return [...(tool && tool.mesh === network.id ? [] : parts), ...toolsPage(network)]; // an open tool needs the whole page
     const traffic = open === "traffic";
     if (traffic && !network.packets) return [...parts, kindsList(network)]; // through OpenClaw
@@ -1095,7 +1096,7 @@
 
   function nodePages(network) {
     const live = lastHeard(network).length > 0 || messagesOf(network).length > 0;
-    return [live && ["live", "Live"], ["radio", "Radio"], (network.packets || network.kinds) && ["traffic", "Traffic"], everybody(network).length > 0 && ["stations", "Stations"], network.node && ["node", "Node"], network.direct && ["tools", "Tools"]].filter(Boolean);
+    return [live && ["live", "Live"], ["radio", "Radio"], (network.packets || network.kinds) && ["traffic", "Traffic"], everybody(network).length > 0 && ["stations", "Stations"], network.node && ["node", "Node"], network.direct && ["gps", "GPS"], network.direct && ["tools", "Tools"]].filter(Boolean);
   }
 
   const whole = (count) => (isNumber(count) ? count.toLocaleString("en-GB") : null);
@@ -1185,6 +1186,57 @@
         line("Coding rate", isNumber(n.codingRate) ? `4/${n.codingRate}` : null), line("Power", n.powerDbm, "dBm"), line("Hop limit", n.hopLimit),
         line("Last signal", n.lastRssi, isNumber(n.lastSnr) ? ["dBm,", n.lastSnr, "dB", strength(n.lastSnr, network)].join(" ").trim() : "dBm"))),
       battery ? el("div", "cols charts", el("div", "", el("div", "k", `Battery, ${isNumber(network.battery.volts) ? "V" : "%"}, 24 h`), chart(rows, 5, "line", { span: "hours", limits: isNumber(network.battery.volts) ? [3, 4.4] : [0, 100] }))) : null);
+  }
+
+  let nodeGps = { at: 0, mesh: "", data: null }; // only while the page GPS of a node is open
+  const nodeGpsOpen = () => current === "overview" && page === "gps" && Boolean(nodeGps.mesh) && $("main").querySelector("[data-node-gps]") !== null;
+
+  async function loadNodeGps(of = nodeGps.mesh) {
+    nodeGps = { at: Date.now(), mesh: of, data: nodeGps.mesh === of ? nodeGps.data : null };
+    let data = {};
+    try {
+      data = ((await peek("/gps.json")).nodes || []).find((one) => one.mesh === of) || {};
+    } catch { /* the page says that nothing is known */ }
+    if (nodeGps.mesh !== of) return;
+    nodeGps.data = data;
+    if (nodeGpsOpen()) draw();
+  }
+
+  /** The locator of the radio amateurs, six signs. */
+  function locatorOf(lat, lon) {
+    const [east, north] = [Math.min(lon + 180, 359.99), Math.min(lat + 90, 179.99)]; // at 180° and at the pole
+    const letter = (n, first) => String.fromCharCode(first.charCodeAt(0) + Math.floor(n));
+    return `${letter(east / 20, "A")}${letter(north / 10, "A")}${Math.floor((east % 20) / 2)}${Math.floor(north % 10)}${letter((east % 2) * 12, "A")}${letter((north % 1) * 24, "A")}`;
+  }
+
+  /** Where the node is, as far as it tells. It decides itself when it says more, and nothing goes on the air for this page. */
+  function nodeGpsPage(network) {
+    const ours = (node) => { node.dataset.nodeGps = ""; return node; };
+    const one = nodeGps.mesh === network.id ? nodeGps.data : null;
+    if (!one) { if (Date.now() - nodeGps.at > 1900 || nodeGps.mesh !== network.id) loadNodeGps(network.id); return ours(el("div", "list", el("p", "hint", "One moment…"))); }
+    if (!("state" in one)) return ours(el("div", "list", el("p", "hint", "The node has not said anything about its GPS yet.")));
+    const since = (seconds) => (seconds < 60 ? "now" : `${duration(seconds)} ago`);
+    const line = (label, text, more) => row(label, el("div", "v", text, more ? el("small", "", ` ${more}`) : null));
+    const meshcore = kindOf(network.id) === "meshcore";
+    const known = isNumber(one.lat) && isNumber(one.lon);
+    const rough = isNumber(one.blurKm) && one.blurKm >= 0.05;
+    const degrees = (value, signs) => `${Math.abs(value).toFixed(rough ? 2 : 4)}° ${signs[value < 0 ? 1 : 0]}`;
+    const winds = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
+    const state = { on: known && !one.stored ? "On" : "On, no fix yet", off: "Off", none: meshcore ? "No GPS found" : "Not in this node", fixed: "Fixed place" }[one.state] || "Not known";
+    const hint = one.readS > 180 ? `The node does not answer now. This is from ${since(one.readS)}.`
+      : one.state === "on" && !known ? "The node looks for satellites. That can take minutes and needs a free view of the sky."
+        : one.state === "off" ? "GPS is off in the settings of the node. You can switch it on in the app."
+          : one.state === "fixed" ? "Somebody has set this place in the node."
+            : meshcore ? "MeshCore nodes tell the place and the height, but not the satellites, the speed or the direction."
+              : one.state === "on" && !isNumber(one.ageS) ? "Satellites, speed and direction come only with a position that the node sends to the mesh. The station does not ask for one." : "";
+    const height = line("Height", isNumber(one.height) ? `${Math.round(one.height)} m` : "–");
+    return ours(el("div", "list gap", el("div", "cols",
+      el("section", "", line("GPS", state), meshcore ? height : line("Satellites", isNumber(one.used) ? String(one.used) : "–"), meshcore ? null : line("Spread (PDOP)", isNumber(one.spread) ? one.spread.toFixed(1) : "–", isNumber(one.spread) ? (one.spread <= 2 ? "very good" : one.spread <= 5 ? "good" : "poor") : ""),
+        meshcore ? null : line("Last sent", isNumber(one.ageS) ? since(one.ageS) : "–")),
+      el("section", "", line("Position", known ? `${degrees(one.lat, "NS")}, ${degrees(one.lon, "EW")}` : "–", known && rough ? `± ${one.blurKm < 1 ? `${Math.round(one.blurKm * 1000)} m` : `${one.blurKm.toFixed(1)} km`}` : ""),
+        line("Locator", known ? locatorOf(one.lat, one.lon).slice(0, rough && one.blurKm > 2 ? 4 : 6) : "–"), known && one.stored ? line("From", "stored in the node") : null, meshcore ? null : height,
+        meshcore ? null : line("Speed", isNumber(one.speed) ? `${one.speed} km/h` : "–", one.speed > 0 && isNumber(one.course) ? `${one.course}° ${winds[Math.round(one.course / 45) % 8]}` : ""))),
+    hint ? el("p", "text", hint) : null));
   }
 
   const CHECKS = { off: "off", waiting: "still collecting history", "low-traffic": "too little traffic to judge", ok: "ok", warning: "warning" };
@@ -3361,6 +3413,7 @@
   setInterval(() => { // often until the internet has answered, then now and then
     if (current === "connection" && connection.at && Date.now() - connection.at > (connection.data && connection.data.internet === null && !connection.data.failed ? 1500 : 10_000)) loadConnection();
     if (gpsOpen() && Date.now() - radioGps.at > 1900) loadRadioGps();
+    if (nodeGpsOpen() && Date.now() - nodeGps.at > 4900) loadNodeGps();
   }, 1000);
   setInterval(() => { if (store.settings) { refreshFlash(); refreshJob(); } }, 2000);
 })();

@@ -144,7 +144,7 @@ def test_the_example_data(show, stations, way, size):
     hand.press("Show example data")
     expect(hand.page.locator("#bar")).to_contain_text("Example data")
     hand.press("Meshtastic")
-    for page, words in (("Node", "Example board"), ("Tools", "Trace route"), ("Stations", "Hilltop Router")):
+    for page, words in (("Node", "Example board"), ("GPS", "IO91XL"), ("Tools", "Trace route"), ("Stations", "Hilltop Router")):
         hand.press(hand.page.locator(".pages").get_by_role("button", name=page, exact=True))
         hand.sees(words)
     hand.press("Messages")

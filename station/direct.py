@@ -82,6 +82,7 @@ class Heard:
         self.about = {}
         self.everybody = []
         self.home, self.spots = None, []
+        self.gps = None  # what the own node says about its GPS: gps_meshtastic() or gps_meshcore(). In memory only, like the two before
         self.kinds = Kinds()
         self.weather = {}
 
@@ -731,6 +732,25 @@ def about_meshtastic(link, own, metrics, stats):
     })
 
 
+def gps_meshtastic(link, own, told):
+    """What the own node says about its GPS. told: its last position packet and when it came, or None.
+    The node sends speed, direction and satellites only in the packets for everybody, so they are as old as the last one. Nothing asks for a new one."""
+    config = link.localNode.localConfig
+    mode = config.position.gps_mode if config.HasField("position") else None
+    state = "fixed" if mode is not None and config.position.fixed_position else {0: "off", 1: "on", 2: "none"}.get(mode, "")
+    first = own.get("position", {})
+    found = {"state": state, "place": around.place(first.get("latitude"), first.get("longitude")), "height": number(first.get("altitude")), "blurKm": around.blur(first.get("precisionBits"))}
+    if told:
+        packet, at = told
+        course, spread = number(packet.get("groundTrack")), number(packet.get("PDOP"))
+        found.update({"place": around.place(*((number(packet.get(name)) or 0) / 1e7 for name in ("latitudeI", "longitudeI"))),
+                      "height": number(packet.get("altitude")), "blurKm": around.blur(packet.get("precisionBits")),
+                      "speed": number(packet.get("groundSpeed")), "course": None if course is None else round(course / 1e5) % 360,
+                      "spread": round(spread / 100, 1) if spread else None,
+                      "used": number(packet.get("satsInView")) or None, "at": at})
+    return found
+
+
 def packets_meshtastic(stats):
     if not stats:  # comes some minutes after the start
         return None
@@ -771,7 +791,7 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
         link = SerialInterface(host, timeout=60)
     else:
         link = OneConnection(host, portNumber=port, timeout=60)
-    traffic = Load()
+    traffic, positions = Load(), collections.deque(maxlen=1)
 
     def on_text(packet, interface):
         decoded, sender = packet.get("decoded", {}), packet.get("fromId")
@@ -792,6 +812,9 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
         weather = packet.get("decoded", {}).get("telemetry", {}).get("environmentMetrics")
         if weather:  # also from a sensor at the own node
             heard.feel(packet.get("fromId"), (link.nodes.get(packet.get("fromId")) or {}).get("user", {}).get("longName"), packet.get("rxTime"), weather)
+        if packet.get("from") == link.myInfo.my_node_num and packet.get("decoded", {}).get("position", {}).get("latitudeI"):
+            positions.append((packet["decoded"]["position"], time.time()))  # the node hands on a copy of what it sends
+            heard.gps = gps_meshtastic(link, link.getMyNodeInfo() or {}, positions[0])
         if packet.get("from") != link.myInfo.my_node_num and not packet.get("viaMqtt"):
             port = packet.get("decoded", {}).get("portnum")
             heard.kinds.add(PACKETS_MESHTASTIC.get(port, "other") if port else "hidden")
@@ -879,6 +902,7 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
             nodes = list(link.nodes.values())
             heard.everybody = everybody_meshtastic(nodes, own.get("num"))
             heard.home = around.place(own.get("position", {}).get("latitude"), own.get("position", {}).get("longitude"))
+            heard.gps = gps_meshtastic(link, own, positions[0] if positions else None)
             heard.spots = spots_meshtastic(nodes, own.get("num"), heard.everybody)
             ticker.tools.know([(node["num"], row[0], row[3], row[2], row[1]) for node in list(link.nodes.values())
                                if node.get("num") not in (None, own.get("num")) and not node.get("viaMqtt") for row in everybody_meshtastic([node], None)])
@@ -1082,6 +1106,28 @@ def about_meshcore(own, device, core, radio):
     })
 
 
+GPS_S = 3  # so long the station waits for both answers. A node that does not know the question says so at once
+
+
+async def gps_meshcore(node, own):
+    """What the own node says about its GPS. Both questions stay between the node and the station, nothing goes on the air.
+    A height of exactly 0 is how the firmware says that there was no fix since the start. The place can then still be the stored one."""
+    from meshcore import EventType
+
+    settings = await node.commands.get_custom_vars()
+    known = settings.type == EventType.CUSTOM_VARS
+    state = {"1": "on", "0": "off"}.get(settings.payload.get("gps"), "none") if known else ""
+    found = {"state": state, "place": around.place(own.get("adv_lat"), own.get("adv_lon")), "stored": True}
+    if state == "on":
+        answer = await node.commands.get_self_telemetry()
+        readings = answer.payload.get("lpp") or [] if answer.type == EventType.TELEMETRY_RESPONSE else []
+        for one in readings:
+            if one.get("type") == "gps" and isinstance(one.get("value"), dict):
+                height = number(one["value"].get("altitude")) or None
+                found.update({"place": around.place(one["value"].get("latitude"), one["value"].get("longitude")), "height": height, "stored": height is None})
+    return found
+
+
 async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
     from meshcore import EventType, MeshCore, SerialConnection
 
@@ -1101,7 +1147,7 @@ async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
         answer = await ask()
         return answer.payload if answer.type == kind else {}
 
-    sent, busy, traffic, since, book = Load(), Load(), Load(), 0, {}
+    sent, busy, traffic, since, book, tells_gps = Load(), Load(), Load(), 0, {}, True
     waiting = asyncio.Event()
     waiting.set()  # there can be messages from before
     try:
@@ -1135,6 +1181,11 @@ async def read_meshcore_async(host, port, heard, publish, stopped, ticker):
                 heard.spots = spots_meshcore(book, heard.everybody)
                 ticker.tools.know([(key, row[0], row[3], row[2], row[1]) for key, row in zip(book, heard.everybody, strict=True)])
                 ticker.private.people.know(people_meshcore(book, heard.last))
+            if tells_gps:
+                try:
+                    heard.gps = await asyncio.wait_for(gps_meshcore(node, node.self_info or {}), GPS_S)
+                except TimeoutError:  # a reply of somebody at the display must not wait for this every minute
+                    tells_gps = False
             core = await stats(node.commands.get_stats_core, EventType.STATS_CORE)
             counts = await stats(node.commands.get_stats_packets, EventType.STATS_PACKETS)
             now = time.time()
@@ -1318,6 +1369,13 @@ def cut_streets(folder, source=None):
     return None
 
 
+def told_gps(gps, now):
+    """For the page GPS of the node: the place to about 10 m, and the age in the place of the time."""
+    place, at = gps.get("place"), gps.get("at")
+    return {**{name: gps.get(name) for name in ("state", "height", "speed", "course", "spread", "used", "blurKm")}, "stored": gps.get("stored") is True,
+            "ageS": None if at is None else max(0, round(now - at)), "lat": place and round(place[0], 4), "lon": place and round(place[1], 4)}
+
+
 READERS = {"meshtastic": read_meshtastic, "meshcore": read_meshcore}
 
 
@@ -1335,7 +1393,7 @@ class Station:
             write(self.folder / "direct.json", json.dumps({"version": 1, "networks": list(self.networks.values())}))
 
     def tell_map(self):
-        """The map goes into memory (/run) only while it is switched on under What to show. Coordinates never leave this program."""
+        """The map goes into memory (/run) only while it is switched on under What to show. It holds no coordinates."""
         try:
             on = json.loads(self.choice.with_name("show.json").read_text()).get("map") is True
         except (OSError, ValueError, AttributeError):
@@ -1393,6 +1451,8 @@ class Station:
                     rows = [[name, None if when is None else max(0, round(now - when)), *more] for name, when, *more in rows]
                     weather = [[name, max(0, round(now - when)), *more] for name, when, *more in sorted(heard.weather.values(), key=lambda row: -row[1])]
                     write(self.memory / f"stations-{mesh}.json", json.dumps({"total": len(rows), "list": rows[:LISTED], "weather": weather[:LISTED]}))
+                    if heard.gps:
+                        write(self.memory / f"gps-{mesh}.json", json.dumps(told_gps(heard.gps, now)))
 
             try:
                 read(host, port, heard, publish, lambda: self.used_by_gateway(mesh), ticker)
