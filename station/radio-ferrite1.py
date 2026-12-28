@@ -76,6 +76,7 @@ SETTINGS, APRS_SETTINGS = 1, 5
 SETTINGS_OF, SETTINGS_LONG, PART = "0.9.18", 482, 200
 APRS_ON, KISS_ON, PAGER_ON, TRACKER_ON = SWITCHES = 304, 375, 376, 418
 PAGER_AT = 377
+PAGER_BYTES = range(PAGER_AT, PAGER_AT + 4)
 USES = {"Channel": None, "APRS": APRS_ON, "Pager": PAGER_ON}  # Tracker and KISS transmit always, or for an app, so they are not offered
 USES_NOW = struct.pack("<BHHB", SETTINGS, 0, APRS_ON, TRACKER_ON + 1 - APRS_ON)
 APRS_SENDS = struct.pack("<BHHB", APRS_SETTINGS, 0, 0, 73)  # up to the switch of the automatic reply
@@ -115,7 +116,7 @@ WAY_S, REACT_S, FRESH_S = 15, 3, 1  # for a whole way, until a key has done some
 
 # What the page may offer with this radio.
 CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wide"], ["NAM", "narrow, for the airband"]],
-       "use": {"receiver": 2, "as": list(USES), "asks": ["APRS"]},
+       "use": {"receiver": 2, "as": list(USES), "asks": ["APRS"], "pager": [[438_025_000, "DAPNET in Austria"], [439_987_500, "DAPNET in most other countries"]]},
        "squelch": LEVELS, "opens": [*WAYS, "Home"], "step": True, "zone": True, "channel": True, "scan": True, "mute": True, "off": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
        "pictures": "On the radio, open SSTV with Menu 0 3 7, on a receiver that is tuned to the pictures.",
        "acars": "On the radio, open ACARS with Menu 0 3 8. While it is open, the receivers A, B and C pause, and APRS, too.",
@@ -128,20 +129,24 @@ CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wid
 # would let its beacons send it, so the length is exact.
 # DATA_READ can look at the whole memory of the radio, with its messages and keys. Only the two places for received pictures are open.
 # STATUS can also give what stands on the screen. That is asked only after the radio has said that it shows its GPS, and any other page is dropped.
-# WRITE goes out only as the settings that the radio has just told, byte for byte, with nothing changed but what C is used for. See `written_back`.
+# WRITE goes out only as the settings that the radio has just told, byte for byte, with nothing changed but what C is used for, and the
+# frequency of the pager, which can only become one of AMATEUR_PAGING. See `written_back`.
 # KEY can press every key, the transmit key, too. Only SIDE1 down and up get through, the knob only while SIDE1 is held, and the few keys
 # of PRESSES, each only on its own page. See `key`.
 # Left out on purpose: every other KEY, CMD, BEACON, MSG_SEND, FRAME, every other WRITE (DATA_WRITE, too), and subscribing to anything
 # but the state: one bit there would hand the APRS transmitter to the station.
 def written_back(p):
-    """One part of the settings. All of them, except the four switches, have to be what the radio itself has just told."""
+    """One part of the settings. All of them, except the four switches and the frequency of the pager, have to be what the radio itself has just told."""
     if len(p) < 7 or len(CHANGING) != SETTINGS_LONG:
         return False
     what, index, at, whole = struct.unpack("<BHHH", p[:7])
     if (what, index, whole) != (SETTINGS, 0, SETTINGS_LONG) or at % PART or p[7:] == b"" or len(p) - 7 != min(PART, SETTINGS_LONG - at):
         return False
     new = {at + i: byte for i, byte in enumerate(p[7:])}
-    return (all(byte == CHANGING[i] for i, byte in new.items() if i not in SWITCHES) and new.get(KISS_ON, 0) == new.get(TRACKER_ON, 0) == 0
+    pager = bytes(new.get(i, CHANGING[i]) for i in PAGER_BYTES)
+    if pager != CHANGING[PAGER_AT:PAGER_AT + 4] and int.from_bytes(pager, "little") not in AMATEUR_PAGING:
+        return False
+    return (all(byte == CHANGING[i] for i, byte in new.items() if i not in SWITCHES and i not in PAGER_BYTES) and new.get(KISS_ON, 0) == new.get(TRACKER_ON, 0) == 0
             and (new.get(APRS_ON, 0), new.get(PAGER_ON, 0)) in ((0, 0), (0, 1), (1, 0)))
 
 
@@ -1093,26 +1098,26 @@ class Driver:
         if not self.changing:
             self.queue.appendleft(((READ, USES_NOW), switches))
 
-    def use(self, name, now):
-        """C as a channel, for APRS or as a pager. APRS only if the radio would transmit just what the page has shown before the question."""
+    def use(self, name, now, pager=None):
+        """C as a channel, for APRS or as a pager, and this one on another frequency if `pager` has one. APRS only if the radio would transmit just what the page has shown before the question."""
         if self.changing or self.way:
             return
         if self.hold:
-            self.finish_first(lambda later: self.use(name, later), now)
+            self.finish_first(lambda later: self.use(name, later, pager), now)
             return
         shown = self.uses
         if not shown or "sends" not in shown:
             self.say("The radio has not told yet what C is used for. Try again.", now)
             return
         self.queue = collections.deque(entry for entry in self.queue if entry[0][0] not in (STATUS, MORE))
-        self.queue.appendleft(((STATUS, b"\x02"), self.looked(lambda: self.begin(name, shown))))
+        self.queue.appendleft(((STATUS, b"\x02"), self.looked(lambda: self.begin(name, shown, pager))))
 
-    def begin(self, name, shown):
+    def begin(self, name, shown, pager):
         def still(status, payload, now):
             if status != OK or any(shown[key] != value for key, value in read_sends(payload).items()):
                 self.unchanged("The APRS settings of the radio have changed. Look at them again.", now)
             else:
-                self.queue.appendleft(((READ, SETTINGS_PARTS[0]), self.gathered(name, b"")))
+                self.queue.appendleft(((READ, SETTINGS_PARTS[0]), self.gathered(name, pager, b"")))
         self.changing = True
         self.queue.appendleft(((READ, APRS_SENDS), still))
 
@@ -1121,14 +1126,14 @@ class Driver:
         self.changing, self.uses = False, None
         self.say(why, now)
 
-    def gathered(self, name, before):
+    def gathered(self, name, pager, before):
         """The settings as they are right now, so that nothing that somebody has just changed on the radio is lost."""
         def then(status, payload, now):
             whole = before + payload[2:]
             if status != OK or payload[:2] != struct.pack("<H", SETTINGS_LONG) or len(whole) != min(len(before) + PART, SETTINGS_LONG):
                 self.unchanged("The radio is busy. Try again." if status == BUSY else "The settings of the radio are not as expected, so nothing was changed.", now)
             elif len(whole) < SETTINGS_LONG:
-                self.queue.appendleft(((READ, SETTINGS_PARTS[len(whole) // PART]), self.gathered(name, whole)))
+                self.queue.appendleft(((READ, SETTINGS_PARTS[len(whole) // PART]), self.gathered(name, pager, whole)))
             elif max(whole[i] for i in SWITCHES) > 1:
                 self.unchanged("The settings of the radio are not as expected, so nothing was changed.", now)
             else:
@@ -1136,29 +1141,31 @@ class Driver:
                 new = bytearray(whole)
                 for i in SWITCHES:
                     new[i] = int(i == USES[name])
-                self.write(name, bytes(new), 0)
+                if pager:
+                    struct.pack_into("<I", new, PAGER_AT, pager // STEP)
+                self.write([*SWITCHES, *(PAGER_BYTES if pager else ())], bytes(new), 0)
         return then
 
-    def write(self, name, new, at):
+    def write(self, meant, new, at):
         def then(status, payload, now):
             if status != OK:
                 self.unchanged("The radio is busy. Try again." if status == BUSY else payload.decode("ascii", "ignore") if status == INVALID and payload else "The radio has refused this.", now)
             elif at + PART < SETTINGS_LONG:
-                self.write(name, new, at + PART)
+                self.write(meant, new, at + PART)
             else:
                 CHANGING.clear()
-                self.queue.appendleft(((READ, SETTINGS_PARTS[0]), self.compared(new, b"")))
+                self.queue.appendleft(((READ, SETTINGS_PARTS[0]), self.compared(meant, new, b"")))
         self.queue.appendleft(((WRITE, struct.pack("<BHHH", SETTINGS, 0, at, SETTINGS_LONG) + new[at:at + PART]), then))
 
-    def compared(self, new, before):
-        """Reads all of it back. Each byte has to be the one that was sent."""
+    def compared(self, meant, new, before):
+        """Reads all of it back. Each byte has to be the one that was sent. `meant` are those that this was about."""
         def then(status, payload, now):
             whole = before + payload[2:]
             if status != OK or payload[:2] != struct.pack("<H", SETTINGS_LONG) or len(whole) != min(len(before) + PART, SETTINGS_LONG):
                 self.unchanged("The radio does not say what it has kept. Look at its settings.", now)
             elif len(whole) < SETTINGS_LONG:
-                self.queue.appendleft(((READ, SETTINGS_PARTS[len(whole) // PART]), self.compared(new, whole)))
-            elif any(whole[i] != new[i] for i in SWITCHES):
+                self.queue.appendleft(((READ, SETTINGS_PARTS[len(whole) // PART]), self.compared(meant, new, whole)))
+            elif any(whole[i] != new[i] for i in meant):
                 self.unchanged("The radio has not taken this. Look what C is used for now.", now)
             else:
                 different = sum(a != b for a, b in zip(whole, new, strict=True))

@@ -372,6 +372,19 @@
       tools.el("p", "text", can.use.as.includes(uses.now) ? "One at a time. Only APRS can send by itself, as it is set on the radio." : `Now it is used for ${uses.now}, which somebody has chosen on the radio.`)];
   }
 
+  /** Where the pager listens: only the frequencies of the radio amateurs' network, because the station drops the pages of all others. */
+  function paging() {
+    const s = chosen();
+    const { can, uses, tune: may } = store.data;
+    const top = title("Frequency of the pager", key("Back", go("receiver"), "small"));
+    if (!may || !can.use || !can.use.pager || can.use.receiver !== s.number || s.use !== "Pager") return [top, tools.el("p", "text", "It can be changed here while this receiver is a pager.")];
+    if (!uses || !uses.sends) return [top, tools.el("p", "hint", store.data.message || "One moment.")];
+    const list = can.use.pager.map(([frequency, about]) => styled(key([`${mhz(frequency)} MHz`, styled(tools.el("small", "", about), { color: "inherit", opacity: ".7", whiteSpace: "normal" })],
+      () => { if (frequency !== uses.pager) ask({ do: "use", receiver: s.number, use: "Pager", pager: frequency }); go("receiver")(); }, `wide${frequency === uses.pager ? " on" : ""}`, s.sends), { height: "58px" }));
+    return [top, box({ display: "grid", gap: "10px", padding: "2px", marginTop: "14px" }, ...list),
+      tools.el("p", "text", `${can.use.pager.some(([frequency]) => frequency === uses.pager) || !isNumber(uses.pager) ? "" : `Now it is on ${mhz(uses.pager)} MHz, which somebody has set on the radio. `}The station shows only pages of DAPNET, the network of the radio amateurs, so there is no other frequency to choose.`)];
+  }
+
   /** ACARS is a page of the radio. This one goes on by itself as soon as it is open there. */
   function how() {
     if (flying()) { [view, behind] = ["receiver", false]; return page(); }
@@ -628,9 +641,12 @@
 
   /** The pages of the radio amateurs' network, newest first. */
   function pager(s) {
-    const { pages } = store.data;
+    const { pages, can, tune: may } = store.data;
+    const here = may && can.use && can.use.pager && can.use.receiver === s.number;
+    const other = here ? styled(key("Tune", () => { ask({ do: "uses", receiver: s.number }); go("paging")(); }, "word", s.sends), { height: "50px", padding: "0", fontSize: "16px" }) : "";
+    if (other) other.setAttribute("aria-label", "Frequency of the pager");
     return used(s, pages.map(bleep),
-    "No page yet. The station shows only pages of the radio amateurs' network DAPNET: on 438.025 MHz in Austria, on 439.9875 MHz in most other countries. Set the frequency on the radio.", pages.length ? `${pages.length} page${pages.length === 1 ? "" : "s"} of the radio amateurs' network in 24 hours` : "The radio decodes the pages. APRS pauses meanwhile.");
+    `No page yet. The station shows only pages of the radio amateurs' network DAPNET: on 438.025 MHz in Austria, on 439.9875 MHz in most other countries. ${here ? "The key Tune changes the frequency." : "Set the frequency on the radio."}`, pages.length ? `${pages.length} page${pages.length === 1 ? "" : "s"} of the radio amateurs' network in 24 hours` : "The radio decodes the pages. APRS pauses meanwhile.", other);
   }
 
   const clock = (at) => {
@@ -786,7 +802,7 @@
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && store.data.state === "swapped" ? styled(key("It belongs here", () => ask({ do: "keep" }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
-      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how }[view]();
+      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how, paging }[view]();
     const shown = pageName();
     (tools.steady || ((change) => change()))(() => root.replaceChildren(...nodes.filter(Boolean))); // an older station has no `steady`
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;
