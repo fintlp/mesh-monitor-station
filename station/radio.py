@@ -506,10 +506,11 @@ class Desk:
         if can.get("opens"):
             found["page"], found["opening"] = self.driver.page, bool(self.driver.way)
         message = self.driver.message or (self.note[0] if now < self.note[1] else "")
+        along = getattr(self.driver, "on_air", lambda number, now: None)
         return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16), "radio": self.driver.radio, "complete": self.driver.complete, "message": plain(message, 100),
                 "receiving": "pictures" in self.driver.can and self.driver.receiving(now),
                 "receivers": [{**one, "number": number, "name": plain(one["name"], 16), "zoneName": plain(zones.get(one["zone"], ""), 16),
-                               "minute": self.minute.view(number)} for number, one in sorted(self.driver.receivers.items())],
+                               "minute": self.minute.view(number), "air": (air := along(number, now)) and {**air, "text": plain(air["text"], 64)}} for number, one in sorted(self.driver.receivers.items())],
                 "zones": [[number, plain(name, 16), counts[number]] for number, name in sorted(zones.items()) if counts[number]] + ([[None, "No zone", counts[None]]] if counts[None] else []),
                 "channels": [[number, plain(name, 16), frequency] for number, (zone, frequency, name) in sorted(channels.items()) if zone == self.zone][:SHOWN]}
 

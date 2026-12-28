@@ -154,12 +154,12 @@ LEADS = {("Home", 6, 2): "Quick", ("Quick", 17, 2): "More", ("More", 16, 2): "GP
          ("GPS", 5, 2): "Sky"}
 
 
-def screen_other(page, active=0, state="locked=0", keyed="-", menu=True, over="", mode="off", hint=""):  # with a receiver on a broadcast station, a line about that stands there, too
+def screen_other(page, active=0, state="locked=0", keyed="-", menu=True, over="", mode="off", hint="", along='"Do not say" stereo=0'):  # `along`: the line about a broadcast station
     """A page that is of no use for the station. What stands on it must not come out."""
     scr, title = PAGES[page]
     keys = f'hints "Hold ABC" "Edit" {hint or f'"OK" "{"Quick" if menu else "Heard"}"'} "<>" "Band"\n' if page == "Home" else ""
     head = f'state frame=1 ago=5 dark=0 {state} active={"ABC"[active]} keyed={keyed} remote=0 mode={mode if page == "Home" else "off"}'
-    air = 'bcast C "Do not say" stereo=0\n' if mode == "fm" and page == "Home" else ""
+    air = f'bcast C {along}\n' if mode == "fm" and page == "Home" else ""
     return f'screen {scr} "Page" title="{title}"\n{head}\n{COUNTED}bar lock=0 call="Do not say"\n{over}card A name="Do not read this"\n{air}{keys}'
 
 
@@ -215,6 +215,7 @@ class Pretend:
         self.on_channel = {}  # the number of the channel, by receiver
         self.squelch_page, self.own = False, {}  # `own`: the channels with a squelch of their own, by number
         self.mode_c, self.over, self.state, self.keyed, self.before_key = "", "", "locked=0", "-", lambda payload: None  # for the pages of the radio
+        self.along = '"Do not say" stereo=0'  # what the line about a broadcast station says
         self.mode, self.hint = "off", ""  # what else the first page does, and what stands there in place of `"OK" "Quick"`
         self.unit = bytes(range(1, 13))  # the number of its processor. None: a firmware that does not tell it
         self.status, self.tuned, self.silent, self.open, self.protocol = "st scr=Home act=A keyed=- remote=0 xb=0", (0, b""), False, 1, 1
@@ -257,7 +258,7 @@ class Pretend:
             if payload == b"\x02":
                 return 0, b"\x00" + self.status.replace("scr=Home", f"scr={PAGES[self.screen or 'Home'][0]}").encode()
             text = {"GPS": screen_position(), "Sky": NO_SKY if self.no_sky else screen_sky()}.get(self.screen) or screen_other(
-                self.screen or "Home", self.active, self.state, self.keyed, not (self.active == 2 and self.mode_c), self.over, self.mode, self.hint)
+                self.screen or "Home", self.active, self.state, self.keyed, not (self.active == 2 and self.mode_c), self.over, self.mode, self.hint, self.along)
             if self.squelch_page:
                 text = screen_squelch(self.now_level(), not self.now_level(), self.noise if self.now_level() else None)
             if payload == b"\0":  # only the first page is described in words
