@@ -471,6 +471,18 @@ def test_a_long_log_is_not_read_to_the_end(table):
     table.run(9)
     assert 5 < sum(kind == 0x40 for kind, _ in table.pretend.heard) <= table.radio.module.PAGES_LOOKS
     assert len(table.view["pages"]) == 2 * table.radio.module.PAGES_LOOKS
+    assert table.view["pagesGoOn"] is True, "so the page does not say that these are all of a day"
+    table.pretend.log = [record(1, "x")]
+    table.run(12)
+    assert len(table.view["pages"]) == 1 and table.view["pagesGoOn"] is False
+
+
+def test_a_long_log_with_pages_of_yesterday_holds_all_of_today(table):
+    count = 2 * table.radio.module.PAGES_LOOKS + 10
+    table.pretend.log = [record(n, "x", 60 if n > count - 5 else 25 * 3600) for n in range(count, 0, -1)]
+    table.tell({"radio": radio(flags=16), C: slot(None, 43998750, flags=16)})
+    table.run(9)
+    assert len(table.view["pages"]) == 5 and table.view["pagesGoOn"] is False
 
 
 def test_a_strange_log(table):

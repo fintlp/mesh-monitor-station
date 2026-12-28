@@ -710,6 +710,7 @@ class Driver:
         self.later = collections.deque()  # requests that the radio was too busy for, each with its time
         self.waiting, self.queue, self.frames, self.number = None, collections.deque(), Frames(), 0
         self.stations, self.messages, self.place, self.tones, self.pages = None, None, home, {}, None
+        self.pages_go_on = False  # the log of the radio holds more than was read
         self.paged = self.placed = -math.inf
         self.fixed = self.rough = False
         self.gps, self.fix, self.looked_up, self.answered = None, (None, None), -math.inf, None
@@ -1061,7 +1062,7 @@ class Driver:
             if oldest and looks < PAGES_LOOKS:
                 self.queue.append((log(oldest), self.logged(every, looks + 1)))
             else:
-                self.pages = whole_pages(every)
+                self.pages, self.pages_go_on = whole_pages(every), bool(oldest)
         return then
 
     def do(self, wish, receiver, value, now):

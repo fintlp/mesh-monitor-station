@@ -644,12 +644,12 @@
 
   /** The pages of the radio amateurs, newest first. */
   function pager(s) {
-    const { pages, can, tune: may } = store.data;
+    const { pages, pagesGoOn, can, tune: may } = store.data;
     const here = may && can.use && can.use.pager && can.use.receiver === s.number;
     const other = here ? styled(key("Tune", () => { ask({ do: "uses", receiver: s.number }); go("paging")(); }, "word", s.sends), { height: "50px", padding: "0", fontSize: "16px" }) : "";
     if (other) other.setAttribute("aria-label", "Frequency of the pager");
     return used(s, pages.map(bleep),
-    `No page yet. The station shows only pages of the radio amateurs. Their network DAPNET is on 438.025 MHz in Austria and on 439.9875 MHz in most other countries. ${here ? "The key Tune changes the frequency." : "Set the frequency on the radio."}`, pages.length ? `${pages.length} page${pages.length === 1 ? "" : "s"} of radio amateurs in 24 hours` : "The radio decodes the pages. APRS pauses meanwhile.", other);
+    `No page yet. The station shows only pages of the radio amateurs. Their network DAPNET is on 438.025 MHz in Austria and on 439.9875 MHz in most other countries. ${here ? "The key Tune changes the frequency." : "Set the frequency on the radio."}`, pages.length ? pagesGoOn ? `The newest ${pages.length} pages of radio amateurs. The radio can have more.` : `${pages.length} page${pages.length === 1 ? "" : "s"} of radio amateurs in 24 hours` : "The radio decodes the pages. APRS pauses meanwhile.", other);
   }
 
   const clock = (at) => {
