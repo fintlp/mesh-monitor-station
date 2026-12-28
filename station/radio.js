@@ -418,7 +418,7 @@
     return [line(), box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "minmax(0, 1fr) 262px", gap: "12px 24px", alignContent: "start", flex: "1", minHeight: "0", marginTop: "10px" },
       box({ minWidth: "0" },
         box({ display: "flex", justifyContent: "space-between", gap: "12px", ...MUTED }, why ? styled(tools.el("span", "warn", why), { ...cut }) : styled(tools.el("span", "", s.use || said(where)), cut), why ? "" : sort(s)),
-        box({ display: "flex", alignItems: "baseline", gap: "12px", lineHeight: "1.15", margin: "1px 0 7px" }, styled(tools.el("span", "", mhz(s.frequency)), { fontSize: mhz(s.frequency).length > 7 ? "42px" : "50px", fontWeight: "600" }),
+        box({ display: "flex", alignItems: "baseline", gap: "12px", lineHeight: "1.15", margin: "1px 0 7px" }, styled(tools.el("span", "", mhz(s.frequency)), { fontSize: "42px", fontWeight: "600" }),
           box({ flex: "1", minWidth: "0", fontSize: "21px", ...cut }, s.name ? said(s.name) : ""), styled(tools.el("span", "", signal ? strength(s.signal) : word(s)), { fontSize: signal ? "24px" : "19px", fontWeight: signal ? "600" : "400", flex: "none" }),
           signal ? styled(tools.el("span", "", `${s.signal} dBm`.replace("-", "−")), { ...MUTED, flex: "none" }) : ""),
         meter(s),

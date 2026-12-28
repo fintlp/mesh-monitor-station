@@ -22,7 +22,7 @@ A `Driver` has:
 - `do(wish, receiver, value, now)`: one tap, already checked against `CAN`.
 - `state`: `silent`, `ready`, `other` (a version that it does not know) or `lost` (begin again).
 - `receivers`: a number for each, with `label`, `frequency` in Hz, `mode`, `name`, `channel`, `zone`, `signal` in dBm or None, `open`, `scans`, `muted`, `off`, `sends`, `use` (what else it is used for, for example APRS) and `locked` (why it cannot be tuned) and `tone` (text, or empty). `radio.py` adds the last minute of the signal.
-- `zones`, `channels`, `complete`, `about` (the firmware), `message` (why something did not work), `radio` (`active`, `sends`, `percent`, `low`).
+- `zones`, `channels`, `complete`, `about` (the firmware), `message` (why something did not work), `radio` (`active`, `sends`, `dry`, `percent`, `low`). `dry` says that the radio holds its transmitter at zero, for tests.
 
 - `stations`: the APRS stations of the last day, or None if the radio has no such list. Each has `name`, `symbol` (the two signs of APRS, or empty), `at` (when it was heard, on the clock of `now`), `times`, `place` (latitude and longitude in degrees, or None), `speed` in km/h or None, `course` in degrees or None, `height` in m or None, `path` (the ones that passed it on carry a star) and `text`. `radio-aprs.py` cleans them for the page.
 - `messages`: the APRS messages to and from the radio, newest first, or None if it has no such list. Each has `incoming`, `name` (the other side), `text`, `at` (or None if the radio does not know when), `state` (`new`, `read`, `waiting`, `received`, `trying`, `failed`, `rejected`, `stopped` or empty) and `tries`. Reading them must not mark them as read.

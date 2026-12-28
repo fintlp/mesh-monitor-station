@@ -189,6 +189,31 @@ def test_a_radio_is_added_at_the_display(pi, desk):
     assert pi.stored()["tune"] is False, "the lowest free number"
 
 
+def test_the_middle_of_the_map_stays_without_the_radio(pi, desk):
+    """Somebody has chosen it for the station, so it is there again for the next radio."""
+    chosen, told = desk.admin.DATA.with_name("map-place.json"), pi.etc / "radio-place.json"
+    chosen.parent.mkdir(parents=True, exist_ok=True)
+    chosen.write_text('{"lat": 51.5, "lon": -0.12, "sort": "square"}')
+    pi.bench.plug("ttyUSB0", "1.2")
+    cable = pi.bench.name("1.2")
+    desk.ask("radio-add", device=cable, tune=True)
+    first = json.loads(told.read_text())
+    assert first == {"lat": 51.5, "lon": -0.12, "blurKm": 5}
+    desk.ask("radio-remove", radio=1)
+    assert chosen.exists() and json.loads(told.read_text()) == first
+    told.unlink()  # an earlier version has deleted it
+    desk.ask("radio-add", device=cable, tune=True)
+    assert json.loads(told.read_text()) == first
+    told.unlink()
+    desk.ask("radio-set", radio=1, here=False)
+    assert not told.exists()
+    desk.ask("radio-set", radio=1, here=True)
+    assert json.loads(told.read_text()) == first
+    desk.ask("radio-remove", radio=1)
+    desk.admin.own_map("forget-place")
+    assert not told.exists() and not chosen.exists()
+
+
 def test_what_the_display_cannot_add(pi, desk):
     pi.bench.plug("ttyUSB0", "1.2")
     cable = pi.bench.name("1.2")

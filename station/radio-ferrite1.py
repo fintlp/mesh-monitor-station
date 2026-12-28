@@ -52,9 +52,10 @@ GPS = {0: "off", 1: "searching", FIX: "fix"}
 GPS_S = 5
 GPS_RECORD = struct.pack("<BHHB", 14, 0, 0, 14)  # how good the fix is, and how old. Two settings are in the same answer, and are left alone
 GPS_LOOK_S = 5  # how often it looks whether the radio shows its GPS
-SCREEN_WORDS, SCREEN_DRAWN = b"\0", b"\3"
+SCREEN_WORDS, SCREEN_DRAWN = b"\0", b"\3"  # a radio describes only its first page in words. Of all others it tells only what is drawn. The simulator and test builds tell more
 SCREEN_MOST = 6000  # bytes of the text about one screen
 DRAWN = re.compile(r'(-?\d+),(-?\d+),(\d+),(\d+),([0-9a-f]+)(?:,([0-9a-f]{4}))?(,o)?(?:,-)?(?:,"([^"]*)")?(?= |$)')
+DIGIT = 40  # so high in dots is the large number on the squelch page at least
 METRES = {"m": 1, "ft": 0.3048}
 SPEEDS = {"km/h": 1, "mph": 1.609, "kn": 1.852}
 SYSTEMS = ("GPS", "BeiDou")
@@ -91,9 +92,10 @@ PAGE_S = 6  # so long SIDE1 stays held after the last word of the page
 HOLD_S = 25  # the radio itself lets go after 30 seconds, so it is pressed again before
 LONG_S = 1  # let go earlier and without a turn of the knob, SIDE1 would switch the monitor on for good
 LEVEL_S, SETTLE_S = 0.5, 0.2
-HOME_LINES = {"", "screen", "state", "bar", "card", "aprs_card", "aprs_sq", "hints", "toast"}  # what the first page of the radio may show. With its quick menu over it, SIDE1 would switch the GPS
+COUNTERS = {"audio", "decode", "restart"}  # what the radio counts, on every page once it has been on for a while: sound for a computer, packets, and starts after a fault
+HOME_LINES = {"", "screen", "state", *COUNTERS, "bar", "card", "aprs_card", "aprs_sq", "bcast", "hints", "toast"}  # what its first page may show. With the quick menu over it, SIDE1 would switch the GPS
 
-HOME_MODES = ("off", "strip")  # strip: the layout "Single + scope" shows a small spectrum there. In all others, the radio does something else beside its first page
+HOME_MODES = ("off", "strip", "fm")  # strip: the layout "Single + scope" shows a small spectrum there. fm: a receiver is on a broadcast station. In all others, the radio does something else
 
 # Some pages of the radio can be opened from the station, with the same keys that somebody would press on it. The number of a key,
 # then 2 for a short press or 3 for a long one. Each key belongs to one page, and goes out only right after the radio has said that
@@ -331,10 +333,13 @@ def active(slot):
 
 
 def read_squelch(text):
-    """The level, whether the squelch is open, the signal in words, and the noise in dBm, from the squelch page of the radio. None on any other page."""
-    found = re.search(r'^squelch level=(\d) open=([01]) s="(S\d(?:\+\d\d)?)?" floor="([^"]*)"', text, re.M) if text.startswith("screen Squelch ") else None
-    noise = found and re.match(r"Noise floor (-\d{2,3}) dBm", found[4])
-    return found and {"level": int(found[1]), "open": found[2] == "1", "signal": found[3] or "", "noise": int(noise[1]) if noise else None}
+    """The level, whether the squelch is open, the signal in words, and the noise in dBm, from the squelch page of the radio. None on any other page, or if not all of it is there."""
+    words = [(height, word) for _, _, _, height, _, _, word in drawing(text) if word] if text.startswith("screen Squelch ") else []
+    levels = [int(word) for height, word in words if height >= DIGIT and re.fullmatch(r"[0-9]", word)]
+    states = [word for _, word in words if word in ("Closed", "Open: you hear it")]
+    signal = next((word for _, word in words if re.fullmatch(r"S\d(\+\d\d)?", word)), "")
+    noise = next((found for _, word in words if (found := re.match(r"(?:Noise f|F)loor (-\d{2,3}) dBm", word))), None)
+    return {"level": levels[0], "open": states[0] != "Closed", "signal": signal, "noise": int(noise[1]) if noise else None} if len(levels) == len(states) == 1 else None
 
 
 def text(raw):
@@ -363,9 +368,9 @@ def read_status(payload):
 
 
 def read_radio(part):
-    """The radio's part of the state. Its place is in there, too, and stays there."""
+    """The radio's part of the state. Its place is in there, too, and stays there. `dry`: its setting Dry TX is on, which holds the drive of the transmitter at 0."""
     holds = "Pager" if part[2] & 16 else "KISS" if part[2] & 32 else "APRS"
-    return {"active": part[1] if part[1] < 3 else None, "sends": bool(part[2] & 1), "low": bool(part[2] & 8), "percent": part[3] if part[3] <= 100 else None, "holds": holds}
+    return {"active": part[1] if part[1] < 3 else None, "sends": bool(part[2] & 1), "dry": bool(part[2] & 2), "low": bool(part[2] & 8), "percent": part[3] if part[3] <= 100 else None, "holds": holds}
 
 
 def read_place(part):
@@ -388,7 +393,7 @@ def read_fix(payload):
 
 def bare_home(text):
     """The first page of the radio, and nothing over it that gives its keys another meaning."""
-    return bool(re.match(r'screen Home "[^"]*" title=""\nstate [^\n]*\bmode=(off|strip)\b', text)) and {line.split(" ", 1)[0] for line in text.splitlines()} <= HOME_LINES
+    return bool(re.match(r'screen Home "[^"]*" title=""\nstate [^\n]*\bmode=(off|strip|fm)\b', text)) and {line.split(" ", 1)[0] for line in text.splitlines()} <= HOME_LINES
 
 
 def read_own_level(payload, channel):
@@ -405,14 +410,22 @@ def screen_page(text):
     return found and found[1]
 
 
+def named(words):
+    """What the radio reports, for the page: short words of small letters and nothing else."""
+    return ", ".join(word for word in sorted(words) if re.fullmatch(r"[a-z_]{1,12}", word)) or "something new"
+
+
 def read_page(text):
     """Which of the pages in TITLES the radio shows, its state in words, and whether MENU opens the menu there. Nothing else of the text is used."""
     found = re.match(r'screen (\w+) "[^"]*" title="([^"]*)"\nstate ([^\n]*)', text)
     if not found:
         return None, {}, False
     words = {line.split(" ", 1)[0] for line in text.splitlines()}
-    # Nothing lies over the page. There is room for three hints, so a pause for the spectrum or for a busy receiver takes the place of the one about OK, which still opens the menu.
-    menu = words <= HOME_LINES - {"toast"} and bool(re.search(r'^hints (?:"[^"]*" "[^"]*" )*(?:"OK" "Quick"|"#" "(?:Pause|Scope)")', text, re.M))
+    # Nothing lies over the page, and OK has no other meaning. With room for three hints, a pause for the spectrum or a busy receiver can take the place of the one about OK, which still opens the menu.
+    line = re.search(r'^hints((?: "[^"]*" "[^"]*")*)', text, re.M)
+    hints = re.findall(r'"([^"]*)" "([^"]*)"', line[1] if line else "")
+    ok = {word for key, word in hints if key == "OK"}
+    menu = words <= HOME_LINES - {"toast"} and (ok == {"Quick"} or not ok and any(hint in hints for hint in (("#", "Pause"), ("#", "Scope"))))
     return TITLES.get((found[1], found[2])), dict(word.split("=", 1) for word in found[3].split() if "=" in word), menu
 
 
@@ -427,12 +440,13 @@ def counted(pattern, text):
 
 
 def read_position(text):
-    head = re.search(r'^gps "([^"]*)"', text, re.M)
-    rows = dict(re.findall(r'^row \d+ "([^"]*)" "([^"]*)"', text, re.M))
+    words = [one[6] for one in drawing(text) if one[6]]
+    head = next((word for word in words if re.search(r"\d sats\b|\d in view\b", word)), None)
+    rows = dict(zip(words, words[1:], strict=False))  # each value stands after its name
     if not head:
         return None
     course = re.fullmatch(r"[NESW]{1,3} (\d{1,3})°", rows.get("Course", ""))
-    return {"seen": counted(r"\d+/(\d{1,2}) sats", head[1]) if "sats" in head[1] else counted(r"(\d{1,2}) in view", head[1]), "accuracy": counted(r"±(\d{1,4}) m", head[1]),
+    return {"seen": counted(r"\d+/(\d{1,2}) sats", head) if "sats" in head else counted(r"(\d{1,2}) in view", head), "accuracy": counted(r"±(\d{1,4}) m", head),
             "height": amount(rows.get("Altitude"), METRES), "speed": amount(rows.get("Speed"), SPEEDS), "course": int(course[1]) % 360 if course else None, "still": rows.get("Course") == "stopped"}
 
 
@@ -445,10 +459,16 @@ def drawing(text):
     return found
 
 
+def tint(color):
+    """Blue is a GPS satellite and violet one of BeiDou, as the page itself says in words. Empty for any other colour: some themes have neither."""
+    red, green, blue = int(color, 16) >> 11 << 3, (int(color, 16) >> 5 & 63) << 2, (int(color, 16) & 31) << 3
+    return "" if blue <= max(red, green) else "GPS" if green > red else "BeiDou"
+
+
 def read_sky(text):
     """The satellites: number, system (empty while the radio does not use it), signal in dB-Hz, and azimuth and height in degrees or None.
 
-    What a colour means stands on the page itself, because it changes with the theme of the radio.
+    What a colour means stands on the page itself, beside dots or in words, because it changes with the theme of the radio.
     """
     found = drawing(text)
     seen, used, accuracy = counted(r'"(\d{1,2}) in view', text), counted(r"in view · (\d{1,2}) used", text), counted(r'"±(\d{1,4}) m"', text)
@@ -456,8 +476,11 @@ def read_sky(text):
     for at, one in enumerate(found[:-1]):
         if one[5] and found[at + 1][6] in SYSTEMS:
             names[one[4]] = found[at + 1][6]
+    if '"Used: blue GPS, violet BeiDou"' in text:
+        names = {one[4]: tint(one[4]) for one in found if one[5]}
+    known = all(names.values()) if '"Used: ' in text else len(names) == len(SYSTEMS)
     upright = next((one for one in found if one[2] == 1 and one[3] > 60), None)
-    if upright is None or len(names) != len(SYSTEMS):  # not the whole page, or another drawing
+    if upright is None or not known:  # not the whole page, or another drawing
         return None if seen != 0 and "No satellites in view" not in text else {"seen": 0, "used": 0, "accuracy": None, "satellites": []}
     radius = upright[3] // 2
     middle, level = upright[0], upright[1] + radius
@@ -701,6 +724,9 @@ class Driver:
         elif now - self.stayed >= STAY_S:
             self.request(watch(again=self.stayed > -math.inf), None, now)
             self.stayed = now
+        elif self.queue and self.queue[0][0][0] == MORE:  # the rest of a text comes first, or its end would be taken for that of the next one
+            request, then = self.queue.popleft()
+            self.request(request, then, now)
         elif self.hold and now >= self.hold["next"]:
             self.look_level(now)
         elif self.way and now >= self.way["next"]:
@@ -791,7 +817,7 @@ class Driver:
             self.page = {"Gps": self.page if self.page in ("GPS", "Sky") else "GPS", "Acars": "ACARS", "Sstv": "SSTV"}.get(shows)
             self.moved = self.page and self.moved
         if shows == "Gps":
-            self.queue.append(((STATUS, SCREEN_WORDS), self.shown(self.words, b"")))
+            self.queue.append(((STATUS, SCREEN_DRAWN), self.shown(self.drawn, b"")))
 
     def shown(self, then, before):
         """Collects the text about the screen, which comes in pieces."""
@@ -805,17 +831,13 @@ class Driver:
                 then(text.decode("utf-8", "ignore"), now)
         return got
 
-    def words(self, text, now):
+    def drawn(self, text, now):
         page = screen_page(text)
         if page and not self.way:
             self.page = page
         if page == "GPS" and (found := read_position(text)):
             self.detail = {**found, "at": now}
-        elif page == "Sky":
-            self.queue.append(((STATUS, SCREEN_DRAWN), self.shown(self.drawn_sky, b"")))
-
-    def drawn_sky(self, text, now):
-        if screen_page(text) == "Sky" and (found := read_sky(text)):
+        elif page == "Sky" and (found := read_sky(text)) and (found["seen"] or not self.fixed):  # just opened, the page is still empty, although the radio has a fix
             self.sky = {**found, "at": now}
 
     def know(self):
@@ -1147,6 +1169,7 @@ class Driver:
     def page_seen(self, text, now):
         """One step of the way. Whenever the radio shows something else than expected, it ends here, and no more key goes out."""
         way, (page, state, menu) = self.way, read_page(text)
+        lines = {line.split(" ", 1)[0] for line in text.splitlines()}
         if not way:
             return
         if now - way["asked"] > FRESH_S:  # somebody could have pressed a key meanwhile
@@ -1171,7 +1194,7 @@ class Driver:
         elif page != "Home":
             self.press_on(page, *WAYS[way["goal"]][page], now)
         elif state.get("mode") not in HOME_MODES:
-            self.stop("The radio is busy with something else. Go back to its first page.", now)
+            self.stop(f"The radio is busy with something else ({named({state.get('mode', '')})}). Go back to its first page.", now)
         elif (use := self.usable(way["receiver"], "ABC".find(state.get("active", "-")))) is None:
             self.stop("The radio has no receiver for this. Switch A or B on.", now)
         elif "ABC"[use] != state.get("active"):
@@ -1184,7 +1207,7 @@ class Driver:
         elif now < way["late"] + 2 * REACT_S:  # a word of the radio lies over its page for a moment
             way["next"] = now + SETTLE_S
         else:
-            self.stop("The radio shows something over its first page. Look at it.", now)
+            self.stop(f"The radio shows something over its first page ({named(lines - HOME_LINES | (lines & {'toast'}) or {'hints'})}). Look at it.", now)
 
     def usable(self, wanted, now_active):
         """With a receiver that the radio holds for APRS, MENU opens the list of the stations. For the pictures, the chosen receiver is the one that listens."""
@@ -1252,7 +1275,9 @@ class Driver:
         def seen(text, now):
             channel = self.receivers.get(self.hold["receiver"], {}).get("channel")
             if not bare_home(text):
-                self.broken("The radio shows something over its first page. Look at it, then go back and try again.", now)
+                state = read_page(text)[1]
+                over = named({line.split(" ", 1)[0] for line in text.splitlines()} - HOME_LINES or {state.get("mode", "")})
+                self.broken(f"The radio shows something over its first page ({over}). Look at it, then go back and try again.", now)
             elif channel is None:
                 self.press(now)
             else:
@@ -1298,7 +1323,7 @@ class Driver:
             self.let_go(now)
         else:
             self.hold["next"] = now + 3 * LEVEL_S  # should this look get lost
-            self.request((STATUS, SCREEN_WORDS), self.shown(self.level_seen, b""), now)
+            self.request((STATUS, SCREEN_DRAWN), self.shown(self.level_seen, b""), now)
 
     def level_seen(self, text, now):
         hold, found = self.hold, read_squelch(text)

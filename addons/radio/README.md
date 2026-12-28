@@ -4,7 +4,7 @@ A page in trial. It shows the receivers of an amateur radio on the display of th
 
 ![The page of receiver A. All names are invented](../../docs/images/radio.png)
 
-**State:** tried with a real RT-950 Pro on a Raspberry Pi 3: showing, tuning, and the APRS stations on the page and on the map. The APRS messages, the pager, the place for the radio and the way along with a satellite are tried only with a pretend radio and with the simulator of the Ferrite firmware, the pictures only with a pretend radio, and ACARS only with that simulator. Since 2026.12.10 its files come with the station, and nothing of it runs until you add a radio.
+**State:** tried with a real RT-950 Pro on a Raspberry Pi 3: showing, tuning, the mode, the squelch, the use of receiver C, the APRS stations on the page and on the map, ACARS, opening the pages for GPS, ACARS and SSTV on the radio, and removing and adding the radio on the display. The APRS messages, the messages of the pager, the place for the radio, and the way along with a satellite are tried only with a pretend radio or with the simulator of the Ferrite firmware, and receiving pictures only with a pretend radio. Since 2026.12.10 its files come with the station, and nothing of it runs until you add a radio.
 
 ## What it does
 
@@ -123,7 +123,7 @@ Nothing has to be installed. Connect the radio with its cable, then:
 2. Choose the cable. The list has only what the station has found itself, and a cable that something uses already cannot be chosen.
 3. **Show and tune**: everybody at the display can tune the radio. **Only show**: nobody can change it from here.
 
-After a few seconds, the radio is in the line at the top. The radio then has a line under **Mesh setup**. Behind it you change both later: whether the display may tune, and whether the radio stands beside this station, so that its stations go on the map. **Remove** takes away the page, its settings and the pictures.
+After a few seconds, the radio is in the line at the top. The radio then has a line under **Mesh setup**. Behind it you change both later: whether the display may tune, and whether the radio stands beside this station, so that its stations go on the map. **Remove** takes away the page, its settings and the pictures. What you have chosen as the middle of the map stays.
 
 Many programming cables have no serial number. The station then knows the cable by its USB socket, and the page says so. Leave it in this socket.
 

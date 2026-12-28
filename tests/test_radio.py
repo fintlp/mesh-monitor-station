@@ -13,7 +13,10 @@ import time
 
 import pytest
 from conftest import ROOT, load
-from ferrite_example import AIR, APRS, CHANNELS, NO_PICTURE, PLACE, SKY, Pretend, air_message, aprs_settings, event, message, picture, radio, record, screen_position, screen_sky, settings, slot, station
+from ferrite_example import (
+    AIR, APRS, CHANNELS, NO_PICTURE, PLACE, SKY, Pretend, air_message, aprs_settings, event, message, picture, radio, record,
+    screen_position, screen_sky, screen_squelch, settings, slot, station,
+)
 
 ADDON = ROOT / "station"
 KEY, CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD, MSG_DELETE, MSG_READ = 0x30, 0x31, 0x21, 0x36, 0x3B, 0x54, 0x55, 0x59, 0x5A
@@ -639,17 +642,18 @@ def test_the_gps_pages_of_the_radio(program, talk):
 
 
 def test_the_sky_from_the_drawing(talk):
-    for colours in (("4d1f", "b4ff"), ("07e0", "f800")):  # another theme of the radio
-        found = {one[0]: one[1:] for one in talk.read_sky(screen_sky(colours))["satellites"]}
+    for colours, words in ((("4d1f", "b4ff"), True), (("02b8", "69fa"), True), (("07e0", "f800"), False)):  # other themes of the radio
+        found = {one[0]: one[1:] for one in talk.read_sky(screen_sky(colours, words))["satellites"]}
         for number, system, used, signal, azimuth, height in SKY:
             assert found[number][:2] == [system if used else "", signal]
             if found[number][2] is not None:
                 assert abs(found[number][2] - azimuth) <= 4 and abs(found[number][3] - height) <= 3
         assert found[9][2] is not None and found[30][2:] == [None, None]  # near the edge, the number can be on either side of a ring that is not told
-    assert talk.read_sky(screen_sky().split('"Used:"')[0]) is None  # half a drawing
+    assert talk.read_sky(screen_sky().split('"Used:')[0]) is None  # half a drawing
+    assert talk.read_sky(screen_sky(("f800", "f800"))) is None and talk.read_sky(screen_sky(("4d1f", "ffe0"))) is None  # a theme without blue or violet
     for wrong in ("", "screen Gps", screen_position(), "t 1,2,3", screen_sky().replace("1", "9")):
         talk.read_sky(wrong)
-    assert talk.read_position("") is None and talk.read_position('gps "Searching · 4 in view" age=""')["seen"] == 4
+    assert talk.read_position("") is None and talk.read_position(screen_position("Searching · 4 in view"))["seen"] == 4
     assert talk.read_position(screen_position().replace("36 m", "118 ft").replace("54 km/h", "30 kn").replace("SW 225°", "stopped")) == {
         "seen": 14, "accuracy": 7, "height": 36, "speed": 56, "course": None, "still": True}
 
@@ -663,6 +667,19 @@ def test_a_tap_goes_before_the_screen_of_the_radio(program, talk):
     table.pretend.screen = "Sky"
     table.run(8)
     assert program.position(table.radio, table.now)["sky"]["seen"] == 6
+
+
+def test_the_page_about_the_satellites_is_empty_at_first(program, table):
+    table.pretend.screen, table.pretend.no_sky = "Sky", True
+    table.run(8)
+    assert program.position(table.radio, table.now)["sky"] is None, "the radio uses satellites for its place, so there are some"
+    table.pretend.no_sky = False
+    table.run(8)
+    assert program.position(table.radio, table.now)["sky"]["seen"] == 6
+    table.pretend.no_sky = True
+    table.tell({"radio": radio(gps=1)})
+    table.run(8)
+    assert program.position(table.radio, table.now)["sky"]["seen"] == 0
 
 
 def test_the_locator_of_a_place(program):
@@ -1544,18 +1561,34 @@ def test_pages_of_the_radio_open_and_close(table, talk):
     assert talk.SHOWS == []
 
 
-@pytest.mark.parametrize("mode, hint", [("strip", '"#" "Pause"'), ("strip", '"#" "Scope"'), ("off", '"#" "Scope"'), ("off", '"#" "Pause"')])
-def test_a_first_page_with_a_small_spectrum(table, mode, hint):
-    """The layout "Single + scope" of the radio. The station took it for something else and pressed nothing. The hint is another one while a receiver hears something, too."""
+@pytest.mark.parametrize("mode, hint", [("strip", '"#" "Pause"'), ("strip", '"#" "Scope"'), ("off", '"#" "Scope"'), ("off", '"#" "Pause"'), ("fm", ""), ("fm", '"#" "Pause"')])
+def test_a_first_page_with_a_small_spectrum_or_a_broadcast_station(table, mode, hint):
+    """The layout "Single + scope" of the radio, or a receiver on a broadcast station. The station took both for something else and pressed nothing.
+
+    The hint is another one while a receiver hears something, too."""
     table.pretend.mode, table.pretend.hint = mode, hint
     assert opened(table, "GPS") == ("GPS", TO_GPS) and opened(table, "Home") == (None, [BACK])
     assert at_squelch(table)["level"] == 4
 
 
-@pytest.mark.parametrize("mode", ["scope", "tone", "counter", "fm", "hf", "xb", "sat", "acars", "new"])
+@pytest.mark.parametrize("hint", ['"OK" "Heard" "#" "Pause"', '"#" "Pause" "OK" "Heard"', '"OK" "Send" "#" "Scope"', '"#" "Scope" "OK" "Send"', '"OK" "Quick" "OK" "Send"', '"#" "Clear"', '"Pause" "#"'])
+def test_no_key_where_ok_means_something_else(table, hint):
+    """What the radio says about OK counts more than what it says about #."""
+    table.pretend.mode, table.pretend.hint = "strip", hint
+    assert opened(table, "GPS", seconds=9) == (None, []) and "over its first page (hints)" in table.view["message"]
+
+
+def test_the_name_of_what_is_in_the_way(table, talk):
+    """What the radio reports comes from outside, so only short words of small letters are shown."""
+    table.pretend.over = "alert text=1\n"
+    assert opened(table, "GPS", seconds=9) == (None, []) and "over its first page (alert)" in table.view["message"]
+    assert talk.named({"<b>", "A b", "x" * 13, ""}) == "something new" and talk.named({"new", "alert"}) == "alert, new"
+
+
+@pytest.mark.parametrize("mode", ["scope", "tone", "counter", "hf", "xb", "sat", "acars", "new"])
 def test_a_first_page_that_does_something_else_gets_no_key(table, mode):
     table.pretend.mode = mode
-    assert opened(table, "GPS") == (None, []) and "busy with something else" in table.view["message"]
+    assert opened(table, "GPS") == (None, []) and f"busy with something else ({mode})" in table.view["message"]
     assert at_squelch(table)["level"] is None and set(table.pretend.keys) <= {SIDE1_UP}
 
 
@@ -1565,6 +1598,13 @@ def test_a_page_that_somebody_opens_at_the_radio_can_be_left_from_here(table):
         table.run(7)
         assert table.view["page"] == page if page != "Sky" else table.view["page"] in ("GPS", "Sky")
         assert opened(table, "Home") == (None, [BACK])
+
+
+def test_whether_the_transmitter_is_held_at_zero(table):
+    """A test with a real radio looks at that before it presses a key."""
+    for flags, dry, sends in ((0, False, False), (2, True, False), (3, True, True), (1, False, True), (4 | 8 | 16, False, False)):
+        table.tell({"radio": radio(flags=flags)})
+        assert table.view["radio"]["dry"] is dry and table.view["radio"]["sends"] is sends
 
 
 def test_the_receiver_for_the_pictures(table):
@@ -1754,7 +1794,7 @@ def test_a_receiver_that_leaves_its_channel_meanwhile(table):
 def test_something_over_the_first_page_gets_no_key(table, over):
     """In the quick menu of the radio, SIDE1 switches the GPS and the knob the light."""
     table.pretend.over = over
-    assert "over its first page" in at_squelch(table)["why"]
+    assert f"over its first page ({over.split()[0]})" in at_squelch(table)["why"]
     assert set(table.pretend.keys) <= {SIDE1_UP}
     table.wish(do="squelch", receiver=A, on=False)
     table.pretend.over = 'toast "Do not say"\n'
@@ -1877,7 +1917,12 @@ def test_who_may_not_change_the_squelch(program, talk, table):
     assert at_squelch(table, A) is None and at_squelch(table, B) is None and table.pretend.keys == []
 
 
-@pytest.mark.parametrize("text", ["", 'screen Msgs "Messages"\nsquelch level=4 open=0 s="S1" floor=""\n', 'screen Squelch "Squelch"\n',
-                                  'screen Squelch "Squelch"\nsquelch level=12 open=0 s="S1" floor=""\n'])
+def test_the_drawing_of_the_squelch_page(talk):
+    assert talk.read_squelch(screen_squelch(0, True, None, "S9+20")) == {"level": 0, "open": True, "signal": "S9+20", "noise": None}
+    assert talk.read_squelch(screen_squelch(9, True, -97)) == {"level": 9, "open": True, "signal": "S1", "noise": -97}
+
+
+@pytest.mark.parametrize("text", ["", screen_squelch().replace("screen Squelch", "screen Msgs"), "".join(screen_squelch().splitlines(keepends=True)[:7]), screen_squelch(level=12), screen_squelch(level="A"),
+                                  screen_squelch().replace("Closed", "Something new"), 'screen Squelch "Squelch"\nsquelch level=4 open=0 s="S1" floor=""\n'])
 def test_only_the_squelch_page_is_read(talk, text):
     assert talk.read_squelch(text) is None
