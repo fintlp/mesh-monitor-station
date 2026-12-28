@@ -6,7 +6,7 @@ An add-on brings a page of its own to the display. It is not part of a release, 
 | --- | --- |
 | [Radio](../addons/radio/README.md) | the receivers of an amateur radio. It comes with the station: **Mesh setup**, **Add** |
 | [Pager](../addons/sdr/README.md) | the pages of the radio amateurs' network DAPNET, with an RTL-SDR stick, in beta |
-| [Satellites](../addons/satellites/README.md) | when amateur radio satellites pass over, in beta |
+| [Satellites](../addons/satellites/README.md) | when amateur radio satellites pass over |
 
 ## What it consists of
 

@@ -98,7 +98,7 @@ Up to six sources together: nodes, radios and sticks. OpenClaw delivers at most 
 
 ## Amateur radio
 
-For the Radtel RT-950 Pro with the Ferrite firmware on its programming cable. All of it is off until somebody adds a radio. More in [its guide](../addons/radio/README.md). The last two rows are add-ons in beta that you install from the source, and they need no such radio.
+For the Radtel RT-950 Pro with the Ferrite firmware on its programming cable. All of it is off until somebody adds a radio. More in [its guide](../addons/radio/README.md). The last two rows are add-ons that you install from the source, and they need no such radio.
 
 | Feature | Default | More | Tests |
 | --- | --- | --- | --- |
@@ -118,7 +118,7 @@ For the Radtel RT-950 Pro with the Ferrite firmware on its programming cable. Al
 | Middle of the map shows live whether the radio answers, whether its GPS has a fix, and the position | with the map | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_radio`, `test_server` |
 | Tune one receiver along with a satellite while it passes. Needs an add-on that knows the passes | a tap each time | [The page Radio](../addons/radio/README.md) | `test_satellites_radio` |
 | The pages of the radio amateurs' network DAPNET, received with an RTL-SDR stick. It receives only and stores no page. An add-on in beta | off, not installed | [The page Pager](../addons/sdr/README.md) | `test_sdr` |
-| When amateur radio satellites pass over, their way across the sky, and both frequencies with the Doppler shift. An add-on in beta | off, not installed | [The page Satellites](../addons/satellites/README.md) | `test_satellites` |
+| When amateur radio satellites pass over, their way across the sky, and both frequencies with the Doppler shift. An add-on | off, not installed | [The page Satellites](../addons/satellites/README.md) | `test_satellites` |
 
 ## Connection to OpenClaw
 

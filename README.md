@@ -89,7 +89,7 @@ By day the display is bright, at night dark, or always one of them if you like t
 - **[Tools](#tools):** trace the route to a station, see who hears you, and find the best place for an antenna.
 - **[Several nodes and radios](#several-nodes-and-radios):** for example one node in the house and one on the hill, each with its own name and history.
 - **[An amateur radio](#a-radio-beside-the-meshes):** see and tune its receivers, with APRS, pager, SSTV and ACARS. You add it on the display.
-- **[Add-ons](docs/ADDONS.md), in beta:** the pager messages of DAPNET with an RTL-SDR stick, and the passes of amateur radio satellites. You can also make a page of your own.
+- **[Add-ons](docs/ADDONS.md):** the passes of amateur radio satellites, and, in beta, the pager messages of DAPNET with an RTL-SDR stick. You can also make a page of your own.
 - **Easy to look after:** a setup assistant, settings behind a PIN, signed updates with a way back, and help on the display itself.
 - **For everybody at home:** bright by day and dark at night, with all languages and emojis in the messages.
 
@@ -199,7 +199,7 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | [Tools](#tools) | no: the station has no way to send through OpenClaw, on purpose | yes, sending off at first | yes, sending off at first |
 | [An amateur radio](addons/radio/README.md) | no: OpenClaw does not read this radio | no: the station reads the radio through its programming cable | yes, with a radio of its own |
 | [Pages of the radio amateurs with an RTL-SDR stick](addons/sdr/README.md), an add-on in beta | yes | yes | yes |
-| [Passes of amateur radio satellites](addons/satellites/README.md), an add-on in beta | yes | yes | yes |
+| [Passes of amateur radio satellites](addons/satellites/README.md), an add-on | yes | yes | yes |
 | History | yes, if the station history of the plugin is on | yes, starts with the first full hour | yes, starts with the first full hour |
 
 **A node serves one connection at a time.** Over the network the station never changes a node. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports ([how to give it a node of its own](docs/OPENCLAW.md#a-node-of-its-own-for-one-mesh)), and it tries again only slowly when it loses a node.
@@ -244,7 +244,7 @@ Its files come with the station, and nothing of it runs until you add a radio: *
 
 The add-on [Pager](addons/sdr/README.md), in beta, lists what DAPNET sends, the paging network of the radio amateurs. It needs an RTL-SDR stick, only receives, and finds out by itself how far the stick is off its frequency.
 
-The add-on [Satellites](addons/satellites/README.md), in beta, shows when the ISS and nine other amateur radio satellites pass over, and what to set on your radio. It needs no radio. How to make a page of your own is in [docs/ADDONS.md](docs/ADDONS.md).
+The add-on [Satellites](addons/satellites/README.md) shows when the ISS and nine other amateur radio satellites pass over, and what to set on your radio. It needs no radio. How to make a page of your own is in [docs/ADDONS.md](docs/ADDONS.md).
 
 **Thank you, Ferrite!** The page Radio exists because [Alex Harvey](https://ferritefw.dev) created [Ferrite](https://github.com/FerriteFW/ferrite), a free firmware for the RT-950 Pro, and published how other programs can talk to it. If you own this radio, have a look at Ferrite, and if you like it, [buy its creator a coffee](https://buymeacoffee.com/infamy).
 
