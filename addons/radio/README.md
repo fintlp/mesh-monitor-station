@@ -50,7 +50,7 @@ Aircraft and their airlines exchange short messages on VHF: times, positions, we
 
 **At your own risk.** These messages are not meant for you. In many countries you may not listen to them, write them down, pass them on or use them, and a display that others can see may count as passing on. Look up the rules of your country before you switch this on.
 
-1. On the station: cog wheel, PIN, **Experimental**, **ACARS**. Read the note and confirm it. This is for all radios of the station.
+1. On the station: cog wheel, PIN, **Extended functionality** (in 2026.12.10 it is called **Experimental**), **ACARS**. Read the note and confirm it. This is for all radios of the station.
 2. On the page of receiver C: **Use**, **ACARS**, **Open ACARS**. Or on the radio: Menu 0 3 8. The left and right arrows of the radio choose the frequency there.
 3. The page Radio then shows ACARS in the place of receiver C, with its frequency, and A and B are grey, because they pause. A tap on a message shows all of it. **APRS list** shows the stations heard before.
 4. To end it, tap **Leave ACARS**, or press Back on the radio. C is then what it was before.
