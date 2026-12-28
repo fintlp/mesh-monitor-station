@@ -352,7 +352,7 @@ class Desk:
         name = asked.get("use")
         if do == "uses":
             self.driver.look_uses()
-        elif (pager := asked.get("pager")) is not None and (name != "Pager" or not whole(pager, 1, 10 ** 9) or pager not in [frequency for frequency, _ in uses.get("pager", [])]):
+        elif (pager := asked.get("pager")) is not None and (name != "Pager" or not any(whole(pager, *reach) for reach in uses.get("pagerFrom", []))):
             return
         elif isinstance(name, str) and name in uses["as"] and (name not in uses["asks"] or asked.get("sure") is True and asked.get("behind_pin") is True):
             self.follows.pop(uses["receiver"], None)
