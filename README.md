@@ -2,7 +2,10 @@
 
 **A command and management center for mesh networks and amateur radio, on one touch display, with a link to your own AI agent.**
 
-![The station between a handheld amateur radio and a MeshCore node. A rendered picture with example values](docs/images/station-node-radio.jpg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/station-night.jpg">
+  <img src="docs/images/station-day.jpg" alt="The station on its stand, between a handheld amateur radio and a small Meshtastic node. A rendered picture with example values">
+</picture>
 
 **[Build your own](#install)** · [What you need](#what-you-need) · [What it can do](#what-it-can-do) · [Latest version](https://github.com/fintlp/mesh-monitor-station/releases/latest)
 
@@ -142,21 +145,29 @@ The PIN is chosen on the display here, too. You can run it again at any time, yo
 
 ## Cases
 
-### The black case, made for this station
+### The case made for this station
 
 | In the evening, with the dark display | With a MeshCore node on USB |
 | --- | --- |
-| ![Black case from the front, with the dark display](docs/images/case-black-front.jpg) | ![Black case next to a small MeshCore node, the USB cable runs behind the station](docs/images/case-black-node.jpg) |
+| ![The case on its stand from the front, with the dark display](docs/images/case-black-front.jpg) | ![The case on its stand next to a small MeshCore node, the USB cable runs behind the station](docs/images/case-black-node.jpg) |
 
 Our own design, and it is real: the first one has come out of the 3D printer. **The design files will be published soon**, so that you can print it yourself.
 
 - **Nothing sticks out.** The Raspberry Pi sits in the middle behind the display, with all its sockets inside.
 - **A clean front.** An inner frame holds the display from behind and closes the gap around the glass. No screw is visible from the front.
+- **A stand that keeps out of sight.** The display leans back by 12 degrees and seems to float above a flat foot, 207 x 105 x 7 mm. The foot is as wide as the case.
 - **Easy to open.** The back cover slides off upwards. The cables leave through two notches at its lower edge, so they can stay plugged in.
 - **The name is part of the print,** in white, flush with the front.
-- **Size:** 207 x 135 x 56 mm, without the feet. It is made for the first official 7 inch display (800 x 480) with a Raspberry Pi 3. The newer Touch Display 2 does not fit.
+- **Size:** 207 x 135 x 56 mm, without the stand. It is made for the first official 7 inch display (800 x 480) with a Raspberry Pi 3. The newer Touch Display 2 does not fit.
 
-![Back of the black case: the cables leave through two notches at the lower edge of the cover](docs/images/case-black-back.jpg)
+![Back of the case: the cables leave through two notches at the lower edge of the cover](docs/images/case-black-back.jpg)
+
+It can be printed in white, too. Here it stands beside a node in white and a radio with a clear shell:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/case-light-night.jpg">
+  <img src="docs/images/case-light-day.jpg" alt="The same case in white on its stand, between a handheld radio with a clear shell and a white node">
+</picture>
 
 ### A white case that you can buy
 
@@ -166,7 +177,7 @@ Our own design, and it is real: the first one has come out of the 3D printer. **
 
 Modelled after the OneNineDesign case for the first official 7 inch display and a Raspberry Pi 3. This project has no connection to its maker.
 
-All pictures of the cases are rendered, with example values on the display. The printed black case differs a little: it is 1 cm deeper, has more slots for air, and stands on feet that reach out at the back.
+All pictures of the cases are rendered, with example values on the display. The first printed case still stands on two single feet. The stand in the pictures is newer and has not been printed yet.
 
 ## Three ways to get the numbers
 
