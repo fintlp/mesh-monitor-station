@@ -32,7 +32,7 @@ Start with one node or one radio and add what you like. The radio parts are [in 
 | A family channel becomes a notice board that you can read from across the room, and answer right there. | Lost links, weak power and new stations wait in one list, with the time they began. |
 | **You see who is out there** | **Your amateur radio joins in** |
 | ![The page Map with roads, rivers and towns from OpenStreetMap](docs/images/map-streets.png) | ![The overview with both meshes and the radio](docs/images/radio-overview.png) |
-| The stations around you, with distance and direction, on a street map that works without internet once it is loaded. | Who called while nobody was in the room, the APRS stations nearby, and a tap to tune. [In trial](#a-radio-beside-the-meshes), for the Radtel RT-950 Pro. |
+| The stations around you, with distance and direction, on a street map that works without internet once it is loaded. | Who called while nobody was in the room, the APRS stations nearby, and a tap to tune. For the Radtel RT-950 Pro. |
 
 All values in the pictures are invented.
 
@@ -151,7 +151,7 @@ The PIN is chosen on the display here, too. You can run it again at any time, yo
 | --- | --- |
 | ![The case on its stand from the front, with the dark display](docs/images/case-black-front.jpg) | ![The case on its stand next to a small MeshCore node, the USB cable runs behind the station](docs/images/case-black-node.jpg) |
 
-Our own design, and it is real: the first one has come out of the 3D printer. **The design files will be published soon**, so that you can print it yourself.
+Our own design for the 3D printer. **The design files will be published soon**, so that you can print it yourself.
 
 - **Nothing sticks out.** The Raspberry Pi sits in the middle behind the display, with all its sockets inside.
 - **A clean front.** An inner frame holds the display from behind and closes the gap around the glass. No screw is visible from the front.
@@ -175,9 +175,9 @@ It can be printed in white, too. Here it stands beside a node in white and a rad
 | --- | --- | --- |
 | ![White case at an angle](docs/images/case-white.jpg) | ![White case from the front](docs/images/case-white-front.jpg) | ![White case from the side, with the network and USB sockets](docs/images/case-white-side.jpg) |
 
-Modelled after the OneNineDesign case for the first official 7 inch display and a Raspberry Pi 3. This project has no connection to its maker.
+Modelled after the OneNineDesign case for the first official 7 inch display and a Raspberry Pi 3.
 
-All pictures of the cases are rendered, with example values on the display. The first printed case still stands on two single feet. The stand in the pictures is newer and has not been printed yet.
+All pictures of the cases are rendered.
 
 ## Three ways to get the numbers
 
@@ -219,7 +219,7 @@ Up to six sources stand side by side in the line at the top: nodes, radios and s
 - **Two USB cables with the same name** are told apart by their socket.
 - **More names than fit:** pull the line at the top with a finger.
 
-With little free memory, the station adds no more sources. A Raspberry Pi 3 gives 1.2 A for all its USB sockets together, so several devices need a hub with its own supply. This is tested with pretend nodes and radios, not yet with real ones side by side.
+With little free memory, the station adds no more sources. A Raspberry Pi 3 gives 1.2 A for all its USB sockets together, so several devices need a hub with its own supply.
 
 ## A radio beside the meshes
 
@@ -240,15 +240,15 @@ On the page [Radio](addons/radio/README.md), a Radtel RT-950 Pro with the [Ferri
 - **Up to three radios,** each with a name, for example one on APRS and one on the pager. If two of them have changed cables, the station notices it and tunes neither.
 - **Without a mesh, too:** a station with only a radio works, with the street map.
 
-It is in trial. Its files come with the station, and nothing of it runs until you add a radio: **Mesh setup**, **Add**, **Amateur radio**, then the cable, and whether the display may tune it or only shows it. What is tried with a real radio, and what is not, is in [its guide](addons/radio/README.md).
+It is in trial. Its files come with the station, and nothing of it runs until you add a radio: **Mesh setup**, **Add**, **Amateur radio**, then the cable, and whether the display may tune it or only shows it. Everything about it is in [its guide](addons/radio/README.md).
 
-The add-on [Pager](addons/sdr/README.md) lists what DAPNET sends, the paging network of the radio amateurs. It needs an RTL-SDR stick, only receives, and finds out by itself how far the stick is off its frequency. It is in trial and not tried with a real stick yet.
+The add-on [Pager](addons/sdr/README.md) lists what DAPNET sends, the paging network of the radio amateurs. It needs an RTL-SDR stick, only receives, and finds out by itself how far the stick is off its frequency.
 
-The add-on [Satellites](addons/satellites/README.md) shows when the ISS and nine other amateur radio satellites pass over, and what to set on your radio. It needs no radio, and it is in trial, too. How to make a page of your own is in [docs/ADDONS.md](docs/ADDONS.md).
+The add-on [Satellites](addons/satellites/README.md) shows when the ISS and nine other amateur radio satellites pass over, and what to set on your radio. It needs no radio. How to make a page of your own is in [docs/ADDONS.md](docs/ADDONS.md).
 
 **Thank you, Ferrite!** The page Radio exists because [Alex Harvey](https://ferritefw.dev) created [Ferrite](https://github.com/FerriteFW/ferrite), a free firmware for the RT-950 Pro, and published how other programs can talk to it. If you own this radio, have a look at Ferrite, and if you like it, [buy its creator a coffee](https://buymeacoffee.com/infamy).
 
-The picture at the top of this page is drawn on a computer. The radio follows photos of the RT-950 Pro, without the name of its maker. The screen of the radio is drawn by the simulator of the Ferrite project, with invented channels. It belongs to that project and is not under the MIT licence.
+The picture at the top of this page is rendered. The screen of the radio in it comes from the simulator of the Ferrite project. It belongs to that project and is not under the MIT licence.
 
 ## Messages and tools on the display
 
