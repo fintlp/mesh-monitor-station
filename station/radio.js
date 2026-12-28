@@ -791,7 +791,7 @@
     if (!tools || (touching && !now)) return;
     const wrong = view === "pictures" && store.data ? null : trouble(); // the pictures are there without the radio, too
     const scrolled = [".list", ".threads"].map((name) => [name, root.querySelector(name)]).map(([name, node]) => [name, node ? [node.scrollTop, node.scrollLeft] : null]);
-    if (!wrong && !chosen() && receivers().length) receiver = (receivers().find((s) => s.number === store.data.radio.active) || receivers()[0]).number;
+    if (!wrong && !chosen() && receivers().length) receiver = (flying() ? last() : receivers().find((s) => s.number === store.data.radio.active) || receivers()[0]).number; // while ACARS is open, the others pause
     const d = store.data;
     if (view === "how" && d && !d.acars) view = "receiver"; // somebody has switched it off
     if (d && !(d.acars && d.acars.listens)) behind = false;
