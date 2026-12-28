@@ -796,7 +796,7 @@
     return [title(heading, key("Back", go(back), "small")),
       styled(tools.el("div", "pinrow", tools.el("div", "", tools.el("div", "k", "Frequency in MHz"), tools.el("div", "dots", typed || " "),
         tools.el("p", "text", `From ${reaches.map(([lowest, highest]) => `${mhz(lowest)} to ${mhz(highest)}`).join(" or ")} MHz. ${about}`), styled(key("Tune", send, "word main", !good), { height: "60px", width: "100%", marginTop: "16px" })),
-      styled(tools.el("div", "pad", ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "←"].map((sign) => key(sign, press(sign)))), { rowGap: "8px" })), { marginTop: upright() ? "8px" : "0" })];
+      styled(tools.el("div", "pad", ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "←"].map((sign) => key(sign, press(sign)))), { rowGap: "8px" })), { marginTop: "8px" })];
   }
 
   const pageName = () => `${post}${kind}${behind}${view}${view === "station" ? station : ""}${receiver}${openedZone()}`;
