@@ -19,7 +19,7 @@ Then one radio after the other joined in. Today the station brings together on o
 - **APRS:** the radio amateurs around you, on the same map as your mesh.
 - **POCSAG and DAPNET:** the pager messages of the radio amateurs' own network.
 - **SSTV:** pictures sent by radio, at times from the International Space Station.
-- **ACARS:** the short messages between aircraft and their airlines, as an experiment that is off at first.
+- **ACARS:** the short messages between aircraft and their airlines. You switch it on in the settings.
 - **Your AI agent:** [OpenClaw](docs/OPENCLAW.md) can be on the same mesh and pass on to the display what it hears.
 
 Start with one node or one radio and add what you like.
@@ -235,7 +235,7 @@ On the page [Radio](addons/radio/README.md), a Radtel RT-950 Pro with the [Ferri
 - **One receiver, three uses:** receiver C is a channel, listens to APRS, or shows the pager messages of DAPNET.
 - **SSTV:** the last 20 pictures that the radio has received.
 - **GPS:** position, locator and the satellites in the sky. The station can open this page, SSTV and ACARS on the radio, and leave them again.
-- **ACARS, experimental:** the short messages between aircraft and their airlines. Off at first, at your own risk, because in many countries messages that are not meant for you are protected.
+- **ACARS:** the short messages between aircraft and their airlines. You switch it on in the settings. Please check the law of your country first, because messages that are not meant for you can be protected.
 - **The station presses no transmit key.** Only a short list of requests may go to the radio. One tap can make the radio send by itself: receiver C for APRS, if you have set beacons or receipts on the radio. The page says what it would send and asks first.
 - **Up to three radios,** each with a name, for example one on APRS and one on the pager. If two of them have changed cables, the station notices it and tunes neither.
 - **Without a mesh, too:** a station with only a radio works, with the street map.
