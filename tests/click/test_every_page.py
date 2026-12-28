@@ -1,4 +1,5 @@
 """Presses every key of every page once, on each kind of station, and looks for broken words. No list of pages is needed, so a new page is found by itself."""
+import collections
 import re
 
 import pytest
@@ -9,6 +10,7 @@ from station import PIN
 LEAVE_OUT = re.compile(r"Yes|Lock|End|Unbind|Shut down|.?|…")
 # First all that a station shows, then its settings, which can hide some of it, and at last the example data, which hide the rest.
 TO_SETTINGS, TO_EXAMPLE = "Settings|Set up|Change|Update", "Show example data|Look around without a node"
+TO_OTHER_USE = "Channel|Pager"  # takes the receiver away from APRS, and only the PIN brings it back
 MOST_ALIKE = 3  # of a long list, for example of stations or time zones
 LONG_LIST = 14
 BACK = ("Back", "Cancel")
@@ -19,8 +21,10 @@ SETTINGS = [["tabs", "Settings"]]
 
 LOOK = """window.look = () => {
   const wide = (node) => node.classList.contains("wide") && node.firstChild; // what follows is its value, and that changes
-  const words = (node) => (node.getAttribute("aria-label") || (wide(node) ? node.firstChild.textContent : node.innerText) || "").replace(/\\s+/g, " ").replace(/[\\d.,:]+/g, "#").trim();
+  const words = (node) => (node.getAttribute("aria-label") || (wide(node) ? node.firstChild.textContent : node.innerText) || "").replace(/\\s+/g, " ").replace(/[\\d.,:]+/g, "#").trim()
+    .replace(/^([ABC])# #.*/, "$1#"); // a receiver, without what it hears just now, or there would soon be no way to it any more
   const on = (where) => [...document.querySelectorAll(`${where} button.on`)].map(words).join();
+  const receiver = (on("#main").match(/(?:^|,)([ABC])#(?:,|$)/) || ["", ""])[1]; // each receiver of a radio has other keys
   const title = document.querySelector("#main h2");
   const nodes = [...document.querySelectorAll("#stage button, #main .card")].filter((node) => !node.disabled && node.getClientRects().length);
   const alike = new Map();
@@ -30,7 +34,7 @@ LOOK = """window.look = () => {
     alike.set(same, (alike.get(same) || 0) + 1);
     return alike.get(same) <= MOST_ALIKE;
   });
-  return { page: [title ? words(title).replace(/#.*/, "#") : "", on("#bar"), on("#main .pages"), on("#tabs")].join(" | "), title: title ? title.innerText : "",
+  return { page: [title ? words(title).replace(/#.*/, "#") : "", on("#bar"), on("#main .pages"), receiver, on("#tabs")].join(" | "), title: title ? title.innerText : "",
     asks: Boolean(document.querySelector("#main .pad")), keys: window.keys.map((node) => [node.closest("#bar") ? "bar" : node.closest("#tabs") ? "tabs" : "main", words(node)]) };
 };""".replace("LONG_LIST", str(LONG_LIST)).replace("MOST_ALIKE", str(MOST_ALIKE))
 
@@ -49,7 +53,7 @@ WAIT = """{
 PRESS = """async ([where, words]) => {
   const pause = (ms) => new Promise((done) => setTimeout(done, ms));
   const at = look().keys.findIndex((key) => key[0] === where && key[1] === words); // the page may have been drawn again meanwhile
-  if (at < 0) return;
+  if (at < 0) return false;
   window.keys[at].click();
   await pause(30);
   for (let i = 0, before = ""; i < (window.asking ? 300 : 15); i++) { // until the page stands still, but some never do
@@ -58,6 +62,7 @@ PRESS = """async ([where, words]) => {
     before = now;
     await pause(35);
   }
+  return true;
 }"""
 # Without a touch, the station would go back to its first page after two minutes.
 TOUCH = """async () => {
@@ -69,6 +74,7 @@ TOUCH = """async () => {
 class Walk:
     def __init__(self, page):
         self.page, self.pressed, self.ways, self.seen = page, set(), {}, []
+        self.missed = collections.Counter()
         self.way, self.last = [], {}  # how each page looked the last time
 
     def look(self):
@@ -93,7 +99,10 @@ class Walk:
         self.page.locator("#main .pad").wait_for(state="detached")
 
     def press(self, now, key):
-        self.page.evaluate(PRESS, key)
+        if not self.page.evaluate(PRESS, key) and self.missed[key[1]] < 3:  # it had another word meanwhile, for example a new count, so it is still to be pressed
+            self.missed[key[1]] += 1
+            self.pressed.discard(self.name(now, key))
+            return self.look()
         self.way = [key] if key[0] == "tabs" else [*self.way, key]
         return self.look()
 
@@ -109,7 +118,7 @@ class Walk:
         now, steps, lost = self.look(), 0, set()
         while len(self.pressed) < MOST_KEYS:
             if keys := self.open(now):
-                key = min(keys, key=lambda one: (one[1] == LAST, one[1] in BACK, one[0] != "main"))
+                key = min(keys, key=lambda one: (one[1] in BACK, one[0] != "main"))
                 self.pressed.add(self.name(now, key))
                 now, steps = self.press(now, key), 0
                 continue
@@ -156,7 +165,8 @@ RADIO, NODE = {"GPS", "Pictures", "APRS messages", "Channel for", "Frequency for
 def test_no_page_shows_broken_words(show, stations, kind):
     page = show(stations(f"every-{kind.replace(' ', '-')}", **KINDS[kind]), prepare=lambda page: page.add_init_script(WAIT + LOOK)).page
     walk = Walk(page)
-    walk.go(later=f"{TO_SETTINGS}|{TO_EXAMPLE}")
+    walk.go(later=f"{TO_SETTINGS}|{TO_EXAMPLE}|{TO_OTHER_USE}|{LAST}")
+    walk.go(later=f"{TO_EXAMPLE}|{LAST}")
     walk.go(later=TO_EXAMPLE)
     if kind == "new":  # the example is the same everywhere
         walk.go()

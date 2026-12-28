@@ -188,6 +188,9 @@ systemctl set-default graphical.target
 
 install -m 644 "$HERE/station/setup-files.txt" /etc/mesh-station/setup-files.txt
 
+# The amateur radios at this station get the program of this version, too. Without a radio, nothing happens here.
+bash "$NEW/radio-install.sh" refresh quiet || echo "The page of the radio was not updated."
+
 say "Starting the display"
 systemctl restart mesh-station-server.service mesh-station-direct.service
 systemctl restart mesh-station-kiosk.service

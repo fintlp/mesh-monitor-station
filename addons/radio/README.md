@@ -1,10 +1,10 @@
 # The page Radio
 
-An add-on in trial. It shows the receivers of an amateur radio on the display of the Mesh Monitor Station, tunes them, and remembers who was heard. It also lists the APRS stations. The radio is connected with its programming cable.
+A page in trial. It shows the receivers of an amateur radio on the display of the Mesh Monitor Station, tunes them, and remembers who was heard. It also lists the APRS stations. The radio is connected with its programming cable.
 
 ![The page of receiver A. All names are invented](../../docs/images/radio.png)
 
-**State:** tried with a real RT-950 Pro on a Raspberry Pi 3: showing, tuning, and the APRS stations on the page and on the map. The APRS messages, the pager, the place for the radio and the way along with a satellite are tried only with a pretend radio and with the simulator of the Ferrite firmware, the pictures only with a pretend radio, and ACARS only with that simulator. It is not part of a release.
+**State:** tried with a real RT-950 Pro on a Raspberry Pi 3: showing, tuning, the mode, the squelch, the use of receiver C, the APRS stations on the page and on the map, ACARS, opening the pages for GPS, ACARS and SSTV on the radio, and removing and adding the radio on the display. The APRS messages, the messages of the pager, the place for the radio, and the way along with a satellite are tried only with a pretend radio or with the simulator of the Ferrite firmware, and receiving pictures only with a pretend radio. Since 2026.12.10 its files come with the station, and nothing of it runs until you add a radio.
 
 ## What it does
 
@@ -12,14 +12,17 @@ An add-on in trial. It shows the receivers of an amateur radio on the display of
 - **A page for each receiver:** frequency, name of the channel, zone, mode, tone, signal, and the activity of the last minute. The line at the top always shows all of them, with a green light on the one that receives right now. A tap goes to another one.
 - **Who was heard:** the last three calls of this receiver, and behind a tap the last 24 hours of all, with name, signal and length. So you see what happened while nobody was in the room. No sound is recorded, and the list is gone after a restart.
 - **Tuning:** one channel or step up or down, another zone or band, scanning, muting, switching a receiver off, a channel from the list, or type a frequency.
+- **Mode:** the key with FM, NFM, AM or NAM beside the frequency changes it. A stored channel is never changed: the receiver leaves the channel and stays on its frequency, in the new mode. Look at the radio before you transmit afterwards, because a frequency without its channel has another tone and offset.
+- **Squelch:** the key beside the mode, or beside **Use** on the page of C, shows the level, 0 to 9, and a tap changes it, also while C is used for APRS. While the page is open, you also see the noise floor and the signal below the squelch, so you can look for the source of a noise. The radio tells all this only on its own squelch page, so the station opens that one meanwhile: it holds the key SIDE1 and turns the knob, one step up and back at once. You may hear that for a moment. A stored channel can keep a squelch of its own in the radio. Then the page shows that one and says so: a new level is stored in the channel, just as when you turn the knob. Only looking changes nothing. A channel without one stays as it is, and the level belongs to the receiver. The receiver is the active one of the radio until you leave the page, then the old one is it again. If the cable is pulled out meanwhile, the radio lets go of SIDE1 by itself within 30 seconds, but the receiver stays the active one: look before you transmit. At 8 or 9, the radio does not tell which of the two it was, so the page asks you to choose. If a channel has a squelch of its own in the radio, that one counts. Firmware 0.9.18 only.
+- **If no APRS station comes in any more:** look at the first page of the radio. With the layout **Single + scope** (Menu 0 7 2), its small spectrum uses the receiver while A or B is the active one, and APRS waits: the radio then says "paused" at C. Choose the layout **Watch**, or press # there to pause the spectrum.
 - **APRS:** while the radio uses a receiver for APRS, its page lists the stations that the radio has heard in the last 24 hours, at most 50: name, kind, how far away and in which direction, over which digipeater, and its text or weather. The radio does the decoding, so switch on APRS there. The distance needs a position in the radio. A tap on a station shows all that it has told: speed and course, height, wind and rain, too. **Mail** lists the last 50 APRS messages to and from the radio, and tells how many are new. It is only for reading: answer on the radio, and a message stays new until you open it there. Everybody at the display can read them, but on air they were public anyway.
+- **What receiver C is used for:** the key **Use** on the page of C makes it a channel that you tune like A and B, or uses it for APRS or as a pager. The radio does one of them at a time. Channel and pager never send by themselves. APRS can, so a question comes first: it shows what the radio is set to send, for example beacons with your position and how often, and only **Yes, APRS** and then the PIN of the station switch it on. `admin.py` checks the PIN, and the program of the radio takes this one wish from nobody else. Sending needs a licence. The other settings of the radio stay as they are. This works with Ferrite 0.9.18 only, because another version can keep its settings elsewhere. With any other version, the key does not appear.
 - **Pager:** while the radio decodes POCSAG (its Pager mode), the page lists the messages of DAPNET, the paging network of the radio amateurs, on [438.025 MHz in Austria and 439.9875 MHz in most other countries](https://hampager.de/dokuwiki/doku.php?id=dapnetfrq). Ferrite begins with 439.9875 MHz, so set yours on the radio under Menu 0 4 2. Pages on any other frequency are dropped before they reach the page, because they are not meant for you, and in many countries nobody may pass them on or keep them. The station keeps no page: the list is gone with the program. APRS pauses in that mode.
-- **Pictures (SSTV):** the radio decodes pictures that radio amateurs, and at times the International Space Station, send as sound. Behind the key **Pictures**, the station shows them with time, frequency and mode, and keeps the last 20, because the radio keeps only the newest. Reading one over the cable takes about half a minute. Open SSTV on the radio by hand (Menu 0 3 7), the station cannot press its keys. While that page is open, the other receivers of the radio pause and it cannot be tuned from the display. For a satellite with SSTV, use the satellite page of the radio: it follows the Doppler shift and decodes at the same time. Needs station 2026.12.10 or newer.
-- **GPS:** its own page, with a key beside **Pictures**. The position, the locator, the age of the position, the kind of fix and the number of satellites come all the time. Accuracy, height, speed and direction come only while somebody has opened the GPS page on the radio (Menu 0 6 2), and the sky with each satellite and its signal from the next page there (right arrow). The station keeps the last ones for an hour and says how old they are. It cannot open these pages itself, because it presses no keys. The radio receives GPS and BeiDou. Of a satellite that it does not use, it does not say which system it is, and sometimes not where it stands.
-- **On the map:** the APRS stations as blue triangles, and the channels whose place is stored in the radio as grey squares, each with a key that switches them on and off. A tap on a square tunes a receiver to that channel. It needs a station with layers on the map, and the word `beside` at the installation, because only you know that the radio stands where the node of the first mesh stands.
+- **Pictures (SSTV):** the radio decodes pictures that radio amateurs, and at times the International Space Station, send as sound. Behind the key **Pictures**, the station shows them with time, frequency and mode, and keeps the last 20, because the radio keeps only the newest. Reading one over the cable takes about half a minute. **Open SSTV** opens that page on the radio, and **Leave SSTV** goes back (by hand: Menu 0 3 7). SSTV listens to the active receiver, so the one on the display becomes that. Leaving while a picture comes in ends that picture. While that page is open, the other receivers of the radio pause and it cannot be tuned from the display. For a satellite with SSTV, use the satellite page of the radio: it follows the Doppler shift and decodes at the same time. Needs station 2026.12.10 or newer.
+- **GPS:** its own page, with a key beside **Pictures**. The position, the locator, the age of the position, the kind of fix and the number of satellites come all the time. Accuracy, height, speed and direction come only while the radio shows its own GPS page, and the sky with each satellite and its signal from the next page there. The keys **Open on the radio**, **Satellites** and **Leave GPS** do that (by hand: Menu 0 6 2, then right arrow). The station keeps the last ones for an hour and says how old they are. The radio receives GPS and BeiDou. Of a satellite that it does not use, it does not say which system it is, and sometimes not where it stands.
+- **On the map:** the APRS stations as blue triangles, and the channels whose place is stored in the radio as grey squares, each with a key that switches them on and off. A tap on a square tunes a receiver to that channel. It needs a station with layers on the map, and the switch **It stands beside this station**, because only you know that the radio stands where the node of the first mesh stands.
 - **Along with a satellite:** an add-on that knows the passes can hand over a plan for one receiver, a few frequencies with their times, because the frequency of a satellite drifts while it passes (Doppler). The station then tunes that receiver step by step, also when the display shows another page, and brings it back to its old channel or frequency at the end. It only listens. Off until somebody taps, and only for FM: this radio has no SSB on 2 m and 70 cm. The rules are in [DRIVERS.md](DRIVERS.md#along-with-a-satellite).
 - **ACARS, experimental:** the messages between aircraft and their airlines. Off at first, see [ACARS](#acars).
-- **Not on the page:** the signal while the squelch is closed, the level of the squelch, and the noise. They are not in what the station reads.
 - **Let go:** while the station is connected, the radio itself refuses its own transmit key. **Let go** ends the connection, and 10 seconds later the key works again. It then sends where the radio is tuned, also when somebody has tuned it at the display. Look at the radio first. While a receiver goes along with a satellite, **Let go** first brings it back, which takes a second or two. If the cable is pulled out or the station is switched off during a pass, the receiver stays on the frequency of the satellite, so look before you transmit.
 
 ![The radio beside two meshes on the overview. All values are invented](../../docs/images/radio-overview.png)
@@ -47,22 +50,30 @@ Aircraft and their airlines exchange short messages on VHF: times, positions, we
 **At your own risk.** These messages are not meant for you. In many countries you may not listen to them, write them down, pass them on or use them, and a display that others can see may count as passing on. Look up the rules of your country before you switch this on.
 
 1. On the station: cog wheel, PIN, **Experimental**, **ACARS**. Read the note and confirm it. This is for all radios of the station.
-2. On the radio: Menu 0 3 8. The left and right arrows choose the frequency there. The station cannot open that page, because it presses no keys.
-3. On the page Radio, tap **ACARS** beside the receivers. A tap on a message shows all of it.
+2. On the page of receiver C: **Use**, **ACARS**, **Open ACARS**. Or on the radio: Menu 0 3 8. The left and right arrows of the radio choose the frequency there.
+3. The page Radio then shows ACARS in the place of receiver C, with its frequency, and A and B are grey, because they pause. A tap on a message shows all of it. **APRS list** shows the stations heard before.
+4. To end it, tap **Leave ACARS**, or press Back on the radio. C is then what it was before.
+
+The key **Use** on the page of C lists ACARS, too, with the way to open it. **Messages** has a key **ACARS** of its own: these messages are never among those for you, and they are not counted as new.
 
 ![Messages of aircraft. All of them are invented](../../docs/images/radio-acars.png)
 
 - While ACARS is open on the radio, the receivers A, B and C pause, and with them APRS.
-- The list is the one of the radio: the last 16 messages, gone when it is switched off. The station stores none of them, writes none into a log, and shows none anywhere else.
+- The list is the one of the radio: the last 16 messages, gone when it is switched off. The station stores none of them, writes none into a log, and shows them only on these two pages.
 - While the switch is off, the station does not ask the radio for them. When you switch it off, they are gone from the display within seconds.
 - **Damaged on the way** means that the check of the message failed, so its text can be wrong. **Not complete** means that a part is missing.
-- It needs Ferrite 0.9.15 or newer, and station 2026.12.10 or newer. After an update of the station, run the installer of the add-on again.
+- It needs Ferrite 0.9.15 or newer, and station 2026.12.10 or newer. An update of the station brings the page for the radio along.
 
-## It never transmits
+## It presses no transmit key
 
 Over the same cable, a program could also press the transmit key. So this add-on is different from a page that only reads, and it has these locks:
 
-- A list of the few requests that may go to the radio, each with a check of its whole content. All others do not leave the program: keys, commands, beacons, messages, writing the memory. One place in the program writes to the port, and it looks at the list first. A test tries all 256 kinds of request.
+- A list of the few requests that may go to the radio, each with a check of its whole content. All others do not leave the program: every other key, commands, beacons, messages, writing the memory, and writing any setting but one, see the next line. One place in the program writes to the port, and it looks at the list first. A test tries all 256 kinds of request.
+- **Two keys, for the squelch only:** SIDE1, and the knob while SIDE1 is held. The transmit key would go over the same kind of request, so the list compares each byte, and a test tries every key with every action. Before the first key, the radio must show its first page with nothing over it, and must not transmit. Its own quick menu, for example, gives SIDE1 another meaning: the GPS. No setting of the firmware 0.9.18 makes SIDE1 a transmit key. After each step, the station reads the page of the radio, and lets go if it is not the one for the squelch.
+- **A few keys to open GPS, ACARS and SSTV, and to go back:** MENU, some digits, the right arrow and Back held. The station reads the page of the radio before every key, and each key may go out only on the one page where it belongs. It begins only on the first page, in all three layouts, when nothing lies over it and a receiver is active for which MENU opens the menu there, and not while the radio transmits, works as a repeater or has its keys locked. When another page than expected comes, it stops and says so. A lost key is not sent again. The transmit key, # and * are not among them. One risk remains: if somebody presses a key on the radio in the same moment, between the look and our key, that key can land on another page. The worst case: MENU also means OK, and OK on a finished APRS message, on **Beacon now** or on **Send** in the DTMF dialer transmits. The look is at most one second old, and from the first page it takes several keys to get there, so this is very unlikely, but not impossible. The other keys send nothing by themselves, and the radio takes no key from the station while it transmits. So do not use the radio while the station opens a page. Firmware 0.9.18 only.
+- **The one thing that can make the radio send is receiver C for APRS,** see below. With **Only show**, the station cannot do that either.
+- The one setting that it can write is what receiver C is used for. The radio takes its settings only as a whole, so the station reads them, changes these four switches and writes them back at once. The list compares every other byte with what the radio has just told, and refuses the rest. Afterwards the station reads all of them back and says so if any other byte is different. The two uses of C that hand the transmitter to an app or always send beacons, KISS and Tracker, cannot be switched on from here. The settings are in memory for that moment only. While the question about APRS is open, somebody can change the settings on the radio: then the station switches nothing, and you look again.
+- **After Yes, APRS, the radio itself transmits what you have set on it:** a receipt for each message to you, and beacons, if they are on. The station does not press the transmit key for that, but without your tap it would not happen. Whoever can touch the display can tap it. To prevent that, choose **Only show**.
 - Before each tuning, the station looks at the radio. It does not tune while the radio transmits, works as a repeater, or somebody is in its menu.
 - The firmware says about these requests that they never press the transmit key.
 - If the cable is set to KISS, a radio puts on air what it gets between two certain bytes. Until the radio has answered in the right language, nothing that the station sends has such a byte.
@@ -81,23 +92,55 @@ Over the same cable, a program could also press the transmit key. So this add-on
 
 **Two things to know:**
 
-- Never choose the radio under **Mesh setup**. There the station speaks another language to the device.
+- Never choose the cable of the radio for a node of Meshtastic or MeshCore. There the station speaks another language to the device.
 - When a program opens a serial port, Linux raises two control lines for a moment. Some radio cables use them as the transmit key. The program lowers them at once. Look at the radio when you connect it for the first time, with the lowest power and an antenna or a dummy load. If its transmit light comes on, pull the cable and tell us.
 
-Everybody at the display can tune the radio, without the PIN. If you do not want that, install it with the word `show`.
+Everybody at the display can tune the radio and use receiver C as a channel or as a pager, without the PIN. Only APRS needs it. If you do not want that, choose **Only show**, or install it with the word `show`.
 
 What you may listen to is not the same in every country.
 
-## Install
+## Keep the settings of the radio before the first change
 
-On the Raspberry Pi, in a copy of this repository. Without a name, the script lists the USB devices:
+The station changes only four switches, and looks afterwards whether the radio has taken them. If you still want a way back to all settings, keep them in a file on the Raspberry Pi. Reading changes nothing:
+
+```bash
+sudo python3 -I /opt/mesh-station/addons/radio/radio-settings.py keep
+```
+
+It says the name of the file. To put these settings back, type that name behind `back`:
+
+```bash
+sudo python3 -I /opt/mesh-station/addons/radio/radio-settings.py back /root/radio-settings/settings-DATE.json
+```
+
+The file has your call sign, so only root can read it, and it never leaves the Raspberry Pi. It holds the general settings of the first radio, the ones that the choice for C writes. Channels, messages and the settings of APRS are not in it, because the station never writes them. For these, use the program of the firmware on a computer. It works with firmware 0.9.18 only. If the cable is pulled in the middle, the radio changes nothing: it takes the settings only when the last part has arrived.
+
+## Add it on the display
+
+Nothing has to be installed. Connect the radio with its cable, then:
+
+1. Cog wheel, PIN, **Mesh setup**, **Add**, **Amateur radio**.
+2. Choose the cable. The list has only what the station has found itself, and a cable that something uses already cannot be chosen.
+3. **Show and tune**: everybody at the display can tune the radio. **Only show**: nobody can change it from here.
+
+After a few seconds, the radio is in the line at the top. The radio then has a line under **Mesh setup**. Behind it you change both later: whether the display may tune, and whether the radio stands beside this station, so that its stations go on the map. **Remove** takes away the page, its settings and the pictures. What you have chosen as the middle of the map stays.
+
+Many programming cables have no serial number. The station then knows the cable by its USB socket, and the page says so. Leave it in this socket.
+
+An update of the station renews the page and the program of each radio, also of one that was installed with the script. **Earlier version** leaves them as they are when that version does not have them yet, and the radio goes on working.
+
+**For the security:** who knows the PIN can add a radio. Before 2026.12.10, that needed SSH and `sudo`. The display can say only which cable, which radio, and yes or no for these two switches, and `admin.py` checks each of them. The files come from the signed release.
+
+## Install it with the script
+
+The script can do two things more: a name for the radio, and a locator. It needs SSH and a copy of this repository on the Raspberry Pi, of the version that the station has. Without a name of a device, it lists them:
 
 ```bash
 sudo bash addons/radio/install.sh
 sudo bash addons/radio/install.sh usb-NAME
 ```
 
-Many programming cables have no serial number. The station then knows the cable by its USB socket, and the script says so. Leave it in this socket, or run the script again after you have moved it. If two cables have the same name, the script lists both, each with its socket.
+The script says when it knows the cable only by its USB socket. After you have moved it, run the script again. If two cables have the same name, the script lists both, each with its socket.
 
 To show the radio only, and never tune it:
 
@@ -131,7 +174,7 @@ sudo bash addons/radio/install.sh remove
 
 ## Several radios
 
-A second and a third radio get a page, settings and a program of their own. The first one goes on as it is:
+A second and a third radio get a page, settings and a program of their own. The first one goes on as it is. Add them on the display like the first one, or with the script, if you want to give them a name:
 
 ```bash
 sudo bash addons/radio/install.sh usb-NAME number 2 name "Shack"
@@ -149,5 +192,5 @@ To remove one of them: `sudo bash addons/radio/install.sh remove 2`
 
 ## Later
 
-- Settings on the display instead of the command.
+- The name and the locator of a radio on the display.
 - Transmitting is another decision, with rules of its own, and is not planned here.

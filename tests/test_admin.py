@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import subprocess
 import time
 import urllib.error
@@ -656,3 +657,37 @@ def test_without_the_pin_nothing_happens_while_the_wifi_works(admin, monkeypatch
     with pytest.raises(admin.Problem):
         admin.request('{"action": "wifi-join", "ssid": "Shed"}')
     assert tried() == []
+
+
+def test_a_wish_for_an_add_on_needs_the_pin(admin, tmp_path):
+    run, other = tmp_path / "run", tmp_path / "other"
+    for place in (run, other, admin.ETC / "addon", admin.ETC / "addons/radio-2"):
+        place.mkdir(parents=True, exist_ok=True)
+    (admin.ETC / "addon/ask").symlink_to(run)
+    (admin.ETC / "addons/radio-2/ask").symlink_to(other)
+    wish = {"do": "use", "use": "APRS"}
+    with pytest.raises(admin.Problem, match="Wrong PIN"):
+        ask(admin, "addon-wish", pin="000000", addon="", wish=wish)
+    assert not list(run.iterdir())
+    assert ask(admin, "addon-wish", addon="", wish=wish) == {"message": ""}
+    ask(admin, "addon-wish", addon="radio-2", wish={"do": "rest"})
+    assert json.loads((run / "allowed.json").read_text()) == wish and json.loads((other / "allowed.json").read_text()) == {"do": "rest"}
+    for bad in ({"addon": "../addon"}, {"addon": None}, {"addon": "Radio"}, {"addon": ["radio-2"]}, {"addon": "radio-3"}, {"wish": "x"}, {"wish": {"do": "x" * 3000}}):
+        with pytest.raises(admin.Problem):
+            ask(admin, "addon-wish", **{"addon": "", "wish": wish, **bad})
+
+
+def test_a_link_in_the_folder_of_an_add_on_is_not_followed(admin, tmp_path):
+    """The folder belongs to a program without rights, and admin.py runs as root."""
+    run, secret = tmp_path / "run", tmp_path / "secret"
+    run.mkdir()
+    secret.write_text("mine")
+    (admin.ETC / "addon").mkdir(parents=True, exist_ok=True)
+    (admin.ETC / "addon/ask").symlink_to(run)
+    (run / "allowed.json").symlink_to(secret)
+    (run / f".allowed.json.{os.getpid()}").symlink_to(secret)
+    with pytest.raises(admin.Problem):
+        ask(admin, "addon-wish", addon="", wish={"do": "use"})
+    (run / f".allowed.json.{os.getpid()}").unlink()
+    ask(admin, "addon-wish", addon="", wish={"do": "use"})
+    assert secret.read_text() == "mine" and not (run / "allowed.json").is_symlink()

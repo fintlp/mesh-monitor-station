@@ -185,7 +185,7 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | [Reply on a channel](#reply-from-the-display) | no: the station has no way to send through OpenClaw, on purpose | yes, off at first | yes, off at first |
 | [Direct messages](#direct-messages), also [written first](#new-message) | no: they never leave the gateway | yes, off at first | yes, off at first |
 | [Tools](#tools) | no: the station has no way to send through OpenClaw, on purpose | yes, sending off at first | yes, sending off at first |
-| [An amateur radio](addons/radio/README.md), an add-on in trial | no: OpenClaw does not read this radio | not yet: only the programming cable of the radio is tried | yes, with a radio of its own |
+| [An amateur radio](addons/radio/README.md), in trial | no: OpenClaw does not read this radio | not yet: only the programming cable of the radio is tried | yes, with a radio of its own |
 | [Pages of the radio amateurs with an RTL-SDR stick](addons/sdr/README.md), an add-on in trial | yes | yes | yes |
 | [Passes of amateur radio satellites](addons/satellites/README.md), an add-on in trial | yes | yes | yes |
 | History | yes, if the station history of the plugin is on | yes, starts with the first full hour | yes, starts with the first full hour |
@@ -200,7 +200,7 @@ Meshtastic devices with the colour screen, for example a T-Deck, refuse the netw
 
 Up to six sources stand side by side in the line at the top: nodes, radios and sticks together. A tap on one shows only this one.
 
-- **One more node:** **Mesh setup**, **Add**. Choose the network, then network or USB, then a name.
+- **One more node:** **Mesh setup**, **Add**. Choose the network, then network or USB, then a name. An amateur radio is in the same list.
 - **Each by itself:** every node has its own numbers, history, channels, stations and warnings.
 - **What two of them hear appears once:** a message says **Heard by** and the names of the nodes, and a station has one mark on the map.
 - **Together with OpenClaw:** it delivers one node of each network, and the station reads the others itself.
@@ -211,7 +211,7 @@ With little free memory, the station adds no more sources. A Raspberry Pi 3 give
 
 ## A radio beside the meshes
 
-With the add-on [Radio](addons/radio/README.md), a Radtel RT-950 Pro with the [Ferrite](https://github.com/FerriteFW/ferrite) firmware stands in the line at the top, beside the meshes. It is connected with its programming cable.
+On the page [Radio](addons/radio/README.md), a Radtel RT-950 Pro with the [Ferrite](https://github.com/FerriteFW/ferrite) firmware stands in the line at the top, beside the meshes. It is connected with its programming cable.
 
 ![The overview with both meshes and the radio. All values are invented](docs/images/radio-overview.png)
 
@@ -220,11 +220,11 @@ With the add-on [Radio](addons/radio/README.md), a Radtel RT-950 Pro with the [F
 - **Tune it with a tap:** a channel, a zone, or a frequency that you type.
 - **APRS:** the stations with distance and direction, also on the map, and the messages to read.
 - **ACARS, experimental:** the short messages between aircraft and their airlines. Off at first, at your own risk, because in many countries messages that are not meant for you are protected.
-- **It never transmits.** Only a short list of requests may go to the radio, and none of them presses the transmit key.
+- **The station presses no transmit key.** Only a short list of requests may go to the radio. One tap can make the radio send by itself: receiver C for APRS, if you have set beacons or receipts on the radio. The page says what it would send and asks first.
 - **Up to three radios,** each with a name, for example one on APRS and one on the pager. If two of them have changed cables, the station notices it and tunes neither.
 - **Without a mesh, too:** a station with only a radio works, with the street map.
 
-It is in trial and not part of a release: you install it with SSH, from a copy of this repository. What is tried with a real radio, and what is not, is in [its guide](addons/radio/README.md).
+It is in trial. Its files come with the station, and nothing of it runs until you add a radio: **Mesh setup**, **Add**, **Amateur radio**, then the cable, and whether the display may tune it or only shows it. What is tried with a real radio, and what is not, is in [its guide](addons/radio/README.md).
 
 The add-on [Pager](addons/sdr/README.md) lists what DAPNET sends, the paging network of the radio amateurs. It needs an RTL-SDR stick, only receives, and finds out by itself how far the stick is off its frequency. It is in trial and not tried with a real stick yet.
 

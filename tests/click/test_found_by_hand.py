@@ -25,8 +25,13 @@ def zones(hand):
 
 
 def is_inside(hand, key):
-    return key.evaluate("""(node) => { const [box, line] = [node, node.closest(".threads")].map((one) => one.getBoundingClientRect());
-      return box.left >= line.left - 1 && box.right <= line.right + 1; }""")
+    """A key that the page has just replaced has no place any more, so this looks again."""
+    for _ in range(20):
+        inside = key.evaluate("""(node) => { const [box, line] = [node, node.closest(".threads")].map((one) => one.getBoundingClientRect());
+          return box.width && line.width ? box.left >= line.left - 1 && box.right <= line.right + 1 : null; }""")
+        if inside is not None:
+            return inside
+    raise AssertionError(f"{key} has no place on the page")
 
 
 @pytest.mark.parametrize("way", ["mouse", "finger"])
@@ -243,3 +248,47 @@ def test_what_to_show_fits_without_a_mesh(show, only_radio, high):
     hand.sees("First page")
     hand.page.wait_for_timeout(600)
     expect(hand.page.locator("#rail")).to_be_hidden()
+
+
+@pytest.mark.parametrize("fault", ["slow", "lost"])
+def test_a_zone_shows_the_tap_at_once(show, stations, fault):
+    """C was tuned by frequency, so no zone was open. The first tap on one showed nothing for 15 seconds."""
+    station = stations(f"zone-{fault}", meshes=())
+    hand = show(station)
+    main = hand.page.locator("#main")
+    hand.press(re.compile("^C, "))
+    hand.press("Use receiver C for")
+    hand.press(main.get_by_role("button", name=re.compile("^Channel")))
+    hand.sees("no channel")
+    hand.press("Channels")
+    expect(main.locator(".threads .on")).to_contain_text("Repeaters")  # not an empty page
+    hand.sees("Hilltop")
+    waits = []
+
+    def hold(route):
+        if '"zone-list"' in route.request.post_data and not waits:
+            waits.append(route)
+            if fault == "lost":
+                route.fulfill(json={"ok": False})
+        else:
+            route.continue_()
+    hand.page.route("**/addon", hold)
+    hand.press(main.get_by_role("button", name=re.compile("^Simplex")))
+    expect(main.locator(".threads .on")).to_contain_text("Simplex", timeout=400)
+    expect(main).to_contain_text("One moment.", timeout=400)
+    expect(main).not_to_contain_text("Hilltop", timeout=400)  # a tap there would be for another zone
+    expect(main).to_contain_text("Calling 2 m", timeout=3500)
+    assert len(waits) == 1
+
+
+def test_slow_answers_do_not_pile_up(show, stations):
+    """The page of the radio asked twice a second, also while the answers were late, until the browser had no connection left for a tap."""
+    hand = show(stations("late", meshes=()))
+    hand.sees("Hilltop")
+    open_now = []
+    hand.page.route("**/addon.json", lambda route: open_now.append(route))
+    hand.page.wait_for_timeout(3500)
+    assert 1 <= len(open_now) <= 2, "one of this page, and one of the display around it"
+    for route in open_now:
+        route.continue_()
+    hand.page.unroute("**/addon.json")

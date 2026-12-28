@@ -23,10 +23,10 @@ jobs:
       - run: .venv/bin/ruff check .
       - run: .venv/bin/pytest -q
       - run: node --check station/panel.js
-      - run: node --check addons/radio/addon.js
+      - run: node --check station/radio.js
       - run: node --check addons/satellites/addon.js
       - run: node --check addons/sdr/addon.js
-      - run: bash -n tests/click/run.sh install.sh addons/radio/install.sh addons/satellites/install.sh addons/sdr/install.sh scripts/sign-release.sh station/starting.sh
+      - run: bash -n tests/click/run.sh install.sh station/radio-install.sh addons/radio/install.sh addons/satellites/install.sh addons/sdr/install.sh scripts/sign-release.sh station/starting.sh
       - run: sudo visudo -cf system/sudoers
       - run: sed s/SSH_PORTS/22/ system/firewall.nft | sudo nft --check -f -
       - run: udevadm verify system/input.rules
@@ -34,7 +34,7 @@ jobs:
   # a real browser goes through the pages, while new numbers keep coming in
   click:
     runs-on: ubuntu-24.04-arm  # like the computers of the station
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

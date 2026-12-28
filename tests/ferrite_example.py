@@ -69,8 +69,9 @@ def zone_record(text):
     return name(text) + bytes(12)
 
 
-def channel_record(number, zone, frequency, text):
-    return struct.pack("<HHI", number, 0xFFFF if zone is None else zone, frequency) + name(text) + bytes(17)
+def channel_record(number, zone, frequency, text, squelch=10):
+    """`squelch`: 0 to 9, or 10 for that of the receiver."""
+    return struct.pack("<HHI", number, 0xFFFF if zone is None else zone, frequency) + name(text) + bytes(12) + bytes([squelch]) + bytes(4)
 
 
 def slot(channel=None, frequency=14550000, signal=None, flags=0, mode=1):
@@ -89,22 +90,42 @@ def radio(active=0, sends=False, percent=84, flags=0, gps=2, place=None):
 
 # Number, system, used, signal, azimuth and height of the satellites on the GPS page. All invented.
 SKY = [(3, "GPS", True, 42, 30, 70), (7, "GPS", True, 33, 200, 45), (9, "GPS", False, 15, 270, 20), (21, "BeiDou", True, 28, 120, 33), (22, "GPS", True, 25, 85, 10), (30, "BeiDou", False, 9, 80, 25)]
-HEAD = 'state frame=1 ago=5 dark=0\nbar lock=0 call=""\n'
+COUNTED = 'audio made=9 dropped=0\ndecode frames=2 missed=1\nrestart after=hang in_a_row=1\n'  # on every page of a radio that has been on for a while
+HEAD = 'state frame=1 ago=5 dark=0 locked=0 active=A keyed=- remote=0 mode=off\n' + COUNTED + 'bar lock=0 call=""\n'
 
 
-def screen_position():
-    return 'screen Gps "GPS position" title="GPS"\n' + HEAD + """gps "3D fix · 9/14 sats · ±7 m" age="2 s"
-pos "51°30.044' N" "0°07.478' W"
-row 0 "Grid" "IO91wm"
-row 0 "Altitude" "36 m"
-row 0 "Speed" "54 km/h"
-row 0 "Course" "SW 225°"
-row 0 "UTC" "18:32 Z"
-hints "<>" "Sats"
+def screen_position(head="3D fix · 9/14 sats · ±7 m"):
+    """As it is drawn. A radio does not describe this page in words."""
+    return 'screen Gps "GPS position" title="GPS"\n' + HEAD + f"""hints "<>" "Sats"
+t 8,21,175,17,0,9d15,-,"{head}" 0,40,240,1,2966 211,21,21,17,0,9d15,-,"2 s"
+t 10,44,156,30,3,f79e,-,"51°30.044' N" 10,74,156,30,3,f79e,-,"0°07.478' W"
+t 14,110,28,16,0,9d15,-,"Grid"
+t 14,127,54,21,2,f79e,-,"IO91wm" 8,108,108,1,2966 8,148,108,1,2966
+t 130,110,56,16,0,9d15,-,"Altitude"
+t 130,127,36,21,2,f79e,-,"36 m" 124,108,108,1,2966 124,148,108,1,2966
+t 14,155,35,16,0,9d15,-,"Speed"
+t 14,172,54,21,2,f79e,-,"54 km/h" 8,153,108,1,2966 8,193,108,1,2966
+t 130,155,42,16,0,9d15,-,"Course"
+t 130,172,63,21,2,9d15,-,"SW 225°" 124,153,108,1,2966 124,193,108,1,2966
 """
 
 
-def screen_sky(colours=("4d1f", "b4ff")):
+def screen_squelch(level=4, is_open=False, noise=-121, signal="S1"):
+    """The number is as high as on the real page, and so is the letter of the receiver."""
+    floor = "" if noise is None else f't 8,216,140,17,0,9d15,-,"{"Floor" if is_open else "Noise floor"} {noise} dBm{", signal +9 dB" if is_open else ""}"\n'
+    state = "Open: you hear it" if is_open else "Closed"
+    return f'''screen Squelch "Squelch" title="Squelch"
+{HEAD}hints "Knob" "Level" "SIDE1" "Release: done"
+t 8,30,13,13,4d1f 11,31,7,11,1,0883,4d1f,"A" 28,28,140,17,0,9d15,-,"Squelch, active slot"
+t 100,60,25,46,8,f79e,-,"{level}"
+t 20,122,16,10,4d1f 40,122,16,10,2966
+t 8,136,28,16,0,9d15,-,"open" 197,136,35,16,0,9d15,-,"tight" 0,170,240,1,2966
+t 8,178,42,17,1,9d15,-,"{state}" 218,178,14,17,1,f79e,-,"{signal}"
+{floor}t 8,241,154,17,0,5b0d,-,"Per band: MENU 0 9 9 1"
+'''
+
+
+def screen_sky(colours=("4d1f", "b4ff"), words=True):
     """The satellites as the radio draws them: a dot beside each number, but only for those that it uses, and bars below."""
     color, lines = dict(zip(("GPS", "BeiDou"), colours, strict=True)), []
     lines.append(f't 8,21,133,17,0,9d15,-,"{len(SKY)} in view · {sum(one[2] for one in SKY)} used" 204,21,28,17,0,9d15,-,"±7 m" 0,40,240,1,2966 50,117,141,1,2966')
@@ -117,8 +138,29 @@ def screen_sky(colours=("4d1f", "b4ff")):
         lines.append(f't {dot}{x - 6 - width if left else x + 6},{y - 9},{width},17,0,f79e,-,"{number}"')
         lines.append(f't {10 + 37 * at},{254 - signal},33,{signal},{color[system] if used else "5b0d"}')
         lines.append(f't {8 + 37 * at + (37 - width) // 2},257,{width},17,0,f79e,-,"{number}"')
-    lines.append(f't 8,278,35,17,0,5b0d,-,"Used:" 51,282,9,9,{colours[0]},o 65,278,21,17,0,5b0d,-,"GPS" 100,282,9,9,{colours[1]},o 114,278,42,17,0,5b0d,-,"BeiDou"')
+    if words:
+        lines.append('t 8,278,203,17,0,5b0d,-,"Used: blue GPS, violet BeiDou"')
+    else:
+        lines.append(f't 8,278,35,17,0,5b0d,-,"Used:" 51,282,9,9,{colours[0]},o 65,278,21,17,0,5b0d,-,"GPS" 100,282,9,9,{colours[1]},o 114,278,42,17,0,5b0d,-,"BeiDou"')
     return 'screen Gps "GPS satellites" title="Sky"\n' + HEAD + "\n".join(lines) + "\n"
+
+
+NO_SKY = 'screen Gps "GPS satellites" title="Sky"\n' + HEAD + 't 60,150,120,17,0,9d15,-,"No satellites in view"\n'
+
+# What the radio calls its pages, and which key leads from one to the next. The numbers of the keys, and how they are pressed.
+PAGES = {"Home": ("Home", ""), "Quick": ("Quick", "Quick"), "More": ("More", "More"), "GPS menu": ("Group", "GPS"), "Tools": ("Group", "Tools"), "ACARS": ("Acars", "ACARS"), "SSTV": ("Sstv", "SSTV"),
+         "Heard": ("Heard", "APRS heard"), "GPS": ("Gps", "GPS"), "Sky": ("Gps", "Sky")}
+LEADS = {("Home", 6, 2): "Quick", ("Quick", 17, 2): "More", ("More", 16, 2): "GPS menu", ("More", 12, 2): "Tools", ("GPS menu", 11, 2): "GPS", ("Tools", 18, 2): "SSTV", ("Tools", 19, 2): "ACARS",
+         ("GPS", 5, 2): "Sky"}
+
+
+def screen_other(page, active=0, state="locked=0", keyed="-", menu=True, over="", mode="off", hint=""):  # with a receiver on a broadcast station, a line about that stands there, too
+    """A page that is of no use for the station. What stands on it must not come out."""
+    scr, title = PAGES[page]
+    keys = f'hints "Hold ABC" "Edit" {hint or f'"OK" "{"Quick" if menu else "Heard"}"'} "<>" "Band"\n' if page == "Home" else ""
+    head = f'state frame=1 ago=5 dark=0 {state} active={"ABC"[active]} keyed={keyed} remote=0 mode={mode if page == "Home" else "off"}'
+    air = 'bcast C "Do not say" stereo=0\n' if mode == "fm" and page == "Home" else ""
+    return f'screen {scr} "Page" title="{title}"\n{head}\n{COUNTED}bar lock=0 call="Do not say"\n{over}card A name="Do not read this"\n{air}{keys}'
 
 
 def event(parts):
@@ -137,6 +179,22 @@ def picture(number, lines=256, whole=True, code=8, at=1_800_000_000, frequency=4
 NO_PICTURE = b"\xff" * 0x29000
 
 
+def settings(use="APRS"):
+    """The whole settings of the radio. Only the four switches and the frequency of the pager mean something here."""
+    whole = bytearray(i * 7 % 251 for i in range(482))
+    for at, name in ((304, "APRS"), (375, "KISS"), (376, "Pager"), (418, "Tracker")):
+        whole[at] = name == use
+    whole[377:381] = struct.pack("<I", 43802500)
+    return bytes(whole)
+
+
+def aprs_settings(beacon=5, power=0, digipeater=0, voice=0, reply=0):
+    whole = bytearray(129)
+    whole[2], whole[3], whole[5], whole[6], whole[72] = beacon, power, digipeater, voice, reply
+    whole[25:35] = b"Do not say"  # the comment of the owner
+    return bytes(whole)
+
+
 class Pretend:
     """Answers frames like the radio. `heard` keeps every request, `fault` is an answer in place of the right one."""
 
@@ -147,10 +205,17 @@ class Pretend:
         self.messages = [message(*one) for one in MESSAGES]
         self.log, self.place = [], None  # newest first
         self.screen, self.rest = None, b""  # "GPS" or "Sky": what somebody has opened on the radio
+        self.no_sky = False  # the page about the satellites is still empty
         self.fix = 3, 4  # 3D, 4 seconds old. None: a firmware without this record
         self.zones, self.channels = ZONES, CHANNELS
         self.memory, self.writes = None, False  # from the first place for pictures on. None: a firmware without them
         self.air, self.air_version, self.listens = [air_message(*one) for one in AIR], 7, True  # None: a firmware without ACARS on the cable
+        self.settings, self.aprs_settings, self.coming, self.written = settings(), aprs_settings(), b"", []  # `written`: each record that has arrived whole
+        self.level, self.held, self.active, self.noise, self.keys = [4, 4, 2], False, 0, -121, []  # the squelch of A, B and C, and SIDE1
+        self.on_channel = {}  # the number of the channel, by receiver
+        self.squelch_page, self.own = False, {}  # `own`: the channels with a squelch of their own, by number
+        self.mode_c, self.over, self.state, self.keyed, self.before_key = "", "", "locked=0", "-", lambda payload: None  # for the pages of the radio
+        self.mode, self.hint = "off", ""  # what else the first page does, and what stands there in place of `"OK" "Quick"`
         self.unit = bytes(range(1, 13))  # the number of its processor. None: a firmware that does not tell it
         self.status, self.tuned, self.silent, self.open, self.protocol = "st scr=Home act=A keyed=- remote=0 xb=0", (0, b""), False, 1, 1
 
@@ -159,6 +224,7 @@ class Pretend:
         return self.talk.pack(body + struct.pack("<H", self.talk.checksum(body))) + b"\0"
 
     def tell(self, parts):
+        self.on_channel.update({n: struct.unpack("<H", parts[n][1:3])[0] for n in range(3) if n in parts})
         return self.pack(0x51, 0, event(parts))
 
     def feed(self, data):
@@ -166,10 +232,19 @@ class Pretend:
         answer = b""
         for kind, number, payload in self.frames.feed(data):
             self.heard.append((kind, payload))
+            status, back = (0, b"") if self.silent is True else self.answer(kind, payload)
             if not self.silent:
-                status, back = self.answer(kind, payload)
                 answer += self.pack(kind | 0x80, number, bytes([status]) + back)
         return answer
+
+    def now_level(self):
+        return self.own.get(self.on_channel.get(self.active), self.level[self.active])
+
+    def set_level(self, level):
+        if (channel := self.on_channel.get(self.active)) in self.own:
+            self.own[channel] = level
+        else:
+            self.level[self.active] = level
 
     def answer(self, kind, payload):
         if kind == 0x01:
@@ -177,20 +252,60 @@ class Pretend:
         if kind == 0x02 and self.unit:
             return 0, b"\x07v0.9.18" + struct.pack("<HBBHB", 4, 2, 0, 300, 1) + b"\x06N0CALL" + b"\x07" + self.unit + bytes(2)
         if kind == 0x33:
+            if payload == b"\x02" and self.squelch_page:
+                return 0, b"\x00" + self.status.replace("scr=Home", "scr=Squelch").encode()
             if payload == b"\x02":
-                return 0, b"\x00" + (self.status.replace("scr=Home", "scr=Gps") if self.screen else self.status).encode()
-            sky = screen_sky() if payload == b"\x03" else screen_sky().split("t 8,")[0]
-            text = {None: 'screen Msgs "Messages" title="Inbox"\nrow 0 "Private" "Do not read this"\n', "GPS": screen_position(), "Sky": sky}[self.screen]
+                return 0, b"\x00" + self.status.replace("scr=Home", f"scr={PAGES[self.screen or 'Home'][0]}").encode()
+            text = {"GPS": screen_position(), "Sky": NO_SKY if self.no_sky else screen_sky()}.get(self.screen) or screen_other(
+                self.screen or "Home", self.active, self.state, self.keyed, not (self.active == 2 and self.mode_c), self.over, self.mode, self.hint)
+            if self.squelch_page:
+                text = screen_squelch(self.now_level(), not self.now_level(), self.noise if self.now_level() else None)
+            if payload == b"\0":  # only the first page is described in words
+                text = "".join(line for line in text.splitlines(keepends=True) if not line.startswith("t "))
             self.rest = text.encode()
         if kind in (0x32, 0x33):
             now, self.rest = self.rest[:230], self.rest[230:]
             return 0, bytes([bool(self.rest)]) + now
+        if kind == 0x10 and payload[0] in (1, 5):
+            at, length = struct.unpack("<HB", payload[3:])
+            whole = {1: self.settings, 5: self.aprs_settings}[payload[0]]
+            return 0, struct.pack("<H", len(whole)) + whole[at:at + length]
+        if kind == 0x11:
+            what, _, at, length = struct.unpack("<BHHH", payload[:7])
+            if what != 1 or length != len(self.settings) or at not in (0, len(self.coming)):
+                return 3, b""
+            self.coming = self.coming[:at] + payload[7:]
+            if len(self.coming) == length:
+                self.settings, self.coming = self.coming, b""
+                self.written.append(self.settings)
+            return 0, b""
         if kind == 0x10 and self.fix:
             return 0, struct.pack("<HBBBBiiH", 14, 1, 1, self.fix[0], 0, *(round(degrees * 1e7) for degrees in PLACE), self.fix[1])
         if kind == 0x50:
             return 0, payload[:1] + b"\x01"
         if kind == 0x16 and len(payload) == 1:
             return 0, payload + bytes(9) + struct.pack("<HHiB", *((885, 0), (0, 0), (0, 0x8000 | 0o23))[payload[0]], 0, 0)
+        if kind == 0x30:
+            self.before_key(payload)
+            self.keys.append(payload)
+            if payload[0] not in (0, 0x81):
+                if payload == b"\x09\x03":
+                    self.screen, self.listens = None, False
+                else:
+                    self.screen = "Heard" if (self.active == 2 and self.mode_c and not self.screen) else LEADS.get((self.screen or "Home", *payload), self.screen)
+                    self.listens = self.listens or self.screen == "ACARS"
+                return 0, b""
+            if payload in (b"\0\1", b"\0\0"):
+                self.held = payload == b"\0\1"
+                self.squelch_page = self.squelch_page and self.held
+                return 0, b""
+            if self.held:  # without SIDE1, the knob tunes
+                self.squelch_page = True
+                self.set_level(max(0, min(9, self.now_level() + struct.unpack("b", payload[1:])[0])))
+            return 0, b""
+        if kind == 0x16 and len(payload) == 2:
+            self.active = payload[0]
+            return 0, payload[:1] + bytes(18)
         if kind in (0x16, 0x35):
             return self.tuned
         if kind == 0x37 and len(payload) == 14:
@@ -227,7 +342,8 @@ class Pretend:
             return 0, struct.pack("<H", len(self.messages)) + back
         if kind == 0x17:
             what, first, _ = struct.unpack("<BHH", payload)
-            table = {3: {n: zone_record(text) for n, text in self.zones.items()}, 2: {n: channel_record(n, *c) for n, c in self.channels.items()}, 7: {n: place_record(at) for n, at in PLACES.items()}}[what]
+            table = {3: {n: zone_record(text) for n, text in self.zones.items()},
+                     2: {n: channel_record(n, *c, self.own.get(n, 10)) for n, c in self.channels.items()}, 7: {n: place_record(at) for n, at in PLACES.items()}}[what]
             back, following = b"", EMPTY
             for number, record in sorted(table.items()):
                 if number < first:

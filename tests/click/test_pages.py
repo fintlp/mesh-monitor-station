@@ -1,9 +1,10 @@
 """Through all pages, by mouse, finger and keyboard, lying and upright, while new numbers keep coming in."""
+import json
 import re
 
 import pytest
 from playwright.sync_api import expect
-from station import PIN
+from station import PIN, RADIO
 
 WAYS = [("mouse", "lying"), ("finger", "lying"), ("keyboard", "lying"), ("finger", "upright")]
 every_way = pytest.mark.parametrize(("way", "size"), WAYS, ids=[f"{way}-{size}" for way, size in WAYS])
@@ -48,6 +49,9 @@ def test_the_pages_of_the_radio(show, full, way, size):
         hand.press(hand.page.locator(".pad").get_by_role("button", name=digit, exact=True))
     expect(hand.page.locator("#main .dots")).to_have_text("145.5")
     hand.press("Back")
+    hand.press("Mode")
+    hand.sees("The channel stays as it is stored")
+    hand.press("Back")
     hand.press("Pictures")
     hand.sees("No picture yet")
     hand.press("Back")
@@ -70,6 +74,58 @@ def test_the_pages_of_the_radio(show, full, way, size):
     hand.sees("On the way to the top")
     hand.press("Home")
     hand.sees("Heard 24 h")
+
+
+@every_way
+def test_what_a_receiver_is_used_for(show, full, way, size):
+    hand = show(full, way, size)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.press(re.compile("^C, 144.800"))
+    hand.press("Use receiver C for")
+    hand.sees("438.025 MHz")
+    hand.press(hand.page.locator("#main").get_by_role("button", name="Pager"))
+    hand.sees("No page yet")
+    hand.press("Use receiver C for")
+    hand.press(hand.page.locator("#main").get_by_role("button", name="Channel"))
+    hand.sees("Tuned by frequency")
+    hand.press("Use receiver C for")
+    hand.press(hand.page.locator("#main").get_by_role("button", name="APRS"))
+    hand.sees("Beacons with your position, every 10 min")
+    hand.sees("Off: digipeater, automatic reply")
+    hand.press("No")
+    hand.sees("One at a time")
+    assert not full.radio.settings[304]
+    hand.press(hand.page.locator("#main").get_by_role("button", name="APRS"))
+    hand.press("Yes, APRS")
+    for digit in reversed(PIN):
+        hand.press(digit)
+    hand.press(hand.page.locator("#main").get_by_role("button", name="APRS"))
+    hand.sees("Wrong PIN")
+    assert not full.radio.settings[304]
+    for digit in PIN:
+        hand.press(digit)
+    hand.press(hand.page.locator("#main").get_by_role("button", name="APRS"))
+    hand.sees("N0CALL-9")
+    assert [(one[304], one[376]) for one in full.radio.written[-3:]] == [(0, 1), (0, 0), (1, 0)]
+
+
+@every_way
+def test_the_squelch(show, full, way, size):
+    hand = show(full, way, size)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    for receiver, at, level in (("^A, ", 0, 4), ("^C, 144.800", 2, 2)):
+        hand.press(re.compile(receiver))
+        hand.press(re.compile("^Squelch of "))
+        hand.sees("−121 dBm")
+        assert full.radio.held
+        hand.press("Level 7")
+        hand.sees("squelch closed")
+        full.wait(lambda at=at: full.radio.level[at] == 7, "the level")
+        hand.press(f"Level {level}")
+        full.wait(lambda at=at, level=level: full.radio.level[at] == level, "the old level")
+        hand.press("Back")
+        full.wait(lambda: not full.radio.held, "the key of the radio")
+        hand.sees("Last minute")
 
 
 @every_way
@@ -106,9 +162,10 @@ def test_the_settings_behind_the_pin(show, full, way, size):
 
 @every_way
 def test_acars_only_after_the_note(show, stations, way, size):
-    hand = show(stations(f"acars-{way}-{size}", meshes=()), way, size)
+    station = stations(f"acars-{way}-{size}", meshes=())
+    hand = show(station, way, size)
     hand.sees("Last minute")
-    expect(hand.key("ACARS, listening")).to_have_count(0)
+    expect(hand.page.locator("#main")).not_to_contain_text("ACARS")
 
     def settings():
         hand.press("Settings")
@@ -126,15 +183,130 @@ def test_acars_only_after_the_note(show, stations, way, size):
     hand.press("I have checked")
     expect(switch).to_have_attribute("aria-checked", "true")
     hand.press("Home")
-    hand.press("ACARS, listening")
-    for words in ("ZZ0123", "ETA 1840 FUEL 042", "Link test", "Damaged on the way", "131.550"):
+    hand.press("C, 131.550, ACARS")
+    for words in ("ZZ0123", "ETA 1840 FUEL 042", "Link test", "Damaged on the way", "A, B and APRS pause", "pauses"):
         hand.sees(words)
+    hand.press("APRS list")
+    hand.sees("N0CALL-9")
+    hand.press("Use receiver C for")
+    hand.sees("until you leave it")
+    hand.press("Back")
+    hand.press("C, 131.550, ACARS")
+    hand.sees("ZZ0123")
+    hand.press("Messages")
+    hand.sees("Back at seven, see you there")
+    expect(hand.page.locator("#main")).not_to_contain_text("ZZ0123")
+    main = hand.page.locator("#main")
+    hand.press(main.get_by_role("button", name="ACARS", exact=True))
+    hand.sees("ZZ0123")
+    expect(main).not_to_contain_text("Back at seven")
+    station.radio.listens = False
+    hand.press("Home")
+    hand.press("C, 144.800, quiet")
+    hand.sees("N0CALL-9")
+    hand.press("Use receiver C for")
+    hand.press(main.get_by_role("button", name="ACARS"))
+    hand.press("Open ACARS")
+    hand.sees("ZZ0123")
+    assert station.radio.screen == "ACARS"
+    hand.press("Leave ACARS")
+    hand.sees("N0CALL-9")
+    assert station.radio.screen is None and not station.radio.listens
     settings()
     hand.press(switch)
     expect(switch).to_have_attribute("aria-checked", "false")
     hand.press("Home")
     hand.sees("Last minute")
     expect(hand.page.locator("#main")).not_to_contain_text("ACARS")
+
+
+@every_way
+def test_pages_on_the_radio(show, stations, way, size):
+    station = stations(f"opens-{way}-{size}", meshes=())
+    hand, radio = show(station, way, size), station.radio
+    hand.press(re.compile("^B, "))
+    hand.press(re.compile("^GPS$"))
+    hand.press("Open on the radio")
+    hand.sees("54 km/h")
+    assert radio.screen == "GPS"
+    hand.press("Satellites")
+    hand.sees("BeiDou")
+    assert radio.screen == "Sky"
+    hand.press("Leave GPS")
+    station.wait(lambda: radio.screen is None, "the first page")
+    hand.sees("Open on the radio")
+    hand.press("Back")
+    hand.press(re.compile("^Pictures$"))
+    hand.sees("B becomes that")
+    hand.press("Open SSTV")
+    hand.sees("SSTV is open on the radio")
+    assert radio.screen == "SSTV" and radio.active == 1
+    hand.press("Leave SSTV")
+    hand.sees("Open SSTV")
+    station.wait(lambda: radio.active == 0, "the old receiver")
+    radio.state = "locked=1"
+    hand.press("Open SSTV")
+    hand.sees("The keys of the radio are locked.")
+    assert radio.screen is None
+
+
+@every_way
+def test_a_radio_is_added_and_removed(show, stations, way, size):
+    station = stations(f"adds-{way}-{size}", meshes=(), cable=True)
+    hand = show(station, way, size)
+    main = hand.page.locator("#main")
+
+    def mesh_setup():
+        hand.press("Settings")
+        hand.enter(PIN)
+        hand.press("OK")
+        hand.press("Mesh setup")
+
+    def words():
+        return [json.loads(line) for line in (station.etc / "installer.log").read_text().splitlines()]
+    mesh_setup()
+    hand.press("Add")
+    hand.press(re.compile("^Amateur radio"))
+    hand.sees("Which cable is the radio on?")
+    hand.sees("The station opens only the cable that you choose.")
+    hand.press(main.get_by_role("button", name=re.compile("free")))
+    hand.sees("The station never presses the transmit key.")
+    hand.press("Back")
+    hand.sees("Which cable is the radio on?")
+    assert not (station.etc / "installer.log").exists(), "nothing happens before the last choice"
+    hand.press(main.get_by_role("button", name=re.compile("free")))
+    hand.press(re.compile("^Show and tune"))
+    hand.sees("The radio has a page now")
+    assert words() == [[RADIO, "number", "1", "beside", "quiet"]]
+    station.start_radio()
+    hand.press(re.compile("^A, "))
+    hand.sees("Repeaters")
+    mesh_setup()
+    hand.press("Add")
+    hand.press(re.compile("^Amateur radio"))
+    expect(main.get_by_role("button", name=re.compile("used for a radio"))).to_be_disabled()
+    hand.press("Back")
+    hand.press("Back")
+    hand.sees("shows and tunes")
+    hand.press(main.get_by_role("button", name=re.compile("shows and tunes")))
+    tune, here = (hand.page.get_by_role("switch", name=name) for name in ("Everybody at the display can tune", "It stands beside this station"))
+    expect(here).to_have_attribute("aria-checked", "true")
+    hand.press(tune)
+    expect(tune).to_have_attribute("aria-checked", "false")
+    hand.press(here)
+    expect(here).to_have_attribute("aria-checked", "false")
+    stored = {"device": RADIO, "driver": "ferrite1", "tune": False, "locator": "", "here": False, "name": ""}
+    station.wait(lambda: json.loads((station.etc / "radio.json").read_text()) == stored, "the new choice")
+    hand.press(re.compile("^Remove"))
+    hand.sees("The radio itself is not changed.")
+    hand.press("Cancel")
+    hand.sees("only shows")
+    hand.press(main.get_by_role("button", name=re.compile("only shows")))
+    hand.press(re.compile("^Remove"))
+    hand.press("Yes")
+    hand.sees("The radio is gone from this station")
+    assert words()[1:] == [["remove", "1", "quiet"]]
+    expect(hand.light()).to_have_text("Not set up")
 
 
 @every_way

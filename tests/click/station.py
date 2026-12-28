@@ -9,6 +9,7 @@ import json
 import os
 import pty
 import select
+import shutil
 import socket
 import struct
 import subprocess
@@ -62,8 +63,32 @@ COMMANDS = {"sudo": '#!/bin/sh\nshift\nexec "$@"\n', "nmcli": NMCLI, "ip": '#!/b
             "systemctl": '#!/bin/sh\necho "$@" >> "$MESH_STATION_ETC/systemctl.log"\n'}
 
 
+# The installer of the radio needs a real system, and tests/test_radios.py runs it. This one only notes its words, and then does what the page sees of it.
+INSTALLER = """#!{python}
+import json, os, pathlib, sys
+etc, words = pathlib.Path(os.environ["MESH_STATION_ETC"]), sys.argv[2:]
+with open(etc / "installer.log", "a") as log:
+    log.write(json.dumps(words) + "\\n")
+stored, page = etc / "radio.json", etc / "addon"
+if words[0] == "remove":
+    stored.unlink()
+    [file.unlink() for file in page.iterdir()]
+else:
+    stored.write_text(json.dumps({{"device": words[0], "driver": "ferrite1", "tune": "show" not in words, "locator": "", "here": "beside" in words, "name": ""}}))
+    run = pathlib.Path(os.environ["RUNTIME_DIRECTORY"])
+    for name, target in {{"addon.js": "{root}/station/radio.js", "addon.json": run / "radio.json", "ask": run}}.items():
+        (page / name).symlink_to(target)
+"""
+# A job runs at once: admin.py starts it as "systemd-run OPTIONS /usr/bin/python3 -I admin.py job NAME WORDS".
+JOBS = """#!/bin/sh
+while [ "$1" != /usr/bin/python3 ]; do shift; done
+shift
+exec "{python}" "$@" >> "$MESH_STATION_ETC/jobs.log" 2>&1
+"""
+
+
 def driver():
-    spec = importlib.util.spec_from_file_location("click_driver", ROOT / "addons/radio/drivers/ferrite1.py")
+    spec = importlib.util.spec_from_file_location("click_driver", ROOT / "station/radio-ferrite1.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -95,7 +120,12 @@ class LiveRadio(ferrite.Pretend):
             zone, frequency, name = self.channels[self.at[number]]
             head = struct.pack("<BHHIBBh", 1 | 4 * (signal is not None), self.at[number], 0xFFFF if zone is None else zone, frequency, 1, 0, -32768 if signal is None else signal)
             return head + ferrite.name(name)
-        return {"radio": ferrite.radio(), 0: one(0, -90 + count % 7 * 6), 1: one(1, None if count % 9 else -100), 2: ferrite.slot(None, 14480000, flags=16)}
+        c, pager = ferrite.slot(None, 14480000, flags=16), self.settings[376]
+        if pager:
+            c = ferrite.slot(None, 43802500, flags=16)
+        elif not self.settings[304]:
+            c = ferrite.slot(None, 14550000)
+        return {"radio": ferrite.radio(self.active, flags=16 * pager), 0: one(0, -90 + count % 7 * 6), 1: one(1, None if count % 9 else -100), 2: c}
 
     def live(self):
         count, last = 0, 0
@@ -117,13 +147,19 @@ class Station:
     """What is connected, and how.
 
     `meshes`: through OpenClaw. `direct`: nodes that the station reads itself. `radio`: how many.
-    `off`: what is not connected is switched off in the settings, too. `new`: nobody has chosen a PIN yet."""
+    `off`: what is not connected is switched off in the settings, too. `cable`: a radio is on its cable, and nobody has added it.
+    `new`: nobody has chosen a PIN yet."""
 
-    def __init__(self, folder, meshes=("meshtastic", "meshcore"), radio=1, new=False, direct=(), off=False):
+    def __init__(self, folder, meshes=("meshtastic", "meshcore"), radio=1, new=False, direct=(), off=False, cable=False):
         self.folder, self.meshes, self.direct, self.count, self.extra = folder, meshes, direct, 0, []
         self.programs, self.radios, self.running = [], [], True
         self.etc, self.ticker, self.run = (folder / name for name in ("etc", "ticker", "run"))
         commands = folder / "commands"
+        # The program of the radio believes only files of its own owner. On a station, that is root for both. Here the repository can belong to somebody else, for example in a container.
+        self.program = folder / "program"
+        self.program.mkdir()
+        for file in ROOT.glob("station/*.py"):
+            shutil.copyfile(file, self.program / file.name)
         for place in (self.etc, self.ticker, self.run, commands):
             place.mkdir()
         self.log = open(folder / "programs.log", "wb")
@@ -132,10 +168,12 @@ class Station:
         for name in ("etc", "ticker", "serial", "opt", "state", "nm", "flash", "backlight"):
             self.env[f"MESH_STATION_{name.upper()}"] = str(folder / name)
         self.env["MESH_STATION_RADIO"] = str(self.run)
-        for name in ("progress", "sshd", "timesync", "night"):
+        self.env["MESH_STATION_PROGRESS"] = str(folder / "data" / "progress.json")
+        for name in ("sshd", "timesync", "night"):
             self.env[f"MESH_STATION_{name.upper()}"] = str(folder / "unused" / name)
         self.env["MESH_STATION_DATA"] = str(folder / "data" / "data.json")
-        for name, text in {**COMMANDS, "admin": f'#!/bin/sh\nexec "{sys.executable}" "{ROOT}/station/admin.py" "$@"\n'}.items():
+        for name, text in {**COMMANDS, "admin": f'#!/bin/sh\nexec "{sys.executable}" "{ROOT}/station/admin.py" "$@"\n',
+                           "bash": INSTALLER.format(python=sys.executable, root=ROOT), "systemd-run": JOBS.format(python=sys.executable)}.items():
             (commands / name).write_text(text)
             (commands / name).chmod(0o755)
         if not new:
@@ -153,7 +191,9 @@ class Station:
             self.connect_nodes()
         self.addon = self.etc / "addon"
         self.addon.mkdir()
-        for number in range(1, radio + 1):
+        if cable:
+            self.radios.append(LiveRadio(self.folder / "serial", RADIO))
+        for number in range(1, 1 if cable else radio + 1):
             self.connect_radio(number)
         self.send()
         with socket.socket() as free:
@@ -200,9 +240,14 @@ class Station:
             place.mkdir(parents=True, exist_ok=True)
         self.radios.append(LiveRadio(self.folder / "serial", device))
         self.settings(f"radio{more}.json", {"device": device, "driver": "ferrite1", "tune": True, "locator": "", "here": number == 1, "name": "Shack" if more else "Radio"})
-        for name, target in {"addon.js": ROOT / "addons/radio/addon.js", "addon.json": run / "radio.json", "ask": run}.items():
+        for name, target in {"addon.js": ROOT / "station/radio.js", "addon.json": run / "radio.json", "ask": run}.items():
             (page / name).symlink_to(target)
-        self.start("addons/radio/radio.py", *([number] if more else []), RUNTIME_DIRECTORY=str(run), STATE_DIRECTORY=str(album))
+        self.start_radio(number)
+
+    def start_radio(self, number=1):
+        more = f"-{number}" if number > 1 else ""
+        run = self.folder / f"run{more}"
+        self.start(self.program / "radio.py", *([number] if more else []), RUNTIME_DIRECTORY=str(run), STATE_DIRECTORY=str(self.folder / f"album{more}"))
         self.wait(lambda: (run / "radio.json").exists() and json.loads((run / "radio.json").read_text())["complete"], "the radio")
 
     def connect_nodes(self):
