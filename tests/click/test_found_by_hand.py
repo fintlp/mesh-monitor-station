@@ -292,3 +292,21 @@ def test_slow_answers_do_not_pile_up(show, stations):
     for route in open_now:
         route.continue_()
     hand.page.unroute("**/addon.json")
+
+
+def test_the_messages_of_aircraft_stay_when_nobody_taps(show, stations):
+    """After two minutes without a tap the page starts again, and it chose receiver A, which pauses while the radio shows ACARS."""
+    station = stations("acars-stays", meshes=())
+    station.settings("experimental.json", {"acars": True})
+    hand = show(station, prepare=lambda page: page.add_init_script("{ const { now } = Date; window.later = 0; Date.now = () => now() + window.later; }"))
+    hand.press("C, 131.550, ACARS")
+    hand.sees("ZZ0123")
+    hand.page.evaluate("window.later += 130_000")
+    hand.page.wait_for_timeout(1000)
+    hand.sees("ZZ0123")
+    hand.press(re.compile("^A, "))
+    hand.sees("pauses")
+    expect(hand.page.locator("#main")).not_to_contain_text("ZZ0123")
+    hand.page.evaluate("window.later += 130_000")
+    hand.sees("ZZ0123")
+    expect(hand.key("Leave ACARS")).to_be_visible()
