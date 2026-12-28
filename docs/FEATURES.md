@@ -98,7 +98,7 @@ Up to six sources together: nodes, radios and sticks. OpenClaw delivers at most 
 
 ## Amateur radio
 
-In trial, for the Radtel RT-950 Pro with the Ferrite firmware on its programming cable. All of it is off until somebody adds a radio. What is tried with a real radio is in [its guide](../addons/radio/README.md). The last two rows are add-ons that you install from the source, and they need no such radio.
+For the Radtel RT-950 Pro with the Ferrite firmware on its programming cable. All of it is off until somebody adds a radio. More in [its guide](../addons/radio/README.md). The last two rows are add-ons in beta that you install from the source, and they need no such radio.
 
 | Feature | Default | More | Tests |
 | --- | --- | --- | --- |
@@ -117,8 +117,8 @@ In trial, for the Radtel RT-950 Pro with the Ferrite firmware on its programming
 | Page GPS: position, locator, fix and satellites, and while the radio shows its own GPS pages accuracy, height, speed, direction and the sky with the signal of each satellite | on | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_server` |
 | Middle of the map shows live whether the radio answers, whether its GPS has a fix, and the position | with the map | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_radio`, `test_server` |
 | Tune one receiver along with a satellite while it passes. Needs an add-on that knows the passes | a tap each time | [The page Radio](../addons/radio/README.md) | `test_satellites_radio` |
-| The pages of the radio amateurs' network DAPNET, received with an RTL-SDR stick. It receives only and stores no page. An add-on in trial | off, not installed | [The page Pager](../addons/sdr/README.md) | `test_sdr` |
-| When amateur radio satellites pass over, their way across the sky, and both frequencies with the Doppler shift. An add-on in trial | off, not installed | [The page Satellites](../addons/satellites/README.md) | `test_satellites` |
+| The pages of the radio amateurs' network DAPNET, received with an RTL-SDR stick. It receives only and stores no page. An add-on in beta | off, not installed | [The page Pager](../addons/sdr/README.md) | `test_sdr` |
+| When amateur radio satellites pass over, their way across the sky, and both frequencies with the Doppler shift. An add-on in beta | off, not installed | [The page Satellites](../addons/satellites/README.md) | `test_satellites` |
 
 ## Connection to OpenClaw
 

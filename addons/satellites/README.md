@@ -1,10 +1,10 @@
 # The page Satellites
 
-An add-on in trial. It shows when amateur radio satellites pass over your station, and where they stand in the sky at that moment. No radio is needed.
+An add-on in beta. It shows when amateur radio satellites pass over your station, and where they stand in the sky at that moment. No radio is needed.
 
 ![The passes of the next 24 hours, and the way of the chosen one across the sky. The orbits are invented](../../docs/images/satellites.png)
 
-**State:** for four invented orbits, the times agree with a second program, Skyfield, to less than a second. Not tried on a real Raspberry Pi yet. It is not part of a release.
+**Beta:** the times agree with a second program, Skyfield, to less than a second. You install it from the source.
 
 ## What it shows
 

@@ -2830,7 +2830,7 @@
       "OpenClaw delivers one node of each network. This station reads the others itself. Do not add the node that OpenClaw uses, or both push each other off.",
       "Up to six sources fit: nodes, radios and sticks together. With little free memory, the station adds no more. If the names at the top are wider than the display, pull that line with a finger."]],
     ["A radio beside the meshes", [
-      "The page Radio shows an amateur radio on its programming cable, for now the RT-950 Pro with the Ferrite firmware. It is in trial. Settings, Mesh setup, Add, Amateur radio: choose the cable, then whether the display may tune or only shows. The same place removes it.",
+      "The page Radio shows an amateur radio on its programming cable, for now the RT-950 Pro with the Ferrite firmware. Settings, Mesh setup, Add, Amateur radio: choose the cable, then whether the display may tune or only shows. The same place removes it.",
       "The radio then stands in the line at the top and has a card on the overview. While it is chosen, Messages shows its APRS messages and pages, and Map what it has heard.",
       "Everybody at the display can tune it, unless you have chosen Only show. The station does not press its transmit key. With receiver C for APRS, the radio itself sends the beacons and receipts that are set on it. The page asks first and wants the PIN.",
       "On the page of a receiver: the channel or the frequency, the mode and the squelch. While it is on a broadcast station, you also see stereo and the text that the station sends. Use, on the page of C, makes it a channel, APRS or a pager.",
@@ -2842,7 +2842,7 @@
       "Up to three radios can stand side by side, each with a name. If two of them have changed cables, nothing is tuned until the cables are back or you tap It belongs here.",
       "The add-on Satellites, in the folder addons/satellites, shows when amateur radio satellites pass over. It needs no radio."]],
     ["Pages with an RTL-SDR stick", [
-      "The add-on Pager shows what DAPNET sends, the paging network of the radio amateurs. It needs an RTL-SDR stick on USB and an antenna for 70 cm. It is in trial and not part of a release. How to install it with SSH is in the repository, in the folder addons/sdr.",
+      "The add-on Pager shows what DAPNET sends, the paging network of the radio amateurs. It needs an RTL-SDR stick on USB and an antenna for 70 cm. It is in beta. How to install it with SSH is in the repository, in the folder addons/sdr.",
       "The stick only receives. The pages of the last 24 hours are in memory and gone after a restart.",
       "Cheap sticks are a little off their frequency. The station measures that with the first page that it can read, so the first one can take a while. Adjust again repeats it, for example with another stick.",
       "Quiet: no transmitter on the frequency at the moment. If it never says Receives, try a better antenna or a place at the window.",
