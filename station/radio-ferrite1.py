@@ -92,6 +92,7 @@ PAGE_S = 6  # so long SIDE1 stays held after the last word of the page
 HOLD_S = 25  # the radio itself lets go after 30 seconds, so it is pressed again before
 LONG_S = 1  # let go earlier and without a turn of the knob, SIDE1 would switch the monitor on for good
 LEVEL_S, SETTLE_S = 0.5, 0.2
+ON_AIR_S, ON_AIR_OLD_S = 2, 8  # how often it asks what a broadcast station sends along, and how long that counts
 COUNTERS = {"audio", "decode", "restart"}  # what the radio counts, on every page once it has been on for a while: sound for a computer, packets, and starts after a fault
 HOME_LINES = {"", "screen", "state", *COUNTERS, "bar", "card", "aprs_card", "aprs_sq", "bcast", "hints", "toast"}  # what its first page may show. With the quick menu over it, SIDE1 would switch the GPS
 
@@ -342,6 +343,27 @@ def read_squelch(text):
     return {"level": levels[0], "open": states[0] != "Closed", "signal": signal, "noise": int(noise[1]) if noise else None} if len(levels) == len(states) == 1 else None
 
 
+# Signs of a broadcast station beyond ASCII, from 0x80 on, as in the standard for RDS (EN 50067, annex E)
+RDS = ("áàéèíìóòúùÑÇŞß¡Ĳ" "âäêëîïôöûüñçşğıĳ" "ªα©‰Ğěňőπ€£$←↑→↓" "º¹²³±İńűµ¿÷°¼½¾§" "ÁÀÉÈÍÌÓÒÚÙŘČŠŽÐĿ" "ÂÄÊËÎÏÔÖÛÜřčšžđŀ" "ÃÅÆŒŷÝÕØÞŊŔĆŚŹŦð" "ãåæœŵýõøþŋŕćśźŧ ")
+
+
+def sent_along(raw):
+    """What a broadcast station sends as text. Most use the table above, and some UTF-8."""
+    try:
+        return raw.decode()
+    except UnicodeDecodeError:
+        return "".join(chr(one) if one < 128 else RDS[one - 128] for one in raw)
+
+
+def read_broadcast(raw):
+    """The receiver that plays a broadcast station, the text that comes along, stereo, and the signal in dBµV and above the noise in dB. None if the first page of the radio does not tell it."""
+    found = re.search(rb'^bcast ([ABC]) "((?:[^"\\\n]|\\.)*)" stereo=([01]) dbuv=(\d{1,3}) snr=(\d{1,3})$', raw, re.M) if raw.startswith(b"screen Home ") else None
+    words = found and re.sub(rb"\\(.)", rb"\1", found[2])
+    if not found or not (int(found[4]) or int(found[5])) or re.fullmatch(rb"Broadcast plays on [ABC]", words):  # it is silent, or it is another receiver that plays
+        return None
+    return {"receiver": b"ABC".index(found[1]), "text": sent_along(words[:64]), "stereo": found[3] == b"1", "signal": int(found[4]), "ratio": int(found[5])}
+
+
 def text(raw):
     return raw.split(b"\0")[0].decode("ascii", "ignore")
 
@@ -416,7 +438,7 @@ def named(words):
 
 
 def read_page(text):
-    """Which of the pages in TITLES the radio shows, its state in words, and whether MENU opens the menu there. Nothing else of the text is used."""
+    """Which of the pages in TITLES the radio shows, its state in words, and whether MENU opens the menu there. Nothing else of the text is used here. Only read_broadcast takes more."""
     found = re.match(r'screen (\w+) "[^"]*" title="([^"]*)"\nstate ([^\n]*)', text)
     if not found:
         return None, {}, False
@@ -514,11 +536,12 @@ def read_sky(text):
 
 
 def read_slot(part):
+    name = part[13:29].split(b"\0")[0]
     flags, channel, zone, frequency, mode, _, signal = struct.unpack("<BHHIBBh", part[:13])
     heard, use = bool(flags & 4), "APRS" if flags & 16 else "Broadcast" if flags & 32 else ""
     return {"scans": bool(flags & 2), "open": heard, "sends": bool(flags & 8), "use": use, "locked": "The radio holds this receiver for APRS." if flags & 16 else "",
             "muted": bool(flags & 64), "off": bool(flags & 128), "channel": None if channel == NONE16 else channel, "zone": zone if zone < LISTS[ZONES] else None,
-            "frequency": frequency * STEP, "mode": MODES.get(mode, ""), "signal": signal if heard and -160 <= signal <= 20 else None, "name": text(part[13:29])}
+            "frequency": frequency * STEP, "mode": MODES.get(mode, ""), "signal": signal if heard and -160 <= signal <= 20 else None, "name": sent_along(name) if flags & 32 else text(name)}
 
 
 RADIO_PART, SLOT_PART = 16, 29
@@ -679,6 +702,7 @@ class Driver:
         self.gps, self.fix, self.looked_up, self.answered = None, (None, None), -math.inf, None
         self.told, self.detail, self.sky, self.peeked = ("", None, None), None, None, -math.inf
         self.acars, self.air, self.listened, self.air_version = False, None, -math.inf, None  # radio.py says whether the owner wants ACARS
+        self.broadcast, self.tuned_in = None, -math.inf
         self.wants, self.pictures = lambda key: True, collections.deque()  # radio.py says which pictures it has, and takes the new ones
         self.looked_in, self.place_now, self.picture, self.got, self.coming = -math.inf, 1, None, bytearray(), None
         self.asked = self.stayed = self.said = self.read = -math.inf
@@ -746,6 +770,9 @@ class Driver:
         elif self.acars and now - self.listened >= AIR_S:
             self.listened = now
             self.request((ACARS, b""), self.aired, now)
+        elif now - self.tuned_in >= ON_AIR_S and any(one["use"] == "Broadcast" and not one["off"] for one in self.receivers.values()):
+            self.tuned_in = now
+            self.request((STATUS, SCREEN_WORDS), self.shown(self.comes_along, b"", bytes), now)
         elif self.home and self.radio and not self.fixed and now - self.placed >= PLACE_S:
             self.placed = now
             self.request(is_at(self.home), None, now)
@@ -819,16 +846,30 @@ class Driver:
         if shows == "Gps":
             self.queue.append(((STATUS, SCREEN_DRAWN), self.shown(self.drawn, b"")))
 
-    def shown(self, then, before):
+    def comes_along(self, raw, now):
+        found = read_broadcast(raw)
+        one = found and self.receivers.get(found["receiver"])
+        if one and one["use"] == "Broadcast":
+            name = one["name"].strip()
+            self.broadcast = {**found, "text": "" if found["text"].strip() == name else found["text"], "frequency": one["frequency"], "at": now}
+
+    def on_air(self, number, now):
+        """What comes along with the broadcast station on this receiver, as long as it is fresh and of the same station. It is not kept."""
+        found, one = self.broadcast, self.receivers.get(number)
+        if not found or not one or found["receiver"] != number or one["use"] != "Broadcast" or one["off"] or one["frequency"] != found["frequency"] or now - found["at"] > ON_AIR_OLD_S:
+            return None
+        return {key: found[key] for key in ("text", "stereo", "signal", "ratio")}
+
+    def shown(self, then, before, kind=str):
         """Collects the text about the screen, which comes in pieces."""
         def got(status, payload, now):
             text = before + payload[1:]
             if status != OK or len(text) > SCREEN_MOST or (payload[0] and not payload[1:]):
                 return
             if payload[0]:
-                self.queue.appendleft(((MORE, b""), self.shown(then, text)))
+                self.queue.appendleft(((MORE, b""), self.shown(then, text, kind)))
             else:
-                then(text.decode("utf-8", "ignore"), now)
+                then(text if kind is bytes else text.decode("utf-8", "ignore"), now)
         return got
 
     def drawn(self, text, now):

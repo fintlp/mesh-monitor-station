@@ -179,7 +179,10 @@
     return tools.head(name, tools.el("div", "buttons", ...buttons));
   }
 
-  const word = (s) => (s.off ? "off" : s.sends ? "sends" : s.scans ? "scanning" : s.open ? "receives" : s.muted ? "muted" : "quiet");
+  // With a broadcast station, the radio tells neither a call nor a signal as with the others, so its scale and the last minute stay away.
+  const broadcast = (s) => s.use === "Broadcast" && !s.off;
+  const hears = (s) => s.open || Boolean(broadcast(s) && s.air && s.air.ratio);
+  const word = (s) => (s.off ? "off" : s.sends ? "sends" : s.scans ? "scanning" : s.open ? "receives" : s.muted ? "muted" : hears(s) ? "receives" : broadcast(s) && !s.air ? "not known" : "quiet");
 
   const GREEN = "var(--fine, var(--accent))";
   const MUTED = { fontSize: "15px", color: "var(--muted)" };
@@ -217,12 +220,12 @@
       const button = styled(key("", () => { [receiver, behind] = [s.number, false]; go("receiver")(); }, here ? "on" : ""),
         { height: "58px", padding: upright() ? "0 8px" : "0 12px", display: "flex", alignItems: "center", gap: upright() ? "6px" : "10px", textAlign: "left", minWidth: "0", opacity: s.off || rests ? ".55" : "1" });
       if (here) Object.assign(button.style, { background: "var(--ink)", color: "var(--bg)" });
-      const live = !air && (s.open || s.sends);
+      const live = !air && (hears(s) || s.sends);
       const [at, name] = plane ? [mhz(air.frequency), "ACARS"] : [mhz(s.frequency), rests ? "pauses" : label(s)];
       button.setAttribute("aria-label", `${s.label}, ${at}, ${plane ? "ACARS" : rests ? "pauses" : word(s)}`);
       button.append(styled(tools.el("span", "", s.label), { fontSize: "24px", fontWeight: "600" }),
         box({ flex: "1", minWidth: "0", lineHeight: "1.25" }, box({ fontSize: upright() ? "16px" : "19px", fontWeight: "600", ...cut }, at), box({ fontSize: "14px", fontWeight: "400", opacity: ".8", ...cut }, name)),
-        ...(air ? [] : [upright() ? "" : styled(minute(s, 28, 3, "currentColor"), { width: "74px", flex: "none" }),
+        ...(air ? [] : [upright() || broadcast(s) ? "" : styled(minute(s, 28, 3, "currentColor"), { width: "74px", flex: "none" }),
           box({ width: "11px", height: "11px", flex: "none", borderRadius: "50%", boxSizing: "border-box", background: s.sends ? "var(--warn)" : live ? GREEN : "transparent", border: `2px solid ${s.sends ? "var(--warn)" : live ? GREEN : "currentColor"}`, opacity: live ? "1" : ".45" })]));
       return button;
     }));
@@ -403,6 +406,14 @@
       tools.el("p", "text", "Look at the radio before you transmit afterwards: a frequency without its channel has another tone and offset.")];
   }
 
+  /** A broadcast station has nobody to list. In place of the calls stands what it sends along. */
+  function sentAlong({ air }) {
+    const about = air ? [air.stereo ? tools.el("strong", "", "STEREO") : tools.el("span", "", "Mono"), tools.el("span", "", `${air.ratio} dB signal-to-noise`), tools.el("span", "", `${air.signal} dBµV`)]
+      : [tools.el("span", "", "Stereo and text come while the radio shows its first page.")];
+    return tools.el("div", "", box({ display: "flex", flexWrap: "wrap", gap: "2px 18px", borderTop: "1px solid var(--line)", paddingTop: "6px", ...MUTED }, ...about),
+      air ? box({ marginTop: "6px", fontSize: "22px", lineHeight: "1.3", overflowWrap: "anywhere", ...(air.text ? {} : MUTED) }, air.text ? said(air.text) : "No text from this station") : "");
+  }
+
   function single(s) {
     const why = hurdle(s);
     const calls = store.data.heard.filter((c) => c.receiver === s.number).slice(0, 3);
@@ -410,7 +421,7 @@
     const time = plan && new Date(plan.until * 1000).toTimeString().slice(0, 5);
     const where = plan && plan.receiver === s.number ? `Follows ${plan.name} until ${time}` : s.channel === null ? "Tuned by frequency" : `Channel ${s.channel + 1}${s.zoneName ? `, ${s.zoneName}` : ""}`;
     const signal = s.open && isNumber(s.signal);
-    const heard = tools.el("div", "", calls.map((c) => box({ display: "flex", gap: "10px", padding: "3px 0", borderTop: "1px solid var(--line)", fontSize: "16px" },
+    const heard = broadcast(s) ? sentAlong(s) : tools.el("div", "", calls.map((c) => box({ display: "flex", gap: "10px", padding: "3px 0", borderTop: "1px solid var(--line)", fontSize: "16px" },
       box({ flex: "1", minWidth: "0", ...cut }, said(c.name || mhz(c.frequency))), box({ width: "56px" }, isNumber(c.signal) ? strength(c.signal) : "–"), box({ width: "54px" }, long(c.lastS)), box({ width: "88px", textAlign: "right", color: "var(--muted)" }, c.on ? "now" : ago(c.ageS)))),
       calls.length ? "" : box({ ...MUTED, borderTop: "1px solid var(--line)", paddingTop: "6px" }, "Nobody heard yet"));
     Object.assign(heard.style, { marginTop: "9px", cursor: "pointer" });
@@ -421,9 +432,9 @@
         box({ display: "flex", alignItems: "baseline", gap: "12px", lineHeight: "1.15", margin: "1px 0 7px" }, styled(tools.el("span", "", mhz(s.frequency)), { fontSize: "42px", fontWeight: "600" }),
           box({ flex: "1", minWidth: "0", fontSize: "21px", ...cut }, s.name ? said(s.name) : ""), styled(tools.el("span", "", signal ? strength(s.signal) : word(s)), { fontSize: signal ? "24px" : "19px", fontWeight: signal ? "600" : "400", flex: "none" }),
           signal ? styled(tools.el("span", "", `${s.signal} dBm`.replace("-", "−")), { ...MUTED, flex: "none" }) : ""),
-        meter(s),
-        box({ display: "flex", justifyContent: "space-between", fontSize: "14px", color: "var(--muted)", margin: "4px 0 3px" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now")),
-        minute(s, 34), heard),
+        ...(broadcast(s) ? [] : [meter(s),
+          box({ display: "flex", justifyContent: "space-between", fontSize: "14px", color: "var(--muted)", margin: "4px 0 3px" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now")),
+          minute(s, 34)]), heard),
       keys(s))];
   }
 
@@ -829,7 +840,7 @@
       tools = helpers;
       const air = data && data.aprs;
       return [...((data && data.receivers) || []).map((s) => {
-        const live = s.open || s.sends;
+        const live = hears(s) || s.sends;
         const color = s.sends ? "var(--warn)" : live ? GREEN : "var(--muted)";
         return box({ display: "flex", alignItems: "center", gap: "12px", padding: "8px 0", borderBottom: "1px solid var(--line)", opacity: s.off ? ".55" : "1" },
           styled(tools.el("span", "", s.label), { fontSize: "21px", fontWeight: "600", width: "18px" }),

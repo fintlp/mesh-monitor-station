@@ -1926,3 +1926,52 @@ def test_the_drawing_of_the_squelch_page(talk):
                                   screen_squelch().replace("Closed", "Something new"), 'screen Squelch "Squelch"\nsquelch level=4 open=0 s="S1" floor=""\n'])
 def test_only_the_squelch_page_is_read(talk, text):
     assert talk.read_squelch(text) is None
+
+
+def on_station(table, along, receiver=C, frequency=10050000, flags=32):
+    """This receiver is on a broadcast station, and the first page of the radio says this about it."""
+    table.pretend.mode, table.pretend.along = "fm", along
+    table.tell({receiver: slot(frequency=frequency, flags=flags)})
+    table.run(3)
+    return table.view["receivers"][receiver]["air"]
+
+
+def test_what_a_broadcast_station_sends_along(table):
+    assert [one["air"] for one in table.view["receivers"]] == [None] * 3
+    asked = table.pretend.heard.count((0x32, b"\0"))
+    table.run(20)
+    assert table.pretend.heard.count((0x32, b"\0")) == asked, "it is asked only while a receiver is on a broadcast station"
+    assert on_station(table, r'"The \"Old\" Song" stereo=1 dbuv=48 snr=24') == {"text": 'The "Old" Song', "stereo": True, "signal": 48, "ratio": 24}
+    assert [one["air"] for one in table.view["receivers"]][:2] == [None] * 2
+    assert on_station(table, '"" stereo=0 dbuv=30 snr=8') == {"text": "", "stereo": False, "signal": 30, "ratio": 8}
+    assert on_station(table, '"a\u202eb\x07 <b>c</b>" stereo=0 dbuv=30 snr=8')["text"] in ("ab <b>c</b>", "a b <b>c</b>")
+    assert all(kind not in (KEY, CMD, FRAME, MSG_SEND) for kind, _ in table.pretend.heard)
+
+
+def test_what_came_along_is_soon_gone(table, talk):
+    assert on_station(table, '"News" stereo=1 dbuv=48 snr=24')["text"] == "News"
+    table.pretend.screen = "Quick"  # somebody has opened the menu of the radio
+    table.run(talk.ON_AIR_OLD_S + 3)
+    assert table.view["receivers"][C]["air"] is None
+    table.pretend.screen = None
+    assert on_station(table, '"News" stereo=1 dbuv=48 snr=24')
+    table.tell({C: slot(frequency=8850000, flags=32)})
+    assert table.radio.view(table.now)["receivers"][C]["air"] is None, "another station"
+    assert on_station(table, '"News" stereo=1 dbuv=48 snr=24')
+    table.tell({C: slot(30)})
+    assert table.radio.view(table.now)["receivers"][C]["air"] is None
+    assert on_station(table, '"News" stereo=1 dbuv=48 snr=24', flags=32 | 128) is None, "switched off"
+
+
+def test_the_line_about_a_broadcast_station(talk):
+    def line(text, rest="stereo=1 dbuv=48 snr=24", scr="Home"):
+        return talk.read_broadcast(b'screen %s "Page" title="Home"\nbcast B "%s" %s\nhints\n' % (scr.encode(), text, rest.encode()))
+
+    assert line(b"News")["receiver"] == B
+    assert line("Größe für Žižek".encode())["text"] == "Größe für Žižek"
+    assert line(b"Gr\x97\x8de f\x99r Stra\x8de, 5 \xa9")["text"] == "Größe für Straße, 5 €"
+    assert line(b"Broadcast plays on A") is line(b"News", "stereo=0 dbuv=0 snr=0") is line(b"News", scr="Squelch") is None
+    for wrong in ("", "stereo=2 dbuv=48 snr=24", "stereo=1 dbuv=4800 snr=24", "stereo=1 dbuv=x snr=24"):
+        assert line(b"News", wrong) is None
+    assert talk.read_broadcast(b"") is None and line(b'a" stereo=1') is None
+    assert len(talk.RDS) == 128
