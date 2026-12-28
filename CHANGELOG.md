@@ -5,6 +5,9 @@
 - **A full card no longer stops the station from reading a mesh.** Until now, one failed write could end the reading of a node until the next restart. Now the numbers stay in memory and are written as soon as there is room again. A start with a full card works, too, and leaves no half written files behind.
 - **Let go tries longer to bring the receiver back from a satellite,** up to 14 seconds instead of 4. If that does not work, the page says which receiver to look at before you send. Until now it said nothing.
 - A picture that the radio has received (SSTV) is no longer lost when the card is full for a moment and the station then starts again.
+- **Updates go back in more cases,** also when the start of the new version takes too long. The message says **is running again** only when the earlier version really answers.
+- After the repair of an update that was cut off, **Earlier version** still works. Until now the repair deleted that version.
+- When an update could not renew the program of a radio, the message says so. The rest of the station is up to date then, and `sudo bash /opt/mesh-station/current/radio-install.sh refresh` tries it again.
 
 ## 2026.12.10
 
