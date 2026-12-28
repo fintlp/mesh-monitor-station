@@ -2,7 +2,7 @@
 
 An add-on in beta. It shows the pages of [DAPNET](https://hampager.de), the paging network of the radio amateurs, received with an RTL-SDR stick: a small USB receiver that was made for television.
 
-**Beta:** so far it has received made-up signals, a real stick comes next. You install it from the source.
+You install it from the source, see below.
 
 ![The page. All pages are invented](../../docs/images/sdr-pager.png)
 

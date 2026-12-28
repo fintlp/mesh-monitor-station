@@ -44,7 +44,7 @@ All values in the pictures are invented.
 
 No node yet? [Example data](#look-around-without-a-node) lets you look around first. The steps in detail are under [Install](#install).
 
-**Status: early version.** Installation, display and touch are tested on a Raspberry Pi 3B with the official 7 inch display. The connection to a node also works with a real T-Deck, and the page Radio with a real RT-950 Pro. In addition, the connections to nodes and to OpenClaw are tested with automated tests, pretend nodes and a real SSH login.
+**Where it stands:** it runs on a Raspberry Pi 3B with the official 7 inch touch display, together with Meshtastic and MeshCore nodes and an RT-950 Pro. It still grows quickly. A new version is one tap in the settings, and one more tap goes back.
 
 ## On this page
 
@@ -252,7 +252,7 @@ The picture at the top of this page is rendered. The screen of the radio in it c
 
 ## Messages and tools on the display
 
-**Messages on the display** shows the newest message of the channels you choose at the bottom of the overview, and all of them on the page Live of the mesh, next to the numbers. The page Messages shows the newest one large. There is a switch per channel under **What to show**, **Channels**, and all are off at first, because everybody in the room can read the display. Direct messages have [their own switches](#direct-messages). When the station reads the node itself: a MeshCore node hands out each message only once: if you switch a channel on, the station takes all messages from the node, and an app that you connect later does not get them.
+**Messages on the display** shows the newest message of the channels you choose at the bottom of the overview, and all of them on the page Live of the mesh, next to the numbers. The page Messages shows the newest one large. There is a switch per channel under **What to show**, **Channels**, and all are off at first, because everybody in the room can read the display. Direct messages have [their own switches](#direct-messages). A MeshCore node that the station reads itself hands out each message only once. If you switch a channel on, the station takes them all, and an app that you connect later does not get them.
 
 ### Reply from the display
 
@@ -346,13 +346,13 @@ Trace route, Who is around me and the button of the signal finder send on the ai
 2. Let the station see it: through OpenClaw, [allow the channel](docs/OPENCLAW.md#messages-of-a-channel) first, or [let the station choose](docs/OPENCLAW.md#choose-the-channels-at-the-station).
 3. On the display: **What to show**, **Channels**, switch it on. Then choose it as the channel of the page Messages, and Messages as the first page. With **Hide the menu on Messages**, only the messages, Read and Menu are left. That is not a lock: Menu opens the other pages.
 
-   ![The notice board without a menu: a large message, Read and Menu](docs/images/messages-only.png)
+   ![The notice board without a menu: a large message, a key for the answer, Read and Menu](docs/images/messages-only.png)
 
 What somebody sends on that channel then appears large, and stays marked as new until somebody taps Read. Only people with the key can write there. The station does not tell the sender that the message was read. If it reads the node directly, you can [reply from the display](#reply-from-the-display).
 
 With the menu, the page has a choice at the top as soon as there is more than one kind of message: All, Direct for the direct messages, and each channel. A number shows new messages in the others.
 
-![The choice at the top of Messages: All, Direct and two channels, one with a new message](docs/images/messages-choice.png)
+![The choice at the top of Messages: All, Direct and three channels](docs/images/messages-choice.png)
 
 The station keeps the messages for 24 hours, in memory only. After a restart, the page starts empty for a node that the station reads itself. Messages of channels through OpenClaw come back in about a minute.
 

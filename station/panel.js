@@ -3449,7 +3449,7 @@
     [up.disabled, down.disabled] = [node.scrollTop < 2, node.scrollTop > node.scrollHeight - node.clientHeight - 2];
     way.style.setProperty("--from", `${100 * node.scrollTop / node.scrollHeight}%`);
     way.style.setProperty("--part", `${100 * node.clientHeight / node.scrollHeight}%`);
-    const count = inSight(node);
+    const count = node.clientHeight < 154 ? null : inSight(node); // two keys and two lines of text need that much. With less room, the bar shows the place
     [way.hidden, where.hidden] = [Boolean(count), !count];
     const words = count ? `${count[0]}–${count[1]}\nof ${count[2]}` : "";
     if (where.textContent !== words) where.textContent = words;

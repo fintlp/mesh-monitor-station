@@ -250,6 +250,22 @@ def test_what_to_show_fits_without_a_mesh(show, only_radio, high):
     expect(hand.page.locator("#rail")).to_be_hidden()
 
 
+def test_the_count_beside_a_short_list_is_whole(show, stations):
+    """A large message with a key for the answer left so little room that the second line of the count was cut off."""
+    hand = show(stations("short-list", meshes=(), direct=("meshtastic",), radio=0))
+    hand.press(re.compile("^Messages"))
+    hand.sees("Reply to Sam")
+    rail = hand.page.locator("#rail")
+    expect(rail).to_be_visible()
+    hand.page.wait_for_timeout(600)
+    assert rail.evaluate("""(rail) => {
+      const [up, way, where, down] = rail.children, words = document.createRange();
+      words.selectNodeContents(where);
+      const [above, text, below] = [up, words, down].map((one) => one.getBoundingClientRect());
+      return way.hidden !== where.hidden && (where.hidden || (text.top >= above.bottom && text.bottom <= below.top));
+    }""")
+
+
 @pytest.mark.parametrize("fault", ["slow", "lost"])
 def test_a_zone_shows_the_tap_at_once(show, stations, fault):
     """C was tuned by frequency, so no zone was open. The first tap on one showed nothing for 15 seconds."""
