@@ -25,7 +25,7 @@ class Album:
     """The last pictures, newest first, in a folder on the card. Without a folder it keeps nothing."""
 
     def __init__(self, folder):
-        self.folder, self.all, self.gone, self.last = folder, [], [], 0
+        self.folder, self.all, self.gone, self.last, self.unsaved = folder, [], [], 0, False
         try:
             stored = json.loads((folder / LIST).read_text())
             self.all = [one for one in stored["pictures"] if sound(one) and (folder / str(one["id"])).is_file()][:KEPT]
@@ -67,9 +67,16 @@ class Album:
             new = self.folder / "new"
             new.write_text(json.dumps({"last": self.last, "pictures": self.all, "gone": self.gone}))
             new.replace(self.folder / LIST)
-        except OSError:
+        except OSError:  # a full card. Without the list, the next start would throw the picture away
+            self.unsaved = True
             return
+        self.unsaved = False
         self.tidy()
+
+    def again(self):
+        """Every few seconds: the list, if the card was full."""
+        if self.unsaved:
+            self.write()
 
     def tidy(self):
         """Files without an entry: the oldest pictures, or one that was cut off."""

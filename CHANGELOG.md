@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.11
+
+- **A full card no longer stops the station from reading a mesh.** Until now, one failed write could end the reading of a node until the next restart. Now the numbers stay in memory and are written as soon as there is room again. A start with a full card works, too, and leaves no half written files behind.
+- **Let go tries longer to bring the receiver back from a satellite,** up to 14 seconds instead of 4. If that does not work, the page says which receiver to look at before you send. Until now it said nothing.
+- A picture that the radio has received (SSTV) is no longer lost when the card is full for a moment and the station then starts again.
+
 ## 2026.12.10
 
 - **Look around without a node:** **Show example data** on the first page of a new station shows two invented meshes, so that you can try every page. It is always marked, nothing is sent or stored, and it ends as soon as you set up a node or OpenClaw. On a station with nodes, the switch is under **What to show**. More in [Look around without a node](README.md#look-around-without-a-node).

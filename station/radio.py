@@ -54,7 +54,7 @@ ARRIVE_S = 3  # so long the state of the radio can still be the old one
 TRY_S = 5  # until a step that did not work is sent again
 BETWEEN_S = 1.5  # between two requests, because a driver keeps only the newest
 BACK_S = 300  # how long it tries to go back
-GO_S = 4  # how long letting go waits for that
+GO_S = 14  # how long letting go waits for that: time for three tries
 NOTE_S = 30
 SEEN_S = 3600  # what the radio showed on its GPS pages
 PAUSE_S = 2  # a shorter gap belongs to the same call
@@ -209,6 +209,7 @@ class Desk:
         self.activity, self.minute, self.resting, self.zone = Activity(), Minute(), False, None
         self.state, self.driver = "unplugged", None
         self.follows, self.free, self.leaving, self.note = {}, -math.inf, None, ("", -math.inf)
+        self.astray = set()  # receivers that could not go back before the radio was let go
         self.album, self.tried = album or pictures.Album(None), set()
         self.acars = False
         self.unit, self.swapped = unit, None  # None: the radio has not said yet which one it is
@@ -293,6 +294,8 @@ class Desk:
         """What somebody has tapped. Every part of it is checked here, and once more by the list of the driver."""
         can, do, on = self.driver.can if self.driver else self.module.CAN, asked.get("do"), asked.get("on")
         if do == "rest" and isinstance(on, bool) and can.get("rest"):
+            if on and self.leaving is not None and now < self.leaving and self.driver and self.driver.state == "ready":
+                return  # it is just going back, and a second tap must not cut that short
             self.leaving = None
             if on:
                 self.home_all()
@@ -300,6 +303,7 @@ class Desk:
                     self.driver.leave_squelch(now)
             if on and (self.holding() or any(plan.back is not None for plan in self.follows.values())) and self.driver and self.driver.state == "ready":
                 self.leaving = now + GO_S  # first back to where the receiver was: the transmit key works again afterwards
+                self.say("The receiver goes back to where it was first. One moment.", now)
             else:
                 self.rest(on, now)
             return
@@ -384,9 +388,11 @@ class Desk:
         if on != self.resting and self.driver:
             self.lost(now, "silent")
             self.connect()
+        self.astray = self.astray | {plan.receiver for plan in self.follows.values() if plan.asked is not None} if on else set()
         if on:
             self.follows.clear()
         self.resting, self.leaving = on, None
+        self.note = "", now
 
     def say(self, text, now):
         self.note = text, now + NOTE_S
@@ -445,6 +451,8 @@ class Desk:
             return
         if why := self.busy(one):
             del self.follows[plan.receiver]
+            if self.leaving is not None and plan.asked is not None and not stands(one, plan.before):
+                self.astray.add(plan.receiver)
             self.say(why, now)
             return
         if plan.before is None:
@@ -486,6 +494,9 @@ class Desk:
                  "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None, "messages": None, "pages": None, "map": None,
                  "pictures": self.album.view(), "receiving": False, "acars": None, "uses": None, "squelch": None, "page": None, "opening": False,
                  "follows": {"receiver": plan.receiver, "name": plan.name, "until": plan.until} if plan else None}
+        if self.resting and self.astray:
+            names = " and ".join(chr(65 + number) for number in sorted(self.astray))
+            return {**found, "message": f"Look at the radio before you send: {names} may still be on the frequency of the satellite."}
         if self.resting or not self.driver:
             return found
         if self.swapped and self.driver.state == "ready":
@@ -659,6 +670,7 @@ def main():
             looked = now
             desk.stand(chosen_place(), home)
             desk.experiment(wants_acars())
+            desk.album.again()
             place = tell_place(desk.driver, place) if here else None
         if port is None and now - opened >= AGAIN_S:
             opened = now

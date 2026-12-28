@@ -874,13 +874,52 @@ def test_letting_go_brings_it_back_first(table, flight):
     assert table.view["state"] == "ready" and flight.run(3) == [(B, 11)]
     assert table.view["state"] == "resting" and flight.run(20) == []
     table.radio.wish({"do": "rest", "on": False}, table.now)
-    table.run(3)
+    flight.run(4)
     flight.ask([[WALL, 437_810_000], [WALL + 600, 0]])
     flight.run(4)
     flight.works = False
     table.radio.wish({"do": "rest", "on": True}, table.now)
+    assert "goes back" in table.view["message"]
+    assert flight.run(10) == [(B, 11)] * 2 and table.view["state"] == "ready"
+    table.radio.wish({"do": "rest", "on": True}, table.now)  # a second tap changes nothing
     flight.run(6)
-    assert table.view["state"] == "resting" and table.radio.follows == {}
+    assert table.view["state"] == "resting" and table.radio.follows == {} and "B may still be" in table.view["message"]
+    table.radio.wish({"do": "rest", "on": False}, table.now)
+    table.run(3)
+    assert table.view["message"] == "" and table.view["state"] == "ready"
+
+
+def test_letting_go_works_with_the_second_try(table, flight):
+    flight.ask([[WALL, 437_810_000], [WALL + 600, 0]])
+    flight.run(4)
+    flight.works = False
+    table.radio.wish({"do": "rest", "on": True}, table.now)
+    flight.run(4)
+    flight.works = True
+    flight.run(8)
+    assert flight.at[B] == slot(11) and table.view["state"] == "resting" and table.view["message"] == ""
+
+
+@pytest.mark.parametrize("state", [{"on": False}, None])
+def test_letting_go_says_when_a_receiver_could_not_go_back(table, flight, state):
+    flight.ask([[WALL, 437_810_000], [WALL + 600, 0]])
+    flight.run(4)
+    if state is None:  # the radio does not answer in this moment
+        table.radio.driver.state = "silent"
+    else:
+        flight.at[B] = slot(None, 43_781_000, mode=0, flags=128)  # switched off on the radio
+        flight.works = False
+    table.radio.wish({"do": "rest", "on": True}, table.now)
+    if state is not None:
+        flight.run(3)
+    assert table.view["state"] == "resting" and "B may still be" in table.view["message"]
+
+
+def test_letting_go_before_the_first_step_says_nothing(table, flight):
+    flight.ask(STEPS)
+    table.radio.wish({"do": "rest", "on": True}, table.now)
+    table.run(1)
+    assert table.view["state"] == "resting" and table.view["message"] == ""
 
 
 # Other radios
@@ -1159,6 +1198,20 @@ def test_the_album_keeps_the_last_pictures_and_trusts_no_file(program, tmp_path)
         assert program.pictures.Album(tmp_path).view() == []
     nowhere = program.pictures.Album(tmp_path / "missing")
     assert nowhere.add({**one, "key": "1"}, bytes(640), 1.0) is False and nowhere.view() == []
+
+
+def test_a_picture_on_a_full_card_is_not_lost(program, tmp_path, monkeypatch):
+    album, one, real = program.pictures.Album(tmp_path), {"mode": "PD90", "lines": 1, "whole": True, "frequency": 0, "at": 0}, program.pictures.json.dumps
+
+    def full(*_):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(program.pictures.json, "dumps", full)
+    assert album.add({**one, "key": "1"}, bytes(640), 1.0)
+    album.again()
+    assert not (tmp_path / "list.json").exists()
+    monkeypatch.setattr(program.pictures.json, "dumps", real)
+    album.again()
+    assert [p["id"] for p in program.pictures.Album(tmp_path).view()] == [1]
 
 
 # ACARS

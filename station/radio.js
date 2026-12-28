@@ -171,7 +171,7 @@
       swapped: ["Another radio", `This is not the radio that was here before. Have two radios changed places? Then put the cables back. If this one belongs here, tap the key, and it is ${called(store)} from now on.`],
       silent: ["No answer", data.can.help],
       other: ["Wrong version", "The firmware of the radio speaks another version of its language. The station has to learn it first."],
-      resting: ["Let go", `The station leaves the radio alone. ${data.can.rest || ""}`],
+      resting: ["Let go", `${data.message ? `${data.message} ` : ""}The station leaves the radio alone. ${data.can.rest || ""}`],
     }[data.state] || (receivers().length ? null : ["Connecting", "One moment."]);
   }
 
