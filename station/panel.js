@@ -2152,14 +2152,73 @@
 
   const setAcars = (on) => change("experimental-set", { acars: on }, ({ experimental }) => { experimental.acars = on; });
 
-  /** What is not for everybody and not everywhere allowed. Off until somebody has read the note and switches it on. */
+  const appsState = ({ on, keys }) => (!on ? "off" : keys.length === 1 ? "1 app" : `${keys.length || "no"} apps`);
+
+  /** What is new, or not for everybody. All of it is off until somebody switches it on. ACARS is not everywhere allowed, and needs a radio. */
   function experimentalScreen(s, back, message) {
-    const on = s.info.experimental.acars;
+    const { experimental } = s.info;
+    const on = experimental && experimental.acars;
     return [head("Experimental features", back("menu")), s.message ? message : null, el("div", "list gap",
-      el("p", "text", "At your own risk. Check the law of your country first, and switch on only what is allowed there."),
-      switchKey(s, "ACARS: messages of aircraft", on, () => { if (on) setAcars(false); else { Object.assign(s, { view: "acars", message: "" }); draw(); } }),
-      el("p", "text", "The radio decodes the short messages between aircraft and their airlines, and the page Radio shows them. The station keeps none of them: they are gone when you switch this off, and with the power of the radio."),
-      on ? el("p", "text", "On the page Radio, choose receiver C and tap Use: ACARS is in that list now.") : null)];
+      wideKey(s, "AI apps", appsState(s.info.apps), () => { Object.assign(s, { view: "apps", message: "" }); draw(); }),
+      el("p", "text", "Lets an AI app on a computer in your home network read this station, for example one with a local model."),
+      experimental ? [switchKey(s, "ACARS: messages of aircraft", on, () => { if (on) setAcars(false); else { Object.assign(s, { view: "acars", message: "" }); draw(); } }),
+        el("p", "text", "At your own risk. Check the law of your country first, and switch it on only if it is allowed there."),
+        el("p", "text", "The radio decodes the short messages between aircraft and their airlines, and the page Radio shows them. The station keeps none of them: they are gone when you switch this off, and with the power of the radio."),
+        on ? el("p", "text", "On the page Radio, choose receiver C and tap Use: ACARS is in that list now.") : null] : null)];
+  }
+
+  const setApps = (more) => change("apps-set", more, ({ apps }) => { Object.assign(apps, more); if (!apps.on) apps.strangers = false; });
+
+  const appsAddress = ({ host, port }) => `http://${host}:${port}/mcp`;
+
+  async function addApp() {
+    const answer = await ask("apps-add");
+    if (answer.left) return;
+    if (answer.ok) {
+      settings.info.apps = answer.apps;
+      if (!answer.away) Object.assign(settings, { view: "app-key", appKey: answer.key });
+    }
+    draw();
+  }
+
+  /** AI apps in the home network. Two steps for the owner: the switch here, then address and key in the app. */
+  function appsScreen(s, back, message) {
+    const { on, strangers, keys } = s.info.apps;
+    const about = ({ since, used }) => (used ? `${used.app ? `${used.app}, ` : ""}used ${ago(Date.now() / 1000 - used.at)}` : `since ${moment(since)}, not used yet`);
+    return [head("AI apps", back("experimental")), s.message ? message : null, el("div", "list gap",
+      switchKey(s, "AI apps at home may read", on, () => setApps({ on: !on })),
+      on ? [keys.map((app) => wideKey(s, app.name, about(app), confirmFirst(`Remove ${app.name}?`, "apps-remove", { app: app.id }, "apps", "Its key stops working at once. To connect it again, add it as a new one."))),
+        wideKey(s, "Add an app", "shows the address and a key", addApp),
+        wideKey(s, "More", strangers ? "names and texts from the air: on" : "names and texts from the air: off", () => { Object.assign(s, { view: "apps-more", message: "" }); draw(); }),
+        el("p", "text", `Address: ${appsAddress(s.info.apps)}`)] : null,
+      el("p", "text", "Apps in your home network can then ask how the station and your nodes are and what has happened. They can only read: nothing here can be changed, and nothing is sent on the air."),
+      el("p", "text", "The way to the app is not encrypted. Whoever can listen in your home network can read the answers and the key. Do not open this port in your router."))];
+  }
+
+  /** What nobody needs for the first steps. */
+  function appsMoreScreen(s, back, message) {
+    const { strangers } = s.info.apps;
+    return [head("AI apps, more", back("apps")), s.message ? message : null, el("div", "list gap",
+      switchKey(s, "Names and texts from the air", strangers, () => { if (strangers) setApps({ strangers: false }); else { Object.assign(s, { view: "apps-air", message: "" }); draw(); } }),
+      el("p", "text", "Without it, the apps get only numbers and what has happened."))];
+  }
+
+  function appKeyScreen(s) {
+    const { port } = s.info.apps;
+    const ip = (s.info.address || [])[0];
+    return [head("Connect the app", key("Done", () => { Object.assign(s, { view: "apps", appKey: "", message: "" }); draw(); }, "small main")),
+      el("p", "text", "In your AI app, add an MCP server with this address and this key."),
+      el("div", "photo", el("div", "k", "Address"), el("div", "code line", appsAddress(s.info.apps)), el("div", "k", "Key"), el("div", "code line", s.appKey)),
+      el("p", "text", "The way is not encrypted, so use this only in a home network that you trust."),
+      el("p", "text", `The key is shown only now. If the app asks for a header: Authorization, with the word Bearer, a space and the key.${ip ? ` If the name does not work: http://${ip}:${port}/mcp` : ""}`)];
+  }
+
+  function appsAirScreen(s) {
+    const leave = (on) => () => { if (s.waiting) return; s.view = "apps-more"; if (on) setApps({ strangers: true }); else draw(); };
+    return [head("Names and texts from the air?", null),
+      el("p", "text", "The apps can then also read the names of the stations and the messages on the channels that this display shows, private ones, too. Direct messages never."),
+      el("p", "text warn", "Strangers write these. A text can try to give orders to the AI. Use an app that may do nothing else on your computer, no files, no commands, no mail."),
+      el("div", "choices gap", key("Cancel", leave(false), "word"), key("Switch on", leave(true), "word main"))];
   }
 
   function acarsScreen(s) {
@@ -2883,6 +2942,13 @@
       "Low power: the voltage of this computer is too low, and it slows down. That can end in restarts or a damaged memory card.",
       "A Raspberry Pi 3B with display needs a good supply with 5.1 V and 2.5 A, and a short, thick cable. Nodes on USB need more. A USB hub with its own supply helps.",
       "Too hot: from 80 °C the computer slows down. Give it more air."]],
+    ["AI apps in the home network", [
+      "Settings, Experimental, AI apps. Off at first. Then an AI app on a computer in your home network can ask how the station and your nodes are, and what has happened.",
+      "1. Switch it on. 2. Tap Add an app and type the address and the key into the app, where it adds an MCP server. Each app gets its own key, and you can remove each one.",
+      "The apps can only read. They cannot send, tune a radio or change a setting. They never get direct messages, positions or the PIN.",
+      "More, Names and texts from the air is a switch of its own. Strangers write these, and a text can try to give orders to the AI. So use an app that may do nothing else on your computer.",
+      "Apps that ask from the internet, such as ChatGPT or the connectors of Claude, cannot reach the station. Do not open the port in your router.",
+      "Does not connect: the computer must be in the same network, not in a guest WiFi. If the name does not work, take the address with numbers. After ten wrong keys in a minute, the station waits for a minute."]],
     ["The security check", [
       "Settings, Security check. It looks at the login, the firewall, open ports, updates and the files of this station. It changes nothing.",
       "Fix: a weak point, with the way to close it. Tip: good to know, your choice.",
@@ -2993,6 +3059,10 @@
     if (s.view === "tools") return toolsScreen(s, back, message);
     if (s.view === "experimental") return experimentalScreen(s, back, message);
     if (s.view === "acars") return acarsScreen(s);
+    if (s.view === "apps") return appsScreen(s, back, message);
+    if (s.view === "app-key") return appKeyScreen(s);
+    if (s.view === "apps-more") return appsMoreScreen(s, back, message);
+    if (s.view === "apps-air") return appsAirScreen(s);
     if (s.view === "quick" || s.view === "quick-edit") return quickScreen(s, back, message);
     if (s.view === "board") return boardScreen(s, back, message);
     if (s.view === "ticker") return tickerScreen(s, back, message);
@@ -3063,7 +3133,7 @@
     const names = { ...JOBS, flash: "Flash nodes" };
     const jobLine = job ? `${names[job.name] || job.name}: ${job.message}` : "";
     return [head("Settings", el("div", "buttons", key("Help", () => openInfo("help"), "small"), key("Lock", () => { leaveSettings(); draw(); }, "small"))),
-      el("div", info.flash || info.experimental ? "menu many" : "menu",
+      el("div", "menu many",
         choice("Setup assistant", "step by step", () => { Object.assign(s, { view: "guide", guide: "welcome", message: "" }); draw(); }),
         choice("Mesh setup", "OpenClaw, node address", () => { Object.assign(s, { view: "mesh", message: "" }); draw(); }),
         choice("What to show", "numbers, messages, map", () => { Object.assign(s, { view: "show", message: "" }); draw(); }),
@@ -3074,7 +3144,7 @@
         choice("Time", `${store.clock.synced ? timeOfDay() : "not set yet"}, ${cityName(store.clock.zone)}`, () => { Object.assign(s, { view: "time", message: "" }); draw(); }),
         choice("Display, restart", s.info.brightness ? "appearance, brightness" : "appearance, turn", () => { Object.assign(s, { view: "display", message: "" }); draw(); }),
         info.flash ? choice("Flash nodes", "backup, firmware, restore", () => { Object.assign(s, { view: "flash", message: "" }); draw(); }) : null,
-        info.experimental ? choice("Experimental", info.experimental.acars ? "ACARS is on" : "off", () => { Object.assign(s, { view: "experimental", message: "" }); draw(); }) : null),
+        choice("Experimental", [info.apps.on ? "AI apps" : "", info.experimental && info.experimental.acars ? "ACARS" : ""].filter(Boolean).join(", ") || "off", () => { Object.assign(s, { view: "experimental", message: "" }); draw(); })),
       el("div", "facts", el("div", "", "Address ", el("b", "", (info.address || [])[0] || "–")), el("div", "", "Free ", el("b", "", `${info.freeGb ?? "–"} GB`)), power()),
       el("p", `message${job && !job.busy && !job.ok ? " warn" : ""}`, s.waiting ? "Working…" : s.message || jobLine)];
   }
@@ -3289,7 +3359,7 @@
     loadAddons();
     lookForNew();
     fit();
-    const finding = current === "overview" && tool && tool.kind === "signal" && tool.station;
+    const finding = (current === "overview" && tool && tool.kind === "signal" && tool.station) || (current === "settings" && settings.view === "app-key"); // somebody types the key into another computer
     if (Date.now() - lastTouch > (finding ? FINDER_MS : HOME_AFTER_MS) && !addons.has(current) && !flashAlive() && !jobAlive()) {
       if (demo && !demo.empty) endDemo();
       if (current === "settings") leaveSettings();

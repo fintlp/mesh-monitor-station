@@ -55,6 +55,7 @@ No node yet? [Example data](#look-around-without-a-node) lets you look around fi
 | watch several nodes or radios | [Several nodes and radios](#several-nodes-and-radios) |
 | check your mesh | [Tools](#tools): trace route, who is around me, signal finder |
 | see an amateur radio, too | [A radio beside the meshes](#a-radio-beside-the-meshes), [Pages of your own](docs/ADDONS.md) |
+| ask it with an AI app | [Ask your station with an AI app](docs/AI-APPS.md) |
 | look after it | [Updates](#updates), [Before you unplug it](#before-you-unplug-it), [Nodes on USB: backup and firmware](#nodes-on-usb-backup-and-firmware) |
 | know how it is made | [How it works](#how-it-works), [Security](#security), [Development](#development), [All features with their defaults](docs/FEATURES.md) |
 | read the terms, or say thanks | [Licence](#licence), [No warranty](#no-warranty), [Support](#support) |
@@ -87,6 +88,7 @@ By day the display is bright, at night dark, or always one of them if you like t
 - **[Several nodes and radios](#several-nodes-and-radios):** for example one node in the house and one on the hill, each with its own name and history.
 - **[An amateur radio](#a-radio-beside-the-meshes), in trial:** see and tune its receivers, with APRS, pager, SSTV and ACARS. You add it on the display.
 - **[Add-ons](docs/ADDONS.md), in trial:** the pager messages of DAPNET with an RTL-SDR stick, and the passes of amateur radio satellites. You can also make a page of your own.
+- **[Ask it with an AI app](docs/AI-APPS.md), experimental:** an app on a computer at home, for example with a local model, can read how your nodes are. It can only read, and it is off at first.
 - **Easy to look after:** a setup assistant, settings behind a PIN, signed updates with a way back, and help on the display itself.
 - **For everybody at home:** bright by day and dark at night, with all languages and emojis in the messages.
 

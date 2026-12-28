@@ -3,12 +3,30 @@
 source /repository/tests/pi/common.sh
 cd /root/station
 
+# An AI app at the address of this computer in its network, and not at 127.0.0.1.
+app() { curl --silent --write-out '\n%{http_code}\n' "$@" "http://$(hostname -I | cut -d ' ' -f 1):8139/mcp"; }
+asks() {
+  app --retry 20 --retry-delay 1 --retry-all-errors --header "Authorization: Bearer $1" \
+    --data '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "station_status", "arguments": {}}}' | tee /dev/stderr | grep -q stationVersion
+}
+wrong_key() { app --header "Authorization: Bearer WRONG" --data '{}' | grep -qx 401; }
+closed() { ! app --max-time 5; }
+own_user() { local user; user=$(ps -o user= -p "$(systemctl show --property MainPID --value mesh-station-apps.service)"); echo "$user"; [ -n "$user" ] && [ "$user" != root ] && [ "$user" != mesh-station ]; }
+
 echo "== First installation"
 ANY_ARCH=yes bash install.sh
 echo "== Does it work?"
 look
 check "a PIN can be set at the display" ask '{"action": "pin-first", "pin": "123456"}'
 check "the calm start is in the options of the computer" grep -q "quiet" /boot/firmware/cmdline.txt
+
+echo "== An AI app in the home network"
+check "nothing listens before somebody switches it on" closed
+check "the display switches it on" ask '{"action": "apps-set", "on": true, "pin": "123456"}'
+key=$(echo '{"action": "apps-add", "pin": "123456"}' | runuser -u mesh-station -- sudo -n /usr/local/sbin/mesh-station-admin request | python3 -c 'import json, sys; print(json.load(sys.stdin)["key"])')
+check "the station answers with the key" asks "$key"
+check "a wrong key gets nothing" wrong_key
+check "the program runs as a user of its own" own_user
 
 echo "== Second installation"
 settings > /tmp/before
@@ -17,4 +35,8 @@ echo "== Does it still work?"
 look
 settings > /tmp/after
 check "the PIN and all settings are as before" diff /tmp/before /tmp/after
+check "the AI app gets its answers as before" asks "$key"
+check "the display switches it off" ask '{"action": "apps-set", "on": false, "pin": "123456"}'
+check "then nothing listens" closed
+check "and what it could read is gone" timeout 30 sh -c 'while [ -e /run/mesh-station-view/view.json ]; do sleep 1; done'
 finish

@@ -37,6 +37,8 @@ Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serv
 | `station/demo.js` | Chromium | the example data: invented meshes in the place of the real ones. Only the page knows about it, so nothing is stored, and no request of it reaches the station |
 | `station/chinese.js`, `station/chinese.txt` | Chromium | the Chinese keys: letters to characters, on this computer. The words load when somebody opens these keys |
 | `station/admin.py` | Raspberry Pi, root | settings, pairing, updates, restart, shut down |
+| `station/apps-view.py` | Raspberry Pi | picks and cleans what AI apps may read. A part of `server.py` |
+| `station/apps.py` | Raspberry Pi, only while it is switched on | answers [AI apps](AI-APPS.md) in the home network (MCP over HTTP), from the file that `server.py` writes |
 | `station/audit.py` | Raspberry Pi, root | the security check |
 | `station/nodes.py` | Raspberry Pi | the ids and the names of the nodes, and where their settings are, for `admin.py`, `direct.py` and `server.py` |
 | `station/usb.py` | Raspberry Pi | a name for each USB device that stays the same, for `admin.py`, `direct.py` and add-ons |
@@ -50,7 +52,8 @@ Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serv
 2. **Computer with OpenClaw.** It can hand over numbers and messages, and nothing else. If somebody takes it over, the station can show wrong numbers and messages, but the key opens no shell and no tunnel. In the other direction, the station has no login on that computer.
 3. **Display.** Anybody in the room can touch it. Without the PIN they can only look.
 4. **Internet.** A station update must be signed by the maintainer, a firmware must match the approved list, and system packages are checked by apt.
-5. **Memory card.** It is not encrypted. Whoever takes it can read it.
+5. **AI apps at home.** They need a key and can only read. If somebody has the key, they learn what the app may read, and nothing more.
+6. **Memory card.** It is not encrypted. Whoever takes it can read it.
 
 The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 
@@ -65,6 +68,7 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 | `/etc/mesh-station/addon`, `/etc/mesh-station/addons/NAME` | the pages of [add-ons](ADDONS.md), only root can write there | yes |
 | `/var/lib/mesh-station` | the latest numbers, and an hourly history of 90 days for nodes read directly. The street map and the satellite picture, if you asked for them. No messages. The latest station names are in the file with the current numbers. `events.json` is the list of what happened, 30 days, with fingerprints of the known stations instead of names | yes |
 | `/run/mesh-station-direct` | messages for the display, at most 20 per mesh, or 20 per channel through OpenClaw, the list of stations, and the map | no |
+| `/run/mesh-station-view` | what AI apps may read, only while they are switched on | no |
 | `/var/lib/mesh-flash` | backups of nodes, with their private keys | yes |
 | `~/.config/mesh-station` on the computer with OpenClaw | the key and the address of the station, the channels that you allowed or that the station chose, with their names, whether the list of stations and the map are on, and the middle of the street map and the satellite picture | yes |
 
@@ -76,6 +80,7 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 | `mesh-station-radio`, and `mesh-station-radio-2` and `-3` for more radios, only after a [radio](../addons/radio/README.md) was added | always |
 | `mesh-station-sdr`, only with the [add-on Pager](../addons/sdr/README.md) | always |
 | `mesh-station-satellites`, only with the [add-on Satellites](../addons/satellites/README.md) | always |
+| `mesh-station-apps`, only while [AI apps](AI-APPS.md) are switched on | always |
 | `mesh-station-firewall`, `-starting` | at the start |
 | `mesh-station-update.timer` | in the night to Sunday |
 | `mesh-station-brightness.timer` | after the start and at the two times of the night |

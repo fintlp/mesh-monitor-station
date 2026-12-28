@@ -7,6 +7,8 @@ User=mesh-station
 ExecStart=/usr/bin/python3 -I /opt/mesh-station/current/server.py serve --settings --addon-dir /etc/mesh-station/addon
 Restart=always
 RestartSec=5
+# What AI apps may read, only while they are switched on. In memory only.
+RuntimeDirectory=mesh-station-view
 # No NoNewPrivileges here: the settings screen asks the root helper through sudo,
 # and everything below also has to leave that helper working.
 ProtectHome=yes

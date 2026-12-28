@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.11
+
+- **Ask your station with an AI app, experimental:** an app on a computer in your home network, for example LM Studio with a local model, can read how the station and your nodes are and what has happened. Switch it on under **Settings**, **Experimental**, **AI apps**, then type the address and a key into the app. It can only read. Off at first, each app has its own key, and names and messages from the air stay out until you allow them with a second switch. The way to the app is not encrypted yet. How to do it and what to think of: [docs/AI-APPS.md](docs/AI-APPS.md).
+- **Security:** the firewall now has one more open port, 8139, for addresses of a home network only. Nothing listens there until you switch on AI apps.
+- **Experimental** is now in the settings of every station, not only of one with a radio.
+
 ## 2026.12.10
 
 - **Look around without a node:** **Show example data** on the first page of a new station shows two invented meshes, so that you can try every page. It is always marked, nothing is sent or stored, and it ends as soon as you set up a node or OpenClaw. On a station with nodes, the switch is under **What to show**. More in [Look around without a node](README.md#look-around-without-a-node).

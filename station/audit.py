@@ -19,8 +19,8 @@ from pathlib import Path
 
 ROOT = Path("/")  # the tests use another one
 HERE = Path(__file__).resolve().parent
-BIND_PORT = 8138
-KNOWN_PORTS = {("udp", 5353): "name service", ("udp", 68): "address from the router", ("udp", 546): "address from the router", ("tcp", BIND_PORT): "pairing"}
+BIND_PORT, APPS_PORT = 8138, 8139
+KNOWN_PORTS = {("udp", 5353): "name service", ("udp", 68): "address from the router", ("udp", 546): "address from the router", ("tcp", BIND_PORT): "pairing", ("tcp", APPS_PORT): "AI apps"}
 UNUSED = {"bluetooth.service": "Bluetooth", "ModemManager.service": "ModemManager"}
 AGAIN = "Run the installer again"
 OK, TIP, BAD = "ok", "tip", "bad"
@@ -105,9 +105,9 @@ def check_firewall():
         return BAD, "The firewall is off", AGAIN
     if not enabled("mesh-station-firewall.service"):
         return BAD, "The firewall will be off after the next restart", AGAIN
-    if allowed != ssh_ports() | {BIND_PORT}:
+    if allowed != ssh_ports() | {BIND_PORT, APPS_PORT}:
         return BAD, "The firewall does not match the SSH port", AGAIN
-    return OK, "The firewall lets in SSH, pairing and the name service only"
+    return OK, "The firewall lets in SSH, pairing, AI apps at home and the name service only"
 
 
 def listeners():
@@ -216,7 +216,8 @@ def check_program():
 
 
 def check_private():
-    places = [ROOT / p for p in ("etc/mesh-station/pin.json", "var/lib/mesh-station", "var/lib/mesh-station-admin", "var/lib/mesh-flash/backups", "var/lib/mesh-flash/firmware")]
+    places = [ROOT / p for p in ("etc/mesh-station/pin.json", "etc/mesh-station/apps-keys.json",
+                               "var/lib/mesh-station", "var/lib/mesh-station-admin", "var/lib/mesh-flash/backups", "var/lib/mesh-flash/firmware")]
     places += (ROOT / "etc/NetworkManager/system-connections").glob("*.nmconnection")
     places += (ROOT / "etc/ssh").glob("ssh_host_*_key")
     readable = [str(p.relative_to(ROOT)) for p in places if p.exists() and p.stat().st_mode & 0o077]
@@ -233,11 +234,25 @@ def check_bound():
     return OK, f"Only {name} may send data here, and nothing else"
 
 
+def check_apps():
+    try:
+        on = json.loads((ROOT / "etc/mesh-station/apps.json").read_text())["on"] is True
+        count = len(json.loads((ROOT / "etc/mesh-station/apps-keys.json").read_text()))
+    except FileNotFoundError:
+        on = False
+    running = active("mesh-station-apps.service")
+    if running and not on:
+        return BAD, "AI apps are switched off, but their program runs", "sudo systemctl disable --now mesh-station-apps.service"
+    if not on:
+        return OK, "No AI app can read this station"
+    return OK, f"{count} AI app{'' if count == 1 else 's'} may read this station, in the home network only, not encrypted"
+
+
 CHECKS = [
     ("Password login", check_ssh_password), ("Root login", check_ssh_root), ("Accounts", check_passwords), ("Root rights", check_sudo),
     ("Firewall", check_firewall), ("Open ports", check_ports), ("Unused services", check_unused),
     ("Security updates", check_updates), ("Weekly update", check_automatic), ("Restart", check_restart),
-    ("Station files", check_program), ("Private files", check_private), ("OpenClaw", check_bound),
+    ("Station files", check_program), ("Private files", check_private), ("OpenClaw", check_bound), ("AI apps", check_apps),
 ]
 
 
