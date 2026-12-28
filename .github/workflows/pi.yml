@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request ends the run of the one before. On main, every commit is looked at to the end.
+concurrency:
+  group: pi-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   simulated:
     strategy:
