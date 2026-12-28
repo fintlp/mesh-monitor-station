@@ -216,7 +216,7 @@ def check_program():
 
 
 def check_private():
-    places = [ROOT / p for p in ("etc/mesh-station/pin.json", "etc/mesh-station/apps-keys.json",
+    places = [ROOT / p for p in ("etc/mesh-station/pin.json", "etc/mesh-station/apps-keys.json", "etc/mesh-station/apps-name.json", "etc/mesh-station/apps-tls.pem",
                                "var/lib/mesh-station", "var/lib/mesh-station-admin", "var/lib/mesh-flash/backups", "var/lib/mesh-flash/firmware")]
     places += (ROOT / "etc/NetworkManager/system-connections").glob("*.nmconnection")
     places += (ROOT / "etc/ssh").glob("ssh_host_*_key")
@@ -240,12 +240,14 @@ def check_apps():
         count = len(json.loads((ROOT / "etc/mesh-station/apps-keys.json").read_text()))
     except FileNotFoundError:
         on = False
+    tls = ROOT / "etc/mesh-station/apps-tls.pem"
+    encrypted = tls.exists() and tls.stat().st_size > 0
     running = active("mesh-station-apps.service")
     if running and not on:
         return BAD, "AI apps are switched off, but their program runs", "sudo systemctl disable --now mesh-station-apps.service"
     if not on:
         return OK, "No AI app can read this station"
-    return OK, f"{count} AI app{'' if count == 1 else 's'} may read this station, in the home network only, not encrypted"
+    return OK, f"{count} AI app{'' if count == 1 else 's'} may read this station, in the home network only, {'encrypted' if encrypted else 'not encrypted'}"
 
 
 CHECKS = [

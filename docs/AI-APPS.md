@@ -23,7 +23,7 @@ MCP is a common way for AI apps to use other programs. The names of the menus di
 | Claude Code | `claude mcp add --transport http station http://mesh-station.local:8139/mcp --header "Authorization: Bearer YOUR-KEY"` |
 | OpenClaw | in the settings under `mcp.servers`: `"station": {"url": "http://mesh-station.local:8139/mcp", "transport": "streamable-http", "headers": {"Authorization": "Bearer YOUR-KEY"}}` |
 
-The connection was tried with LM Studio 0.4.32, Claude Code 2.1.358 and OpenClaw 2026.12.22, with an invented mesh and not on a real Raspberry Pi yet.
+The connection was tried with LM Studio 0.4.32, Claude Code 2.1.358 and OpenClaw 2026.12.22, with an invented mesh and not on a real Raspberry Pi yet. With [encryption](#encryption), it was tried with a test certificate in Claude Code and OpenClaw, not in LM Studio.
 
 ChatGPT and the connectors of the Claude app ask from the internet. They cannot reach a station at home, and that is on purpose: **do not open the port in your router.**
 
@@ -48,12 +48,44 @@ Strangers write names and messages, and nobody can check them. A message can try
 - In OpenClaw a new MCP server is offered to every agent that has tools for coding or messages. Deny it to all but one.
 - Remember that private channels that the display shows are in it, too.
 
+## Encryption
+
+AI apps accept only certificates from an authority that they know, and those are given to public names, not to an address at home. So the station needs a public name. DuckDNS gives names for free, and the certificate comes from Let's Encrypt, for free, too.
+
+1. On the station: **AI apps**, **More**, **Encryption**. The page says if your router allows it.
+2. On your computer: open [duckdns.org](https://www.duckdns.org), sign in and add a name. Take one that says nothing about you or your place, because everybody can see it.
+3. On the station: **I have a name**, then type the name and the token that stands on the page of DuckDNS.
+4. Read the next page. With **Accept, get it** you accept the [Subscriber Agreement of Let's Encrypt](https://letsencrypt.org/repository/).
+
+After a minute or two the page AI apps shows the new address, for example `https://YOUR-NAME.duckdns.org:8139/mcp`. Use it in your apps, with a new key: the old one went through your network without encryption. The old address no longer works. The station renews the certificate by itself, when a third of its time is left.
+
+**Nothing opens to the internet.** The name leads to the address of the station in your home network, and that address works only at home. Let's Encrypt does not connect to the station. It looks for a word that the station leaves at DuckDNS.
+
+What others learn: DuckDNS knows the name and the address of the station at home, such as 192.0.2.10. The name and that address can be looked up by everybody, and the name stands in public lists of certificates.
+
+### Your router says no
+
+Some routers drop answers that lead from a public name to an address at home (**DNS rebind protection**). That protects from a kind of attack, so do not switch it off as a whole. Many routers have a list of exceptions, where `duckdns.org` or your full name can stand. If yours has none, stay with the plain address.
+
+The station asks for the example names `192-168-1-10.sslip.io` and `192-168-1-10.nip.io` to find out, and for `www.duckdns.org`. A computer that asks another DNS server, for example through a VPN or with a setting of the browser, can still get another answer than the station.
+
+### If it does not work
+
+| The page says | What to do |
+| --- | --- |
+| DuckDNS does not know this name with this token | Remove the name on the station and enter both again |
+| DuckDNS does not answer | Nothing. The station tries again, at first after 15 minutes |
+| Let's Encrypt gave no certificate | Nothing at first. The reason is in `journalctl -u mesh-station-certificate` |
+| The station has no address in a home network | Check the network. Only addresses that begin with 192.168, 10 or 172.16 to 172.31 count |
+
+**Remove this name** deletes the certificate, its key and the token on the station. The name itself stays at DuckDNS until you delete it there.
+
 ## How safe it is
 
 - Off at first. While it is off, nothing listens at the port.
 - Only addresses of a home network get an answer. The firewall and the program both check that.
-- **It is not encrypted.** Whoever can listen in your home network can read the answers and the key, and could then ask the same things. In a WiFi with a good password that you share only with people you trust, that is a small risk. In a shared network, leave it off.
-- The program runs as a user of its own, sees no setting, and has no way to the internet.
+- **Without a name it is not encrypted.** Whoever can listen in your home network can read the answers and the key, and could then ask the same things. In a WiFi with a good password that you share only with people you trust, that is a small risk. In a shared network, use [encryption](#encryption) or leave it off.
+- The program that answers runs as a user of its own, sees no setting, and has no way to the internet. The one that gets the certificate is another program with another user.
 
 More in the [security design](SECURITY-DESIGN.md).
 
@@ -61,5 +93,6 @@ More in the [security design](SECURITY-DESIGN.md).
 
 - The computer must be in the same network. A guest WiFi is another one.
 - If the name ends in `.local` and does not work, take the address with numbers. It stands below the key.
+- With a name of DuckDNS: [Your router says no](#your-router-says-no).
 - After ten wrong keys in a minute, the station waits for a minute. Each key may ask 30 times in a minute.
 - **Security check** in the settings says if AI apps are on, and how many keys there are.

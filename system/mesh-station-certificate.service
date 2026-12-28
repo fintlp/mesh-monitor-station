@@ -1,0 +1,41 @@
+[Unit]
+Description=Mesh monitor station: address and certificate for AI apps
+Documentation=https://github.com/fintlp/mesh-monitor-station/blob/main/docs/AI-APPS.md
+After=network-online.target
+Wants=network-online.target
+# Gone after going back to a version without it.
+ConditionPathExists=/opt/mesh-station/current/certificate.py
+ConditionPathExists=/etc/mesh-station/apps-name.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/mesh-station/current/certificate.py
+# As root, outside of the sandbox: hands a new certificate to the program for the apps.
+ExecStartPost=+/usr/local/sbin/mesh-station-admin apps-certificate
+TimeoutStartSec=15min
+DynamicUser=yes
+# The name and its token. Only root can read the file itself.
+LoadCredential=name:/etc/mesh-station/apps-name.json
+StateDirectory=mesh-station-certificate
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+InaccessiblePaths=-/etc/mesh-station -/var/lib/mesh-station -/run/mesh-station-direct -/run/mesh-station-radio -/run/mesh-station-view
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+MemoryMax=200M

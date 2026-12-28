@@ -172,7 +172,8 @@ class Station:
         self.env["MESH_STATION_RADIO"] = str(self.run)
         self.env["MESH_STATION_APPS"] = str(folder / "apps")  # apps.py runs there only when a test starts it
         self.env["MESH_STATION_VIEW"] = str(folder / "view")
-        for name in ("apps", "view"):
+        self.env["MESH_STATION_CERTIFICATE"] = str(folder / "certificate")
+        for name in ("apps", "view", "certificate"):
             (folder / name).mkdir()
         self.env["MESH_STATION_PROGRESS"] = str(folder / "data" / "progress.json")
         for name in ("sshd", "timesync", "night"):
@@ -210,6 +211,12 @@ class Station:
         self.wait(lambda: self.read("/data.json"), "the server")
         self.thread = threading.Thread(target=self.keep_sending, daemon=True)
         self.thread.start()
+
+    def command(self, name, script):
+        """A command of the computer that says what the test needs."""
+        file = self.folder / "commands" / name
+        file.write_text(f"#!/bin/sh\n{script}\n")
+        file.chmod(0o755)
 
     def settings(self, name, content):
         (self.etc / name).write_text(content if isinstance(content, str) else json.dumps(content))

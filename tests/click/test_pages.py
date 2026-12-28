@@ -417,3 +417,60 @@ def test_an_ai_app_is_connected_and_removed(show, stations, way, size):
     hand.press(may)
     expect(may).to_have_attribute("aria-checked", "false")
     station.wait(lambda: not (station.folder / "view" / "view.json").exists(), "the end of the file for the apps")
+
+
+@every_way
+def test_encryption_with_a_name(show, stations, way, size):
+    """The router check, then name and token, then what certificate.py says. It does not run here: the test writes its files."""
+    station = stations(f"apps-name-{way}-{size}", radio=0)
+    station.command("getent", '[ "$2" = 192-168-1-10.sslip.io ] && echo "192.168.1.10 STREAM $2"')
+    hand = show(station, way, size)
+    hand.press("Settings")
+    hand.enter(PIN)
+    hand.press("OK")
+    hand.press("Experimental")
+    hand.press("AI apps")
+    hand.press(hand.page.get_by_role("switch", name="AI apps at home may read"))
+    hand.press("More")
+    hand.press("Encryption")
+    hand.sees("Your router lets such names through")
+    hand.press("I have a name")
+    for letter in "my-mesh":
+        hand.press(hand.page.get_by_role("button", name=letter, exact=True))
+    assert hand.page.evaluate(STICKS_OUT) == []
+    hand.press("Next")
+    hand.sees("0 of 32")
+    for letter in "0af" + "1" * 28:
+        hand.press(hand.page.get_by_role("button", name=letter, exact=True))
+    hand.press("Next")
+    hand.sees("The token has 32")
+    hand.press(hand.page.get_by_role("button", name="9", exact=True))
+    hand.press("Next")
+    hand.sees("letsencrypt.org/repository")
+    assert not (station.etc / "apps-name.json").exists()  # nothing happens before the terms are accepted
+    hand.press("Accept, get it")
+    hand.sees("The station gets the certificate now")
+    stored = json.loads((station.etc / "apps-name.json").read_text())
+    assert stored == {"name": "my-mesh", "token": "0af11111-1111-1111-1111-111111111119"}
+    folder = station.folder / "certificate"
+    station.put(folder / "status.json", {"name": "my-mesh", "until": None, "fault": "token"})
+    hand.sees("DuckDNS does not know this name")
+    station.put(folder / "status.json", {"name": "my-mesh", "until": 1800000000, "fault": None})
+    station.settings("apps-tls.pem", "-----BEGIN")
+    hand.sees("renews it by itself")
+    hand.press("Back")
+    hand.press("Back")
+    hand.sees("Address: https://my-mesh.duckdns.org:8139/mcp")
+    hand.press("Add an app")
+    hand.sees("https://my-mesh.duckdns.org:8139/mcp")
+    assert hand.page.evaluate(STICKS_OUT) == []
+    hand.press("Done")
+    hand.press("More")
+    hand.press("Encryption")
+    hand.press("Remove this name")
+    hand.press("Yes")
+    hand.sees("not encrypted")
+    assert not (station.etc / "apps-name.json").exists() and (station.etc / "apps-tls.pem").read_text() == ""
+    station.command("getent", '[ "$2" = www.duckdns.org ] && echo "192.0.2.1 STREAM $2"')
+    hand.press("Encryption")
+    hand.sees("Your router blocks names")

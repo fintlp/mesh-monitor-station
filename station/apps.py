@@ -5,8 +5,8 @@
 
 It runs as a user of its own that systemd makes for it, sees none of the settings, and cannot reach the server of the
 display. All it has is one file that server.py writes for it (apps-view.py), and the fingerprints of the keys. It has only
-tools that read: nothing here could change something at the station or send on the air. The key of an app
-goes over the home network without encryption.
+tools that read: nothing here could change something at the station or send on the air. With a certificate from
+certificate.py it speaks only HTTPS. Without one, the key of an app goes over the home network without encryption.
 """
 import errno
 import hashlib
@@ -16,6 +16,7 @@ import json
 import os
 import re
 import socket
+import ssl
 import sys
 import threading
 import time
@@ -25,6 +26,7 @@ from pathlib import Path
 PORT = int(os.environ.get("MESH_STATION_APPS_PORT", "8139"))
 VIEW = Path(os.environ.get("MESH_STATION_VIEW", "/run/mesh-station-view")) / "view.json"
 KEYS = Path(os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent")) / "keys"
+TLS = KEYS.with_name("tls")
 USED = Path(os.environ.get("RUNTIME_DIRECTORY", "/nonexistent")) / "used.json"
 HOME = [ipaddress.ip_network(net) for net in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "::1/128", "fe80::/10", "fc00::/7")]  # privacy-guard: allow
 BODY = 64 * 1024
@@ -334,7 +336,8 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 16
 
-    def __init__(self, port, handler):
+    def __init__(self, port, handler, tls=None):
+        self.tls = tls
         self.free = threading.BoundedSemaphore(AT_ONCE)
         try:
             self.address_family = socket.AF_INET6  # with IPv4 on the same port
@@ -363,8 +366,14 @@ class Server(ThreadingHTTPServer):
             raise
 
     def process_request_thread(self, request, client_address):
+        """The handshake belongs here and not to accept(), or one slow app would hold up all others."""
         try:
             request.settimeout(SILENT_S)
+            if self.tls:
+                try:
+                    request = self.tls.wrap_socket(request, server_side=True)
+                except OSError:  # somebody asks without encryption, or does not like the certificate
+                    return self.shutdown_request(request)
             super().process_request_thread(request, client_address)
         finally:
             self.free.release()
@@ -373,9 +382,19 @@ class Server(ThreadingHTTPServer):
         print(f"apps: {type(sys.exc_info()[1]).__name__}", file=sys.stderr, flush=True)
 
 
+def certificate(file):
+    """From admin.py by way of systemd, with its key. An empty file means that there is none."""
+    if not file.exists() or not file.stat().st_size:
+        return None
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(file)
+    return tls
+
+
 def main():
-    server = Server(PORT, handler(read_keys(KEYS), Used(USED)))
-    print(f"AI apps may ask at port {PORT}", flush=True)
+    tls = certificate(TLS)
+    server = Server(PORT, handler(read_keys(KEYS), Used(USED)), tls)
+    print(f"AI apps may ask at port {PORT}, {'encrypted' if tls else 'not encrypted'}", flush=True)
     server.serve_forever()
 
 

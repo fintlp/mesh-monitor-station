@@ -48,7 +48,7 @@ for try in 1 2 3 4 5 6; do
   sleep 20
 done
 say "Downloading and installing the browser and the fonts"
-apt-get -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confold install -y python3-venv sudo curl cage chromium fonts-noto-color-emoji fonts-noto-core fonts-noto-cjk openssh-server network-manager unattended-upgrades nftables iproute2 systemd-timesyncd
+apt-get -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confold install -y python3-venv sudo curl cage chromium fonts-noto-color-emoji fonts-noto-core fonts-noto-cjk openssh-server network-manager unattended-upgrades nftables iproute2 systemd-timesyncd dehydrated
 
 # From here on the system changes. The mark comes back at the end, so a run that was cut off is noticed.
 rm -f /etc/mesh-station/setup-files.txt
@@ -165,7 +165,7 @@ nft --check -f /etc/mesh-station/firewall.nft
 # The weekly update starts switched on. Later runs of this script keep your choice.
 FIRST_TIMER=""
 [ -f /etc/systemd/system/mesh-station-update.timer ] || FIRST_TIMER="yes"
-for unit in server.service direct.service apps.service kiosk.service firewall.service update.service update.timer brightness.service brightness.timer starting.service; do
+for unit in server.service direct.service apps.service certificate.service certificate.timer kiosk.service firewall.service update.service update.timer brightness.service brightness.timer starting.service; do
   install -m 644 "$HERE/system/mesh-station-$unit" /etc/systemd/system/
 done
 systemctl daemon-reload
@@ -178,7 +178,7 @@ if [ -n "$FIRST_TIMER" ]; then systemctl enable --now mesh-station-update.timer;
 sha256sum /etc/sudoers.d/mesh-station /etc/ssh/sshd_config.d/mesh-station.conf /etc/pam.d/mesh-station-kiosk \
   /etc/chromium/policies/managed/mesh-station.json /etc/sysctl.d/90-mesh-station.conf /etc/udev/rules.d/90-mesh-station.rules /etc/mesh-station/firewall.nft \
   /etc/apt/apt.conf.d/20auto-upgrades /usr/local/sbin/mesh-station-admin \
-  /etc/systemd/system/mesh-station-{server,direct,apps,kiosk,firewall,update,brightness,starting}.service /etc/systemd/system/mesh-station-update.timer /etc/systemd/system/mesh-station-brightness.timer \
+  /etc/systemd/system/mesh-station-{server,direct,apps,certificate,kiosk,firewall,update,brightness,starting}.service /etc/systemd/system/mesh-station-update.timer /etc/systemd/system/mesh-station-certificate.timer /etc/systemd/system/mesh-station-brightness.timer \
   > /etc/mesh-station/installed
 chmod 644 /etc/mesh-station/installed
 

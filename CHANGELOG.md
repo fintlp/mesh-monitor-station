@@ -2,7 +2,8 @@
 
 ## 2026.12.11
 
-- **Ask your station with an AI app, experimental:** an app on a computer in your home network, for example LM Studio with a local model, can read how the station and your nodes are and what has happened. Switch it on under **Settings**, **Experimental**, **AI apps**, then type the address and a key into the app. It can only read. Off at first, each app has its own key, and names and messages from the air stay out until you allow them with a second switch. The way to the app is not encrypted yet. How to do it and what to think of: [docs/AI-APPS.md](docs/AI-APPS.md).
+- **Ask your station with an AI app, experimental:** an app on a computer in your home network, for example LM Studio with a local model, can read how the station and your nodes are and what has happened. Switch it on under **Settings**, **Experimental**, **AI apps**, then type the address and a key into the app. It can only read. Off at first, each app has its own key, and names and messages from the air stay out until you allow them with a second switch. How to do it and what to think of: [docs/AI-APPS.md](docs/AI-APPS.md).
+- **Encryption for AI apps, with a free name:** under **More**, **Encryption**, the station first looks if your router allows it. Then you type in a name from duckdns.org and its token, and the station gets a certificate from Let's Encrypt that your apps accept, and renews it by itself. No port opens to the internet, and nothing is installed on your computers. Without a name, the way to the app is not encrypted. [How it works](docs/AI-APPS.md#encryption).
 - **Security:** the firewall now has one more open port, 8139, for addresses of a home network only. Nothing listens there until you switch on AI apps.
 - **Experimental** is now in the settings of every station, not only of one with a radio.
 

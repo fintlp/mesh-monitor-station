@@ -50,11 +50,13 @@ DATA = Path(os.environ.get("MESH_STATION_DATA", "/var/lib/mesh-station/data.json
 TICKER = Path(os.environ.get("MESH_STATION_TICKER", "/run/mesh-station-direct"))
 FLASH = Path(os.environ.get("MESH_STATION_FLASH", "/var/lib/mesh-flash"))
 DIRECT_SERVICES = ["mesh-station-direct.service"]
+CERTIFICATE = "mesh-station-certificate"  # a service and a timer, only once there is a name
 APPS_SERVICE = "mesh-station-apps.service"  # runs only while AI apps are switched on
 SERVICES = ["mesh-station-server.service", "mesh-station-kiosk.service"]
 JOB = "mesh-station-job"
 # What the running job does. The display reads it without the PIN. In /run, so it is gone after a restart.
 APPS_RUN = Path(os.environ.get("MESH_STATION_APPS", "/run/mesh-station-apps"))  # apps.py writes there when a key was used
+APPS_CERTIFICATE = Path(os.environ.get("MESH_STATION_CERTIFICATE", "/var/lib/private/mesh-station-certificate"))  # certificate.py writes there
 PROGRESS = Path(os.environ.get("MESH_STATION_PROGRESS", "/run/mesh-station-job.json"))
 UPDATE_TIMER = "mesh-station-update.timer"
 SSHD_DIR = Path(os.environ.get("MESH_STATION_SSHD", "/etc/ssh/sshd_config.d"))
@@ -70,6 +72,7 @@ BIND_PORT = int(os.environ.get("MESH_STATION_BIND_PORT", "8138"))
 BIND_S = 5 * 60
 APPS_PORT = 8139
 APPS_MOST = 8
+APPS_NAME = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 MEMORY = Path(os.environ.get("MESH_STATION_MEMORY", "/proc/meminfo"))
 SERIAL = Path(os.environ.get("MESH_STATION_SERIAL", "/dev/serial/by-id"))
 BIND_TRIES = 3
@@ -1210,7 +1213,7 @@ def apps():
     except (OSError, ValueError, KeyError, TypeError):
         now = {"on": False, "strangers": False}
     used = apps_used()
-    return {**now, "host": f"{socket.gethostname().partition('.')[0]}.local", "port": APPS_PORT,
+    return {**now, "name": apps_name(), "host": f"{socket.gethostname().partition('.')[0]}.local", "port": APPS_PORT,
             "keys": [{"id": one["id"], "name": one["name"], "since": one["since"], "used": used.get(one["id"])} for one in apps_keys()]}
 
 
@@ -1221,8 +1224,9 @@ def apps_set(on=None, strangers=None):
         raise Problem("Bad request")
     if not after["on"]:
         after["strangers"] = False  # switched on again, it starts with the numbers only
-    if after["on"] and not (ETC / "apps-keys.json").exists():
-        save(ETC / "apps-keys.json", "[]")
+    for name, empty in (("apps-keys.json", "[]"), ("apps-tls.pem", "")):
+        if after["on"] and not (ETC / name).exists():
+            save(ETC / name, empty)
     save(ETC / "apps.json", json.dumps(after), 0o644)
     if after["on"] != before["on"]:
         try:
@@ -1231,7 +1235,87 @@ def apps_set(on=None, strangers=None):
             if after["on"]:  # nobody shall believe that it is on. Off stays off in any case
                 save(ETC / "apps.json", json.dumps({"on": False, "strangers": False}), 0o644)
             raise
+        if (ETC / "apps-name.json").exists():
+            run("systemctl", "enable" if after["on"] else "disable", "--now", f"{CERTIFICATE}.timer")
     return {"message": "", "apps": apps()}
+
+
+def apps_name():
+    """The DuckDNS name and how it goes with the certificate, never the token. encrypted: what apps.py does now."""
+    try:
+        name = json.loads((ETC / "apps-name.json").read_text())["name"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    try:
+        told = json.loads(from_sandbox(APPS_CERTIFICATE / "status.json"))
+        told = told if told["name"] == name else {}
+        until, fault = told.get("until"), told.get("fault")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        until = fault = None
+    with contextlib.suppress(OSError):
+        encrypted = (ETC / "apps-tls.pem").stat().st_size > 0
+        return {"host": f"{name}.duckdns.org", "encrypted": encrypted, "until": until if type(until) in (int, float) and 0 < until < 4e9 else None,
+                "fault": fault if fault in ("home", "names", "token", "authority") else None}
+    return None
+
+
+def apps_router():
+    """Does the router hand out a public name that points to an address at home? Some drop such answers, and then no computer here finds the station by its name.
+    Before there is a name, two public services help that answer for any address in the name. They get an example, never the address of this station."""
+    def finds(host):
+        try:
+            told = run("getent", "ahostsv4", host, timeout=15, check=False).split()
+        except subprocess.TimeoutExpired:
+            return ""
+        return told[0] if told else ""
+
+    if any(finds(f"192-168-1-10.{service}") == "192.168.1.10" for service in ("sslip.io", "nip.io")):
+        return {"message": "", "router": "works"}
+    return {"message": "", "router": "blocks" if finds("www.duckdns.org") else "offline"}
+
+
+def apps_name_set(name, token, accepted):
+    """The tap on the display accepts the terms of Let's Encrypt, so without it nothing is asked for."""
+    name = name.lower().removesuffix(".duckdns.org") if isinstance(name, str) else ""
+    digits = re.sub(r"[^0-9a-f]", "", token.lower()) if isinstance(token, str) and len(token) < 60 else ""
+    if not APPS_NAME.fullmatch(name):
+        raise Problem("The name has letters, digits and - only")
+    if len(digits) != 32:
+        raise Problem("The token has 32 digits and letters from a to f")
+    if accepted is not True:
+        raise Problem("Accept the terms first")
+    if not apps()["on"]:
+        raise Problem("Switch it on first")
+    apps_name_remove()
+    save(ETC / "apps-name.json", json.dumps({"name": name, "token": "-".join(digits[a:b] for a, b in ((0, 8), (8, 12), (12, 16), (16, 20), (20, 32)))}))
+    run("systemctl", "enable", "--now", f"{CERTIFICATE}.timer")
+    run("systemctl", "start", "--no-block", f"{CERTIFICATE}.service")
+    return {"message": "", "apps": apps()}
+
+
+def apps_name_remove():
+    """The apps go on without encryption, at the other address."""
+    if (ETC / "apps-name.json").exists():
+        run("systemctl", "disable", "--now", f"{CERTIFICATE}.timer")
+        run("systemctl", "stop", f"{CERTIFICATE}.service")
+        (ETC / "apps-name.json").unlink()
+        run("systemctl", "clean", "--what=state", f"{CERTIFICATE}.service", check=False)  # the certificate, its key and the account
+        save(ETC / "apps-tls.pem", "")
+        run("systemctl", "try-restart", APPS_SERVICE)
+    return {"message": "", "apps": apps()}
+
+
+def apps_certificate():
+    """After each look of certificate.py: a new certificate goes to apps.py, which reads it when it starts."""
+    try:
+        new = from_sandbox(APPS_CERTIFICATE / "live.pem")
+    except (OSError, ValueError):
+        return 0  # there is none yet
+    file = ETC / "apps-tls.pem"
+    if new.startswith("-----BEGIN") and (ETC / "apps-name.json").exists() and (not file.exists() or file.read_text() != new):
+        save(file, new)
+        run("systemctl", "try-restart", APPS_SERVICE)
+    return 0
 
 
 def apps_save(keys):
@@ -2195,6 +2279,12 @@ def request(raw):
         return apps_set(ask.get("on"), ask.get("strangers"))
     if action == "apps-add":
         return apps_add()
+    if action == "apps-name-set":
+        return apps_name_set(ask.get("name"), ask.get("token"), ask.get("accepted"))
+    if action == "apps-router":
+        return apps_router()
+    if action == "apps-name-remove":
+        return apps_name_remove()
     if action == "apps-remove":
         return apps_remove(ask.get("app"))
     if action == "addon-wish":
@@ -2240,6 +2330,8 @@ def main():
         return flash_forget(args[1])
     if len(args) >= 2 and args[0] == "job" and args[1] in JOBS:
         return run_job(*args[1:])
+    if args == ["apps-certificate"]:
+        return apps_certificate()
     if args == ["bind-listen"]:
         return bind_listen()
     if args == ["request"]:

@@ -2,6 +2,9 @@
 import http.client
 import json
 import re
+import socket
+import ssl
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -324,3 +327,152 @@ def test_the_sandbox():
     assert "8139 } accept" not in (ROOT / "system/firewall.nft").read_text()  # not from everywhere
     installer = (ROOT / "install.sh").read_text()
     assert "enable mesh-station-apps" not in installer and "try-restart mesh-station-apps.service" in installer
+
+
+# ---- encryption with a name -----------------------------------------------------
+
+TOKEN = "0123456789abcdef0123456789abcdef"
+
+
+@pytest.fixture
+def certificate(tmp_path, monkeypatch):
+    module = load("station/certificate.py", "station_certificate")
+    (tmp_path / "certificate").mkdir()
+    monkeypatch.setattr(module, "STATE", tmp_path / "certificate")
+    monkeypatch.setattr(module, "CREDENTIAL", tmp_path / "name.json")
+    module.CREDENTIAL.write_text(json.dumps({"name": "my-mesh", "token": TOKEN}))
+    module.told, module.fetched, module.address = [], [], "192.168.1.10"
+    monkeypatch.setattr(module, "ask_names", lambda **more: module.told.append(more))
+    monkeypatch.setattr(module, "home_address", lambda: module.address)
+
+    def fetch(name, days=90):
+        folder = module.STATE / "certs" / f"{name}.duckdns.org"
+        folder.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", str(days), "-subj", "/CN=example", "-addext", "subjectAltName=DNS:localhost",
+                        "-keyout", folder / "privkey.pem", "-out", folder / "fullchain.pem"], check=True, capture_output=True)
+        module.write(module.STATE / "live.pem", (folder / "privkey.pem").read_text() + (folder / "fullchain.pem").read_text())
+        module.fetched.append(name)
+    module.make = fetch
+    monkeypatch.setattr(module, "fetch", fetch)
+    return module
+
+
+def status(certificate):
+    return json.loads((certificate.STATE / "status.json").read_text())
+
+
+def test_a_certificate_is_fetched_once_and_renewed_in_time(certificate):
+    now = time.time()
+    for later in (0, 600, 1200):
+        certificate.look(now + later)
+    assert certificate.fetched == ["my-mesh"] and certificate.told == [{"ip": "192.168.1.10"}]
+    assert status(certificate)["fault"] is None and status(certificate)["until"] > now + 80 * 86400
+    certificate.address = "192.168.1.20"  # the router gave another one
+    certificate.look(now + 1800)
+    assert certificate.told[-1] == {"ip": "192.168.1.20"} and len(certificate.fetched) == 1
+    certificate.look(now + 59 * 86400)
+    assert len(certificate.fetched) == 1
+    certificate.look(now + 61 * 86400)
+    assert len(certificate.fetched) == 2
+
+
+def test_after_a_fault_it_waits_longer_and_longer(certificate, monkeypatch):
+    tries = []
+
+    def fails(name):
+        tries.append(name)
+        raise certificate.Fault("authority")
+    monkeypatch.setattr(certificate, "fetch", fails)
+    now = time.time()
+    for minutes in range(0, 24 * 60, 10):
+        certificate.look(now + minutes * 60)
+    assert len(tries) == 4  # Let's Encrypt allows only a few in an hour
+    assert status(certificate)["fault"] == "authority"
+    monkeypatch.setattr(certificate, "fetch", certificate.make)
+    certificate.look(now + 3 * 86400)
+    assert status(certificate)["fault"] is None
+
+
+def test_the_token_is_in_no_file_and_no_message(certificate, monkeypatch, capsys):
+    module, credential, state = load("station/certificate.py", "station_certificate_again"), certificate.CREDENTIAL, certificate.STATE
+    module.CREDENTIAL, module.NAMES = credential, "http://127.0.0.1:9/update"
+    with pytest.raises(module.Fault) as fault:
+        module.ask_names(ip="192.168.1.10")
+    assert str(fault.value) == "names" and fault.value.__cause__ is None
+    module.STATE = state
+    monkeypatch.setattr(module.subprocess, "run", lambda *_, **__: subprocess.CompletedProcess([], 1, "", f"error at token={TOKEN}"))
+    with pytest.raises(module.Fault):
+        module.fetch("my-mesh")
+    assert TOKEN not in capsys.readouterr().err
+    assert all(TOKEN not in file.read_text() for file in state.iterdir() if file.is_file())
+
+
+def test_with_a_certificate_only_https(apps, view, certificate, tmp_path):
+    certificate.look(time.time())
+    apps.VIEW.write_text(json.dumps(told(view)))
+    server = apps.Server(0, apps.handler({apps.fingerprint(KEY): "one"}, apps.Used(tmp_path / "used.json")), apps.certificate(certificate.STATE / "live.pem"))
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+    trust = ssl.create_default_context(cafile=certificate.STATE / "certs/my-mesh.duckdns.org/fullchain.pem")
+    body, headers = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), {"Authorization": f"Bearer {KEY}"}
+    silent = socket.create_connection(("127.0.0.1", server.server_port))  # says nothing, and holds up nobody
+    try:
+        connection = http.client.HTTPSConnection("localhost", server.server_port, timeout=5, context=trust)
+        connection.request("POST", "/mcp", body, headers)
+        assert connection.getresponse().status == 200
+        connection.close()
+        with pytest.raises((OSError, http.client.HTTPException)):
+            plain = http.client.HTTPConnection("localhost", server.server_port, timeout=5)
+            plain.request("POST", "/mcp", body, headers)
+            plain.getresponse()
+    finally:
+        silent.close()
+        server.shutdown()
+        server.server_close()
+    (tmp_path / "empty").touch()
+    assert apps.certificate(tmp_path / "empty") is None and apps.certificate(tmp_path / "none") is None
+
+
+def test_the_name_on_the_display(admin, certificate, monkeypatch):
+    monkeypatch.setattr(admin, "APPS_CERTIFICATE", certificate.STATE)
+    with pytest.raises(admin.Problem, match="Switch it on"):
+        admin.apps_name_set("my-mesh", TOKEN, True)
+    admin.apps_set(on=True)
+    for name, token, accepted in (("", TOKEN, True), ("a b", TOKEN, True), ("-a", TOKEN, True), ("a.b", TOKEN, True), ("a&token=x", TOKEN, True), (None, TOKEN, True), ("my-mesh", TOKEN[1:], True),
+                                  ("my-mesh", None, True), ("my-mesh", TOKEN, False), ("my-mesh", TOKEN, None)):
+        with pytest.raises(admin.Problem):
+            admin.apps_name_set(name, token, accepted)
+    assert not (admin.ETC / "apps-name.json").exists()
+    told = admin.apps_name_set("My-Mesh.duckdns.org", TOKEN.upper(), True)["apps"]
+    assert told["name"] == {"host": "my-mesh.duckdns.org", "encrypted": False, "until": None, "fault": None} and TOKEN[:8] not in json.dumps(told)
+    file = admin.ETC / "apps-name.json"
+    assert file.stat().st_mode & 0o777 == 0o600 and json.loads(file.read_text())["token"] == "01234567-89ab-cdef-0123-456789abcdef"
+    admin.apps_certificate()
+    assert admin.apps()["name"]["encrypted"] is False  # there is none yet
+    certificate.look(time.time())
+    admin.commands.clear()
+    admin.apps_certificate()
+    admin.apps_certificate()
+    assert admin.commands == [("systemctl", "try-restart", "mesh-station-apps.service")]  # only when it is a new one
+    assert (admin.ETC / "apps-tls.pem").stat().st_mode & 0o777 == 0o600
+    assert admin.apps()["name"]["encrypted"] is True and admin.apps()["name"]["until"] > time.time()
+    admin.apps_name_remove()
+    assert not file.exists() and (admin.ETC / "apps-tls.pem").read_text() == "" and admin.apps()["name"] is None
+    admin.apps_certificate()
+    assert (admin.ETC / "apps-tls.pem").read_text() == ""  # a late one does not bring it back
+
+
+def test_a_link_instead_of_a_certificate_is_not_followed(admin, certificate, monkeypatch):
+    monkeypatch.setattr(admin, "APPS_CERTIFICATE", certificate.STATE)
+    admin.apps_set(on=True)
+    admin.apps_name_set("my-mesh", TOKEN, True)
+    (admin.ETC / "secret").write_text("-----BEGIN SECRET")
+    (certificate.STATE / "live.pem").symlink_to(admin.ETC / "secret")
+    admin.apps_certificate()
+    assert (admin.ETC / "apps-tls.pem").read_text() == ""
+
+
+@pytest.mark.parametrize(("answers", "result"), [({"192-168-1-10.sslip.io": "192.168.1.10"}, "works"), ({"192-168-1-10.nip.io": "192.168.1.10", "www.duckdns.org": "192.0.2.1"}, "works"),
+                                                 ({"www.duckdns.org": "192.0.2.1"}, "blocks"), ({"192-168-1-10.sslip.io": "192.0.2.9", "www.duckdns.org": "192.0.2.1"}, "blocks"), ({}, "offline")])
+def test_does_the_router_allow_it(admin, monkeypatch, answers, result):
+    monkeypatch.setattr(admin, "run", lambda *cmd, **_: f"{answers[cmd[-1]]}     STREAM {cmd[-1]}\n" if cmd[-1] in answers else "")
+    assert admin.apps_router()["router"] == result
