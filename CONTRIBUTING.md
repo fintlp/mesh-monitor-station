@@ -52,7 +52,7 @@ node scripts/privacy-guard.mjs --range origin/main..HEAD
 
 ## Simulated computer
 
-`bash tests/pi/run.sh` installs the station with `install.sh` in a container that behaves like a new Raspberry Pi: the same Debian, with systemd, the firewall and SSH. It checks the services, the page and the security check, then installs a second time and compares the settings. `bash tests/pi/run.sh update` installs the latest release with a PIN, nodes, history and settings, goes to this version, back, and compares. Both need Docker, on Linux or on a Mac, and run on every pull request that touches the installation. The display draws into the memory, without a screen.
+`bash tests/pi/run.sh` installs the station with `install.sh` in a container that behaves like a new Raspberry Pi: the same Debian, with systemd, the firewall and SSH. It checks the services, the page and the security check, then installs a second time and compares the settings. `bash tests/pi/run.sh update` installs the latest release with a PIN, nodes, history and settings, goes to this version, back, and compares. `bash tests/pi/run.sh radio` adds and removes a pretend radio as the display does it, and takes one from the latest release to this version and back. All need Docker, on Linux or on a Mac, and run on every pull request that touches the installation. The display draws into the memory, without a screen.
 
 It is no Raspberry Pi: WiFi, touch, USB, brightness and speed need a real one.
 
