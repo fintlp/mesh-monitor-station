@@ -40,7 +40,10 @@ HEARD_MOST = 100  # the radio keeps 50
 MESSAGES_MOST = 50  # the newest ones
 MESSAGE_STATES = ("new", "read", "waiting", "received", "trying", "failed", "rejected", "stopped")
 PAGER, FIRST, LATER = 1, 4, 8  # in the log of the radio: the source, and the parts of a long page
-AMATEUR_PAGING = 438_02500, 439_98750  # in steps: Austria, and most other countries. Pages on any other frequency are not for us: they are dropped here, unread
+AMATEUR_PAGING = 438_02500, 439_98750  # in steps: DAPNET in Austria, and in most other countries
+# Pages on any other frequency than these are not for us: they are dropped here, unread. This is the 70 cm band of the radio amateurs
+# without 433.05 to 434.79 MHz, which is open to everybody's small transmitters, so there can be pagers of other people, too.
+OUR_PAGES = (430_00000, 433_05000), (434_79000, 440_00000)
 PAGES_S = 10
 PAGES_LOOKS = 12  # answers for one look into the log
 NEWEST = 0xFFFFFFFF
@@ -116,7 +119,8 @@ WAY_S, REACT_S, FRESH_S = 15, 3, 1  # for a whole way, until a key has done some
 
 # What the page may offer with this radio.
 CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wide"], ["NAM", "narrow, for the airband"]],
-       "use": {"receiver": 2, "as": list(USES), "asks": ["APRS"], "pager": [[438_025_000, "DAPNET in Austria"], [439_987_500, "DAPNET in most other countries"]]},
+       "use": {"receiver": 2, "as": list(USES), "asks": ["APRS"], "pager": [[438_025_000, "DAPNET in Austria"], [439_987_500, "DAPNET in most other countries"]],
+               "pagerFrom": [[lowest * STEP, highest * STEP] for lowest, highest in OUR_PAGES]},
        "squelch": LEVELS, "opens": [*WAYS, "Home"], "step": True, "zone": True, "channel": True, "scan": True, "mute": True, "off": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
        "pictures": "On the radio, open SSTV with Menu 0 3 7, on a receiver that is tuned to the pictures.",
        "acars": "On the radio, open ACARS with Menu 0 3 8. While it is open, the receivers A, B and C pause, and APRS, too.",
@@ -130,11 +134,15 @@ CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wid
 # DATA_READ can look at the whole memory of the radio, with its messages and keys. Only the two places for received pictures are open.
 # STATUS can also give what stands on the screen. That is asked only after the radio has said that it shows its GPS, and any other page is dropped.
 # WRITE goes out only as the settings that the radio has just told, byte for byte, with nothing changed but what C is used for, and the
-# frequency of the pager, which can only become one of AMATEUR_PAGING. See `written_back`.
+# frequency of the pager, which can only become one of OUR_PAGES. See `written_back`.
 # KEY can press every key, the transmit key, too. Only SIDE1 down and up get through, the knob only while SIDE1 is held, and the few keys
 # of PRESSES, each only on its own page. See `key`.
 # Left out on purpose: every other KEY, CMD, BEACON, MSG_SEND, FRAME, every other WRITE (DATA_WRITE, too), and subscribing to anything
 # but the state: one bit there would hand the APRS transmitter to the station.
+def ours(frequency):
+    return any(lowest <= frequency <= highest for lowest, highest in OUR_PAGES)
+
+
 def written_back(p):
     """One part of the settings. All of them, except the four switches and the frequency of the pager, have to be what the radio itself has just told."""
     if len(p) < 7 or len(CHANGING) != SETTINGS_LONG:
@@ -144,7 +152,7 @@ def written_back(p):
         return False
     new = {at + i: byte for i, byte in enumerate(p[7:])}
     pager = bytes(new.get(i, CHANGING[i]) for i in PAGER_BYTES)
-    if pager != CHANGING[PAGER_AT:PAGER_AT + 4] and int.from_bytes(pager, "little") not in AMATEUR_PAGING:
+    if pager != CHANGING[PAGER_AT:PAGER_AT + 4] and not ours(int.from_bytes(pager, "little")):
         return False
     return (all(byte == CHANGING[i] for i, byte in new.items() if i not in SWITCHES and i not in PAGER_BYTES) and new.get(KISS_ON, 0) == new.get(TRACKER_ON, 0) == 0
             and (new.get(APRS_ON, 0), new.get(PAGER_ON, 0)) in ((0, 0), (0, 1), (1, 0)))
@@ -642,7 +650,7 @@ def read_messages(payload, now):
 
 
 def read_log(payload, now):
-    """The pages of the radio amateurs' network in this answer, and where to go on. Everything else in the log is passed over."""
+    """The pages of the radio amateurs in this answer, and where to go on. Everything else in the log is passed over."""
     at, found, oldest = 7, [], None
     for _record in range(payload[6]):
         number, age, source, _, flags, frequency, address, _, _ = struct.unpack_from("<IIBBBIIHH", payload, at)
@@ -653,7 +661,7 @@ def read_log(payload, now):
         if at > len(payload):
             raise ValueError
         oldest = number
-        if source == PAGER and frequency in AMATEUR_PAGING and age != NEWEST:
+        if source == PAGER and ours(frequency) and age != NEWEST:
             found.append({"log": number, "at": now - age, "number": address, "later": flags >> 4 & 3 if flags & LATER else 0, "text": words.decode("ascii", "ignore")})
     return oldest, found
 
@@ -702,6 +710,7 @@ class Driver:
         self.later = collections.deque()  # requests that the radio was too busy for, each with its time
         self.waiting, self.queue, self.frames, self.number = None, collections.deque(), Frames(), 0
         self.stations, self.messages, self.place, self.tones, self.pages = None, None, home, {}, None
+        self.pages_go_on = False  # the log of the radio holds more than was read
         self.paged = self.placed = -math.inf
         self.fixed = self.rough = False
         self.gps, self.fix, self.looked_up, self.answered = None, (None, None), -math.inf, None
@@ -1053,7 +1062,7 @@ class Driver:
             if oldest and looks < PAGES_LOOKS:
                 self.queue.append((log(oldest), self.logged(every, looks + 1)))
             else:
-                self.pages = whole_pages(every)
+                self.pages, self.pages_go_on = whole_pages(every), bool(oldest)
         return then
 
     def do(self, wish, receiver, value, now):
