@@ -1268,6 +1268,49 @@ def test_what_a_receiver_is_used_for(table):
         assert table.view["uses"]["now"] == name
 
 
+def paged_on(whole, frequency):
+    new = bytearray(whole)
+    struct.pack_into("<I", new, 377, frequency // 10)
+    return bytes(new)
+
+
+def test_the_frequency_of_the_pager(table):
+    assert [frequency for frequency, _ in table.view["can"]["use"]["pager"]] == [438025000, 439987500]
+    table.pretend.settings = paged_on(settings("Pager"), 148000000)  # somebody has set it on the radio
+    for frequency in (439987500, 438025000):
+        assert used(table, "Pager", pager=frequency) == [paged_on(settings("Pager"), frequency)] and table.view["message"] == ""
+        table.wish(do="uses", receiver=C)
+        assert (table.view["uses"]["now"], table.view["uses"]["pager"]) == ("Pager", frequency)
+    table.pretend.settings = paged_on(settings("Pager"), 148000000)
+    assert used(table, "Channel") == [paged_on(settings("Channel"), 148000000)], "any other change leaves it alone"
+
+
+def test_the_pager_takes_no_other_frequency(program, table):
+    for wrong in (148000000, 438025001, 438025000.0, True, "438025000", [438025000], 0, -1, {}):
+        assert used(table, "Pager", pager=wrong) == [], wrong
+    for name in ("Channel", "APRS"):
+        assert used(table, name, pager=438025000, sure=True) == []
+    table.wish(do="uses", receiver=C)
+    table.radio.driver.use("Pager", table.now, 148000000)  # past the check of radio.py: the list of the driver stops it
+    with pytest.raises(program.Refused):
+        table.run(3)
+    assert table.pretend.written == []
+
+
+def test_a_radio_that_keeps_the_frequency_of_its_pager_is_noticed(table):
+    before, right = settings("Pager"), table.pretend.answer
+    table.pretend.settings = before
+
+    def answer(kind, payload):
+        found = right(kind, payload)
+        table.pretend.settings = before
+        return found
+
+    table.pretend.answer = answer
+    assert len(used(table, "Pager", pager=439987500)) == 1
+    assert "has not taken this" in table.view["message"]
+
+
 @pytest.mark.parametrize("before", ["KISS", "Tracker"])
 def test_what_somebody_has_chosen_on_the_radio(table, before):
     table.pretend.settings = settings(before)
@@ -1437,6 +1480,8 @@ def test_only_what_the_radio_has_told_can_be_written(program, talk):
     both = bytearray(whole)
     both[304] = 1
     assert not goes(part(200, bytes(both)))
+    assert all(goes(part(200, paged_on(settings("Pager"), frequency))) for frequency in (438025000, 439987500))
+    assert not any(goes(part(200, paged_on(settings("Pager"), frequency))) for frequency in (148000000, 438025010, 0))
     for i in range(482):
         other = bytearray(whole)
         other[i] ^= 2
