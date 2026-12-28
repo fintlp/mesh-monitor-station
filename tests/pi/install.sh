@@ -5,9 +5,15 @@ cd /root/station
 
 # An AI app at the address of this computer in its network, and not at 127.0.0.1.
 app() { curl --silent --write-out '\n%{http_code}\n' "$@" "http://$(hostname -I | cut -d ' ' -f 1):8139/mcp"; }
+# The station writes its numbers every ten seconds. Before the first time, the answer is "try again in a minute".
 asks() {
-  app --retry 20 --retry-delay 1 --retry-all-errors --header "Authorization: Bearer $1" \
-    --data '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "station_status", "arguments": {}}}' | tee /dev/stderr | grep -q stationVersion
+  local _
+  for _ in $(seq 30); do
+    app --max-time 5 --header "Authorization: Bearer $1" \
+      --data '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "station_status", "arguments": {}}}' | tee /dev/stderr | grep -q stationVersion && return
+    sleep 1
+  done
+  return 1
 }
 wrong_key() { app --header "Authorization: Bearer WRONG" --data '{}' | grep -qx 401; }
 closed() { ! app --max-time 5; }
