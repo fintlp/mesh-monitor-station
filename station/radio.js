@@ -27,6 +27,7 @@
   let touching = false;
   let holding = null; // the receiver whose squelch page is open: the radio holds a key meanwhile
   let told = 0;
+  let askedUses = 0;
   let aim = null; // the level that somebody has just tapped, until the radio has it
   const number = (/\/addons\/radio-(\d)\//.exec((document.currentScript && document.currentScript.src) || "") || [])[1];
   const called = ({ data }) => String((data && data.name) || (number ? `Radio ${number}` : "Radio")); // the owner has chosen it at the installation
@@ -89,6 +90,18 @@
   function keepZone() {
     if (wanted && (view !== "channels" || post || (store.data && store.data.zone === wanted.zone))) wanted = null;
     if (wanted && Date.now() - wanted.told > 1400) openZone(wanted.zone);
+  }
+
+  function askUses(s) {
+    askedUses = Date.now();
+    ask({ do: "uses", receiver: s.number });
+  }
+
+  /** What the receiver is used for is asked once, with the tap. If that got lost, the page would say "One moment." for good, so it asks again. */
+  function keepUses() {
+    const { uses } = store.data || {};
+    const s = chosen();
+    if (["use", "paging"].includes(view) && !post && s && !flying() && !(uses && uses.sends) && Date.now() - askedUses > 2900) askUses(s);
   }
 
   const openedZone = () => (wanted ? wanted.zone : store.data && store.data.zone);
@@ -346,7 +359,7 @@
     const { can, tune: may } = store.data;
     const changes = may && can.use && can.use.receiver === s.number;
     if (!changes && !(store.data.acars && s === last())) return "";
-    const button = styled(key("Use ▾", () => { if (changes) ask({ do: "uses", receiver: s.number }); go("use")(); }, className, s.sends), style);
+    const button = styled(key("Use ▾", () => { if (changes) askUses(s); go("use")(); }, className, s.sends), style);
     button.setAttribute("aria-label", `Use receiver ${s.label} for`);
     return button;
   }
@@ -646,7 +659,7 @@
   function pager(s) {
     const { pages, pagesGoOn, can, tune: may } = store.data;
     const here = may && can.use && can.use.pager && can.use.receiver === s.number;
-    const other = here ? styled(key("Tune", () => { ask({ do: "uses", receiver: s.number }); go("paging")(); }, "word", s.sends), { height: "50px", padding: "0", fontSize: "16px" }) : "";
+    const other = here ? styled(key("Tune", () => { askUses(s); go("paging")(); }, "word", s.sends), { height: "50px", padding: "0", fontSize: "16px" }) : "";
     if (other) other.setAttribute("aria-label", "Frequency of the pager");
     return used(s, pages.map(bleep),
     `No page yet. The station shows only pages of the radio amateurs. Their network DAPNET is on 438.025 MHz in Austria and on 439.9875 MHz in most other countries. ${here ? "The key Tune changes the frequency." : "Set the frequency on the radio."}`, pages.length ? pagesGoOn ? `The newest ${pages.length} pages of radio amateurs. The radio can have more.` : `${pages.length} page${pages.length === 1 ? "" : "s"} of radio amateurs in 24 hours` : "The radio decodes the pages. APRS pauses meanwhile.", other);
@@ -827,6 +840,7 @@
     keepSquelch(root.isConnected && view === "squelch" && !post);
     if (!root.isConnected) { view = "receiver"; noPin(); return; }
     keepZone();
+    keepUses();
     if (looks) return; // one after the other, or old numbers could come after new ones
     looks = true;
     try {
