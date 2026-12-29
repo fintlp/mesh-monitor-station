@@ -41,7 +41,7 @@ This page shows the receivers of an amateur radio on the display of the Mesh Mon
 ## What you need
 
 - An installed Mesh Monitor Station, 2026.12.10 or newer.
-- A Radtel RT-950 Pro with the [Ferrite](https://github.com/FerriteFW/ferrite) firmware, and its cable with a serial chip. KISS must be off, or not on the cable. The add-on is written from the published description of the protocol, and nothing of that firmware is in this repository.
+- A Radtel RT-950 Pro with the [Ferrite](https://github.com/FerriteFW/ferrite) firmware, and its cable with a serial chip. KISS must be off, or not on the cable. This part of the station is written from the published description of the protocol, and nothing of that firmware is in this repository.
 - Other radios need [a driver of their own](DRIVERS.md).
 
 ## ACARS
@@ -67,7 +67,7 @@ The key **Use** on the page of C lists ACARS, too, with the way to open it. **Me
 
 ## It presses no transmit key
 
-Over the same cable, a program could also press the transmit key. So this add-on is different from a page that only reads, and it has these locks:
+Over the same cable, a program could also press the transmit key. So this page is different from one that only reads, and it has these locks:
 
 - A list of the few requests that may go to the radio, each with a check of its whole content. All others do not leave the program: every other key, commands, beacons, messages, writing the memory, and writing any setting but one, see the next line. One place in the program writes to the port, and it looks at the list first. A test tries all 256 kinds of request.
 - **Two keys, for the squelch only:** SIDE1, and the knob while SIDE1 is held. The transmit key would go over the same kind of request, so the list compares each byte, and a test tries every key with every action. Before the first key, the radio must show its first page with nothing over it, and must not transmit. Its own quick menu, for example, gives SIDE1 another meaning: the GPS. No setting of the firmware 0.9.18 makes SIDE1 a transmit key. After each step, the station reads the page of the radio, and lets go if it is not the one for the squelch.
