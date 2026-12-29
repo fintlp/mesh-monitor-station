@@ -659,7 +659,7 @@ class History:
 
     def __init__(self, path):
         self.path = path
-        self.rows = []
+        self.rows, self.unsaved = [], False
         with contextlib.suppress(OSError):
             for line in path.read_text().splitlines():
                 with contextlib.suppress(ValueError):
@@ -669,11 +669,14 @@ class History:
 
     def add(self, now, noise, heard1h, heard24h, channel=None, packets=None, battery=None):
         slot = int(now // HOUR) * HOUR
-        if self.rows and self.rows[-1][0] >= slot:
-            return
-        self.rows.append([slot, noise, heard1h, heard24h, channel, packets, battery])
-        self.rows = [r for r in self.rows if r[0] > now - KEEP_DAYS * 24 * HOUR]
-        write(self.path, "".join(json.dumps(r) + "\n" for r in self.rows))
+        if not self.rows or self.rows[-1][0] < slot:
+            self.rows.append([slot, noise, heard1h, heard24h, channel, packets, battery])
+            self.rows = [r for r in self.rows if r[0] > now - KEEP_DAYS * 24 * HOUR]
+            self.unsaved = True
+        if self.unsaved:
+            with contextlib.suppress(OSError):  # a full card. The next reading, a minute later, tries again
+                write(self.path, "".join(json.dumps(r) + "\n" for r in self.rows))
+                self.unsaved = False
 
     def view(self, now):
         days = {}
@@ -693,9 +696,14 @@ class History:
 
 def write(path, text):
     handle, temp = tempfile.mkstemp(dir=path.parent, prefix=".direct-")
-    with os.fdopen(handle, "w") as out:
-        out.write(text)
-    os.replace(temp, path)
+    try:
+        with os.fdopen(handle, "w") as out:
+            out.write(text)
+        os.replace(temp, path)
+    except BaseException:  # on a full card nothing half done stays behind
+        with contextlib.suppress(OSError):
+            os.unlink(temp)
+        raise
 
 
 # ---- one reader per firmware ------------------------------------------------
@@ -1385,12 +1393,27 @@ class Station:
         self.networks = {}
         self.around = around.Around()
         self.told = None  # which map is in the file
-        self.lock = threading.Lock()
+        self.lock, self.unsaved, self.full = threading.Lock(), True, False
 
     def save(self, mesh, network):
         with self.lock:
             self.networks[mesh] = {"id": mesh, "label": nodes.label(mesh), "direct": True, "readAt": time.time(), **network}
-            write(self.folder / "direct.json", json.dumps({"version": 1, "networks": list(self.networks.values())}))
+            self.unsaved = True
+        self.keep()
+
+    def keep(self):
+        """The numbers for the display. A full card must stop neither a reader nor the program, so what could not be written stays here, and main() tries again."""
+        with self.lock:
+            if not self.unsaved:
+                return
+            try:
+                write(self.folder / "direct.json", json.dumps({"version": 1, "networks": list(self.networks.values())}))
+            except OSError as error:
+                if not self.full:  # once, not every two seconds
+                    print(f"card: {type(error).__name__}: {error.strerror}", file=sys.stderr, flush=True)
+                self.full = True
+            else:
+                self.unsaved = self.full = False
 
     def tell_map(self):
         """The map goes into memory (/run) only while it is switched on under What to show. It holds no coordinates."""
@@ -1515,7 +1538,10 @@ def main():
     folder = Path(args.folder)
     memory = os.environ.get("RUNTIME_DIRECTORY")  # from systemd
     station = Station(folder, folder / "data.json", Path(memory) if memory else None)
-    write(folder / "direct.json", json.dumps({"version": 1, "networks": []}))
+    for left in folder.glob(".direct-*"):  # of a start that was cut off
+        with contextlib.suppress(OSError):
+            left.unlink()
+    station.keep()
     for mesh, source in nodes.stored(Path(args.sources)).items():
         device = source.get("device") or ""
         where = {"direct": (source.get("host"), source.get("port")), "usb": (usb.path(device), None)}.get(source.get("mode"))
@@ -1523,6 +1549,7 @@ def main():
             threading.Thread(target=station.watch, args=(mesh, *where), kwargs={"trouble": lambda device=device: usb.trouble(device)}, daemon=True).start()
     streets = StreetMap(folder, station.memory, station.around)
     while True:  # settings restart the service, but not the switch of the map
+        station.keep()
         if station.memory:
             try:
                 streets.tick()

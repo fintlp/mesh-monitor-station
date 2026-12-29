@@ -1,25 +1,18 @@
 import hashlib
+import inspect
 import json
 import os
+import re
 import subprocess
 import time
 import urllib.error
 
 import pytest
+from conftest import ROOT
 
 
 def ask(admin, action, pin="123456", **more):
     return admin.request(json.dumps({"action": action, "pin": pin, **more}))
-
-
-def test_every_action_needs_the_pin(admin):
-    actions = ["info", "wifi-list", "wifi-set", "system-update", "station-update", "station-rollback", "station-check", "restart", "shut-down",
-               "bind-start", "bind-stop", "unbind", "source-set", "ticker-set"]
-    for action in actions:
-        (admin.STATE / "tries.json").unlink(missing_ok=True)
-        with pytest.raises(admin.Problem, match="Wrong PIN"):
-            ask(admin, action, pin="000000")
-    assert admin.commands == []
 
 
 def test_pin_is_locked_after_five_tries_even_for_the_right_one(admin, monkeypatch):
@@ -62,6 +55,21 @@ def test_unknown_action_and_bad_json(admin):
         ask(admin, "shell")
     with pytest.raises(admin.Problem, match="Bad request"):
         admin.request("[1]")
+
+
+def test_every_action_needs_the_pin(admin):
+    """Only these six work without it, and each of them has its own limit. Whoever adds one must add it here."""
+    source = inspect.getsource(admin.request)
+    before, after = source.split("check_pin(ask.get(\"pin\"))")
+    names = r'"([a-z]+(?:-[a-z]+)*)"'
+    assert set(re.findall(rf"action == {names}", before)) == {"pin-first", "wifi-again", "wake", "reply", "tool", "private-read"}
+    behind = set(re.findall(rf"action == {names}", after)) | set(admin.JOBS)
+    assert len(behind) > 30
+    for action in sorted(behind):
+        (admin.STATE / "tries.json").unlink(missing_ok=True)
+        with pytest.raises(admin.Problem, match="Wrong PIN"):
+            ask(admin, action, pin="000000")
+    assert admin.commands == []
 
 
 # ---- WiFi
@@ -175,8 +183,8 @@ def test_update_and_rollback(admin, monkeypatch):
 def test_update_that_does_not_start_goes_back(admin, monkeypatch):
     install(admin, "v2026.12.2")
     release(admin, monkeypatch, "v2026.12.3", GOOD)
-    monkeypatch.setattr(admin, "panel_answers", lambda: False)
-    with pytest.raises(admin.Problem, match="v2026.12.2 is running again"):
+    monkeypatch.setattr(admin, "panel_answers", lambda: admin.installed() == "v2026.12.2")
+    with pytest.raises(admin.Problem, match="v2026.12.3 did not start. v2026.12.2 is running again"):
         admin.panel_update()
     assert admin.installed() == "v2026.12.2"
 
@@ -288,9 +296,63 @@ def test_an_installer_that_stops_goes_back(admin, monkeypatch):
     install(admin, "v2026.12.2")
     offer(admin, monkeypatch, "v2026.12.3")
     (admin.OPT / "broken").touch()
+    monkeypatch.setattr(admin, "panel_answers", lambda: True)
     with pytest.raises(admin.Problem, match="E: no space. v2026.12.2 is running again"):
         admin.panel_update()
     assert admin.installed() == "v2026.12.2"
+
+
+def slow(admin, monkeypatch, times):
+    """The restart of the services takes too long, so many times."""
+    real, left = admin.run, [times]
+
+    def run(*cmd, **more):
+        if cmd[:2] == ("systemctl", "restart") and left[0]:
+            left[0] -= 1
+            raise subprocess.TimeoutExpired(cmd, 240)
+        return real(*cmd, **more)
+
+    monkeypatch.setattr(admin, "run", run)
+
+
+def test_a_restart_that_takes_too_long_goes_back(admin, monkeypatch):
+    install(admin, "v2026.12.2")
+    release(admin, monkeypatch, "v2026.12.3", GOOD)
+    monkeypatch.setattr(admin, "panel_answers", lambda: True)
+    slow(admin, monkeypatch, 1)
+    with pytest.raises(admin.Problem, match="v2026.12.3 did not start. v2026.12.2 is running again"):
+        admin.panel_update()
+    assert admin.installed() == "v2026.12.2" and not (admin.OPT / "previous").exists()
+
+
+def test_it_does_not_say_that_the_earlier_version_runs_when_it_does_not_answer(admin, monkeypatch):
+    install(admin, "v2026.12.2")
+    release(admin, monkeypatch, "v2026.12.3", GOOD)
+    monkeypatch.setattr(admin, "panel_answers", lambda: False)
+    slow(admin, monkeypatch, 3)
+    with pytest.raises(admin.Problem, match="v2026.12.2 is back in place, but does not answer yet"):
+        admin.panel_update()
+    assert admin.installed() == "v2026.12.2"
+
+
+def test_a_repair_keeps_the_way_back(admin, monkeypatch):
+    install(admin, "v2026.12.2")
+    monkeypatch.setattr(admin, "panel_answers", lambda: True)
+    offer(admin, monkeypatch, "v2026.12.3")
+    admin.panel_update()
+    (admin.ETC / "setup-files.txt").unlink()  # the installer was cut off
+    admin.panel_update()
+    assert ran(admin) == ["2026.12.3", "2026.12.3"]
+    assert admin.rollback().startswith("Back on v2026.12.2") and admin.installed() == "v2026.12.2"
+
+
+def test_the_message_says_when_the_radio_was_not_renewed(admin, monkeypatch):
+    install(admin, "v2026.12.2")
+    monkeypatch.setattr(admin, "panel_answers", lambda: True)
+    monkeypatch.setattr(admin, "renew_radios", lambda version: False)
+    release(admin, monkeypatch, "v2026.12.3", GOOD)
+    assert admin.panel_update() == "Station updated to v2026.12.3. The radio still has its earlier program."
+    assert f'echo "{admin.RADIO_LEFT}"' in (ROOT / "install.sh").read_text()
 
 
 def test_changed_system_files_are_refused(admin, monkeypatch):
@@ -479,7 +541,7 @@ def test_usb_source(admin, tmp_path, monkeypatch):
 def test_a_new_version_also_restarts_the_reader_of_the_nodes(admin, monkeypatch):
     monkeypatch.setattr(admin, "panel_answers", lambda: True)
     admin.activate("v2026.12.2", "v2026.12.1")
-    assert "mesh-station-direct.service" in admin.commands[-1]
+    assert "mesh-station-direct.service" in admin.commands[-2] and admin.commands[-1] == ("systemctl", "--no-block", "try-restart", "mesh-station-apps.service")
 
 
 def test_turn_the_picture_and_back(admin, monkeypatch):

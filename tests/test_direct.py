@@ -9,6 +9,7 @@ import threading
 import time
 import tty
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -101,6 +102,68 @@ def test_waits_get_longer_and_name_the_likely_cause(direct, tmp_path):
     (network,) = json.loads((tmp_path / "direct.json").read_text())["networks"]
     assert "another program" in network["error"]
     assert network["link"] == {"connected": False}
+
+
+def fill(direct, monkeypatch):
+    """A card that can be full. Files can be begun, but not finished."""
+    card, real = SimpleNamespace(full=True), direct.os.replace
+
+    def replace(*names):
+        if card.full:
+            raise OSError(28, "No space left on device")
+        real(*names)
+    monkeypatch.setattr(direct.os, "replace", replace)
+    return card
+
+
+def test_a_full_card_does_not_stop_the_reading(direct, tmp_path, monkeypatch, capsys):
+    card, waits, seen = fill(direct, monkeypatch), [], []
+    station = direct.Station(tmp_path, tmp_path / "data.json")
+    values = {"noiseDbm": -100, "channelPercent": 1, "battery": None}
+
+    def read(host, port, heard, publish, stopped, ticker):
+        publish(values)  # the reader goes on after this
+        seen.append(len(seen))
+        if len(seen) == 3:
+            card.full = False
+            publish(values)
+            raise Stop
+        raise ConnectionError("no")
+
+    with pytest.raises(Stop):
+        station.watch("meshcore", "192.0.2.30", 5000, read, waits.append)
+    assert len(seen) == 3 and len(waits) == 2
+    (network,) = json.loads((tmp_path / "direct.json").read_text())["networks"]
+    assert network["link"]["connected"] is True and len((tmp_path / "history-meshcore.jsonl").read_text().splitlines()) == 1
+    assert list(tmp_path.glob(".direct-*")) == [] and capsys.readouterr().err.count("No space left") == 1
+
+
+def test_what_did_not_fit_is_written_later(direct, tmp_path, monkeypatch):
+    card = fill(direct, monkeypatch)
+    station = direct.Station(tmp_path, tmp_path / "data.json")
+    station.save("meshcore", {"heard1h": 7})
+    assert not (tmp_path / "direct.json").exists()
+    card.full = False
+    station.keep()
+    assert json.loads((tmp_path / "direct.json").read_text())["networks"][0]["heard1h"] == 7
+
+
+def test_a_start_with_a_full_card(direct, tmp_path, monkeypatch):
+    fill(direct, monkeypatch)
+    (tmp_path / ".direct-old").write_text("cut off")
+    monkeypatch.setattr(direct, "quiet_libraries", lambda: None)
+    monkeypatch.setattr(direct.sys, "argv", ["direct.py", "--folder", str(tmp_path), "--sources", str(tmp_path / "none.json")])
+    monkeypatch.delenv("RUNTIME_DIRECTORY", raising=False)
+    rounds = []
+
+    def sleep(seconds):
+        rounds.append(seconds)
+        if len(rounds) == 3:
+            raise Stop
+    monkeypatch.setattr(direct.time, "sleep", sleep)
+    with pytest.raises(Stop):
+        direct.main()
+    assert list(tmp_path.iterdir()) == []
 
 
 def usb_node(direct, folder, there, until, monkeypatch, takes=0):

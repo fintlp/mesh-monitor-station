@@ -1653,9 +1653,12 @@ def fetch_setup(base, tag, listed):
         raise
 
 
+RADIO_LEFT = "The page of the radio was not updated."  # as install.sh says it
+
+
 def run_setup(version):
-    """Runs the installer of a version that is already checked. Its lines with == are the steps on the display."""
-    last = ""
+    """Runs the installer of a version that is already checked. Its lines with == are the steps on the display. False when a radio keeps its earlier program."""
+    last, renewed = "", True
     process = subprocess.Popen(["bash", str(OPT / "setup" / version / "install.sh"), "--update"],
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     limit = threading.Timer(2 * 60 * 60, process.kill)
@@ -1665,12 +1668,14 @@ def run_setup(version):
             for line in lines:
                 print(line, end="")  # the system log
                 last = line.strip() or last
+                renewed = renewed and last != RADIO_LEFT
                 if line.startswith("== "):
                     step(line[3:].strip())
         if process.wait() != 0:
             raise Problem(f"The installer stopped: {last}"[:160])
     finally:
         limit.cancel()
+    return renewed
 
 
 def panel_update(alone=False):
@@ -1712,70 +1717,90 @@ def panel_update(alone=False):
     except BaseException:
         shutil.rmtree(new, ignore_errors=True)
         raise
-    activate(tag, before)
+    note = activate(tag, before)
     remember(station=None)
+    keep = {tag, before, earlier()}  # after a repair, tag and before are the same, and the way back must stay
     for old in [*(OPT / "releases").iterdir(), *(OPT / "setup").glob("*")]:
-        if old.name not in (tag, before):
+        if old.name not in keep:
             shutil.rmtree(old, ignore_errors=True)
-    return f"Station updated to {tag}"
+    return f"Station updated to {tag}{note}"
+
+
+def earlier():
+    """The version that the button Earlier version goes back to."""
+    try:
+        return (OPT / "previous").read_text().strip()
+    except OSError:
+        return ""
 
 
 def put_in_place(version):
-    """With the system files of that version, if they are others than now and its installer is here."""
+    """With the system files of that version, if they are others than now and its installer is here. False when a radio keeps its earlier program."""
     if setup_waits(version) and (OPT / "setup" / version / "install.sh").is_file():
-        run_setup(version)
-    else:
-        switch_to(version)
-        renew_radios(version)
-        run("systemctl", "try-restart", APPS_SERVICE, check=False)  # does nothing while it is off
-        run("systemctl", "restart", *DIRECT_SERVICES, *SERVICES)
+        return run_setup(version)
+    switch_to(version)
+    renewed = renew_radios(version)
+    restart_station()
+    return renewed
+
+
+def restart_station():
+    run("systemctl", "restart", *DIRECT_SERVICES, *SERVICES, timeout=4 * 60)  # systemd itself waits up to 90 seconds for a program to end
+    run("systemctl", "--no-block", "try-restart", APPS_SERVICE, check=False)  # does nothing while it is off, and never holds up an update
 
 
 def renew_radios(version):
-    """The radios get the program of the version that runs. A version without one leaves them as they are. The meshes go on in any case."""
+    """The radios get the program of the version that runs. A version without one leaves them as they are. The meshes go on in any case. False when it did not work."""
     script = OPT / "releases" / version / "radio-install.sh"
     if script.is_file() and radio_settings():
         try:
             run("bash", str(script), "refresh", "quiet", timeout=5 * 60)
         except (Problem, subprocess.TimeoutExpired) as error:
             print(f"radio: {error}", file=sys.stderr)
+            return False
+    return True
 
 
 def activate(version, before):
+    """Starts a version, or goes back to the one before. Returns what the display must add to its message."""
     step(f"Starting {version}", 75)
-    reason = f"{version} did not start"
+    reason, renewed = f"{version} did not start", True
     try:
-        put_in_place(version)
+        renewed = put_in_place(version)
         step(f"Checking that {version} runs", 90)
         works = panel_answers()
     except Problem as error:
         works, reason = False, str(error)
+    except (subprocess.TimeoutExpired, OSError) as error:
+        works = False
+        print(repr(error), file=sys.stderr)
     if not works and before == version:  # only the system files were missing, so there is nothing to go back to
         raise Problem(reason)
     if not works:
         try:
             put_in_place(before)
-        except Problem as error:  # its program still runs, also with the newer system files
-            print(error, file=sys.stderr)
+        except (Problem, subprocess.TimeoutExpired, OSError) as error:  # its program still runs, also with the newer system files
+            print(repr(error), file=sys.stderr)
             switch_to(before)
-            run("systemctl", "restart", *DIRECT_SERVICES, *SERVICES)
-        raise Problem(f"{reason}. {before} is running again.")
+            try:
+                restart_station()
+            except (Problem, subprocess.TimeoutExpired) as again:  # panel_answers() tells
+                print(repr(again), file=sys.stderr)
+        raise Problem(f"{reason}. {before} is running again." if panel_answers() else f"{reason}. {before} is back in place, but does not answer yet. Restart the station.")
     if before != version:
         save(OPT / "previous", before, 0o644)
+    return "" if renewed else ". The radio still has its earlier program."
 
 
 def rollback():
-    try:
-        before = (OPT / "previous").read_text().strip()
-    except OSError:
-        before = ""
+    before = earlier()
     if not before or not (OPT / "releases" / before).is_dir():
         raise Problem("There is no earlier version")
-    activate(before, installed())
+    note = activate(before, installed())
     if auto_updates()["station"]:  # or the version you left would come back by itself
         auto_update_set("station", False)
-        return f"Back on {before}. New versions wait for your tap now."
-    return f"Back on {before}"
+        return f"Back on {before}. New versions wait for your tap now{note or '.'}"
+    return f"Back on {before}{note}"
 
 
 APT_STATUS = re.compile(r"(dl|pm)status:([^:]*):([0-9.]+):(.*)")
