@@ -25,8 +25,13 @@ def zones(hand):
 
 
 def is_inside(hand, key):
-    return key.evaluate("""(node) => { const [box, line] = [node, node.closest(".threads")].map((one) => one.getBoundingClientRect());
-      return box.left >= line.left - 1 && box.right <= line.right + 1; }""")
+    """A key that the page has just replaced has no place any more, so this looks again."""
+    for _ in range(20):
+        inside = key.evaluate("""(node) => { const [box, line] = [node, node.closest(".threads")].map((one) => one.getBoundingClientRect());
+          return box.width && line.width ? box.left >= line.left - 1 && box.right <= line.right + 1 : null; }""")
+        if inside is not None:
+            return inside
+    raise AssertionError(f"{key} has no place on the page")
 
 
 @pytest.mark.parametrize("way", ["mouse", "finger"])
@@ -181,3 +186,127 @@ def test_after_two_minutes_the_meshes_are_back(show, full):
     hand.page.clock.fast_forward(125_000)
     hand.sees("Heard 24 h")
     expect(hand.page.locator("#main .card")).to_have_count(3)
+
+
+LATE = """{
+  const { fetch } = window;
+  window.fetch = async (path, options) => {
+    if (window.late && options && String(options.body).includes(`"${window.late}"`)) await new Promise((done) => setTimeout(done, 4000));
+    return fetch(path, options);
+  };
+}"""
+
+
+def test_a_tap_counts_while_the_settings_are_read_again(show, stations):
+    """A page inside What to show reads the settings again. On a small computer that takes seconds, and until then a tap on the first page did nothing."""
+    station = stations("changes", meshes=())
+    hand = show(station, prepare=lambda page: page.add_init_script(LATE))
+    hand.press("Settings")
+    hand.enter(PIN)
+    hand.press("OK")
+    hand.press("What to show")
+    chosen = hand.page.locator("#main .which button.main")
+    name = "Messages" if chosen.inner_text() != "Messages" else "Map"
+    hand.page.evaluate("() => { window.late = 'info'; }")
+    hand.press(hand.page.locator("#main button.wide").filter(has_text=re.compile("^Map")))
+    hand.sees("Show the map")
+    hand.press("Back")
+    hand.press(hand.page.locator("#main .which button", has_text=name))
+    expect(chosen).to_have_text(name, timeout=500)
+    hand.page.wait_for_timeout(5000)  # the late answer still has the old first page
+    expect(chosen).to_have_text(name)
+    assert json.loads((station.etc / "show.json").read_text())["first"] == name.lower()
+
+
+def test_a_slow_answer_to_one_page_holds_no_tap_on_another(show, stations):
+    """The search for WiFi networks takes seconds. Somebody who went back meanwhile could open a page, but no key on it did anything."""
+    hand = show(stations("changes", meshes=()), prepare=lambda page: page.add_init_script(LATE))
+    hand.press("Settings")
+    hand.enter(PIN)
+    hand.press("OK")
+    hand.page.evaluate("() => { window.late = 'wifi-list'; }")
+    hand.press("Network")
+    hand.sees("Working…")
+    hand.press("Back")
+    hand.press("What to show")
+    line = hand.page.locator("#main button.wide").filter(has_text=re.compile("^Map"))
+    hand.press(line)
+    expect(hand.page.locator("#main h2")).to_have_text("Map", timeout=500)
+    hand.page.wait_for_timeout(4500)
+    expect(hand.page.locator("#main h2")).to_have_text("Map")  # the late answer leads nobody away
+
+
+@pytest.mark.parametrize("high", [480, 427])
+def test_what_to_show_fits_without_a_mesh(show, only_radio, high):
+    """It was a few pixels too long, so keys for up and down came for nothing. 427 is a wide window on a computer."""
+    hand = show(only_radio)
+    hand.page.set_viewport_size({"width": 800, "height": high})
+    hand.press("Settings")
+    hand.enter(PIN)
+    hand.press("OK")
+    hand.press("What to show")
+    hand.sees("First page")
+    hand.page.wait_for_timeout(600)
+    expect(hand.page.locator("#rail")).to_be_hidden()
+
+
+@pytest.mark.parametrize("fault", ["slow", "lost"])
+def test_a_zone_shows_the_tap_at_once(show, stations, fault):
+    """C was tuned by frequency, so no zone was open. The first tap on one showed nothing for 15 seconds."""
+    station = stations(f"zone-{fault}", meshes=())
+    hand = show(station)
+    main = hand.page.locator("#main")
+    hand.press(re.compile("^C, "))
+    hand.press("Use receiver C for")
+    hand.press(main.get_by_role("button", name=re.compile("^Channel")))
+    hand.sees("no channel")
+    hand.press("Channels")
+    expect(main.locator(".threads .on")).to_contain_text("Repeaters")  # not an empty page
+    hand.sees("Hilltop")
+    waits = []
+
+    def hold(route):
+        if '"zone-list"' in route.request.post_data and not waits:
+            waits.append(route)
+            if fault == "lost":
+                route.fulfill(json={"ok": False})
+        else:
+            route.continue_()
+    hand.page.route("**/addon", hold)
+    hand.press(main.get_by_role("button", name=re.compile("^Simplex")))
+    expect(main.locator(".threads .on")).to_contain_text("Simplex", timeout=400)
+    expect(main).to_contain_text("One moment.", timeout=400)
+    expect(main).not_to_contain_text("Hilltop", timeout=400)  # a tap there would be for another zone
+    expect(main).to_contain_text("Calling 2 m", timeout=3500)
+    assert len(waits) == 1
+
+
+def test_slow_answers_do_not_pile_up(show, stations):
+    """The page of the radio asked twice a second, also while the answers were late, until the browser had no connection left for a tap."""
+    hand = show(stations("late", meshes=()))
+    hand.sees("Hilltop")
+    open_now = []
+    hand.page.route("**/addon.json", lambda route: open_now.append(route))
+    hand.page.wait_for_timeout(3500)
+    assert 1 <= len(open_now) <= 2, "one of this page, and one of the display around it"
+    for route in open_now:
+        route.continue_()
+    hand.page.unroute("**/addon.json")
+
+
+def test_the_messages_of_aircraft_stay_when_nobody_taps(show, stations):
+    """After two minutes without a tap the page starts again, and it chose receiver A, which pauses while the radio shows ACARS."""
+    station = stations("acars-stays", meshes=())
+    station.settings("experimental.json", {"acars": True})
+    hand = show(station, prepare=lambda page: page.add_init_script("{ const { now } = Date; window.later = 0; Date.now = () => now() + window.later; }"))
+    hand.press("C, 131.550, ACARS")
+    hand.sees("ZZ0123")
+    hand.page.evaluate("window.later += 130_000")
+    hand.page.wait_for_timeout(1000)
+    hand.sees("ZZ0123")
+    hand.press(re.compile("^A, "))
+    hand.sees("pauses")
+    expect(hand.page.locator("#main")).not_to_contain_text("ZZ0123")
+    hand.page.evaluate("window.later += 130_000")
+    hand.sees("ZZ0123")
+    expect(hand.key("Leave ACARS")).to_be_visible()

@@ -5,6 +5,7 @@ import socket
 import struct
 import subprocess
 import sys
+import time
 
 import pytest
 from conftest import ROOT, load
@@ -91,7 +92,13 @@ def test_the_start_ends_the_picture_and_says_when_nothing_comes(tmp_path, turned
         assert done.returncode == 0
         return (tmp_path / "screen").read_text()
 
-    def painting():
+    def painting():  # it was told to end a moment ago, and needs some time for that
+        end = time.monotonic() + 5
+        while alive() and time.monotonic() < end:
+            time.sleep(0.05)
+        return alive()
+
+    def alive():
         with contextlib.suppress(ProcessLookupError):
             os.kill(int((tmp_path / "id").read_text()), 0)
             return "Z" not in subprocess.run(["ps", "-o", "stat=", "-p", (tmp_path / "id").read_text()], capture_output=True, text=True).stdout

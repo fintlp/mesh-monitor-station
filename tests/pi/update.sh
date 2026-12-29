@@ -39,6 +39,7 @@ setup station
 look
 same
 check "no file for more nodes" test ! -e $etc/more-sources.json
+check "no radio has appeared" sh -c '[ -z "$(ls -d /etc/systemd/system/mesh-station-radio* /opt/mesh-station/addons/radio /etc/mesh-station/radio* 2> /dev/null)" ]'
 
 if grep -q '"source-add"' /root/station/station/admin.py; then
   check "a second Meshtastic node" pin '"action": "source-add", "mesh": "meshtastic", "mode": "direct", "host": "127.0.0.1", "port": 11'

@@ -1460,7 +1460,8 @@
   };
   let settings = {};
 
-  const leaveSettings = () => { settings = { view: "pin", pin: "", message: "" }; };
+  /** `asked` has the pages that wait for an answer, each by its view. A page waits only for what was asked on it: the station may need seconds, and somebody who has gone on meanwhile can tap at once. */
+  const leaveSettings = () => { settings = { view: "pin", pin: "", message: "", asked: [], get waiting() { return this.asked.includes(this.view); } }; };
   leaveSettings();
   // While the setup assistant runs, the other screens lead back to it.
   const home = (view) => (settings.guide ? "guide" : view);
@@ -1491,17 +1492,22 @@
     }
   }
 
+  /** Asks the station, and the page waits. `away`: somebody has gone to another page of the settings meanwhile, so the answer must not lead them elsewhere. */
   async function ask(action, extra = {}) {
     const session = settings;
-    session.waiting = true;
+    const page = session.view;
+    session.asked.push(page);
     draw();
     await saved; // what somebody has just changed comes first
     const answer = await post({ action, pin: session.pin, ...extra });
-    session.waiting = false;
-    session.message = answer.message || "";
+    session.asked.splice(session.asked.indexOf(page), 1);
+    const away = session.view !== page;
+    if (!away || !ONLY_READ.includes(action)) session.message = answer.message || "";
     lastTouch = Date.now();
-    return settings === session ? answer : { ok: false, left: true };
+    return settings === session ? { ...answer, away } : { ok: false, left: true };
   }
+
+  const ONLY_READ = ["info", "wifi-list", "usb-list", "zone-list", "station-check", "security-check"];
 
   let saved = Promise.resolve();
 
@@ -1511,6 +1517,7 @@
     const s = settings;
     if (!s.open) s.before = structuredClone(s.info);
     s.open = (s.open || 0) + 1;
+    s.changes = (s.changes || 0) + 1;
     s.message = "";
     now(s.info);
     store.show = s.info.show;
@@ -1564,10 +1571,25 @@
     draw();
   }
 
-  async function reloadInfo() {
-    const answer = await ask("info");
-    if (answer.ok) settings.info = answer;
-    draw();
+  /** Reads the settings again. No page waits for it, and what somebody changes meanwhile counts more than an answer from before. */
+  function reloadInfo() {
+    const s = settings;
+    s.old = true;
+    s.reading = s.reading || (async () => {
+      while (s.old && settings === s) {
+        s.old = false;
+        await saved;
+        const { changes } = s;
+        const answer = await post({ action: "info", pin: s.pin });
+        lastTouch = Date.now();
+        if (s.changes !== changes) s.old = true;
+        else if (answer.ok) s.info = answer;
+        else s.message = answer.message || "";
+      }
+      s.reading = null;
+      if (settings === s) draw();
+    })();
+    return s.reading;
   }
 
   async function openWifi() {
@@ -1581,29 +1603,31 @@
   async function rejoinWifi(ssid) {
     const answer = await ask("wifi-join", { ssid });
     if (answer.left) return;
-    Object.assign(settings, answer.ok ? { view: home("menu") } : { view: "password", ssid, password: "", showPassword: false, layer: "lower" });
-    const message = settings.message;
-    if (answer.ok) await reloadInfo();
-    settings.message = message;
+    if (!answer.away) Object.assign(settings, answer.ok ? { view: home("menu") } : { view: "password", ssid, password: "", showPassword: false, layer: "lower" });
     draw();
+    if (answer.ok) reloadInfo();
   }
 
   async function joinWifi(ssid, password) {
     const answer = await ask("wifi-set", { ssid, password });
     if (answer.left) return;
-    Object.assign(settings, { password: "", view: answer.ok ? home("menu") : "wifi" });
-    const message = settings.message;
-    if (answer.ok) await reloadInfo();
-    settings.message = message;
+    if (!answer.away) Object.assign(settings, { password: "", view: answer.ok ? home("menu") : "wifi" });
     draw();
+    if (answer.ok) reloadInfo();
   }
 
   async function runJob(action, extra, view) {
-    settings.view = view;
-    const answer = await ask(action, extra);
+    const s = settings;
+    Object.assign(s, { view, message: "Working…" });
+    draw();
+    await saved;
+    const answer = await post({ action, pin: s.pin, ...extra }); // the key for it was on the page before, so nothing here has to wait
+    lastTouch = Date.now();
+    if (settings !== s) return;
+    s.message = answer.message || "";
     if (answer.ok && (action === "ticker-set" || action === "private-set")) store = await loadNetworks(); // the page Messages comes or goes with a channel
     if (answer.ok && action === "shut-down") settings.view = "off";
-    else if (answer.ok && action !== "restart") await reloadInfo();
+    else if (answer.ok && action !== "restart") reloadInfo();
     draw();
   }
 
@@ -1638,8 +1662,8 @@
     return [parts.join(" "), serial.slice(-8)];
   }
 
-  async function openUsb(mesh) {
-    Object.assign(settings, { view: "usb", mesh, devices: null });
+  async function openUsb(mesh, view = "usb") {
+    Object.assign(settings, { view, mesh, devices: null, message: "" });
     const answer = await ask("usb-list");
     if (answer.ok) settings.devices = answer.devices;
     draw();
@@ -1663,6 +1687,48 @@
         : way("remove", "Remove", "with its history", confirmFirst(`Remove ${meshName(mesh)} from this station? The numbers of its last 90 days are deleted. The node itself is not changed.`, "source-remove", { mesh }, "mesh")));
   }
 
+  /* An amateur radio: its cable, then what the display may do. The station runs the installer of the add-on Radio, and this page starts again. */
+
+  const radioName = (number, one) => one.name || (number === "1" ? "Radio" : `Radio ${number}`);
+
+
+  function radioCableScreen(s, back, message) {
+    const list = s.devices || [];
+    const line = (device) => {
+      const [name, serial] = usbName(device.id, device.name);
+      const used = device.usedBy ? `used for ${device.usedBy === "radio" ? "a radio" : meshName(device.usedBy)}` : "free";
+      const button = wideKey(s, name, `${serial}, ${used}`, () => { Object.assign(s, { view: "radio-may", device: device.id, message: "" }); draw(); });
+      button.disabled = Boolean(device.usedBy);
+      return button;
+    };
+    return [head("Which cable is the radio on?", back("add")), message, el("div", "list", list.map(line),
+      s.devices && !list.length ? el("p", "text", "No cable found. Use the programming cable of the radio, and plug it in here.") : null,
+      el("p", "text", "The radio needs the Ferrite firmware and its programming cable. The station opens only the cable that you choose."),
+      list.some((device) => device.socket !== undefined) ? el("p", "text", "A cable with a socket in its line has no serial number of its own. The station knows it by the socket, so leave it in this one.") : null)];
+  }
+
+  function radioMayScreen(s, back, message) {
+    const add = (tune) => async () => { await ask("radio-add", { device: s.device, tune }); draw(); refreshJob(); };
+    return [head("What may the display do?", back("radio-cable")), message, el("div", "list",
+      wideKey(s, "Show and tune", "everybody at the display can tune", add(true)),
+      wideKey(s, "Only show", "nobody can change the radio from here", add(false)),
+      el("p", "text", "The station never presses the transmit key. You can change this here later. After a tap, the radio appears at the top of the display."),
+      el("p", "text warn", "Some cables press the transmit key when they are connected. Look at the radio now. If its transmit light comes on, pull the cable."))];
+  }
+
+  function radioScreen(s, back, message) {
+    const one = s.info.radios[s.radio];
+    if (!one) return meshScreen(s, back, message);
+    const set = (name) => () => change("radio-set", { radio: Number(s.radio), [name]: !one[name] }, ({ radios }) => { radios[s.radio][name] = !one[name]; });
+    const name = radioName(s.radio, one);
+    return [head(said(name), back("mesh")), message, el("div", "list",
+      switchKey(s, "Everybody at the display can tune", one.tune, set("tune")),
+      switchKey(s, "It stands beside this station", one.here, set("here")),
+      wideKey(s, "Remove", "with its pictures", confirmFirst(`Remove ${name} from this station? The pictures that it has received are deleted. The middle of the map stays. The radio itself is not changed.`, "radio-remove", { radio: Number(s.radio) }, "mesh")),
+      el("p", "text", "Beside this station: then the stations that the radio hears can go on the map, around its own place. The map is under What to show."),
+      el("p", "text", `Its cable: ${usbName(one.device).filter(Boolean).join(", ")}. For another cable, remove the radio and add it again.`))];
+  }
+
   function usbScreen(s, back, message) {
     const list = s.devices || [];
     return [head("USB devices", back(home("source"))), message, el("div", "list",
@@ -1682,15 +1748,14 @@
     const { adding } = settings;
     const answer = await ask(adding ? "source-add" : "source-set", { mesh, mode, ...more });
     if (answer.left) return;
-    const message = settings.message;
-    if (answer.ok) {
+    if (answer.ok && !answer.away) {
       settings.view = home("mesh");
-      await reloadInfo();
       if (adding) Object.assign(settings, { adding: false, mesh: answer.mesh, ...naming("") });
       if (settings.guide) settings.guide = guideStep(1);
     }
-    settings.message = adding && message === "Saved" ? "" : message; // else the page for the name has no room for its hint
+    if (adding && settings.message === "Saved") settings.message = ""; // else the page for the name has no room for its hint
     draw();
+    if (answer.ok) reloadInfo();
   }
 
   /** The binding made with the code that this page showed. An older one does not count. */
@@ -1714,16 +1779,16 @@
     const answer = await ask("bind-start");
     if (answer.left) return;
     if (answer.ok) Object.assign(settings, { view: "bind", code: answer.code, boundBefore: before ? before.since : null });
-    await reloadInfo();
+    draw();
+    reloadInfo();
   }
 
   async function stopBind(action) {
-    await ask(action);
-    const message = settings.message;
-    Object.assign(settings, { view: home("mesh"), code: "" });
-    await reloadInfo();
-    settings.message = message;
+    const answer = await ask(action);
+    if (answer.left) return;
+    Object.assign(settings, { code: "" }, answer.away ? {} : { view: home("mesh") });
     draw();
+    reloadInfo();
   }
 
   /** The page where a node gets its name. */
@@ -1743,15 +1808,17 @@
     const pair = key("OpenClaw", () => { if (!s.waiting) { if (bound) { Object.assign(s, { view: "bound", message: "" }); draw(); } else startBind(); } }, "wide");
     pair.append(el("small", "", bound ? `bound to ${bound.name}` : "not bound, tap to bind"));
     return [head("Mesh setup", el("div", "buttons", key("Add", open({ view: "add" }), "small"), back("menu"))), message, el("div", "list", pair, meshesIn(s).map(line),
-      sources().filter((one) => one.one).map((one) => el("div", "item", said(one.label), el("span", "when", "add-on, set up with its installer"))),
+      Object.entries(info.radios || {}).map(([number, one]) => wideKey(s, said(radioName(number, one)), `RT-950 Pro, USB, ${one.tune ? "shows and tunes" : "only shows"}`, open({ view: "radio", radio: number }))),
+      sources().filter((one) => one.one && one.kind !== "radio").map((one) => el("div", "item", said(one.label), el("span", "when", "add-on, set up with its installer"))),
       el("p", "text", "Read a node through OpenClaw when one of its plugins uses it. That works with one node of each mesh. Use the network or a USB cable for nodes that nothing else uses."))];
   }
 
-  /** One more node: first its mesh, then the ways to read it, then its name. */
+  /** One more node: first its mesh, then the ways to read it, then its name. Or an amateur radio. */
   function addScreen(s, back, message) {
     const choose = (mesh) => wideKey(s, MESHES[mesh], s.info.sources[mesh].mode === "off" ? "through OpenClaw, network or USB" : "network or USB", () => { Object.assign(s, { view: "source", mesh, adding: true, message: "" }); draw(); });
-    return [head("Add a node", back("mesh")), message, el("div", "list", Object.keys(MESHES).map(choose),
-      el("p", "text", "A radio like the RT-950 Pro or an RTL-SDR stick is an add-on. Log in to this station with SSH and run its installer, as described at:"),
+    return [head("Add", back("mesh")), message, el("div", "list", Object.keys(MESHES).map(choose),
+      wideKey(s, "Amateur radio", "RT-950 Pro with Ferrite, USB", () => openUsb("", "radio-cable")),
+      el("p", "text", "An RTL-SDR stick is an add-on. Log in to this station with SSH and run its installer, as described at:"),
       el("p", "command", `${REPO}/tree/main/addons`))];
   }
 
@@ -1759,7 +1826,8 @@
     const save = async () => {
       const answer = await ask("source-name", { mesh: s.mesh, name: s.name });
       if (answer.left || !answer.ok) return void draw();
-      s.view = "mesh";
+      if (!answer.away) s.view = "mesh";
+      draw();
       await reloadInfo();
       store = await loadNetworks(); // the line at the top has the name, too
       draw();
@@ -1791,9 +1859,9 @@
   function showScreen(s, back, message) {
     const on = shownIn(s);
     const plan = s.info.show;
-    const go = (view) => () => { Object.assign(s, { view, message: "" }); reloadInfo(); };
+    const go = (view) => () => { Object.assign(s, { view, message: "" }); draw(); reloadInfo(); };
     const first = (id, label, off = false) => {
-      const button = key(label, () => { if (!s.waiting) setShow({ first: id }); }, `word${plan.first === id ? " main" : ""}`);
+      const button = key(label, () => setShow({ first: id }), `word${plan.first === id ? " main" : ""}`);
       button.disabled = off;
       return button;
     };
@@ -1815,7 +1883,7 @@
       meshes.length === 0 ? null : wideKey(s, "Numbers on the overview", [...new Set(meshes.map((mesh) => plan.numbers[mesh].length))].join(" and ") + ` of ${NUMBERS.length}`, go("overview")),
       wideKey(s, "Map", !plan.map ? "off" : store.mapSent || drawn().length ? "on" : "on, no stations yet", go("map")),
       throughOpenClaw() ? wideKey(s, "List of stations", !plan.stations ? "off" : store.stationsSent ? "on" : "on, nothing sent", go("stations")) : null,
-      throughOpenClaw() ? wideKey(s, "GPS of the nodes", !plan.gps ? "off" : store.gpsSent.length ? "on" : "on, nothing sent", go("gps")) : null,
+      meshes.some((mesh) => s.info.sources[mesh].mode === "gateway") ? wideKey(s, "GPS of the nodes", !plan.gps ? "off" : store.gpsSent.length ? "on" : "on, nothing sent", go("gps")) : null,
       meshes.length === 0 ? null : wideKey(s, "Channels", on.length === 0 ? "no messages" : `${on.length} on`, go("ticker")),
       on.length > 1 || plan.channel ? wideKey(s, "Channel on the page Messages", large ? said(large.name) : plan.channel ? "is off" : "all", go("board")) : null,
       readHere(s).length ? wideKey(s, "Replies", !s.info.reply.on ? "off" : `on ${writeOn(s).length} channel${writeOn(s).length === 1 ? "" : "s"}`, go("reply")) : null,
@@ -1824,8 +1892,8 @@
       readHere(s).length ? wideKey(s, "Tools", s.info.tools.on ? "requests on the air" : "only listening", go("tools")) : null,
       meshes.length === 0 ? null : hide,
       switchKey(s, "Show example data", Boolean(demo), () => { if (demo) { endDemo(); draw(); } else startDemo(); }),
-      el("p", "text", "After two minutes without a touch, the display goes back to the first page.", meshes.length === 0 ? "" : " Messages shows the newest message large, for example as a notice board for the family. Without the menu, only Read and Menu are left there. That is no lock: Menu opens the other pages."),
-      el("p", "text", "Example data shows invented meshes, so that you can try every page. Nothing is stored or sent. It ends with End, after a restart, or after two minutes without a touch. While no node is set up, it goes on until you set one up."),
+      meshes.length === 0 ? null : el("p", "text", "After two minutes without a touch, the display goes back to the first page. Messages shows the newest message large, for example as a notice board for the family. Without the menu, only Read and Menu are left there. That is no lock: Menu opens the other pages."),
+      el("p", "text", "Example data shows invented meshes, so that you can try every page. Nothing is stored or sent. It ends with End, after a restart, ", isEmpty(real) ? "or when you set up a node." : "or after two minutes without a touch."),
       plan.map ? null : el("p", "text", "Map can be the first page as soon as the map is on."))];
   }
 
@@ -1865,7 +1933,8 @@
     const answer = await ask("own-map", ask_);
     if (answer.left) return;
     if (answer.ok) {
-      settings.view = view;
+      if (!answer.away) settings.view = view;
+      draw();
       await new Promise((done) => { setTimeout(done, 2500); }); // direct.py looks every two seconds
       store = await loadNetworks();
     }
@@ -2103,7 +2172,7 @@
       el("p", "text", "At your own risk. Check the law of your country first, and switch on only what is allowed there."),
       switchKey(s, "ACARS: messages of aircraft", on, () => { if (on) setAcars(false); else { Object.assign(s, { view: "acars", message: "" }); draw(); } }),
       el("p", "text", "The radio decodes the short messages between aircraft and their airlines, and the page Radio shows them. The station keeps none of them: they are gone when you switch this off, and with the power of the radio."),
-      on ? el("p", "text", "On the page Radio there is now a key ACARS. If it does not come within ten seconds, the add-on is older than the station: run its installer again.") : null)];
+      on ? el("p", "text", "On the page Radio, choose receiver C and tap Use: ACARS is in that list now.") : null)];
   }
 
   function acarsScreen(s) {
@@ -2284,9 +2353,12 @@
   let job = { ageS: null, data: null };
   let jobShown = false;
   let jobDoneAt = 0;
+  let jobLooked = false;
+  const RADIO_JOBS = ["radio-add", "radio-remove"];
   const JOB_CLOSES_MS = 60_000;
   const jobAlive = () => Boolean(job.data && job.data.busy && job.ageS !== null && job.ageS < 30);
-  const JOBS = { "system-update": "System update", "auto-update": "Weekly update", "station-update": "Station update", "station-rollback": "Earlier version" };
+  const JOBS = { "system-update": "System update", "auto-update": "Weekly update", "station-update": "Station update", "station-rollback": "Earlier version",
+    "radio-add": "Add a radio", "radio-remove": "Remove a radio" };
   const TASKS = { backup: "Backup", install: "New firmware", restore: "Restore" };
 
   /** Covers the display while a node is written, so that nobody pulls the cable. */
@@ -2319,12 +2391,17 @@
   async function refreshJob() {
     const before = jobAlive();
     const age = job.ageS;
+    const first = !jobLooked;
+    jobLooked = true;
     job = await load("/job.json", job);
     // A quick job can be over between two looks, and a station update restarts this page. So a fresh result counts, too.
-    const fresh = job.data && !job.data.busy && job.ageS !== null && job.ageS < 120 && (age === null || job.ageS < age);
+    const news = job.data && !job.data.busy && job.ageS !== null && job.ageS < 120 && (before || age === null || job.ageS < age); // before: it has just ended, maybe in the same second
+    const fresh = news && !(first && job.data.ok && RADIO_JOBS.includes(job.data.action)); // this page has just started again because of it
     if ((jobAlive() && !before) || fresh) { leaveSettings(); jobShown = true; current = "job"; lastTouch = Date.now(); }
     if (before && !jobAlive()) lastTouch = Date.now();
     if (fresh) jobDoneAt = Date.now();
+    // The page of a radio has come or gone, and this page loads it only at its start.
+    if (fresh && job.data.ok && RADIO_JOBS.includes(job.data.action)) setTimeout(() => location.reload(), 1500);
     // Only a failure stays until somebody taps OK. Nobody waits for the weekly job, so a good result closes at once.
     if (jobShown && job.data && !job.data.busy && job.data.ok && (job.data.action === "auto-update" || Date.now() - jobDoneAt > JOB_CLOSES_MS)) {
       jobShown = false;
@@ -2496,11 +2573,9 @@
     const answer = await ask(action, extra);
     if (answer.left) return;
     if (answer.ok) {
-      settings.view = "time";
-      const message = settings.message;
+      if (!answer.away) settings.view = "time";
+      reloadInfo();
       store = await loadNetworks();
-      await reloadInfo();
-      settings.message = message;
     }
     draw();
   }
@@ -2653,7 +2728,7 @@
   async function endGuide() {
     const answer = await ask("setup-done");
     if (answer.left) return;
-    if (answer.ok) { Object.assign(settings, { guide: null, view: "menu" }); await reloadInfo(); }
+    if (answer.ok) { Object.assign(settings, { guide: null, view: "menu" }); reloadInfo(); }
     draw();
   }
 
@@ -2758,6 +2833,7 @@
       "The usual port is 4403 for Meshtastic and 5000 for MeshCore.",
       "USB: plug the node in here, then choose USB cable. MeshCore needs the USB build of its firmware for this.",
       "Some cables have no serial number of their own. The list then names the socket. Leave such a cable in it, or choose it again after you have moved it.",
+      "The page GPS of such a node shows its position, locator and height, with Meshtastic also satellites, speed and direction. Everybody at the display can see it.",
       "A node serves one connection at a time. Close the app on your phone, or both push each other off.",
       "Meshtastic with the colour screen, for example on a T-Deck, refuses the network. USB works, but the screen and the station share the messages, so some are missing on the screen."]],
     ["Several nodes of one network", [
@@ -2767,11 +2843,13 @@
       "OpenClaw delivers one node of each network. This station reads the others itself. Do not add the node that OpenClaw uses, or both push each other off.",
       "Up to six sources fit: nodes, radios and sticks together. With little free memory, the station adds no more. If the names at the top are wider than the display, pull that line with a finger."]],
     ["A radio beside the meshes", [
-      "The add-on Radio shows an amateur radio on its programming cable, for now the RT-950 Pro with the Ferrite firmware. It is in trial and not part of a release. How to install it with SSH is in the repository, in the folder addons/radio.",
+      "The page Radio shows an amateur radio on its programming cable, for now the RT-950 Pro with the Ferrite firmware. It is in trial. Settings, Mesh setup, Add, Amateur radio: choose the cable, then whether the display may tune or only shows. The same place removes it.",
       "The radio then stands in the line at the top and has a card on the overview. While it is chosen, Messages shows its APRS messages and pages, and Map what it has heard.",
-      "Everybody at the display can tune it, unless it was installed only to show. The station never transmits with it.",
+      "Everybody at the display can tune it, unless you have chosen Only show. The station does not press its transmit key. With receiver C for APRS, the radio itself sends the beacons and receipts that are set on it. The page asks first and wants the PIN.",
+      "On the page of a receiver: the channel or the frequency, the mode and the squelch. While it is on a broadcast station, you also see stereo and the text that the station sends. Use, on the page of C, makes it a channel, APRS or a pager.",
+      "Pictures shows what the radio has received by SSTV. GPS shows the position and the satellites. The station can open these pages on the radio and leave them again. Do not press keys on the radio in that moment.",
       "While the station is connected, the transmit key of the radio does not work. Let go ends the connection, and 10 seconds later the key works again. Look at the frequency on the radio before you send.",
-      "ACARS, the messages between aircraft and their airlines, is under Experimental in the settings. It is off at first and at your own risk: check the law of your country before you switch it on. Then open ACARS on the radio with Menu 0 3 8.",
+      "ACARS, the messages between aircraft and their airlines, is under Experimental in the settings. It is off at first and at your own risk: check the law of your country before you switch it on. Then open it on the page of receiver C, under Use, or on the radio with Menu 0 3 8.",
       "Not connected: check the cable, if the radio is on, and that KISS is off or not on the cable.",
       "More zones than fit into the line: tap an arrow, or hold the line and pull.",
       "Up to three radios can stand side by side, each with a name. If two of them have changed cables, nothing is tuned until the cables are back or you tap It belongs here.",
@@ -2876,9 +2954,10 @@
     } else if (s.tab === "about") {
       body = el("div", "list about", el("div", "",
         el("p", "text", "Mesh Monitor Station ", el("b", "", store.version || "development version")),
-        el("p", "text", "Shows how your LoRa mesh is doing. It sends nothing on the radio, except what you start here after you have switched it on: a message, or a request of the page Tools. An amateur radio beside the meshes is only heard and tuned, never used to transmit. No numbers leave your network."),
+        el("p", "text", "Shows how your LoRa mesh is doing. It sends nothing on the radio, except what you start here after you have switched it on: a message, or a request of the page Tools. It presses no transmit key of an amateur radio beside the meshes. Such a radio can send by itself while its receiver C is used for APRS. No numbers leave your network."),
         el("p", "text", "A new version installs only if the maintainer signed it: when you tap Station update, or in the night to Sunday if you switch on \"Install automatically\" there."),
         el("p", "text", "Independent, not made or endorsed by Meshtastic, MeshCore, OpenClaw, Raspberry Pi, Radtel or Ferrite. The names belong to their owners."),
+        el("p", "text", "Meshtastic® is a registered trademark of Meshtastic LLC. Meshtastic software components are released under various licenses, see GitHub for details. No warranty is provided - use at your own risk. More at meshtastic.org."),
         el("p", "text", "Free software as it is, without any warranty or guarantee, and without liability, to the maximum extent permitted by applicable law. What counts is the MIT licence.")),
       el("div", "codes", el("div", "", qrCode(REPO_QR), el("div", "k", "Guide and help")),
         el("div", "", qrCode(DONATE_QR), el("div", "k", "Buy me a beer")), el("div", "address", REPO, el("div", "gap", "© 2026 fintlp, MIT licence, no warranty"))));
@@ -2911,6 +2990,9 @@
     if (s.view === "guide") return guideScreen(s, message);
     if (s.view === "mesh") return meshScreen(s, back, message);
     if (s.view === "add") return addScreen(s, back, message);
+    if (s.view === "radio-cable") return radioCableScreen(s, back, message);
+    if (s.view === "radio-may") return radioMayScreen(s, back, message);
+    if (s.view === "radio") return radioScreen(s, back, message);
     if (s.view === "source-name") return nameScreen(s, back, message);
     if (s.view === "show") return showScreen(s, back, message);
     if (s.view === "overview") return overviewScreen(s, back, message);
@@ -3205,9 +3287,9 @@
     return chosenStore();
   }
 
-  async function load(path, before) {
+  async function load(path, before, more = {}) {
     try {
-      const response = await fetch(path, { cache: "no-store" });
+      const response = await fetch(path, { cache: "no-store", ...more });
       if (!response.ok) throw new Error(String(response.status));
       return await response.json();
     } catch {
@@ -3258,8 +3340,10 @@
 
   async function refreshAddon(id) {
     const one = addons.get(id);
-    if (!one) return;
-    one.store = await load(one.data, one.store);
+    if (!one || one.looks) return; // one after the other: a browser has only a few connections, and a tap needs one, too
+    one.looks = true;
+    one.store = await load(one.data, one.store, { signal: AbortSignal.timeout(5000) });
+    one.looks = false;
     one.seen = true;
     let active = false;
     try { active = Boolean(one.page.isActive && one.page.isActive(one.store)); } catch (error) { console.error(error); }

@@ -13,6 +13,7 @@ This page lists what the station can do. The way to each page on the display is 
 - [Setting up a new station](#setting-up-a-new-station): one file on the memory card, or by hand
 - [What the display shows](#what-the-display-shows): overview, live page, messages, map, list of stations, node pages, history, what happened, status light, power and heat
 - [Where the numbers come from](#where-the-numbers-come-from): through OpenClaw, network, USB
+- [Amateur radio](#amateur-radio): receivers, tuning, APRS, pager, SSTV, ACARS, GPS, satellites
 - [Connection to OpenClaw](#connection-to-openclaw): pairing by photo, check, allowed channels, list of stations, map, street map and satellite picture
 - [Settings on the display](#settings-on-the-display): PIN, WiFi, what to show, brightness, time, setup assistant
 - [Updates](#updates): station, system, every week, way back
@@ -60,9 +61,7 @@ This page lists what the station can do. The way to each page on the display is 
 | Middle of the map by name: a town from a list on the station, then a street, or the locator. No address service. Not through OpenClaw | with the map, a tap each time | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_towns` |
 | Page GPS of a node: position, locator, height, and with Meshtastic satellites, speed and direction from the last position that it sent | with a node that the station reads itself | [Security design](SECURITY-DESIGN.md) | `test_direct`, `test_server` |
 | Page GPS of a node through OpenClaw: the same, exact to about 10 m. It needs a new version of the skill, and for satellites, speed and direction a later version of the plugins | off, two locks | [The GPS of your nodes](OPENCLAW.md#the-gps-of-your-nodes) | `test_gps` |
-| Page GPS of the add-on Radio: position, locator, fix and satellites, and while the radio shows its own GPS pages accuracy, height, speed, direction and the sky with the signal of each satellite | with the add-on Radio | [Add-on Radio](../addons/radio/README.md) | `test_radio`, `test_server` |
-| Middle of the map shows live whether the radio answers, whether its GPS has a fix, and the position. Only with the add-on Radio | with the map | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_radio`, `test_server` |
-| Street map for a station with only the add-on Radio, and a note when it has moved | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_towns`, `test_radio` |
+| Street map for a station with only an amateur radio, and a note when it has moved | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_towns`, `test_radio` |
 | Street map behind the stations | off | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets` |
 | Satellite picture behind the stations. Only through OpenClaw | off | [Satellite picture](OPENCLAW.md#a-satellite-picture) | `test_satellite` |
 | List of all stations: name, kind, signal, battery, way, last heard | on for a node that the station reads. Through OpenClaw off, two locks | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations`, `test_server` |
@@ -96,11 +95,31 @@ Up to six sources together: nodes, radios and sticks. OpenClaw delivers at most 
 | Pages of your own, up to three add-ons with a name side by side. One that hears something itself, like a radio, stands beside the meshes at the top and on the overview | off, not installed | [Pages of your own](ADDONS.md) | `test_server`, `test_panel` |
 | Keys for up and down beside every list that goes on, with the lines in sight | on | [Finding your way](DESIGN.md#finding-your-way) | `test_panel` |
 | Marks of an add-on on the map, each layer with its own key, also without a mesh | off, needs an add-on that has some | [Pages of your own](ADDONS.md) | `test_layers` |
-| The receivers of an amateur radio: show, tune, who was heard, the APRS stations and messages, the pages of the radio amateurs' network, the last 20 pictures by SSTV, marks on the map, and tuning along with a satellite. Up to three radios, each with a name. It never transmits. An add-on in trial | off, not installed | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_server` |
-| Experimental: ACARS, the messages between aircraft and their airlines, from the radio of the add-on Radio. In memory only | off, with a note about risk and the law before it goes on | [ACARS](../addons/radio/README.md#acars) | `test_radio`, `test_tools`, `click/test_pages` |
+| Marks old numbers, and tries a lost node again more and more slowly. A USB node connects when you plug it in | on | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_direct` |
+
+## Amateur radio
+
+In trial, for the Radtel RT-950 Pro with the Ferrite firmware on its programming cable. All of it is off until somebody adds a radio. What is tried with a real radio is in [its guide](../addons/radio/README.md). The last two rows are add-ons that you install from the source, and they need no such radio.
+
+| Feature | Default | More | Tests |
+| --- | --- | --- | --- |
+| Add a radio on the display, change it or remove it, with the PIN. Up to three. A name of your own needs the script | - | [Add it on the display](../addons/radio/README.md#add-it-on-the-display) | `test_radios`, `test_admin` |
+| Only show: the station changes nothing on the radio | your choice when you add it | [The page Radio](../addons/radio/README.md) | `test_radio` |
+| The three receivers on their own page, on the overview and in the line at the top. Who was heard, with name, signal and length | on | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_server` |
+| Tune: a channel, a zone or a frequency. Mode FM, NFM, AM or NAM | on, without the PIN | [The page Radio](../addons/radio/README.md) | `test_radio`, `click/test_pages` |
+| Squelch of each receiver, with the noise floor while that page is open. Firmware 0.9.18 only | on, without the PIN | [The page Radio](../addons/radio/README.md) | `test_radio`, `click/test_pages` |
+| Broadcast stations: stereo, signal-to-noise ratio, and the text that the station sends along (RDS) | on | [The page Radio](../addons/radio/README.md) | `test_radio`, `click/test_pages` |
+| Use of receiver C: a channel, APRS or a pager, and the frequency of the pager, one of the two of DAPNET or another one in the 70 cm band of the radio amateurs. With APRS, the radio sends the beacons and receipts that are set on it, so the page asks first and wants the PIN. Firmware 0.9.18 only | your choice | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_radio_settings` |
+| APRS: the stations with distance and direction, also on the map, and the messages to read | on, on the map once the radio stands beside the station | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_layers` |
+| Pager: the messages of DAPNET and others in the 70 cm band of the radio amateurs, that the radio decodes. Pages on any other frequency are not shown | on | [The page Radio](../addons/radio/README.md) | `test_radio` |
+| Pictures by SSTV: the last 20, until somebody deletes them | on | [The page Radio](../addons/radio/README.md) | `test_radio` |
+| Experimental: ACARS, the messages between aircraft and their airlines. In memory only | off, with a note about risk and the law before it goes on | [ACARS](../addons/radio/README.md#acars) | `test_radio`, `test_tools`, `click/test_pages` |
+| Open the pages GPS, ACARS and SSTV on the radio, and leave them. Firmware 0.9.18 only | on, a tap each time | [The page Radio](../addons/radio/README.md) | `test_radio`, `click/test_pages` |
+| Page GPS: position, locator, fix and satellites, and while the radio shows its own GPS pages accuracy, height, speed, direction and the sky with the signal of each satellite | on | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_server` |
+| Middle of the map shows live whether the radio answers, whether its GPS has a fix, and the position | with the map | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_radio`, `test_server` |
+| Tune one receiver along with a satellite while it passes. Needs an add-on that knows the passes | a tap each time | [The page Radio](../addons/radio/README.md) | `test_satellites_radio` |
 | The pages of the radio amateurs' network DAPNET, received with an RTL-SDR stick. It receives only and stores no page. An add-on in trial | off, not installed | [The page Pager](../addons/sdr/README.md) | `test_sdr` |
 | When amateur radio satellites pass over, their way across the sky, and both frequencies with the Doppler shift. An add-on in trial | off, not installed | [The page Satellites](../addons/satellites/README.md) | `test_satellites` |
-| Marks old numbers, and tries a lost node again more and more slowly. A USB node connects when you plug it in | on | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_direct` |
 
 ## Connection to OpenClaw
 
@@ -186,7 +205,7 @@ On the Raspberry Pi, as `sudo mesh-station-admin` and the command.
 
 ## Not possible, on purpose
 
-- Send anything on the air by itself, repeat a message, or send through OpenClaw. Only a person at the display can send: on a channel that is switched on for it, a direct message, or a request of the page Tools.
+- Send anything on the air by itself, repeat a message, or send through OpenClaw. Only a person at the display can send: on a channel that is switched on for it, a direct message, or a request of the page Tools. One choice lets an amateur radio send by itself: receiver C for APRS, after a question and the PIN.
 - Change a setting of a node over the network.
 - Show direct messages from OpenClaw, send one that others can read, or show node ids, keys or the coordinates of other stations.
 - Give OpenClaw a way back: the station has no login on that computer.

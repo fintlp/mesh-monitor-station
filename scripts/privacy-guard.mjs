@@ -167,11 +167,11 @@ export function checkLine(line, denylist = []) {
     }
   }
 
-  // Email addresses other than example or no-reply addresses.
+  // Email addresses other than example or no-reply addresses. Dependabot signs its commits with support@github.com.
   for (const m of line.matchAll(/\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b/g)) {
     const addr = m[0].toLowerCase();
     if (/^[a-z-]+@[a-z0-9-]+\.service$/.test(addr)) continue; // a systemd unit such as getty@tty1.service
-    if (!/@(example\.(com|org|net)|users\.noreply\.github\.com)$/.test(addr) && !/^noreply@/.test(addr) && !/^git@github\.com$/.test(addr)) {
+    if (!/@(example\.(com|org|net)|users\.noreply\.github\.com)$/.test(addr) && !/^noreply@/.test(addr) && !/^(git|support)@github\.com$/.test(addr)) {
       rules.push("email address (use name@example.com)");
       break;
     }

@@ -5,7 +5,7 @@ import pytest
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).parent))
-from hands import IMPATIENT, Hands  # noqa: E402
+from hands import BROKEN, IMPATIENT, WATCH, Hands  # noqa: E402
 from station import Station  # noqa: E402
 
 SIZES = {"lying": {"width": 800, "height": 480}, "upright": {"width": 480, "height": 800}}
@@ -47,7 +47,7 @@ def only_radio(stations):
 
 @pytest.fixture
 def show(browser, request):
-    """Opens the display of a station. At the end, no page may have made a mistake, and a failed test leaves a picture."""
+    """Opens the display of a station. At the end, no page may have made a mistake or shown broken words, and a failed test leaves a picture."""
     opened = []
 
     def start(station, way="mouse", size="lying", prepare=None):
@@ -60,6 +60,7 @@ def show(browser, request):
         if prepare:
             prepare(page)
         page.add_init_script(IMPATIENT)
+        page.add_init_script(WATCH)
         page.goto(station.address)
         page.locator("#start").wait_for(state="detached")
         return Hands(page, way)
@@ -67,7 +68,8 @@ def show(browser, request):
     yield start
     failed = getattr(request.node, "failed", False)
     pictures = Path(request.config.rootpath) / "click-pictures"
-    for number, (context, page, _) in enumerate(opened):
+    for number, (context, page, mistakes) in enumerate(opened):
+        mistakes += page.evaluate(BROKEN)
         if failed:
             pictures.mkdir(exist_ok=True)
             page.screenshot(path=pictures / f"{request.node.name.replace('/', '-')}-{number}.png")

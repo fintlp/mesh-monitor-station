@@ -45,3 +45,8 @@ def test_the_text_of_a_closed_pull_request_without_its_branch_is_still_checked(r
 def test_an_open_pull_request_without_its_commits_fails(repo):
     assert check(repo, "open", "Nothing private", GONE).returncode != 0
     assert check(repo, "open", "Nothing private").returncode == 0
+
+
+def test_the_signature_of_dependabot_is_no_private_address(repo):
+    assert check(repo, "open", "Signed-off-by: dependabot[bot] <support@github.com>").returncode == 0
+    assert check(repo, "open", "Signed-off-by: Somebody <" + "somebody" + "@github.com>").returncode == 1

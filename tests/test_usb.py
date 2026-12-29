@@ -196,7 +196,7 @@ def test_the_radio_program_leaves_the_wrong_device_alone(bench, tmp_path, monkey
         bench.plug("ttyACM0", "1.2", BOARD, "303a:1001", "AABBCCDDEEFF")
         device = bench.name("1.2")
     (tmp_path / "etc" / "radio.json").write_text(json.dumps({"device": device, "driver": "ferrite1", "tune": True}))
-    program = load("addons/radio/radio.py", "addon_radio")
+    program = load("station/radio.py", "addon_radio")
     monkeypatch.setattr(program, "open_port", lambda *_: pytest.fail("opened"))
     started = time.monotonic()
 

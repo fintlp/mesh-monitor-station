@@ -24,7 +24,7 @@ After a change in `station/`, `system/`, `install.sh` or the `requirements-*.txt
 
 ## Click tests
 
-`tests/click` starts the real station with a pretend radio and invented nodes, and a real browser goes through the pages with a mouse, a finger and a keyboard, while new numbers keep coming in. Nothing on your computer is changed. They run on every pull request, and with Docker on your own computer, in the folder of this repository:
+`tests/click` starts the real station with a pretend radio and invented nodes, and a real browser goes through the pages with a mouse, a finger and a keyboard, while new numbers keep coming in. Nothing on your computer is changed. One test presses every key of every page on eight kinds of station, from a new one to one with several nodes and radios, and fails when program code or a missing value is on the display. They run on every pull request, and with Docker on your own computer, in the folder of this repository:
 
 ```
 docker run --rm -v "$PWD":/w -w /w python:3.13 bash tests/click/run.sh
@@ -52,7 +52,7 @@ node scripts/privacy-guard.mjs --range origin/main..HEAD
 
 ## Simulated computer
 
-`bash tests/pi/run.sh` installs the station with `install.sh` in a container that behaves like a new Raspberry Pi: the same Debian, with systemd, the firewall and SSH. It checks the services, the page and the security check, then installs a second time and compares the settings. `bash tests/pi/run.sh update` installs the latest release with a PIN, nodes, history and settings, goes to this version, back, and compares. Both need Docker, on Linux or on a Mac, and run on every pull request that touches the installation. The display draws into the memory, without a screen.
+`bash tests/pi/run.sh` installs the station with `install.sh` in a container that behaves like a new Raspberry Pi: the same Debian, with systemd, the firewall and SSH. It checks the services, the page and the security check, then installs a second time and compares the settings. `bash tests/pi/run.sh update` installs the latest release with a PIN, nodes, history and settings, goes to this version, back, and compares. `bash tests/pi/run.sh radio` adds and removes a pretend radio as the display does it, and takes one from the latest release to this version and back. All need Docker, on Linux or on a Mac, and run on every pull request that touches the installation. The display draws into the memory, without a screen.
 
 It is no Raspberry Pi: WiFi, touch, USB, brightness and speed need a real one.
 
