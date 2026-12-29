@@ -189,7 +189,9 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .ticks { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 12px; }
 .ticks .k { margin-top: 0; }
 .ticks .key, .ticks + .key { height: 40px; margin-bottom: 5px; }
-.upright .menu.many { grid-auto-rows: 49px; }
+.upright .menu.many { grid-auto-rows: 42px; gap: 6px; }
+.upright .menu.many .choice { display: flex; justify-content: space-between; align-items: center; gap: 12px; white-space: nowrap; }
+.upright .menu.many small { min-width: 0; margin: 0; }
 .upright .words.short { font-size: 38px; }
 .upright .words.middle { font-size: 30px; }
 .station span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; }

@@ -9,6 +9,7 @@ What the pages of the display can do, and what to switch on for them. How to bui
 | have a notice board for the family | [A notice board at home](#a-notice-board-at-home) |
 | check your mesh | [Tools](#tools) |
 | keep it up to date | [Updates](#updates) |
+| be ready for a broken memory card | [Save and load the settings](#save-and-load-the-settings) |
 
 ## Three ways to get the numbers
 
@@ -32,6 +33,7 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | [An amateur radio](../addons/radio/README.md) | no: OpenClaw does not read this radio | no: the station reads the radio through its programming cable | yes, with a radio of its own |
 | [Pages of the radio amateurs with an RTL-SDR stick](../addons/sdr/README.md), an add-on in beta | yes | yes | yes |
 | [Passes of amateur radio satellites](../addons/satellites/README.md), an add-on | yes | yes | yes |
+| [Saved settings](#save-and-load-the-settings) | yes, but pair the station again on a new card | yes | yes, with the same node plugged in |
 | History | yes, if the station history of the plugin is on | yes, starts with the first full hour | yes, starts with the first full hour |
 
 **A node serves one connection at a time.** Over the network the station never changes a node. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports ([how to give it a node of its own](OPENCLAW.md#a-node-of-its-own-for-one-mesh)), and it tries again only slowly when it loses a node.
@@ -169,3 +171,44 @@ If the display gets darker at night, a new message can make it bright for half a
 - **System update** installs all waiting updates of the operating system. Debian's security updates install themselves every day.
 - **Every week**, in the night to Sunday, the station looks for both kinds of updates. Each kind has a switch **Install automatically**. When it is on, the station installs what it finds, with a restart if the system needs one. When it is off, a note at the top of the display tells you. At first it is on for system updates and off for station updates.
 - On a node, nothing is ever installed by itself.
+
+## Save and load the settings
+
+A memory card can break. With a file of your settings, a new one is soon as the old one was: cog wheel, PIN, **Save and load**.
+
+![The page Save and load: save on a USB stick, load from a USB stick, and what is not in the file](images/save-and-load.png)
+
+**Save on a USB stick** writes one file, for example `mesh-station-settings-20261229-0630.json`. The stick needs the format FAT32 or exFAT, as most have it. Leave only one stick plugged in. The station deletes and changes nothing else on it, and lets it go by itself, so you can pull it out when the display says so. Save again after you have changed something.
+
+**Load from a USB stick** shows the files on the stick, the newest first. Choose one and confirm. On a new station, **Load saved settings** is on the first page of the setup assistant, after you have chosen a PIN and before anything else.
+
+The file is text, and you can read it in any text editor. A part of it:
+
+```json
+{
+  "file": "Settings of a Mesh Monitor Station",
+  "format": 1,
+  "nodes": {
+    "meshtastic": {
+      "name": "Rooftop",
+      "from": "network",
+      "address": "192.0.2.10",
+      "port": 4403,
+      "channelsShown": [
+        { "slot": 0, "name": "LongFast", "kind": "public" }
+      ]
+    }
+  },
+  "switchOnAgain": ["Replies on channels"],
+  "enterAgain": ["PIN of the station"]
+}
+```
+
+- **In it:** nodes with their names and addresses, channels to show, what each page shows, radios, the middle of the map, brightness, time zone, updates, quick answers.
+- **Not in it:** the PIN, WiFi passwords, the pairing with OpenClaw, the keys of AI apps, the DuckDNS name and its token, a fixed address of the station, add-ons, messages, history, and the street map itself. `enterAgain` names those that the station had.
+- **After loading, nothing sends:** replies, direct messages and requests on the air are off, also if they were on before. **Save and load** lists what was on, so that you can switch it on again.
+- **AI apps** stay as they are on the station that loads the file.
+- **USB devices** are found by their name. A radio that is not plugged in is not added, and the list says so. A radio that is already there and is not in the file stays.
+- **The file can tell where you live**, by the middle of the map and the names. Keep the stick in a safe place.
+
+You can change the file yourself. The station checks all of it first. If something is wrong, it says what, and changes nothing. A part that you leave out stays as it is on the station. If there are `nodes`, they take the place of all nodes of the station. A node that you have added and that is not in the file goes, with its history. The question before says so.
