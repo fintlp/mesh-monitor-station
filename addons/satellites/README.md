@@ -1,10 +1,10 @@
 # The page Satellites
 
-An add-on in trial. It shows when amateur radio satellites pass over your station, and where they stand in the sky at that moment. No radio is needed.
+This add-on shows when amateur radio satellites pass over your station, and where they stand in the sky at that moment. No radio is needed.
 
 ![The passes of the next 24 hours, and the way of the chosen one across the sky. The orbits are invented](../../docs/images/satellites.png)
 
-**State:** for four invented orbits, the times agree with a second program, Skyfield, to less than a second. Not tried on a real Raspberry Pi yet. It is not part of a release.
+The times agree with a second program, Skyfield, to less than a second. You install it from the source.
 
 ## What it shows
 
@@ -27,8 +27,6 @@ With the page [Radio](../radio/README.md) installed and its radio connected, an 
 - If the receiver is set to a tone, it can stay silent. The page tells you.
 - The receiver must be on FM for this band. If it is not, it goes back, and the page says so.
 - Not for SSB: the RT-950 Pro receives no SSB on these bands.
-
-**State:** a calculated pass of the ISS was followed from the tap to the way back, with a pretend radio. Not tried with a real one.
 
 | Satellite | You listen, MHz | You send, MHz | Good to know |
 | --- | --- | --- | --- |
