@@ -62,6 +62,7 @@ case "$*" in
 esac
 """
 COMMANDS = {"sudo": '#!/bin/sh\nshift\nexec "$@"\n', "nmcli": NMCLI, "ip": '#!/bin/sh\necho "default via 192.0.2.1 dev wlan0"\n', "hostname": "#!/bin/sh\necho 192.0.2.10\n",
+            "aplay": '#!/bin/sh\necho "$@" >> "$MESH_STATION_ETC/aplay.log"\nexec /bin/cat > /dev/null\n',
             "systemctl": '#!/bin/sh\necho "$@" >> "$MESH_STATION_ETC/systemctl.log"\n'}
 
 
@@ -108,7 +109,7 @@ class LiveRadio(ferrite.Pretend):
         folder.mkdir(exist_ok=True)
         (folder / name).symlink_to(os.ttyname(port))
         self.port = port  # held open, or the cable counts as pulled whenever the program is not there
-        self.on = True
+        self.on, self.sounding = True, True
         self.thread = threading.Thread(target=self.live, daemon=True)
         self.thread.start()
 
@@ -136,6 +137,8 @@ class LiveRadio(ferrite.Pretend):
         while self.on:
             if select.select([self.cable], [], [], 0.05)[0]:
                 os.write(self.cable, self.feed(os.read(self.cable, 4096)))
+            if self.listened and self.sounding:
+                os.write(self.cable, b"".join(self.sound(0) for _ in range(3)))
             if self.heard and time.monotonic() - last > 0.25:
                 count, last = count + 1, time.monotonic()
                 os.write(self.cable, self.tell(self.now(count)))
@@ -174,6 +177,11 @@ class Station:
         for name in ("etc", "ticker", "serial", "opt", "state", "nm", "flash", "backlight"):
             self.env[f"MESH_STATION_{name.upper()}"] = str(folder / name)
         self.env["MESH_STATION_RADIO"] = str(self.run)
+        self.env["MESH_STATION_SOUND"] = str(folder / "sound")
+        for number, (name, words) in enumerate((("Headphones", "bcm2835_headpho - bcm2835 Headphones"), ("Speaker", "USB-Audio - Example Speaker"))):
+            (folder / "sound" / f"card{number}" / "pcm0p").mkdir(parents=True)
+            with open(folder / "sound" / "cards", "a") as cards:
+                cards.write(f" {number} [{name:15}]: {words}\n                      {words}\n")
         self.env["MESH_STATION_APPS"] = str(folder / "apps")  # apps.py runs there only when a test starts it
         self.env["MESH_STATION_VIEW"] = str(folder / "view")
         self.env["MESH_STATION_CERTIFICATE"] = str(folder / "certificate")

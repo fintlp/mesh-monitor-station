@@ -124,7 +124,7 @@ def test_an_update_renews_the_radios_that_are_there(pi):
     (pi.top / "calls").unlink()
     assert pi.install("refresh", "quiet")[0] == 0
     assert (pi.stored(), pi.stored("-2")) == before and all(page.read_text() == (ADDON / "radio.js").read_text() for page in pages)
-    assert sorted(file.name for file in place.iterdir()) == sorted(["radio.py", "radio-aprs.py", "radio-pictures.py", "radio-settings.py", "radio-ferrite1.py", "plain.py", "usb.py"])
+    assert sorted(file.name for file in place.iterdir()) == sorted(["radio.py", "radio-aprs.py", "radio-pictures.py", "radio-settings.py", "radio-sound.py", "radio-ferrite1.py", "plain.py", "usb.py"])
     assert (pi.top / "var/lib" / SERVICE / "unit.json").exists(), "nobody has said that this is another radio"
     calls = (pi.top / "calls").read_text().splitlines()
     assert {f"restart {SERVICE}.service", f"restart {SERVICE}-2.service"} <= set(calls) and not [one for one in calls if "kiosk" in one]

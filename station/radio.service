@@ -19,10 +19,12 @@ RuntimeDirectoryMode=0700
 StateDirectory=mesh-station-radio
 StateDirectoryMode=0700
 # USB serial devices, also for writing: tuning is a request. What may be asked is the list ALLOWED of the driver.
-SupplementaryGroups=dialout
+# And the sound of this computer, for Listen.
+SupplementaryGroups=dialout audio
 DevicePolicy=closed
 DeviceAllow=char-ttyUSB rw
 DeviceAllow=char-ttyACM rw
+DeviceAllow=char-alsa rw
 # It needs no network at all.
 PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX

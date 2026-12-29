@@ -94,6 +94,7 @@ Only with `install.sh --flash`:
 | Noto CJK (font) | SIL OFL 1.1 |
 | Noto Color Emoji (font) | SIL OFL 1.1, Apache-2.0 |
 | Noto Sans and other scripts (fonts) | SIL OFL 1.1 |
+| alsa-utils (plays the sound of a radio) | GPL-2.0-or-later |
 | cage | MIT |
 | dehydrated | MIT |
 

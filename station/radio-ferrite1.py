@@ -5,6 +5,7 @@ The same connection can also key the transmitter. So only what stands in ALLOWED
 except that a radio whose receiver C is switched to APRS sends by itself what its own APRS settings say.
 What a driver has to offer is written in addons/radio/DRIVERS.md.
 """
+import binascii
 import collections
 import contextlib
 import math
@@ -16,6 +17,7 @@ BAUD = 115200
 
 HELLO, INFO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT, HEARD, MSGS, LOG_READ, PHONE_POS, DATA_READ = 0x01, 0x02, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51, 0x52, 0x53, 0x40, 0x37, 0x61
 READ, WRITE, MORE, ACARS, KEY = 0x10, 0x11, 0x32, 0x39, 0x30
+SPEED, SOUND_ON, SOUND_DATA = 0x20, 0x56, 0x57
 PROTOCOL = 1
 UNIT = 12
 OK, BUSY, INVALID = 0, 7, 9
@@ -97,6 +99,14 @@ HOLD_S = 25  # the radio itself lets go after 30 seconds, so it is pressed again
 LONG_S = 1  # let go earlier and without a turn of the knob, SIDE1 would switch the monitor on for good
 LEVEL_S, SETTLE_S = 0.5, 0.2
 ON_AIR_S, ON_AIR_OLD_S = 2, 8  # how often it asks what a broadcast station sends along, and how long that counts
+# The sound of the receivers over the cable, only while somebody listens. It needs the double speed. The radio goes back to the
+# slow one by itself if it hears nothing right after the change, or if a byte comes at the wrong speed.
+FAST = 230400
+SOUND_RATE, SOUND_HEAD, SOUND_BLOCK = 12000, 4, 192  # samples in a second, bytes before the sound in a block, and samples in it
+HAS_SOUND = 2  # in what the radio says about itself at the beginning
+CHANGE_S = 0.05  # the radio changes its speed after its answer has left
+NO_SOUND_S = 3  # it says at least once a second that it is still there
+NO_SOUND_MOST = 2
 COUNTERS = {"audio", "decode", "restart"}  # what the radio counts, on every page once it has been on for a while: sound for a computer, packets, and starts after a fault
 HOME_LINES = {"", "screen", "state", *COUNTERS, "bar", "card", "aprs_card", "aprs_sq", "bcast", "hints", "toast"}  # what its first page may show. With the quick menu over it, SIDE1 would switch the GPS
 
@@ -121,7 +131,7 @@ WAY_S, REACT_S, FRESH_S = 15, 3, 1  # for a whole way, until a key has done some
 CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wide"], ["NAM", "narrow, for the airband"]],
        "use": {"receiver": 2, "as": list(USES), "asks": ["APRS"], "pager": [[438_025_000, "DAPNET in Austria"], [439_987_500, "DAPNET in most other countries"]],
                "pagerFrom": [[lowest * STEP, highest * STEP] for lowest, highest in OUR_PAGES]},
-       "squelch": LEVELS, "opens": [*WAYS, "Home"], "step": True, "zone": True, "channel": True, "scan": True, "mute": True, "off": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
+       "squelch": LEVELS, "opens": [*WAYS, "Home"], "listen": SOUND_RATE, "step": True, "zone": True, "channel": True, "scan": True, "mute": True, "off": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
        "pictures": "On the radio, open SSTV with Menu 0 3 7, on a receiver that is tuned to the pictures.",
        "acars": "On the radio, open ACARS with Menu 0 3 8. While it is open, the receivers A, B and C pause, and APRS, too.",
        "screen": ["Height, speed, direction: Menu 0 6 2", "Satellites: Menu 0 6 2, then right arrow"],
@@ -137,6 +147,7 @@ CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wid
 # frequency of the pager, which can only become one of OUR_PAGES. See `written_back`.
 # KEY can press every key, the transmit key, too. Only SIDE1 down and up get through, the knob only while SIDE1 is held, and the few keys
 # of PRESSES, each only on its own page. See `key`.
+# SPEED takes two speeds of the cable, and SOUND_ON begins or ends listening. The way back, sound into the transmitter, does not exist in this protocol.
 # Left out on purpose: every other KEY, CMD, BEACON, MSG_SEND, FRAME, every other WRITE (DATA_WRITE, too), and subscribing to anything
 # but the state: one bit there would hand the APRS transmitter to the station.
 def ours(frequency):
@@ -166,6 +177,8 @@ def key(p):
 
 ALLOWED = {
     HELLO: lambda p: p[:9] == bytes([PROTOCOL]) + bytes(8) and p[9:].isalpha() and len(p) <= 24,
+    SPEED: lambda p: p in (struct.pack("<I", BAUD), struct.pack("<I", FAST)),
+    SOUND_ON: lambda p: p in (b"\0", b"\1"),
     INFO: lambda p: p == b"",  # what the radio is. It only reads
     STATUS: lambda p: p in (b"\x02", SCREEN_WORDS, SCREEN_DRAWN),  # what the radio is doing, and what its screen shows
     MORE: lambda p: p == b"",  # the rest of that text
@@ -189,12 +202,8 @@ ALLOWED = {
 
 
 def checksum(data):
-    crc = 0xFFFF
-    for byte in data:
-        crc ^= byte << 8
-        for _ in range(8):
-            crc = (crc << 1 ^ 0x1021 if crc & 0x8000 else crc << 1) & 0xFFFF
-    return crc
+    """CRC-16 with the polynomial 0x1021, begun with FFFF. By Python itself, because sound comes in 62 frames a second."""
+    return binascii.crc_hqx(data, 0xFFFF)
 
 
 def pack(data):
@@ -391,9 +400,10 @@ def read_tone(payload):
 
 
 def read_hello(payload):
-    """The protocol, whether the radio goes on without its PIN, and the firmware."""
+    """The protocol, whether the radio goes on without its PIN, the firmware, and whether it can send its sound over this cable."""
     length = payload[3]
-    return {"protocol": payload[0], "open": payload[2] == 1, "firmware": text(payload[4:4 + length])}
+    more = payload[5 + length:6 + length]
+    return {"protocol": payload[0], "open": payload[2] == 1, "firmware": text(payload[4:4 + length]), "sound": bool(more and more[0] & HAS_SOUND)}
 
 
 def read_status(payload):
@@ -724,6 +734,9 @@ class Driver:
         self.uses, self.changing = None, False  # what C is used for, once somebody has asked
         self.squelch, self.hold, self.after, self.barred = None, None, None, False  # for the page about the squelch, while it is open
         self.page, self.way, self.moved = None, None, None  # the page that can be left from here, the way to one, and the receivers before and since
+        self.listens, self.sounds, self.fast, self.shift = False, False, False, None  # wanted, on, the speed of the cable, and a change of it
+        self.hears, self.sounded, self.quiet = None, -math.inf, 0  # the receiver that is heard, when the last word about sound came, and how often none came
+        self.pace, self.play = lambda speed: None, lambda sound: None  # radio.py changes the speed of the port, and takes the sound
         CHANGING.clear()
         HELD.clear()
         SHOWS.clear()
@@ -759,6 +772,9 @@ class Driver:
             if now - self.asked >= HELLO_S:
                 self.asked = now
                 self.request(hello(), self.welcome, now)
+        elif self.shift:  # first of all, because the radio waits 3 seconds for it
+            if now >= self.shift["at"]:
+                self.request(hello(), self.shifted, now, TRIES - 1)
         elif now - self.stayed >= STAY_S:
             self.request(watch(again=self.stayed > -math.inf), None, now)
             self.stayed = now
@@ -774,6 +790,8 @@ class Driver:
         elif self.queue:
             request, then = self.queue.popleft()
             self.request(request, then, now)
+        elif not (self.hold or self.way or self.changing) and self.sound(now):  # a new speed begins the conversation again, so nothing else may be open
+            pass
         elif now - self.read >= HEARD_S:
             self.read = now
             self.request(stations(0), self.heard([]), now)
@@ -801,6 +819,67 @@ class Driver:
         elif now - self.looked_in >= PICTURES_S:
             self.looked_in, self.place_now = now, 1 - self.place_now
             self.request(memory(PICTURES[self.place_now], PICTURE_HEAD), self.pictured, now)
+
+    def listen(self, on):
+        """Somebody wants to hear the receivers, or not any more."""
+        self.listens, self.quiet = on and "listen" in self.can, 0
+
+    def sound(self, now):
+        """One step to what is wanted: first the speed, then the sound, and back in the other order. False if there is nothing to do."""
+        if self.sounds and now - self.sounded > NO_SOUND_S:
+            self.sounds, self.hears, self.quiet = False, None, self.quiet + 1
+            if self.quiet >= NO_SOUND_MOST and self.listens:
+                self.no_sound(now)
+        if self.listens != self.sounds and (self.sounds or self.fast):
+            self.request((SOUND_ON, bytes([self.listens])), self.sound_set(self.listens), now)
+        elif self.listens != self.fast:
+            speed = FAST if self.listens else BAUD
+            self.request((SPEED, struct.pack("<I", speed)), self.agreed(speed), now)
+        else:
+            return False
+        return True
+
+    def no_sound(self, now):
+        self.listens = False
+        self.say("The radio sends no sound.", now)
+
+    def agreed(self, speed):
+        def then(status, _payload, now):
+            if status == OK:
+                self.pace(speed)
+                self.shift = {"speed": speed, "at": now + CHANGE_S}
+            elif self.listens:
+                self.no_sound(now)
+            else:
+                self.state = "lost"
+        return then
+
+    def shifted(self, status, payload, _now):
+        """The radio has answered at the new speed. It has forgotten its listener with that, so it is told again."""
+        about = read_hello(payload)
+        if status != OK or about["protocol"] != PROTOCOL or not about["open"]:
+            self.state = "lost"
+            return
+        self.fast, self.shift, self.sounds, self.stayed = self.shift["speed"] == FAST, None, False, -math.inf
+
+    def sound_set(self, on):
+        def then(status, payload, now):
+            if status != OK or on and struct.unpack("<HH", payload[:4]) != (SOUND_RATE, SOUND_BLOCK):
+                self.sounds = False
+                if on:
+                    self.no_sound(now)
+            else:
+                self.sounds, self.sounded, self.hears = on, now, None
+        return then
+
+    def sound_came(self, payload, now):
+        """A block with the receiver that is heard, or only a word that nobody is."""
+        if not self.sounds or len(payload) not in (SOUND_HEAD, SOUND_HEAD + SOUND_BLOCK):
+            return
+        self.sounded, self.quiet = now, 0
+        self.hears = payload[2] if len(payload) > SOUND_HEAD and payload[2] < 3 else None
+        if len(payload) > SOUND_HEAD and self.listens:
+            self.play(payload[SOUND_HEAD:])
 
     def hear_air(self, on):
         """The owner has switched ACARS on or off. Off, nothing of it is asked, and what was there is gone."""
@@ -957,7 +1036,9 @@ class Driver:
         for kind, number, payload in self.frames.feed(data):
             self.answered = now
             with contextlib.suppress(ValueError, IndexError, struct.error):  # half an answer is no answer
-                if kind == EVENT:
+                if kind == SOUND_DATA:
+                    self.sound_came(payload, now)
+                elif kind == EVENT:
                     if self.state == "ready" and payload[0] == 6:
                         self.news(*read_parts(payload[1:]), now)
                 elif self.waiting and kind == self.waiting["kind"] | 0x80 and number == self.waiting["number"]:
@@ -999,6 +1080,8 @@ class Driver:
         elif about["open"]:
             self.state, self.about = "ready", about["firmware"]
             self.can = {name: what for name, what in CAN.items() if name not in ("use", "squelch", "opens") or self.about.lstrip("v") == SETTINGS_OF}
+            if not about["sound"]:
+                del self.can["listen"]
             self.queue.append(((INFO, b""), self.known))
             self.queue.append((many(ZONES, 0), self.listed(ZONES, 0)))
             self.queue.append((many(CHANNELS, 0), self.listed(CHANNELS, 0)))

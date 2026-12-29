@@ -48,7 +48,7 @@ for try in 1 2 3 4 5 6; do
   sleep 20
 done
 say "Downloading and installing the browser and the fonts"
-apt-get -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confold install -y python3-venv sudo curl cage chromium fonts-noto-color-emoji fonts-noto-core fonts-noto-cjk openssh-server network-manager unattended-upgrades nftables iproute2 systemd-timesyncd dehydrated
+apt-get -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confold install -y python3-venv sudo curl cage chromium fonts-noto-color-emoji fonts-noto-core fonts-noto-cjk openssh-server network-manager unattended-upgrades nftables iproute2 systemd-timesyncd dehydrated alsa-utils
 
 # From here on the system changes. The mark comes back at the end, so a run that was cut off is noticed.
 rm -f /etc/mesh-station/setup-files.txt
@@ -133,9 +133,9 @@ APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 EOF
 
-# systemd can only allow a kind of device that the kernel knows, also when no node is plugged in yet.
-printf 'cdc_acm\nusbserial\n' > /etc/modules-load.d/mesh-station.conf
-modprobe -a cdc_acm usbserial || true
+# systemd can only allow a kind of device that the kernel knows, also when no node and no speaker is plugged in yet.
+printf 'cdc_acm\nusbserial\nsnd\n' > /etc/modules-load.d/mesh-station.conf
+modprobe -a cdc_acm usbserial snd || true
 
 # Services that a station does not need. Off, and nothing can start them.
 for unit in bluetooth.service hciuart.service ModemManager.service; do

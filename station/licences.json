@@ -50,6 +50,7 @@
   {"name": "Chromium", "licence": "BSD-3-Clause and others", "part": "system"},
   {"name": "cage", "licence": "MIT", "part": "system"},
   {"name": "dehydrated", "licence": "MIT", "part": "system"},
+  {"name": "alsa-utils (plays the sound of a radio)", "licence": "GPL-2.0-or-later", "part": "system"},
   {"name": "Meshtastic firmware", "licence": "GPL-3.0", "part": "firmware"},
   {"name": "MeshCore firmware", "licence": "MIT", "part": "firmware"}
 ]

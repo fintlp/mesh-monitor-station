@@ -94,7 +94,7 @@ def test_only_the_list_leaves_the_program(program, path):
 
 
 def test_ferrite_can_not_be_asked_to_transmit(program, talk):
-    assert set(talk.ALLOWED) == {0x01, 0x02, 0x10, 0x11, 0x16, 0x17, 0x30, 0x32, 0x33, 0x35, 0x37, 0x39, 0x40, 0x50, 0x52, 0x53, 0x61}
+    assert set(talk.ALLOWED) == {0x01, 0x02, 0x10, 0x11, 0x16, 0x17, 0x20, 0x30, 0x32, 0x33, 0x35, 0x37, 0x39, 0x40, 0x50, 0x52, 0x53, 0x56, 0x61}
     assert not set(talk.ALLOWED) & {CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD, MSG_DELETE, MSG_READ}
     sent = []
     desk = program.Desk(talk, sent.append)
@@ -109,6 +109,8 @@ def test_ferrite_can_not_be_asked_to_transmit(program, talk):
         (talk.STATUS, b""), (talk.STATUS, b"\x01"), (talk.STATUS, b"\x02\x00"),
         (talk.HELLO, bytes([1]) + bytes(8) + b"KEY 1"), (talk.HELLO, bytes([1, 1]) + bytes(7) + b"station"), (talk.READ_MANY, struct.pack("<BHH", 5, 0, 9)),
         (talk.INFO, b"\x00"),
+        (talk.SPEED, struct.pack("<I", 921600)), (talk.SPEED, b""), (talk.SPEED, struct.pack("<I", 230400) + b"\x00"), (talk.SOUND_ON, b"\x02"), (talk.SOUND_ON, b""), (talk.SOUND_ON, b"\x01\x00"),
+        (0x57, bytes(196)),
         (talk.PHONE_POS, bytes(15)), (talk.PHONE_POS, bytes(14) + b"\x01"), (talk.PHONE_POS, bytes(13)), (talk.PHONE_POS, struct.pack("<iihHH", 900_000_001, 0, 0, 0, 0)),  # byte 15 puts it on air
         (talk.ACARS, b"\x00"), (talk.ACARS, bytes(2)), (talk.ACARS, bytes(4)), (talk.ACARS, bytes([16, 0, 0])), (talk.ACARS, struct.pack("<BH", 0, 1760)), (talk.SUBSCRIBE, bytes([64, 3, 0])),
         (talk.LOG_READ, b""), (talk.LOG_READ, bytes(6)), (talk.LOG_READ, bytes([255, 255, 255, 255, 1])),
@@ -134,7 +136,7 @@ def test_one_place_writes_to_the_port():
     assert not re.search(r"TIOCSTI|TIOCMBIS|TIOCMSET|TIOCSBRK", source)
     for path in DRIVERS:
         imports = {name.name for node in ast.walk(ast.parse(path.read_text())) if isinstance(node, (ast.Import, ast.ImportFrom)) for name in node.names}
-        assert imports <= {"collections", "contextlib", "math", "re", "struct"}, "a driver talks to the radio only through send"
+        assert imports <= {"binascii", "collections", "contextlib", "math", "re", "struct"}, "a driver talks to the radio only through send"
         assert not {"frame", "open", "eval", "exec", "__import__"} & set(calls(path))
 
 
@@ -975,7 +977,7 @@ def test_every_driver_offers_what_the_page_needs(program, path):
     assert set(program.DRIVERS) == {p.stem.removeprefix("radio-") for p in DRIVERS}
     driver = load(path.relative_to(ROOT), path.stem)
     assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}")
-    assert set(driver.CAN) <= {"mode", "step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures", "gps", "screen", "acars", "use", "squelch", "opens"}
+    assert set(driver.CAN) <= {"mode", "step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures", "gps", "screen", "acars", "use", "squelch", "opens", "listen"}
     one = driver.Driver(lambda *_: 0, lambda *_: None)
     assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "messages", "pages",
                                              "place", "places", "rough", "unit", "stand", "turn", "feed", "do"))
@@ -1080,9 +1082,10 @@ def test_only_the_station_says_that_the_pin_was_right(program, tmp_path, monkeyp
     assert program.wished() == {"do": "rest", "behind_pin": False} and not station.exists()
 
 
-def test_systemd_gives_it_the_port_and_nothing_else():
+def test_systemd_gives_it_the_port_and_the_sound_and_nothing_else():
     unit = (ADDON / "radio.service").read_text()
-    assert re.findall(r"^DeviceAllow=(.*)$", unit, re.M) == ["char-ttyUSB rw", "char-ttyACM rw"]
+    assert re.findall(r"^DeviceAllow=(.*)$", unit, re.M) == ["char-ttyUSB rw", "char-ttyACM rw", "char-alsa rw"]
+    assert re.findall(r"^SupplementaryGroups=(.*)$", unit, re.M) == ["dialout audio"]
     for line in ("DevicePolicy=closed", "PrivateNetwork=yes", "ProtectSystem=strict", "NoNewPrivileges=yes"):
         assert line in unit
 

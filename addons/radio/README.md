@@ -10,8 +10,9 @@ This page shows the receivers of an amateur radio on the display of the Mesh Mon
 
 - **A source like a mesh:** the radio is in the line at the top, beside the meshes, and has a card on the overview. While it is chosen, **Messages** shows its APRS messages and pages, and **Map** what it has heard. With only a radio, there is no such line, and its page is the first page. On a station before 2026.12.10, the page has a key at the bottom.
 - **A page for each receiver:** frequency, name of the channel, zone, mode, tone, signal, and the activity of the last minute. The line at the top always shows all of them, with a green light on the one that receives right now. A tap goes to another one.
-- **Who was heard:** the last three calls of this receiver, and behind a tap the last 24 hours of all, with name, signal and length. So you see what happened while nobody was in the room. No sound is recorded, and the list is gone after a restart.
+- **Who was heard:** the last three calls of this receiver, and behind a tap the last 24 hours of all, with name, signal and length. So you see what happened while nobody was in the room. No sound is recorded, also not while you listen, and the list is gone after a restart.
 - **Tuning:** one channel or step up or down, another zone or band, scanning, muting, switching a receiver off, a channel from the list, or type a frequency.
+- **Listen:** the key with the loudspeaker plays what the receivers hear on a headphone or a speaker of the station. See [Listen](#listen).
 - **Mode:** the key with FM, NFM, AM or NAM beside the frequency changes it. A stored channel is never changed: the receiver leaves the channel and stays on its frequency, in the new mode. Look at the radio before you transmit afterwards, because a frequency without its channel has another tone and offset.
 - **Squelch:** the key beside the mode, or beside **Use** on the page of C, shows the level, 0 to 9, and a tap changes it, also while C is used for APRS. While the page is open, you also see the noise floor and the signal below the squelch, so you can look for the source of a noise. The radio tells all this only on its own squelch page, so the station opens that one meanwhile: it holds the key SIDE1 and turns the knob, one step up and back at once. You may hear that for a moment. A stored channel can keep a squelch of its own in the radio. Then the page shows that one and says so: a new level is stored in the channel, just as when you turn the knob. Only looking changes nothing. A channel without one stays as it is, and the level belongs to the receiver. The receiver is the active one of the radio until you leave the page, then the old one is it again. If the cable is pulled out meanwhile, the radio lets go of SIDE1 by itself within 30 seconds, but the receiver stays the active one: look before you transmit. At 8 or 9, the radio does not tell which of the two it was, so the page asks you to choose. If a channel has a squelch of its own in the radio, that one counts. Firmware 0.9.18 only.
 - **If no APRS station comes in any more:** look at the first page of the radio. With the layout **Single + scope** (Menu 0 7 2), its small spectrum uses the receiver while A or B is the active one, and APRS waits: the radio then says "paused" at C. Choose the layout **Watch**, or press # there to pause the spectrum.
@@ -43,6 +44,28 @@ This page shows the receivers of an amateur radio on the display of the Mesh Mon
 - An installed Mesh Monitor Station, 2026.12.10 or newer.
 - A Radtel RT-950 Pro with the [Ferrite](https://github.com/FerriteFW/ferrite) firmware, and its cable with a serial chip. KISS must be off, or not on the cable. This part of the station is written from the published description of the protocol, and nothing of that firmware is in this repository.
 - Other radios need [a driver of their own](DRIVERS.md).
+
+## Listen
+
+The station can play what the receivers of the radio hear. The sound comes over the same cable as everything else, so the radio needs no other one.
+
+**In trial:** built and tried with a pretend radio and with the simulator of Ferrite 0.9.19, not yet with a real radio and a real speaker.
+
+1. Plug a headphone or a speaker with its own amplifier into the round socket of the Raspberry Pi, or a headphone or a speaker with a USB plug into USB. A Raspberry Pi 5 and a Zero have no round socket. The sound of a display or a television on HDMI is not in the list.
+2. Turn the volume of the speaker down, and do not put the headphone on yet.
+3. On the page Radio, tap the key with the loudspeaker, right beside the receivers, then **Listen**. While it plays, that key is dark.
+4. **−** and **+** change the volume. With more than one output, choose it under **Where**. A USB one comes first.
+
+![The page Listen. All values are invented](../../docs/images/radio-listen.png)
+
+- You hear one receiver at a time, the first one with an open squelch, and the page says which one. Broadcast stations are heard, too. The radio chooses this, not the station.
+- The volume of the radio does not matter. The radio sends its sound with an automatic level of its own.
+- It is off until somebody taps, and off again after a restart, after **Let go**, and when the cable was pulled out. After a short break of the connection it goes on by itself, at most once in a minute. The volume and the output are remembered.
+- Tuning works as before while you listen, and also with **Only show**.
+- Everybody in the room hears it. What you may let others hear is not the same in every country.
+- Nothing is recorded. Less than a second of sound waits in memory, and then it is gone. It leaves the station only through the speaker.
+- While you listen, the cable works at 230400 instead of 115200 baud. Some cables or long extensions may not manage that. The station then goes back to the old speed, and the page shows everything else as before.
+- It needs a firmware that offers sound over the cable. If the key is missing, the radio has not offered it.
 
 ## ACARS
 
@@ -89,7 +112,8 @@ Over the same cable, a program could also press the transmit key. So this page i
 - The radio can tell what stands on its screen. The station asks for that only after the radio has said that its GPS page is open. If another page has come in between, for example a message, the text is dropped unread. Nothing of it is stored.
 - For the pictures, it may read the memory of the radio, but only the two places where received pictures lie. The rest of that memory, with messages and keys, is refused, and so is every way to write there.
 - A picture comes from strangers. The station takes it only in the exact form and size, stores its plain points, and draws them one by one. No program for picture files opens it. Whoever sends a picture on the frequency decides what is on it, so look before you leave it on a display for the family. **Delete** removes it for good from the station.
-- The program runs without a network and without the rights to anything but USB serial devices.
+- For **Listen**, two more requests may go out: the speed of the cable, one of two values, and the sound on or off. Sound comes only from the radio to the station. The firmware has no request for the other way, and the list would refuse it.
+- The program runs without a network, and with the rights to USB serial devices and the sound devices of the Raspberry Pi, no others. A microphone on a USB headphone would be one of them. The program never opens one: it starts only the player `aplay`, with fixed words.
 
 **Two things to know:**
 

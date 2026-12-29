@@ -13,7 +13,7 @@
   let store = { ageS: null, data: null };
   let where = null; // what the radio says about its GPS, only while that page is open
   let looked = 0;
-  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "mode", "use", "sure", "pin", "squelch", "how"
+  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "mode", "use", "sure", "pin", "squelch", "how", "sound"
   let station = null; // the APRS station that somebody has opened, by its name
   let post = false; // the page Messages of the station shows what this radio has read
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
@@ -28,6 +28,7 @@
   let holding = null; // the receiver whose squelch page is open: the radio holds a key meanwhile
   let told = 0;
   let askedUses = 0;
+  let loud = null; // the volume that somebody has just tapped, until the station tells it
   let aim = null; // the level that somebody has just tapped, until the radio has it
   const number = (/\/addons\/radio-(\d)\//.exec((document.currentScript && document.currentScript.src) || "") || [])[1];
   const called = ({ data }) => String((data && data.name) || (number ? `Radio ${number}` : "Radio")); // the owner has chosen it at the installation
@@ -227,7 +228,8 @@
   /** All receivers, always in sight. A tap goes to one. */
   function line() {
     const air = flying() ? store.data.acars : null;
-    return box({ display: "grid", gridTemplateColumns: `repeat(${receivers().length}, minmax(0, 1fr))`, gap: "8px", flex: "none", padding: "2px" }, ...receivers().map((s) => {
+    const ear = store.data.sound ? listener() : "";
+    return box({ display: "grid", gridTemplateColumns: `repeat(${receivers().length}, minmax(0, 1fr))${ear ? upright() ? " 46px" : " 58px" : ""}`, gap: "8px", flex: "none", padding: "2px" }, ...receivers().map((s) => {
       const [plane, rests] = [air && s === last(), air && s !== last()];
       const here = s.number === receiver;
       const button = styled(key("", () => { [receiver, behind] = [s.number, false]; go("receiver")(); }, here ? "on" : ""),
@@ -238,10 +240,50 @@
       button.setAttribute("aria-label", `${s.label}, ${at}, ${plane ? "ACARS" : rests ? "pauses" : word(s)}`);
       button.append(styled(tools.el("span", "", s.label), { fontSize: "24px", fontWeight: "600" }),
         box({ flex: "1", minWidth: "0", lineHeight: "1.25" }, box({ fontSize: upright() ? "16px" : "19px", fontWeight: "600", ...cut }, at), box({ fontSize: "14px", fontWeight: "400", opacity: ".8", ...cut }, name)),
-        ...(air ? [] : [upright() || broadcast(s) ? "" : styled(minute(s, 28, 3, "currentColor"), { width: "74px", flex: "none" }),
+        ...(air ? [] : [upright() || broadcast(s) ? "" : styled(minute(s, 28, 3, "currentColor"), { width: ear ? "48px" : "74px", flex: "none" }),
           box({ width: "11px", height: "11px", flex: "none", borderRadius: "50%", boxSizing: "border-box", background: s.sends ? "var(--warn)" : live ? GREEN : "transparent", border: `2px solid ${s.sends ? "var(--warn)" : live ? GREEN : "currentColor"}`, opacity: live ? "1" : ".45" })]));
       return button;
-    }));
+    }), ear);
+  }
+
+  /** The key to the sound of the receivers. It is dark while somebody listens, and two waves then come out of the speaker. */
+  function listener() {
+    const { on } = store.data.sound;
+    const button = styled(key("", go("sound"), on ? "on" : ""), { height: "58px", padding: "0", minWidth: "0", display: "grid", placeItems: "center" });
+    if (on) Object.assign(button.style, { background: "var(--ink)", color: "var(--bg)" });
+    button.setAttribute("aria-label", on ? "Listen, on" : "Listen");
+    const stroke = { fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round" };
+    button.append(drawing("svg", { viewBox: "0 0 24 24", width: 28, height: 28, "aria-hidden": "true" }, drawing("path", { d: "M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z", fill: "currentColor" }),
+      ...(on ? [drawing("path", { d: "M15 9.5a3.5 3.5 0 0 1 0 5M17.5 7a7 7 0 0 1 0 10", ...stroke })] : [drawing("path", { d: "M15.5 9.8l4.5 4.5M20 9.8l-4.5 4.5", ...stroke })])));
+    return button;
+  }
+
+  /** What the receivers hear, on a headphone or a speaker of the station: on or off, how loud, and where. */
+  function sound() {
+    const now = store.data.sound;
+    const back = key("Back", go("receiver"), "small");
+    if (!now) return [title("Listen", back), tools.el("p", "text", "This radio sends no sound to the station.")];
+    const none = !now.outputs.length;
+    if (loud && (loud.volume === now.volume || Date.now() - loud.at > 2000)) loud = null;
+    const level = loud ? loud.volume : now.volume;
+    const set = (change, wish) => () => { Object.assign(now, change); ask(wish); paint(true); };
+    const step = (sign, name, by) => {
+      const volume = level + by;
+      const button = styled(key(sign, () => { loud = { volume, at: Date.now() }; ask({ do: "volume", to: volume }); paint(true); }, "word", volume < 1 || volume > now.most), { height: "60px", width: "76px", padding: "0", fontSize: "26px" });
+      button.setAttribute("aria-label", name);
+      return button;
+    };
+    const heard = receivers().find((s) => s.number === now.hears);
+    const state = none ? "Plug a headphone or a speaker into the Raspberry Pi: into its round socket, or into USB." : !now.on ? "You hear the calls of all receivers, one at a time."
+      : !now.comes ? "One moment." : heard ? `You hear ${heard.label}, ${mhz(heard.frequency)} MHz.` : "Quiet now. You hear the next call.";
+    const places = now.outputs.length > 1 ? [styled(tools.el("div", "k", "Where"), { marginTop: "16px" }), box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "1fr 1fr", gap: "8px", padding: "2px", marginTop: "4px" },
+      ...now.outputs.map(([id, name]) => styled(key(said(name), set({ output: id }, { do: "output", to: id }), `wide${id === now.output ? " on" : ""}`), { height: "50px", minWidth: "0" })))] : [];
+    return [title("Listen", back),
+      box({ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "12px 28px", marginTop: "14px", padding: "2px", flex: "none" },
+        styled(key(now.on ? "Stop" : "Listen", set({ on: !now.on, comes: false, hears: null }, { do: "listen", on: !now.on }), now.on ? "word" : "word main", none && !now.on), { height: "60px", width: "190px" }),
+        box({ display: "flex", alignItems: "center", gap: "12px" }, step("−", "Quieter", -1), box({ width: "92px", textAlign: "center", lineHeight: "1.2" }, box({ fontSize: "26px", fontWeight: "600" }, String(level)), box({ fontSize: "14px", color: "var(--muted)" }, "Volume")), step("+", "Louder", 1))),
+      tools.el("p", "text", state), complaint(), ...places,
+      tools.el("p", "note", "Everybody in the room can hear it. The station records nothing, and after a restart it is off.")];
   }
 
   /** What a message without a text is, as far as its two signs are commonly known. */
@@ -829,7 +871,7 @@
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && store.data.state === "swapped" ? styled(key("It belongs here", () => ask({ do: "keep" }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
-      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how, paging, pagerType }[view]();
+      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how, paging, pagerType, sound }[view]();
     const shown = pageName();
     (tools.steady || ((change) => change()))(() => root.replaceChildren(...nodes.filter(Boolean))); // an older station has no `steady`
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;
