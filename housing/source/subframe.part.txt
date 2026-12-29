@@ -1,0 +1,70 @@
+partdown 2
+part "Display subframe" {
+  use body = part("body.part")
+  material "PETG"
+  color "#4b4b50"
+  made by print(walls: 4, infill: 40, supports: false)
+  // one piece: holds the display on its four threads and closes the gap around the glass from behind.
+  // It prints on its flat back. Display, Raspberry Pi and subframe go into the housing from the back.
+  param rim_y: length = 1.7 in 1.5..2.6 "Depth of the rim behind the face"
+  param rim_play: length = 0.2 in 0.1..0.35 "Play of the rim in the opening"
+  param bar_t: length = 4 in 3..6 "Thickness of the back"
+  // rough: display threads end 8.46 behind the front of the glass, by Raspberry Pi drawing RP-008246
+  param tab_y: length = 8.8 in 8.4..9.6 "Depth of the display threads"
+  let back = body.seat + bar_t
+  let gx = body.border - body.glass_gap + rim_play
+  let gw = body.glass_w + 2 * (body.glass_gap - rim_play)
+  let gh = body.glass_h + 2 * (body.glass_gap - rim_play)
+  let cx = body.border + body.glass_w / 2
+  let cz = body.border + body.glass_h / 2
+  let ax = body.tab_x[0]
+  let bx = body.tab_x[1]
+  // inside of the ring. Narrow at the top, where the display's flat cables bend round its edge
+  let in_x0 = 9.8
+  let in_x1 = body.width - 9.8
+  let in_z0 = 11.2
+  let in_z1 = 116.4
+  let fl_z0 = body.floor_t + 0.4
+  let fl_z1 = 118.9
+  // the wide flange lies behind the front wall and overlaps the opening
+  sketch flange_plan on xz(-(body.front_t + 0.15)) { ring = rect(body.width - 8.4, fl_z1 - fl_z0, center: [cx, (fl_z0 + fl_z1) / 2], corner: 3) - rect(in_x1 - in_x0, in_z1 - in_z0, center: [cx, (in_z0 + in_z1) / 2], corner: 4) }
+  flange = extrude(flange_plan, back - body.front_t - 0.15, down: true)
+  // the rim stands in the opening, right behind the edge of the glass, without touching it
+  sketch rim_plan on xz(-rim_y) { rim = rect(gw, gh, center: [cx, cz], corner: 6.3) - rect(in_x1 - in_x0, in_z1 - in_z0, center: [cx, (in_z0 + in_z1) / 2], corner: 4) }
+  rim = extrude(rim_plan, 4, down: true)
+  // bars with pads that reach forward to the display's threads
+  sketch bar_plan on xz(-body.seat) {
+    bar_a = rect(15, body.height - body.wall - 0.6 - 8, center: [ax, (body.height - body.wall - 0.6 + 8) / 2], corner: 2)
+    bar_b = rect(15, body.height - body.wall - 0.6 - 8, center: [bx, (body.height - body.wall - 0.6 + 8) / 2], corner: 2)
+    corner_a = rect(ax - 6, 18, center: [6 + (ax - 6) / 2, 16], corner: 1)
+    corner_b = rect(body.width - 6 - bx, 18, center: [(body.width - 6 + bx) / 2, 16], corner: 1)
+  }
+  bars = extrude(bar_plan, bar_t, down: true)
+  sketch pad_plan on xz(-body.seat) { pads = repeat(circle(d: 12), at: [[ax, body.tab_z[0]], [ax, body.tab_z[1]], [bx, body.tab_z[0]], [bx, body.tab_z[1]]]) }
+  pads = extrude(pad_plan, body.seat - tab_y)
+  // blocks for the two screws that come up through the bottom of the housing
+  sketch block_plan on xz(-6.9) { blocks = repeat(rect(12, 8.2, center: [0, body.floor_t + 0.2 + 4.1]), at: [[ax, 0], [bx, 0]]) }
+  blocks = extrude(block_plan, back - 6.9, down: true)
+  // M3 heat-set inserts go in here from below
+  sketch insert_plan on xy(body.floor_t + 9) { holes = repeat(circle(d: body.insert_hole), at: [[ax, body.low_screw_y], [bx, body.low_screw_y]]) }
+  insert_holes = cut(insert_plan, depth: 10)
+  sketch lead_plan on xy(body.floor_t + 0.8) { leads = repeat(circle(d: body.insert_hole + 0.8), at: [[ax, body.low_screw_y], [bx, body.low_screw_y]]) }
+  insert_leads = cut(lead_plan, depth: 2)
+  // why: exactly 6 mm of plastic under the screw head, so an M3 x 8 screw goes 2 mm into the display and can't press on the panel
+  sketch head_plan on xz(-(tab_y + 6)) { heads = repeat(circle(d: 7), at: [[ax, body.tab_z[0]], [ax, body.tab_z[1]], [bx, body.tab_z[0]], [bx, body.tab_z[1]]]) }
+  heads = cut(head_plan, depth: 20)
+  // two shallow steps let the printer bridge over the screw head's hole
+  sketch step_a_plan on xz(-(tab_y + 5.8)) { step = repeat(rect(3.6, 7, corner: 0.2) & circle(d: 7), at: [[ax, body.tab_z[0]], [ax, body.tab_z[1]], [bx, body.tab_z[0]], [bx, body.tab_z[1]]]) }
+  step_a = cut(step_a_plan, depth: 0.3)
+  sketch step_b_plan on xz(-(tab_y + 5.6)) { step = repeat(rect(3.6, 3.6), at: [[ax, body.tab_z[0]], [ax, body.tab_z[1]], [bx, body.tab_z[0]], [bx, body.tab_z[1]]]) }
+  step_b = cut(step_b_plan, depth: 0.3)
+  sketch thread_plan on xz(-(tab_y - 1)) { holes = repeat(circle(d: 3.6), at: [[ax, body.tab_z[0]], [ax, body.tab_z[1]], [bx, body.tab_z[0]], [bx, body.tab_z[1]]]) }
+  display_holes = cut(thread_plan, depth: 7)
+  sketch fix_plan on xz(-(body.seat - 1)) { holes = repeat(circle(d: 4), at: [[ax, body.boss_high], [bx, body.boss_high]]) }
+  housing_holes = cut(fix_plan, depth: 8)
+  // pairs of slots for a cable tie, in front of each cable notch
+  sketch tie_plan on xz(-(body.seat - 1)) { slots = repeat(rect(2.4, 5, corner: 0.5), at: [[18.5, 18], [28.5, 18], [body.width - 18.5, 18], [body.width - 28.5, 18]]) }
+  ties = cut(tie_plan, depth: 8)
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1])
+  frame print_bed = place(bars.back, at: [-ax, 60])
+}
