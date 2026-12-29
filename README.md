@@ -146,7 +146,7 @@ The PIN is chosen on the display here, too. You can run it again at any time, yo
 | --- | --- |
 | ![The case on its stand from the front, with the dark display](docs/images/case-black-front.jpg) | ![The case on its stand next to a small MeshCore node, the USB cable runs behind the station](docs/images/case-black-node.jpg) |
 
-Our own design for the 3D printer. **The design files will be published soon**, so that you can print it yourself.
+Our own design for the 3D printer. **[Print it yourself](housing/README.md):** the folder `housing` has the files, the list of screws, the print settings and the steps to put it together.
 
 - **Nothing sticks out.** The Raspberry Pi sits in the middle behind the display, with all its sockets inside.
 - **A clean front.** An inner frame holds the display from behind and closes the gap around the glass. No screw is visible from the front.
@@ -261,7 +261,7 @@ Run `python3 scripts/make-manifest.py` after a change in `station/`. The Raspber
 
 ## Licence
 
-[MIT](LICENSE). The fonts, libraries and programs it uses keep their own licences, all listed in [docs/LICENCES.md](docs/LICENCES.md). The installer downloads the [Meshtastic library](https://pypi.org/project/meshtastic/), which is under GPL-3.0. That matters only if you pass on a finished station or a memory card. The add-ons use data and programs of others, too, and they are in the same list. This is an independent project, not made or endorsed by Meshtastic, MeshCore, OpenClaw, Raspberry Pi, Radtel or Ferrite. The names belong to their owners.
+[MIT](LICENSE) for the software. The case in the folder [housing](housing/README.md) is under [CC BY-SA 4.0](housing/LICENSE). The fonts, libraries and programs it uses keep their own licences, all listed in [docs/LICENCES.md](docs/LICENCES.md). The installer downloads the [Meshtastic library](https://pypi.org/project/meshtastic/), which is under GPL-3.0. That matters only if you pass on a finished station or a memory card. The add-ons use data and programs of others, too, and they are in the same list. This is an independent project, not made or endorsed by Meshtastic, MeshCore, OpenClaw, Raspberry Pi, Radtel or Ferrite. The names belong to their owners.
 
 Meshtastic® is a registered trademark of Meshtastic LLC. Meshtastic software components are released under various licenses, see GitHub for details. No warranty is provided - use at your own risk. More at [meshtastic.org](https://meshtastic.org).
 

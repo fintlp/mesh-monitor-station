@@ -1,0 +1,11 @@
+partdown 2
+part "White lettering" {
+  use body = part("body.part")
+  material "PETG"
+  color "#f2f2ee"
+  made by print(walls: 4, infill: 25, multicolor: true, piece: "housing", supports: false)
+  // fills the 0.6 mm deep letters of the housing, three layers
+  sketch name_plan on xz { name = move(import("label.svg"), by: [body.border + 4.64, body.height - body.top_strip / 2 - 4.6]) }
+  name = extrude(name_plan, 0.6, down: true)
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

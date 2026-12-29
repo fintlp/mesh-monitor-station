@@ -1,0 +1,106 @@
+partdown 2
+part "Foot, 105 mm" {
+  use body = part("body.part")
+  material "PETG"
+  color "#3a3a3e"
+  made by print(walls: 4, infill: 40, supports: false)
+
+  // One piece in the look of the node cases' foot: as wide as the case, 7 mm high, round edges from front to back.
+  // Drawn in the axes of the housing, so the desk slopes here. It prints standing on its front face.
+  param lean: angle = 12 in 5..20 "Lean of the housing"
+  param plate_t: length = 7 in 5..12 "Height of the foot"
+  param plate_d: length = 105 in 80..130 "Depth of the foot"
+  param lift: length = 2.5 in 2..6 "Gap under the rear edge of the housing"
+  param grip: length = 0.3 in 0..0.5 "How far the springy sides press beyond the groove"
+
+  let c = cos(lean)
+  let s = sin(lean)
+  let yh = body.depth
+  // u runs along the desk from the rear lower edge of the housing, h is the height above the foot
+  let u0 = lift * s - yh * c
+  let u1 = u0 + plate_d
+  let rail_h = 2.8
+  let flare = rail_h * tan(40 deg)
+  let groove = 10.25
+  let half = groove - 0.25
+  let xa = body.foot_x[0]
+  let xb = body.foot_x[1]
+
+  sketch plate_plan on yz(0) {
+    plate = polygon([
+      [yh + u0 * c, -lift + u0 * s],
+      [yh + u1 * c, -lift + u1 * s],
+      [yh + u1 * c + plate_t * s, -lift + u1 * s - plate_t * c],
+      [yh + u0 * c + plate_t * s, -lift + u0 * s - plate_t * c]])
+  }
+  plate = extrude(plate_plan, body.width)
+  // the same 2 mm rounding as on the node cases, on the edges that run from front to back
+  round_top = fillet(edges(plate.start, plate.sides.near([body.width / 2, yh + (u0 + 30) * c, -lift + (u0 + 30) * s])) , 2)
+  round_low = fillet(edges(plate.start, plate.sides.near([body.width / 2, yh + (u0 + 30) * c + plate_t * s, -lift + (u0 + 30) * s - plate_t * c])), 2)
+  round_top_b = fillet(edges(plate.end, plate.sides.near([body.width / 2, yh + (u0 + 30) * c, -lift + (u0 + 30) * s])), 2)
+  round_low_b = fillet(edges(plate.end, plate.sides.near([body.width / 2, yh + (u0 + 30) * c + plate_t * s, -lift + (u0 + 30) * s - plate_t * c])), 2)
+
+  // two wedges carry the housing. Their fronts lean back by 45 degrees, so they print without supports
+  let us = u0 + 3
+  let zs = -lift + us * s
+  let k = (-0.1 - zs) / (s + c)
+  let yw = yh + us * c + k * (c - s)
+  let yb = yh + 0.4
+  let ys = yw + 8
+  let ye = yh - 2
+  // the desk side of the wedges at a depth y
+  let zs_a = -lift - (yh - ys) * tan(lean)
+  let zs_b = -lift + tan(lean)
+
+  // left wedge with its rail for the groove
+  sketch wedge_a_plan on yz(xa - 12) { wedge = polygon([[yh + (us) * c - (0) * s, -lift + (us) * s + (0) * c], [yh + (us - 1) * c - (-1) * s, -lift + (us - 1) * s + (-1) * c], [yh + (1) * c - (-1) * s, -lift + (1) * s + (-1) * c], [yh + 0.4, -0.1], [yw, -0.1]]) }
+  wedge_a = extrude(wedge_a_plan, 24)
+  sketch rail_a_plan on xz(-(yw - 1)) { rail = polygon([[xa - half, -1], [xa + half, -1], [xa + half, 0], [xa + half + flare, rail_h], [xa - half - flare, rail_h], [xa - half, 0]]) }
+  rail_a = extrude(rail_a_plan, yb - yw + 2, down: true)
+  sketch nose_a_plan on yz(xa + 14) { nose = polygon([[yw - 6, -4], [yw, -0.1] , [yw + 4 * (c - s) / (s + c), 3.9], [yw - 6, 3.9]]) }
+  nose_a = cut(nose_a_plan, depth: 28)
+  sketch swell_a1 on xz(-(ys + 4)) { p = polygon([[xa - half, 0], [xa + half, 0], [xa + half + flare, rail_h], [xa - half - flare, rail_h]]) }
+  sketch swell_a2 on xz(-(ye - 10)) { p = polygon([[xa - groove - grip, 0], [xa + groove + grip, 0], [xa + groove + grip + flare, rail_h], [xa - groove - grip - flare, rail_h]]) }
+  sketch swell_a3 on xz(-(ye + 0.5)) { p = polygon([[xa - groove - grip, 0], [xa + groove + grip, 0], [xa + groove + grip + flare, rail_h], [xa - groove - grip - flare, rail_h]]) }
+  swell_ain = loft([swell_a1, swell_a2])
+  swell_aout = loft([swell_a2, swell_a3])
+
+  // right wedge with its rail for the groove
+  sketch wedge_b_plan on yz(xb - 12) { wedge = polygon([[yh + (us) * c - (0) * s, -lift + (us) * s + (0) * c], [yh + (us - 1) * c - (-1) * s, -lift + (us - 1) * s + (-1) * c], [yh + (1) * c - (-1) * s, -lift + (1) * s + (-1) * c], [yh + 0.4, -0.1], [yw, -0.1]]) }
+  wedge_b = extrude(wedge_b_plan, 24)
+  sketch rail_b_plan on xz(-(yw - 1)) { rail = polygon([[xb - half, -1], [xb + half, -1], [xb + half, 0], [xb + half + flare, rail_h], [xb - half - flare, rail_h], [xb - half, 0]]) }
+  rail_b = extrude(rail_b_plan, yb - yw + 2, down: true)
+  sketch nose_b_plan on yz(xb + 14) { nose = polygon([[yw - 6, -4], [yw, -0.1] , [yw + 4 * (c - s) / (s + c), 3.9], [yw - 6, 3.9]]) }
+  nose_b = cut(nose_b_plan, depth: 28)
+  sketch swell_b1 on xz(-(ys + 4)) { p = polygon([[xb - half, 0], [xb + half, 0], [xb + half + flare, rail_h], [xb - half - flare, rail_h]]) }
+  sketch swell_b2 on xz(-(ye - 10)) { p = polygon([[xb - groove - grip, 0], [xb + groove + grip, 0], [xb + groove + grip + flare, rail_h], [xb - groove - grip - flare, rail_h]]) }
+  sketch swell_b3 on xz(-(ye + 0.5)) { p = polygon([[xb - groove - grip, 0], [xb + groove + grip, 0], [xb + groove + grip + flare, rail_h], [xb - groove - grip - flare, rail_h]]) }
+  swell_bin = loft([swell_b1, swell_b2])
+  swell_bout = loft([swell_b2, swell_b3])
+  sketch slit_a1_plan on yz(xa - 4.5) { slit = polygon([[ys, -lift - (yh - (ys)) * tan(lean) + 0], [yb + 1, -lift - (yh - (yb + 1)) * tan(lean) + 0], [yb + 1, 6], [ys, 6]]) }
+  slit_a1 = cut(slit_a1_plan, depth: 1.2)
+  sketch slit_a2_plan on yz(xa + 5.7) { slit = polygon([[ys, -lift - (yh - (ys)) * tan(lean) + 0], [yb + 1, -lift - (yh - (yb + 1)) * tan(lean) + 0], [yb + 1, 6], [ys, 6]]) }
+  slit_a2 = cut(slit_a2_plan, depth: 1.2)
+  sketch free_a1_plan on yz(xa - 5) { gap = polygon([[ys, -lift - (yh - (ys)) * tan(lean) + 0], [yb + 1, -lift - (yh - (yb + 1)) * tan(lean) + 0], [yb + 1, 6], [ye, 6], [ye, -lift - (yh - (ye)) * tan(lean) + 0.8], [ys, -lift - (yh - (ys)) * tan(lean) + 0.8]]) }
+  free_a1 = cut(free_a1_plan, depth: 9)
+  sketch free_a2_plan on yz(xa + 14) { gap = polygon([[ys, -lift - (yh - (ys)) * tan(lean) + 0], [yb + 1, -lift - (yh - (yb + 1)) * tan(lean) + 0], [yb + 1, 6], [ye, 6], [ye, -lift - (yh - (ye)) * tan(lean) + 0.8], [ys, -lift - (yh - (ys)) * tan(lean) + 0.8]]) }
+  free_a2 = cut(free_a2_plan, depth: 9)
+  // the housing rests against this stop and can't slide down
+  sketch stop_a_plan on yz(xa - 4.5) { stop = polygon([[yb, -lift - (yh - (yb)) * tan(lean) + -1], [yb + 7, -lift - (yh - (yb + 7)) * tan(lean) + -1], [yb + 7, -lift - (yh - (yb + 7)) * tan(lean) + 1.5], [yb + 2.5, 4.8], [yb, 4.8]]) }
+  stop_a = extrude(stop_a_plan, 9)
+  sketch slit_b1_plan on yz(xb - 4.5) { slit = polygon([[ys, -lift - (yh - (ys)) * tan(lean) + 0], [yb + 1, -lift - (yh - (yb + 1)) * tan(lean) + 0], [yb + 1, 6], [ys, 6]]) }
+  slit_b1 = cut(slit_b1_plan, depth: 1.2)
+  sketch slit_b2_plan on yz(xb + 5.7) { slit = polygon([[ys, -lift - (yh - (ys)) * tan(lean) + 0], [yb + 1, -lift - (yh - (yb + 1)) * tan(lean) + 0], [yb + 1, 6], [ys, 6]]) }
+  slit_b2 = cut(slit_b2_plan, depth: 1.2)
+  sketch free_b1_plan on yz(xb - 5) { gap = polygon([[ys, -lift - (yh - (ys)) * tan(lean) + 0], [yb + 1, -lift - (yh - (yb + 1)) * tan(lean) + 0], [yb + 1, 6], [ye, 6], [ye, -lift - (yh - (ye)) * tan(lean) + 0.8], [ys, -lift - (yh - (ys)) * tan(lean) + 0.8]]) }
+  free_b1 = cut(free_b1_plan, depth: 9)
+  sketch free_b2_plan on yz(xb + 14) { gap = polygon([[ys, -lift - (yh - (ys)) * tan(lean) + 0], [yb + 1, -lift - (yh - (yb + 1)) * tan(lean) + 0], [yb + 1, 6], [ye, 6], [ye, -lift - (yh - (ye)) * tan(lean) + 0.8], [ys, -lift - (yh - (ys)) * tan(lean) + 0.8]]) }
+  free_b2 = cut(free_b2_plan, depth: 9)
+  // the housing rests against this stop and can't slide down
+  sketch stop_b_plan on yz(xb - 4.5) { stop = polygon([[yb, -lift - (yh - (yb)) * tan(lean) + -1], [yb + 7, -lift - (yh - (yb + 7)) * tan(lean) + -1], [yb + 7, -lift - (yh - (yb + 7)) * tan(lean) + 1.5], [yb + 2.5, 4.8], [yb, 4.8]]) }
+  stop_b = extrude(stop_b_plan, 9)
+
+  // recesses for 8 mm rubber pads, as on the node cases
+  pads = hole(plate.sides.near([body.width / 2 + 80, yh + (u0 + 80) * c + plate_t * s, -lift + (u0 + 80) * s - plate_t * c]), at: [[8, yh + (u0 + 8) * c + plate_t * s, -lift + (u0 + 8) * s - plate_t * c], [body.width - 8, yh + (u0 + 8) * c + plate_t * s, -lift + (u0 + 8) * s - plate_t * c], [8, yh + (u1 - 8) * c + plate_t * s, -lift + (u1 - 8) * s - plate_t * c], [body.width - 8, yh + (u1 - 8) * c + plate_t * s, -lift + (u1 - 8) * s - plate_t * c]], d: 8.6, depth: 0.8)
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

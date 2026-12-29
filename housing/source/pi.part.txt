@@ -1,0 +1,37 @@
+partdown 2
+part "Raspberry Pi 3B on the display board" {
+  use body = part("body.part")
+  material "FR4" (density: 0.00185 g/mm3)
+  mass 75 g
+  color "#2f6b4a"
+  bought
+  designation "Raspberry Pi 3 Model B, screwed to the display's own spacers"
+  // board and sockets by Raspberry Pi drawing RP-008335
+  // display with stand-offs is 20 mm deep by the dealers' data, plus the board
+  param board_y: length = 21.8 in 18..30 "Glass front to top of the board"
+  let bx = body.border + 60.9 - 3.5
+  let bz = body.border + 76.43 + 3.5
+  // z runs down from the HDMI edge, since the board hangs upside down
+  sketch board_plan on xz(-(board_y - 1.4)) { board = rect(85, 56, center: [bx + 42.5, bz - 28], corner: 3) }
+  board = extrude(board_plan, 1.4, down: true)
+  sketch lower_plan on xz(-11.5) { lower = rect(85, 56, center: [bx + 42.5, bz - 28], corner: 3) }
+  lower = extrude(lower_plan, 1.4, down: true)
+  sketch post_plan on xz(-8.8) { posts = repeat(circle(d: 5), at: [[bx + 3.5, bz - 3.5], [bx + 61.5, bz - 3.5], [bx + 3.5, bz - 52.5], [bx + 61.5, bz - 52.5]]) }
+  posts = extrude(post_plan, board_y - 10, down: true)
+  sketch usb_plan on xz(-(board_y - 0.1)) { usb = repeat(rect(17.5, 13.3, center: [bx + 78.7, 0]), at: [[0, bz - 29], [0, bz - 47]]) }
+  usb = extrude(usb_plan, 16.1, down: true)
+  sketch lan_plan on xz(-(board_y - 0.1)) { lan = rect(21.5, 16, center: [bx + 76.5, bz - 10.25]) }
+  lan = extrude(lan_plan, 13.6, down: true)
+  sketch pins_plan on xz(-(board_y - 0.1)) { pins = rect(51, 5, center: [bx + 32.5, bz - 52.5]) }
+  pins = extrude(pins_plan, 8.6, down: true)
+  sketch hdmi_plan on xz(-(board_y - 0.1)) { hdmi = rect(15, 11.5, center: [bx + 32, bz - 4.5]) }
+  hdmi = extrude(hdmi_plan, 6.6, down: true)
+  sketch power_plan on xz(-(board_y - 0.1)) { power = rect(8, 6, center: [bx + 10.6, bz - 1.8]) }
+  power = extrude(power_plan, 3, down: true)
+  color usb "#b9bdc2"
+  color lan "#b9bdc2"
+  color hdmi "#b9bdc2"
+  color power "#b9bdc2"
+  color pins "#1d1d1f"
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1])
+}
