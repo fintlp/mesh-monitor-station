@@ -57,6 +57,9 @@ BACK_S = 300  # how long it tries to go back
 GO_S = 14  # how long letting go waits for that: time for three tries
 NOTE_S = 30
 SEEN_S = 3600  # what the radio showed on its GPS pages
+GATHER_S = 0.03
+AGAIN_SOUND_S = 60  # the sound comes back by itself after the radio was away for a moment, but not more often than this
+LOOK_SOUND_S = 2  # how often it looks which outputs there are
 PAUSE_S = 2  # a shorter gap belongs to the same call
 
 
@@ -73,6 +76,7 @@ plain = part("plain").plain
 usb = part("usb")
 aprs = part("radio-aprs")
 pictures = part("radio-pictures")
+sound = part("radio-sound")
 
 
 class Activity:
@@ -202,7 +206,7 @@ class Refused(Exception):
 class Desk:
     """Between the page and one driver. It knows no protocol: what a driver has to offer is written in DRIVERS.md."""
 
-    def __init__(self, driver, write, tune=True, home=None, here=False, album=None, unit=None):
+    def __init__(self, driver, write, tune=True, home=None, here=False, album=None, unit=None, speaker=None, pace=None):
         self.module, self.write, self.may_tune, self.home, self.here = driver, write, tune, home, here
         self.rough_km = ROUGH_KM
         self.near = None, []
@@ -212,6 +216,8 @@ class Desk:
         self.astray = set()  # receivers that could not go back before the radio was let go
         self.album, self.tried = album or pictures.Album(None), set()
         self.acars = False
+        self.speaker, self.pace = speaker, pace or (lambda speed: None)
+        self.listens, self.again, self.resumed, self.looked = False, False, -math.inf, -math.inf  # off at every start, and nothing remembers it
         self.unit, self.swapped = unit, None  # None: the radio has not said yet which one it is
 
     def send(self, kind, payload, number):
@@ -225,8 +231,11 @@ class Desk:
 
     def connect(self):
         self.swapped = None
+        self.pace(self.module.BAUD)
         self.state, self.driver = "silent", self.module.Driver(self.send, self.activity.look, self.home)
         self.hear_air()
+        if "listen" in self.module.CAN:
+            self.driver.play, self.driver.pace = self.speaker.feed if self.speaker else lambda sound: None, self.pace
         self.driver.wants = lambda key: not self.swapped and bool(self.album.folder) and key not in self.tried and not self.album.has(key)
 
     def experiment(self, acars):
@@ -246,7 +255,51 @@ class Desk:
             if self.driver:
                 self.driver.stand(self.home)
 
+    def listen(self, on, now):
+        """The sound of the receivers, on this computer. It changes nothing on the radio, so it is there for a radio that is only shown, too."""
+        if on and not self.listens and (why := self.speaker.start(self.driver.can["listen"])):
+            self.say(why, now)
+            return
+        if on:
+            self.note = "", now
+        self.listens = on
+        if not on:
+            self.speaker.stop()
+        if self.driver and "listen" in self.driver.can:
+            self.driver.listen(on)
+
+    def attend(self, now):
+        """Has the output gone, or the sound of the radio? After a short break of the connection, it goes on by itself."""
+        if now - self.looked >= LOOK_SOUND_S:
+            self.looked = now
+            self.speaker.look()
+        if not self.listens:
+            return
+        if why := self.speaker.trouble():
+            self.listen(False, now)
+            self.say(why, now)
+        elif self.driver.state == "ready" and not self.driver.listens:
+            if "listen" in self.driver.can and self.again:
+                self.driver.listen(True)
+                self.again = False
+            else:
+                self.listen(False, now)
+
+    def sound_view(self):
+        """For the page: is it on, does it really come, and which receiver is it."""
+        if not self.speaker or not self.driver or "listen" not in self.driver.can:
+            return None
+        output = self.speaker.output
+        return {"on": self.listens, "comes": self.listens and self.driver.sounds, "hears": self.driver.hears if self.listens else None, "volume": self.speaker.volume, "most": sound.LOUDEST,
+                "output": output and output["id"], "outputs": [[one["id"], plain(one["name"], 28)] for one in self.speaker.found]}
+
     def lost(self, now, state):
+        # only a connection that breaks for a moment gets its sound back. Pulled out, let go or changed, it stays quiet until somebody taps
+        brief = self.listens and state == "silent" and self.driver and self.driver.state == "lost" and self.driver.fast and now - self.resumed > AGAIN_SOUND_S
+        if brief:
+            self.resumed, self.again = now, True
+        elif self.listens:
+            self.listen(False, now)
         self.activity.finish(now)
         self.minute = Minute()
         self.state, self.driver = state, None
@@ -260,7 +313,9 @@ class Desk:
             if self.driver.state == "lost":
                 self.lost(now, "silent")
                 self.connect()
-            self.recognise()
+            self.recognise(now)
+            if self.speaker:
+                self.attend(now)
             if not self.swapped:
                 self.along(now)
                 self.collect()
@@ -271,13 +326,15 @@ class Desk:
         """The driver holds a key of the radio, for the page about the squelch."""
         return bool(getattr(self.driver, "hold", None))
 
-    def recognise(self):
+    def recognise(self, now):
         """Another radio on this cable: nothing is tuned and stored until somebody says that this is right."""
         if self.unit and self.swapped is None and (unit := getattr(self.driver, "unit", None)):
             self.swapped = not self.unit.same(unit)
             if self.swapped:
                 self.follows.clear()
                 self.hear_air()
+                if self.listens:
+                    self.listen(False, now)
 
     def collect(self):
         """New pictures of the driver go into the album. One that cannot be stored is not read again and again."""
@@ -320,6 +377,9 @@ class Desk:
             return
         if self.swapped:
             return
+        if do in ("listen", "volume", "output"):
+            self.hear(do, asked, now)
+            return
         receiver = asked.get("receiver")
         if do == "follow" and asked.get("steps") == [] and whole(receiver, 0, 7) and receiver in self.follows:
             self.home_all()  # also while the radio is away for a moment
@@ -350,6 +410,20 @@ class Desk:
                 self.follows.pop(receiver, None)
             self.free = now + BETWEEN_S
             self.driver.do(do, receiver, value, now)
+
+    def hear(self, do, asked, now):
+        """Listening, how loud, and where."""
+        if not self.speaker or self.resting or not self.driver or self.driver.state != "ready" or "listen" not in self.driver.can:
+            return
+        if do == "listen" and isinstance(asked.get("on"), bool):
+            self.listen(asked["on"], now)
+        elif do == "volume" and whole(asked.get("to"), 0, sound.LOUDEST):
+            self.speaker.louder(asked["to"])
+        elif do == "output" and asked.get("to") in [one["id"] for one in self.speaker.found]:
+            self.speaker.choose(asked["to"])
+            if self.listens and (why := self.speaker.start(self.driver.can["listen"])):
+                self.listen(False, now)
+                self.say(why, now)
 
     def use(self, uses, do, asked, now):
         """What a receiver is used for. `uses` only looks. One after which the radio may transmit by itself needs a yes to the question of the page, and the PIN."""
@@ -492,7 +566,7 @@ class Desk:
         plan = next((plan for plan in self.follows.values() if plan.back is None), None)
         found = {"state": "resting" if self.resting else self.state, "tune": self.may_tune, "can": {**can, "follow": self.may_tune and bool(can.get("frequency"))}, "heard": self.activity.view(now),
                  "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None, "messages": None, "pages": None, "map": None,
-                 "pictures": self.album.view(), "receiving": False, "acars": None, "uses": None, "squelch": None, "page": None, "opening": False,
+                 "pictures": self.album.view(), "receiving": False, "acars": None, "uses": None, "squelch": None, "page": None, "opening": False, "sound": None,
                  "follows": {"receiver": plan.receiver, "name": plan.name, "until": plan.until} if plan else None}
         if self.resting and self.astray:
             names = " and ".join(chr(65 + number) for number in sorted(self.astray))
@@ -518,6 +592,7 @@ class Desk:
             found["uses"] = self.driver.uses
         if self.may_tune and can.get("squelch"):
             found["squelch"] = self.driver.squelch and {**self.driver.squelch, "why": plain(self.driver.squelch["why"], 100)}
+        found["sound"] = self.sound_view()
         if can.get("opens"):
             found["page"], found["opening"] = self.driver.page, bool(self.driver.way)
         message = self.driver.message or (self.note[0] if now < self.note[1] else "")
@@ -553,6 +628,13 @@ def open_port(path, baud=115200):
     except BaseException:
         os.close(port)
         raise
+
+
+def set_speed(port, baud):
+    """What is still on its way out leaves at the old speed."""
+    now = termios.tcgetattr(port)
+    now[4] = now[5] = getattr(termios, f"B{baud}")
+    termios.tcsetattr(port, termios.TCSADRAIN, now)
 
 
 def called(name):
@@ -662,8 +744,12 @@ def main():
         with contextlib.suppress(OSError):  # the reading side notices a pulled cable
             os.write(port, data)
 
+    def pace(speed):
+        with contextlib.suppress(OSError, termios.error):
+            set_speed(port, speed)
+
     looked, place = -math.inf, None
-    desk, opened, told = Desk(driver, write, tune, home, here, pictures.Album(STATE), Unit(STATE, alone)), -math.inf, -math.inf
+    desk, opened, told = Desk(driver, write, tune, home, here, pictures.Album(STATE), Unit(STATE, alone), sound.Speaker(STATE), pace), -math.inf, -math.inf
     while True:
         now = time.monotonic()
         if now - looked >= CHOSEN_S:
@@ -696,6 +782,8 @@ def main():
             time.sleep(0.2)
             continue
         if select.select([port], [], [], 0.05)[0]:
+            if desk.listens:  # sound comes in hundreds of small pieces a second, and one look at several of them is enough
+                time.sleep(GATHER_S)
             try:
                 data = os.read(port, 4096)
             except BlockingIOError:

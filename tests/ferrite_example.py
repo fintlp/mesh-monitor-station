@@ -218,6 +218,7 @@ class Pretend:
         self.along = '"Do not say" stereo=0'  # what the line about a broadcast station says
         self.mode, self.hint = "off", ""  # what else the first page does, and what stands there in place of `"OK" "Quick"`
         self.unit = bytes(range(1, 13))  # the number of its processor. None: a firmware that does not tell it
+        self.abilities, self.speed, self.next_speed, self.listened, self.blocks = 6, 115200, None, False, 0  # 2 of the abilities is sound
         self.status, self.tuned, self.silent, self.open, self.protocol = "st scr=Home act=A keyed=- remote=0 xb=0", (0, b""), False, 1, 1
 
     def pack(self, kind, number, payload):
@@ -227,6 +228,11 @@ class Pretend:
     def tell(self, parts):
         self.on_channel.update({n: struct.unpack("<H", parts[n][1:3])[0] for n in range(3) if n in parts})
         return self.pack(0x51, 0, event(parts))
+
+    def sound(self, receiver=None, flags=1, code=0x90):
+        """One block of sound, 16 ms long, or only the word that nobody is heard."""
+        self.blocks += 1
+        return self.pack(0x57, 0, struct.pack("<HBB", self.blocks % 65536, 255 if receiver is None else receiver, 0 if receiver is None else flags) + (b"" if receiver is None else bytes([code]) * 192))
 
     def feed(self, data):
         self.wire += data
@@ -249,7 +255,14 @@ class Pretend:
 
     def answer(self, kind, payload):
         if kind == 0x01:
-            return 0, bytes([self.protocol, 240, self.open, 7]) + b"v0.9.18" + b"\x01" + bytes(10)
+            self.listened = False  # a new session
+            return 0, bytes([self.protocol, 240, self.open, 7]) + b"v0.9.18" + bytes([1, self.abilities]) + bytes(9)
+        if kind == 0x20:
+            self.next_speed = struct.unpack("<I", payload)[0]
+            return 0, b""
+        if kind == 0x56:
+            self.listened = payload == b"\1"
+            return 0, struct.pack("<HH", 12000, 192) if self.listened else b""
         if kind == 0x02 and self.unit:
             return 0, b"\x07v0.9.18" + struct.pack("<HBBHB", 4, 2, 0, 300, 1) + b"\x06N0CALL" + b"\x07" + self.unit + bytes(2)
         if kind == 0x33:

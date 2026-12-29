@@ -279,6 +279,31 @@ def test_pages_on_the_radio(show, stations, way, size):
 
 
 @every_way
+def test_listening(show, stations, way, size):
+    station = stations(f"listens-{way}-{size}", meshes=())
+    hand, radio = show(station, way, size), station.radio
+    played = lambda: (file := station.etc / "aplay.log").exists() and file.read_text().splitlines()  # noqa: E731
+    hand.press(re.compile("^Listen$"))
+    hand.sees("one at a time")
+    assert not played() and not radio.listened, "nothing plays before somebody asks for it"
+    hand.press(hand.page.locator("#main button.main"))
+    hand.sees("You hear A, ")
+    assert radio.listened and "CARD=Speaker" in played()[0], "USB comes first"
+    hand.press("Louder")
+    hand.press("Louder")
+    station.wait(lambda: json.loads((station.run / "radio.json").read_text())["sound"]["volume"] == 7, "the volume")
+    hand.press("Headphone socket")
+    station.wait(lambda: "CARD=Headphones" in played()[-1], "the other output")
+    hand.press("Back")
+    hand.press(re.compile("^Listen, on$"))
+    hand.press("Stop")
+    hand.sees("one at a time")
+    station.wait(lambda: not radio.listened, "the end of the sound")
+    hand.press("Back")
+    hand.press(re.compile("^Listen$"))
+
+
+@every_way
 def test_a_broadcast_station(show, stations, way, size):
     station = stations(f"broadcast-{way}-{size}", meshes=())
     hand, radio = show(station, way, size), station.radio
