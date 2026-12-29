@@ -23,7 +23,8 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | [Satellite picture](OPENCLAW.md#a-satellite-picture) | yes, off at first, your gateway loads it once | not yet: making it needs too much memory for a small Raspberry Pi | not yet: making it needs too much memory for a small Raspberry Pi |
 | [What happened](DESIGN.md#what-happened) | yes, new stations once the [list of stations](OPENCLAW.md#the-list-of-stations) is on | yes | yes |
 | Radio warnings, on the page What happened | yes, if [radio warnings](OPENCLAW.md#history-and-warnings) are on | not yet: the plugin works them out | not yet: the plugin works them out |
-| Node pages | no: the plugin sends only the main numbers | yes | yes |
+| Other node pages | no: the plugin sends only the main numbers | yes | yes |
+| Page GPS of a node | yes, [off at first](OPENCLAW.md#the-gps-of-your-nodes), exact to about 10 m | yes | yes |
 | Messages on the display | yes, off at first, [allow a channel](OPENCLAW.md#messages-of-a-channel) | yes, off at first | yes, off at first |
 | [Reply on a channel](#reply-from-the-display) | no: the station has no way to send through OpenClaw, on purpose | yes, off at first | yes, off at first |
 | [Direct messages](#direct-messages), also [written first](#new-message) | no: they never leave the gateway | yes, off at first | yes, off at first |
