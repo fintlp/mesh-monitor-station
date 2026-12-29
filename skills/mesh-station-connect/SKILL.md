@@ -240,7 +240,7 @@ For questions like "can it show APRS?". The owner sets all of this at the displa
 | Channels, direct messages, answers and tools like trace route, for a node that the station reads itself | What to show, and the pages of the node |
 | What went wrong and came back, for 30 days | page What happened |
 | An amateur radio, the RT-950 Pro with the Ferrite firmware, on its programming cable: its three receivers with tuning, mode and squelch, APRS stations and messages, pager messages of DAPNET, SSTV pictures, GPS | Mesh setup, Add, Amateur radio. Then the page Radio |
-| ACARS, the messages between aircraft and airlines, with the same radio | Settings, Experimental features |
+| ACARS, the messages between aircraft and airlines, with the same radio | Settings, Extended functionality. In version 2026.12.10 it is called Experimental features |
 | Passes of amateur radio satellites with the Doppler shift | an add-on from the source, page Satellites |
 | Pager messages of DAPNET with an RTL-SDR stick, in beta | an add-on from the source, page Pager |
 | A look around without a node | example data, on the first page of a new station |
