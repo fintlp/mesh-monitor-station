@@ -7,6 +7,8 @@
 - **Security:** the firewall now has one more open port, 8139, for addresses of a home network only. Nothing listens there until you switch on AI apps.
 - **The page Experimental in the settings is now called Extended functionality,** and every station has it, not only one with a radio.
 - **GPS page for nodes of OpenClaw:** where your own node is, with locator and height, and with Meshtastic satellites, speed and direction. Off until you switch it on twice: `mesh-station.py gps on` at the gateway, or ask your agent, and **What to show**, **GPS of the nodes** at the display. It is the only switch that sends coordinates, exact to about 10 m, and only those of your own nodes. It needs version 1.6.0 of the skill `mesh-station-connect`. With the plugins of today you see position and height, a later version of them tells the rest.
+- **The page Experimental in the settings is now called Extended functionality.** Its switches are the same.
+- **Use** and the frequency of the pager on the page Radio could stay at "One moment." until you went back, when the station had missed the question. The page asks again now.
 - Beside a very short list, the number of entries was cut off. It is left out there now, and the bar still shows the place.
 - **The case for your own 3D printer:** the folder [housing](housing/README.md) has the files of the case and two feet, the list of screws, the print settings and the steps to put it together. It is under CC BY-SA 4.0.
 - The README shows the new pictures of the station, its stand and the nodes, and new pictures of the pages.

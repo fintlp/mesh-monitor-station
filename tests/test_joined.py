@@ -55,9 +55,9 @@ def test_the_page_gets_one_message_with_both_copies(server, direct, tmp_path, mo
     for mesh, index, state in (("meshtastic", 0, None), ("meshtastic-2", 3, "sent")):
         ticker = direct.Ticker(mesh, tmp_path, chosen)
         ticker.offer([(index, "Family", False)])
-        ticker.add(index, 7, "Ann", "Hello", NOW - 20 + index, 1234)
+        ticker.add(index, 7, "Ann", "Hello", NOW - 20 + index, 4111222333)  # the number of a packet: so long that no time holds it by chance
         ticker.add(index, "x", "Roof", "Answer", NOW - 10, 77, state)
-        assert "1234" not in (tmp_path / f"ticker-{mesh}.json").read_text()
+        assert "4111222333" not in (tmp_path / f"ticker-{mesh}.json").read_text()
     channels, (answer, hello) = server.heard()
     assert len(channels) == 2 and hello["at"] == NOW - 20 and "state" not in hello and "mark" not in json.dumps([hello, answer])
     assert [(c["mesh"], c["channel"]) for c in hello["copies"]] == [("meshtastic", "0:Family:private"), ("meshtastic-2", "3:Family:private")]
