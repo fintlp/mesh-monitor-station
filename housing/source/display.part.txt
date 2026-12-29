@@ -1,0 +1,28 @@
+partdown 2
+part "7 inch touch display" {
+  use body = part("body.part")
+  material "Glass and steel" (density: 0.0025 g/mm3)
+  mass 277 g
+  color "#23262b"
+  bought
+  designation "Raspberry Pi Touch Display, first generation, 192.96 x 110.76 mm glass"
+  // simplified, by Raspberry Pi drawing RP-008246, picture turned by 180 degrees
+  let front = 0.34
+  let gx = body.border
+  let gz = body.border
+  sketch glass_plan on xz(-front) { glass = rect(192.96, 110.76, center: [gx + 96.48, gz + 55.38], corner: 6.5) }
+  glass = extrude(glass_plan, 0.7, down: true)
+  sketch metal_plan on xz(-(front + 0.6)) { metal = rect(166.2, 100.6, center: [gx + 11.89 + 83.1, gz + 6.63 + 50.3], corner: 1) }
+  metal = extrude(metal_plan, 5.36, down: true)
+  sketch tab_plan on xz(-(front + 5.9)) {
+    m3 = repeat(rect(15, 8), at: [[gx + 31.89, gz + 21.58], [gx + 158.09, gz + 21.58], [gx + 31.89, gz + 87.23], [gx + 158.09, gz + 87.23]])
+    m25 = repeat(rect(8, 15), at: [[gx + 60.9, gz + 27.43], [gx + 118.9, gz + 27.43], [gx + 60.9, gz + 76.43], [gx + 118.9, gz + 76.43]])
+  }
+  tabs = extrude(tab_plan, 2.56, down: true)
+  threads = hole(tabs.back, at: [[gx + 31.89, 0, gz + 21.58], [gx + 158.09, 0, gz + 21.58], [gx + 31.89, 0, gz + 87.23], [gx + 158.09, 0, gz + 87.23]], d: 2.5, depth: 2.5)
+  // the picture area
+  sketch screen_plan on xz(-front) { screen = rect(154.08, 85.92, center: [gx + 96.48, gz + 56.39]) }
+  screen = cut(screen_plan, depth: 0.05)
+  color screen.floor "#12343a"
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1])
+}
