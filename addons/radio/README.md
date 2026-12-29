@@ -1,10 +1,10 @@
 # The page Radio
 
-A page in trial. It shows the receivers of an amateur radio on the display of the Mesh Monitor Station, tunes them, and remembers who was heard. It also lists the APRS stations. The radio is connected with its programming cable.
+This page shows the receivers of an amateur radio on the display of the Mesh Monitor Station, tunes them, and remembers who was heard. It also lists the APRS stations. The radio is connected with its programming cable.
 
 ![The page of receiver A. All names are invented](../../docs/images/radio.png)
 
-**State:** tried with a real RT-950 Pro on a Raspberry Pi 3: showing, tuning, the mode, the squelch, the use of receiver C, the pager with its frequency, the APRS stations on the page and on the map, ACARS, opening the pages for GPS, ACARS and SSTV on the radio, and removing and adding the radio on the display. The APRS messages, the place for the radio, and the way along with a satellite are tried only with a pretend radio or with the simulator of the Ferrite firmware, and receiving pictures only with a pretend radio. Since 2026.12.10 its files come with the station, and nothing of it runs until you add a radio.
+**State:** in use with a real RT-950 Pro on a Raspberry Pi 3. Since 2026.12.10 its files come with the station, and nothing of it runs until you add a radio.
 
 ## What it does
 
@@ -23,7 +23,7 @@ A page in trial. It shows the receivers of an amateur radio on the display of th
 - **GPS:** its own page, with a key beside **Pictures**. The position, the locator, the age of the position, the kind of fix and the number of satellites come all the time. Accuracy, height, speed and direction come only while the radio shows its own GPS page, and the sky with each satellite and its signal from the next page there. The keys **Open on the radio**, **Satellites** and **Leave GPS** do that (by hand: Menu 0 6 2, then right arrow). The station keeps the last ones for an hour and says how old they are. The radio receives GPS and BeiDou. Of a satellite that it does not use, it does not say which system it is, and sometimes not where it stands.
 - **On the map:** the APRS stations as blue triangles, and the channels whose place is stored in the radio as grey squares, each with a key that switches them on and off. A tap on a square tunes a receiver to that channel. It needs a station with layers on the map, and the switch **It stands beside this station**, because only you know that the radio stands where the node of the first mesh stands.
 - **Along with a satellite:** an add-on that knows the passes can hand over a plan for one receiver, a few frequencies with their times, because the frequency of a satellite drifts while it passes (Doppler). The station then tunes that receiver step by step, also when the display shows another page, and brings it back to its old channel or frequency at the end. It only listens. Off until somebody taps, and only for FM: this radio has no SSB on 2 m and 70 cm. The rules are in [DRIVERS.md](DRIVERS.md#along-with-a-satellite).
-- **ACARS, experimental:** the messages between aircraft and their airlines. Off at first, see [ACARS](#acars).
+- **ACARS:** the messages between aircraft and their airlines. Off at first, see [ACARS](#acars).
 - **Let go:** while the station is connected, the radio itself refuses its own transmit key. **Let go** ends the connection, and 10 seconds later the key works again. It then sends where the radio is tuned, also when somebody has tuned it at the display. Look at the radio first. While a receiver goes along with a satellite, **Let go** first brings it back, which takes a second or two. If the cable is pulled out or the station is switched off during a pass, the receiver stays on the frequency of the satellite, so look before you transmit.
 
 ![The radio beside two meshes on the overview. All values are invented](../../docs/images/radio-overview.png)
@@ -50,7 +50,7 @@ Aircraft and their airlines exchange short messages on VHF: times, positions, we
 
 **At your own risk.** These messages are not meant for you. In many countries you may not listen to them, write them down, pass them on or use them, and a display that others can see may count as passing on. Look up the rules of your country before you switch this on.
 
-1. On the station: cog wheel, PIN, **Experimental**, **ACARS**. Read the note and confirm it. This is for all radios of the station.
+1. On the station: cog wheel, PIN, **Extended functionality** (in 2026.12.10 it is called **Experimental**), **ACARS**. Read the note and confirm it. This is for all radios of the station.
 2. On the page of receiver C: **Use**, **ACARS**, **Open ACARS**. Or on the radio: Menu 0 3 8. The left and right arrows of the radio choose the frequency there.
 3. The page Radio then shows ACARS in the place of receiver C, with its frequency, and A and B are grey, because they pause. A tap on a message shows all of it. **APRS list** shows the stations heard before.
 4. To end it, tap **Leave ACARS**, or press Back on the radio. C is then what it was before.

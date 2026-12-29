@@ -1,0 +1,56 @@
+partdown 2
+part "Back cover" {
+  use body = part("body.part")
+  material "PETG"
+  color "#66666b"
+  made by print(walls: 4, infill: 25, supports: false)
+
+  param play_side: length = 0.45 in 0.3..0.7 "Play at each side"
+  param notch_w: length = 22 in 14..30 "Width of the cable notches"
+  param notch_h: length = 16 in 10..24 "Height of the cable notches"
+
+  let x0 = body.wall - body.side_in + play_side
+  let x1 = body.width - x0
+  let y0 = body.room + body.lid_gap / 2
+  let y1 = y0 + body.lid_t
+  let z0 = body.floor_t - body.low_in + 0.1
+  let mid = body.width / 2
+  let bevel = body.side_in
+
+  // the plate, with bevelled side edges that run in the slots of the housing
+  sketch plate_plan on xy(z0) { outline = polygon([[x0, y0], [x1, y0], [x1, y1 - bevel], [x1 - bevel, y1], [x0 + bevel, y1], [x0, y1 - bevel]]) }
+  plate = extrude(plate_plan, body.height - z0)
+  low_bevel = chamfer(edges(near: [mid, y1, z0]), body.low_in)
+
+  // small bumps on springy strips click into the housing
+  sketch bump_plan on xz(-y0) {
+    left_bump = polygon([[x0 + 0.5, body.det_z - 2.4], [x0 + 0.5, body.det_z + 2.4], [x0, body.det_z + 1.9], [x0 - 0.9, body.det_z + 0.7], [x0 - 0.9, body.det_z - 0.7], [x0, body.det_z - 1.9]])
+    right_bump = polygon([[x1 - 0.5, body.det_z - 2.4], [x1 - 0.5, body.det_z + 2.4], [x1, body.det_z + 1.9], [x1 + 0.9, body.det_z + 0.7], [x1 + 0.9, body.det_z - 0.7], [x1, body.det_z - 1.9]])
+  }
+  bumps = extrude(bump_plan, 1.2, down: true)
+  sketch strip_plan on xz(-(y0 - 1)) {
+    left_strip = rect(0.8, 18.3, center: [x0 + 2.4, body.det_z - 5.65])
+    left_end = rect(4.3, 0.8, center: [x0 + 0.65, body.det_z + 3.9])
+    right_strip = rect(0.8, 18.3, center: [x1 - 2.4, body.det_z - 5.65])
+    right_end = rect(4.3, 0.8, center: [x1 - 0.65, body.det_z + 3.9])
+  }
+  strips = cut(strip_plan, depth: 6)
+
+  // the notches are open at the bottom, so the cover slides on and off with the cables plugged in
+  sketch notch_plan on xz(-(y0 - 1)) { notches = repeat(rect(notch_w, notch_h + 10, center: [0, body.floor_t + notch_h / 2 - 5], corner: 3), at: [[body.notch_x[0], 0], [body.notch_x[1], 0]]) }
+  notches = cut(notch_plan, depth: 6)
+
+  // cool air enters low, warm air leaves behind the Raspberry Pi
+  sketch vent_plan on xz(-(y0 - 1)) {
+    high_slots = repeat(slot(from: [mid, 48], to: [mid, 96], width: 2), at: row(from: [-42, 0], to: [42, 0], count: 15))
+    low_slots = repeat(slot(from: [mid, 15], to: [mid, 29], width: 2), at: row(from: [-42, 0], to: [42, 0], count: 15))
+  }
+  vents = cut(vent_plan, depth: 6)
+
+  // grip lines for the thumb
+  sketch grip_plan on xz(-(y1 - 0.8)) { lines = repeat(slot(from: [mid - 22, 0], to: [mid + 22, 0], width: 1.8), at: row(from: [0, body.height - 17], to: [0, body.height - 8.6], count: 3)) }
+  grip = cut(grip_plan, depth: 2)
+
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1])
+  frame print_bed = place(plate.back, at: [-103, 110])
+}
