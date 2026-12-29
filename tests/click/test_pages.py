@@ -3,6 +3,7 @@ import json
 import re
 
 import pytest
+from hands import STICKS_OUT
 from playwright.sync_api import expect
 from station import PIN, RADIO
 
@@ -387,3 +388,59 @@ def test_a_new_station_asks_for_a_pin_twice(show, tmp_path, stations):
         hand.enter(PIN)
         hand.press("OK")
     hand.sees("Welcome")
+
+
+@every_way
+def test_an_ai_app_is_connected_and_removed(show, stations, way, size):
+    """Switch, address and key on the display, then a question with this key to the real program."""
+    station = stations(f"apps-{way}-{size}", radio=0)
+    hand = show(station, way, size)
+    hand.press("Settings")
+    hand.enter(PIN)
+    hand.press("OK")
+    hand.press("Extended functionality")
+    expect(hand.page.locator("#main")).not_to_contain_text("ACARS")  # that needs a radio
+    hand.press("AI apps")
+    hand.sees("They can only read")
+    may, air = (hand.page.get_by_role("switch", name=name) for name in ("AI apps at home may read", "Names and texts from the air"))
+    expect(may).to_have_attribute("aria-checked", "false")
+    hand.press(may)
+    expect(may).to_have_attribute("aria-checked", "true")
+    hand.press("Add an app")
+    hand.sees("The key is shown only now")
+    key = hand.page.locator(".code").last.inner_text()
+    assert hand.page.evaluate(STICKS_OUT) == []
+    assert re.fullmatch(r"([A-Z2-9]{4}-){3}[A-Z2-9]{4}", key)
+    hand.press("Done")
+    hand.sees("not used yet")
+    expect(hand.page.locator("#main")).not_to_contain_text(key)
+    hand.press("More")
+    hand.press(air)
+    hand.sees("Strangers write these")
+    hand.press("Cancel")
+    expect(air).to_have_attribute("aria-checked", "false")
+    hand.press(air)
+    hand.press("Switch on")
+    expect(air).to_have_attribute("aria-checked", "true")
+
+    port = station.start_apps()
+    ask = lambda name: station.ask_apps(port, key, name)  # noqa: E731
+    station.wait(lambda: "Lake House" in ask("station_heard"), "the list for the apps")
+    assert "Dinner is ready!" in ask("station_texts") and "LongFast" in ask("station_texts")
+    for page in ("AI apps", "Extended functionality", "Settings"):
+        hand.press("Back")
+        expect(hand.page.locator("#main h2")).to_have_text(page)
+    hand.press("Lock")
+    hand.enter(PIN)
+    hand.press("OK")
+    hand.press("Extended functionality")
+    hand.press("AI apps")
+    hand.sees("click-test, used now")
+    hand.press("App 1")
+    hand.sees("stops working at once")
+    hand.press("Yes")
+    hand.sees("Its key no longer works")
+    expect(hand.page.locator("#main")).not_to_contain_text("App 1")
+    hand.press(may)
+    expect(may).to_have_attribute("aria-checked", "false")
+    station.wait(lambda: not (station.folder / "view" / "view.json").exists(), "the end of the file for the apps")

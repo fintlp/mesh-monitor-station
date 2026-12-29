@@ -14,6 +14,8 @@ FIREWALL = """table inet mesh_station {
 	chain input {
 		type filter hook input priority filter; policy drop;
 		tcp dport { 22, 8138 } accept
+		ip saddr { 192.168.1.10 } tcp dport 8139 accept
+		tcp dport 8139 reject with tcp reset
 	}
 }
 """
@@ -236,7 +238,7 @@ def test_the_firewall_file_is_valid_and_what_the_check_expects(monkeypatch):
     assert done.returncode == 0, done.stderr
     audit = load("station/audit.py", "station_audit")
     monkeypatch.setattr(audit, "run", lambda *_: (0, done.stdout))
-    assert audit.firewall_ports() == {22, 2222, 8138}
+    assert audit.firewall_ports() == {22, 2222, 8138, 8139}
 
 
 def test_the_installer_lists_every_system_file_for_the_check():

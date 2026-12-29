@@ -38,6 +38,7 @@ BOOT = Path("/proc/sys/kernel/random/boot_id")  # another one after each start o
 SYNCED = Path("/run/systemd/timesync/synchronized")  # there once the clock was set from the network
 RADIO = Path(os.environ.get("MESH_STATION_RADIO", "/run/mesh-station-radio"))  # the add-on Radio writes there. More radios: folders with a number at the end
 TICKER = Path(os.environ.get("MESH_STATION_TICKER", "/run/mesh-station-direct"))  # direct.py writes there
+APPS = Path(os.environ.get("MESH_STATION_VIEW", "/run/mesh-station-view"))  # what AI apps may read, for apps.py
 MESHES = ("meshtastic", "meshcore")  # through OpenClaw one node each. All nodes: configured()["names"]
 OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message")  # what a card on the overview can show
 MAP_FILE = "map-gateway.json"  # receive writes it into the same folder, so it is never on the card
@@ -272,6 +273,7 @@ def part(name):
 
 plain, tidy, Events = part("plain").plain, part("plain").tidy, part("events").Events
 nodes = part("nodes")
+apps = part("apps-view")
 
 
 def heard(off=()):
@@ -851,12 +853,31 @@ def look_around(data_file):
         "network": ({"no-wifi": True, "no-cable": True, "wifi": False, "cable": False}.get(network), "WiFi" if network == "no-wifi" else "network")}}
 
 
+def tell_apps(events, data_file):
+    """What AI apps in the home network may read, or no file at all while they are switched off. The switches of the display count here, too: a channel or a list that it does not show stays here."""
+    allowed, file = apps.allowed(ETC), APPS / "view.json"
+    if not allowed["on"]:
+        return file.unlink(missing_ok=True)
+    off, shown, health, network = configured()["off"], show(), HEALTH.view(), NETWORK.view()["state"]
+    found = [n for n in networks(json_file(data_file), json_file(data_file.with_name("direct.json"))) if nodes.right(n.get("id")) and n["id"] not in off]
+    listed, sent, lists, messages = ways(found, shown), everybody(), {}, []
+    if allowed["strangers"]:
+        lists = {n["id"]: told for n in listed.values() if (told := (everybody(n["id"]) if n.get("direct") else sent).get(n["id"]))}
+        messages = heard(off)[1]
+    computer = {"network": network, "power": health["power"], "degrees": health["degrees"], "tooHot": health["hot"] or None}
+    apps.write(file, apps.view(found, wrong, events.view(listed), lists, messages, computer, version(), SYNCED.exists(), allowed["strangers"], time.time()))
+
+
 def remember(events, data_file):
     while True:
         try:
             events.look(look_around(data_file), time.time(), time.monotonic())
         except Exception as error:  # the list must not stop because of one odd file, and says no names in the log
             print(f"events: {type(error).__name__}", file=sys.stderr, flush=True)
+        try:
+            tell_apps(events, data_file)
+        except Exception as error:
+            print(f"apps: {type(error).__name__}", file=sys.stderr, flush=True)
         time.sleep(10)
 
 

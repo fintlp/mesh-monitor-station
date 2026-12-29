@@ -317,6 +317,7 @@ svg text { font: 14px var(--sans); fill: var(--muted); }
 .photo { margin-top: 14px; }
 .photo .code { font-size: 78px; line-height: 1.1; margin: 0 0 14px; white-space: nowrap; }
 .photo .code.small { font-size: 46px; color: var(--ink); }
+.photo .code.line { font-size: 32px; letter-spacing: 0; }
 .command { font: 500 17px/1.5 var(--mono); overflow-wrap: anywhere; background: var(--panel); border: 1px solid var(--line); padding: 10px 12px; }
 .list .k.section { font-size: 15px; color: var(--ink); }
 .text { font-size: 18px; line-height: 1.45; margin-top: 14px; }
@@ -377,6 +378,7 @@ svg text { font: 14px var(--sans); fill: var(--muted); }
 .upright .code { font-size: 38px; }
 .upright .photo .code { font-size: 48px; }
 .upright .photo .code.small { font-size: 38px; }
+.upright .photo .code.line { font-size: 20px; }
 .upright #tabs { gap: 6px; padding: 8px 10px 12px; }
 .upright #tabs button { font-size: 14px; padding: 0 2px; }
 .upright #tabs button.icon { flex-basis: 50px; }

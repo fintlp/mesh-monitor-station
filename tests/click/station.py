@@ -174,6 +174,10 @@ class Station:
         for name in ("etc", "ticker", "serial", "opt", "state", "nm", "flash", "backlight"):
             self.env[f"MESH_STATION_{name.upper()}"] = str(folder / name)
         self.env["MESH_STATION_RADIO"] = str(self.run)
+        self.env["MESH_STATION_APPS"] = str(folder / "apps")  # apps.py runs there only when a test starts it
+        self.env["MESH_STATION_VIEW"] = str(folder / "view")
+        for name in ("apps", "view"):
+            (folder / name).mkdir()
         self.env["MESH_STATION_PROGRESS"] = str(folder / "data" / "progress.json")
         for name in ("sshd", "timesync", "night"):
             self.env[f"MESH_STATION_{name.upper()}"] = str(folder / "unused" / name)
@@ -232,6 +236,33 @@ class Station:
                 return found
             time.sleep(0.05)
         raise AssertionError(f"{what} does not start: {Path(self.log.name).read_text()[-2000:]}")
+
+    def start_apps(self):
+        """What systemd would do: the program gets the fingerprints of the keys and two folders."""
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        credentials = self.folder / "credentials"
+        credentials.mkdir()
+        (credentials / "keys").write_text((self.etc / "apps-keys.json").read_text())
+        self.start("station/apps.py", CREDENTIALS_DIRECTORY=str(credentials), RUNTIME_DIRECTORY=str(self.folder / "apps"), MESH_STATION_APPS_PORT=str(port))
+        self.wait(lambda: self.reached(port), "the program for the apps")
+        return port
+
+    @staticmethod
+    def reached(port):
+        with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", port), timeout=1):
+            return True
+
+    @staticmethod
+    def ask_apps(port, key, tool):
+        def send(method, params):
+            request = urllib.request.Request(f"http://127.0.0.1:{port}/mcp", json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(), {"Authorization": f"Bearer {key}"})
+            with urllib.request.urlopen(request, timeout=5) as answer:
+                return json.load(answer)["result"]
+        send("initialize", {"protocolVersion": "2025-11-25", "clientInfo": {"name": "click-test"}})
+        time.sleep(0.5)  # it allows 30 questions in a minute
+        return send("tools/call", {"name": tool, "arguments": {}})["content"][0]["text"]
 
     @property
     def radio(self):

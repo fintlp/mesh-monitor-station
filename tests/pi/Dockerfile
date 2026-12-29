@@ -12,6 +12,7 @@ RUN apt-get update \
 COPY no-screen.conf /etc/systemd/system/mesh-station-kiosk.service.d/no-screen.conf
 # systemd leaves this one out in a container, and the installer hands it rules for the touch display.
 COPY udev.conf /etc/systemd/system/systemd-udevd.service.d/container.conf
-# Docker shows systemd its own services only to read.
-CMD ["/bin/sh", "-c", "mount -o remount,rw /sys/fs/cgroup && exec /sbin/init"]
+# Docker shows systemd its own services only to read. And systemd shares its mounts with its services on a real computer but not in a container:
+# without that, a service does not find what LoadCredential hands it.
+CMD ["/bin/sh", "-c", "mount -o remount,rw /sys/fs/cgroup && mount --make-rshared / && exec /sbin/init"]
 STOPSIGNAL SIGRTMIN+3

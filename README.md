@@ -53,7 +53,7 @@ No node yet? [Example data](#look-around-without-a-node) lets you look around fi
 | see more of it | [What it looks like](#what-it-looks-like), [What it can do](#what-it-can-do), [Cases](#cases) |
 | build one | [What you need](#what-you-need), [Install](#install), [Look around without a node](#look-around-without-a-node) |
 | use it | [Connect your nodes](#connect-your-nodes), [Messages and tools](#messages-and-tools), [A radio beside the meshes](#a-radio-beside-the-meshes) |
-| read the guides | [Using the station](docs/USING.md), [Connect to OpenClaw](docs/OPENCLAW.md), [What to switch on, and where](docs/WHAT-TO-SWITCH-ON.md), [Radio](addons/radio/README.md), [Pages of your own](docs/ADDONS.md) |
+| read the guides | [Using the station](docs/USING.md), [Connect to OpenClaw](docs/OPENCLAW.md), [What to switch on, and where](docs/WHAT-TO-SWITCH-ON.md), [AI apps](docs/AI-APPS.md), [Radio](addons/radio/README.md), [Pages of your own](docs/ADDONS.md) |
 | look after it | [Updates](#updates), [Before you unplug it](#before-you-unplug-it), [Nodes on USB: backup and firmware](#nodes-on-usb-backup-and-firmware) |
 | know how it is made | [How it works](#how-it-works), [Security](#security), [Development](#development), [All features with their defaults](docs/FEATURES.md) |
 
@@ -85,6 +85,7 @@ By day the display is bright, at night dark, or always one of them if you like t
 - **[Several nodes and radios](docs/USING.md#several-nodes-and-radios):** for example one node in the house and one on the hill, each with its own name and history.
 - **[An amateur radio](#a-radio-beside-the-meshes):** see and tune its receivers, with APRS, pager, SSTV and ACARS. You add it on the display.
 - **[Add-ons](docs/ADDONS.md):** the passes of amateur radio satellites, and, in beta, the pager messages of DAPNET with an RTL-SDR stick. You can also make a page of your own.
+- **[Ask it with an AI app](docs/AI-APPS.md), experimental:** an app on a computer at home, for example with a local model, can read how your nodes are. It can only read, and it is off at first.
 - **Easy to look after:** a setup assistant, settings behind a PIN, signed updates with a way back, and help on the display itself.
 - **For everybody at home:** bright by day and dark at night, with all languages and emojis in the messages.
 

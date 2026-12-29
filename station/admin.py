@@ -50,9 +50,11 @@ DATA = Path(os.environ.get("MESH_STATION_DATA", "/var/lib/mesh-station/data.json
 TICKER = Path(os.environ.get("MESH_STATION_TICKER", "/run/mesh-station-direct"))
 FLASH = Path(os.environ.get("MESH_STATION_FLASH", "/var/lib/mesh-flash"))
 DIRECT_SERVICES = ["mesh-station-direct.service"]
+APPS_SERVICE = "mesh-station-apps.service"  # runs only while AI apps are switched on
 SERVICES = ["mesh-station-server.service", "mesh-station-kiosk.service"]
 JOB = "mesh-station-job"
 # What the running job does. The display reads it without the PIN. In /run, so it is gone after a restart.
+APPS_RUN = Path(os.environ.get("MESH_STATION_APPS", "/run/mesh-station-apps"))  # apps.py writes there when a key was used
 PROGRESS = Path(os.environ.get("MESH_STATION_PROGRESS", "/run/mesh-station-job.json"))
 UPDATE_TIMER = "mesh-station-update.timer"
 SSHD_DIR = Path(os.environ.get("MESH_STATION_SSHD", "/etc/ssh/sshd_config.d"))
@@ -66,6 +68,8 @@ DIM_JOB = "mesh-station-dim"
 WAKE_S = 30
 BIND_PORT = int(os.environ.get("MESH_STATION_BIND_PORT", "8138"))
 BIND_S = 5 * 60
+APPS_PORT = 8139
+APPS_MOST = 8
 MEMORY = Path(os.environ.get("MESH_STATION_MEMORY", "/proc/meminfo"))
 SERIAL = Path(os.environ.get("MESH_STATION_SERIAL", "/dev/serial/by-id"))
 BIND_TRIES = 3
@@ -459,9 +463,9 @@ def bind_proof(code, *parts):
     return hmac.new(secret, json.dumps(parts).encode(), hashlib.sha256).hexdigest()
 
 
-def new_code():
-    letters = "".join(secrets.choice(CODE_LETTERS) for _ in range(12))
-    return "-".join(letters[i:i + 4] for i in (0, 4, 8))
+def new_code(groups=3):
+    letters = "".join(secrets.choice(CODE_LETTERS) for _ in range(4 * groups))
+    return "-".join(letters[i:i + 4] for i in range(0, 4 * groups, 4))
 
 
 def is_public_key(text):
@@ -1176,6 +1180,89 @@ def experimental_set(acars):
     return {"message": "", "experimental": experimental()}
 
 
+# ---- AI apps in the home network ---------------------------------------------
+#
+# Each app gets a key of its own. The display shows it once, and only its fingerprint is stored. apps.py answers the apps
+# and cannot read or change anything here: systemd hands it the fingerprints when it starts.
+
+def apps_keys():
+    try:
+        return [{name: str(one[name]) for name in ("id", "name", "since", "hash")} for one in json.loads((ETC / "apps-keys.json").read_text())]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def from_sandbox(file, most=65536):
+    """A file of a program that talks to the network. It may be anything, so no link is followed and nothing long is read."""
+    with open(os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)) as opened:
+        return opened.read(most)
+
+
+def apps_used():
+    """When each key was used last. The program that writes this talks to the network, so nothing in it is trusted."""
+    try:
+        told = json.loads(from_sandbox(APPS_RUN / "used.json"))
+        return {str(key): {"at": one["at"], "app": re.sub(r"[^A-Za-z0-9 ._-]", "", str(one["app"]))[:30]} for key, one in told.items() if type(one["at"]) is int and 0 < one["at"] < 4e9}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return {}
+
+
+def apps():
+    try:
+        stored = json.loads((ETC / "apps.json").read_text())
+        now = {name: stored[name] is True for name in ("on", "strangers")}
+    except (OSError, ValueError, KeyError, TypeError):
+        now = {"on": False, "strangers": False}
+    used = apps_used()
+    return {**now, "host": f"{socket.gethostname().partition('.')[0]}.local", "port": APPS_PORT,
+            "keys": [{"id": one["id"], "name": one["name"], "since": one["since"], "used": used.get(one["id"])} for one in apps_keys()]}
+
+
+def apps_set(on=None, strangers=None):
+    before = apps()
+    after = {name: before[name] if value is None else value for name, value in (("on", on), ("strangers", strangers))}
+    if not all(isinstance(value, bool) for value in after.values()):
+        raise Problem("Bad request")
+    if not after["on"]:
+        after["strangers"] = False  # switched on again, it starts with the numbers only
+    if after["on"] and not (ETC / "apps-keys.json").exists():
+        save(ETC / "apps-keys.json", "[]")
+    save(ETC / "apps.json", json.dumps(after), 0o644)
+    if after["on"] != before["on"]:
+        try:
+            run("systemctl", "enable" if after["on"] else "disable", "--now", APPS_SERVICE)
+        except Problem:
+            if after["on"]:  # nobody shall believe that it is on. Off stays off in any case
+                save(ETC / "apps.json", json.dumps({"on": False, "strangers": False}), 0o644)
+            raise
+    return {"message": "", "apps": apps()}
+
+
+def apps_save(keys):
+    save(ETC / "apps-keys.json", json.dumps(keys))
+    run("systemctl", "try-restart", APPS_SERVICE)  # it reads the keys when it starts
+
+
+def apps_add():
+    if not apps()["on"]:
+        raise Problem("Switch it on first")
+    keys = apps_keys()
+    if len(keys) >= APPS_MOST:
+        raise Problem(f"There are {APPS_MOST} already. Remove one first.")
+    number = next(n for n in range(1, APPS_MOST + 1) if all(one["name"] != f"App {n}" for one in keys))
+    key = new_code(4)
+    apps_save([*keys, {"id": secrets.token_hex(6), "name": f"App {number}", "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "hash": hashlib.sha256(key.replace("-", "").encode()).hexdigest()}])
+    return {"message": "", "key": key, "apps": apps()}
+
+
+def apps_remove(name):
+    keys = apps_keys()
+    if all(one["id"] != name for one in keys):
+        raise Problem("This app is gone already")
+    apps_save([one for one in keys if one["id"] != name])
+    return {"message": "Removed. Its key no longer works.", "apps": apps()}
+
+
 def tool(ask):
     """One request on the air: the way to a station, or who is around. The answers come later, in the file of direct.py."""
     rules, mesh, station = tools(), ask.get("mesh"), ask.get("station")
@@ -1575,6 +1662,7 @@ def put_in_place(version):
 
 def restart_station():
     run("systemctl", "restart", *DIRECT_SERVICES, *SERVICES, timeout=4 * 60)  # systemd itself waits up to 90 seconds for a program to end
+    run("systemctl", "--no-block", "try-restart", APPS_SERVICE, check=False)  # does nothing while it is off, and never holds up an update
 
 
 def renew_radios(version):
@@ -1872,6 +1960,7 @@ def info():
         "private": private(),
         "tools": tools(),
         "experimental": experimental(),
+        "apps": apps(),
         "flash": flash_info(),
         "autoUpdates": auto_updates(),
         "timeServer": time_server(),
@@ -2132,6 +2221,12 @@ def request(raw):
         return tools_set(ask.get("on"), ask.get("pinEach"))
     if action == "experimental-set":
         return experimental_set(ask.get("acars"))
+    if action == "apps-set":
+        return apps_set(ask.get("on"), ask.get("strangers"))
+    if action == "apps-add":
+        return apps_add()
+    if action == "apps-remove":
+        return apps_remove(ask.get("app"))
     if action == "addon-wish":
         return addon_wish(ask.get("addon"), ask.get("wish"))
     if action == "setup-done":

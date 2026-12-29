@@ -15,6 +15,7 @@ This page lists what the station can do. The way to each page on the display is 
 - [Where the numbers come from](#where-the-numbers-come-from): through OpenClaw, network, USB
 - [Amateur radio](#amateur-radio): receivers, tuning, APRS, pager, SSTV, ACARS, GPS, satellites
 - [Connection to OpenClaw](#connection-to-openclaw): pairing by photo, check, allowed channels, list of stations, map, street map and satellite picture
+- [AI apps](#ai-apps): read the station from a computer at home, experimental
 - [Settings on the display](#settings-on-the-display): PIN, WiFi, what to show, brightness, time, setup assistant
 - [Updates](#updates): station, system, every week, way back
 - [Security](#security): cleaned text, security check, firewall
@@ -140,6 +141,16 @@ For the Radtel RT-950 Pro with the Ferrite firmware on its programming cable. Al
 | Leave one mesh out, because the station reads a node of its own | `mesh` | [A node of its own for one mesh](OPENCLAW.md#a-node-of-its-own-for-one-mesh) | `test_one_mesh` |
 | Send without an automation in OpenClaw | `bind`, `push`, `service` | [How the numbers get out](OPENCLAW.md#how-the-numbers-get-out) | `test_gateway` |
 
+## AI apps
+
+Experimental. For apps on a computer in the home network that can add an MCP server.
+
+| Feature | Default | More | Tests |
+| --- | --- | --- | --- |
+| Read the state of the station and its nodes, and what has happened **(next)** | off | [AI apps](AI-APPS.md) | `test_apps`, `click/test_pages` |
+| A key for each app, shown once, removed with a tap **(next)** | - | [Two steps](AI-APPS.md#two-steps) | `test_apps`, `click/test_pages` |
+| Names of stations and messages of the channels for the apps **(next)** | off, with a note about strangers before it goes on | [Names and texts from the air](AI-APPS.md#names-and-texts-from-the-air) | `test_apps`, `click/test_pages` |
+
 ## Settings on the display
 
 | Feature | Default | More | Tests |
@@ -207,6 +218,7 @@ On the Raspberry Pi, as `sudo mesh-station-admin` and the command.
 
 - Send anything on the air by itself, repeat a message, or send through OpenClaw. Only a person at the display can send: on a channel that is switched on for it, a direct message, or a request of the page Tools. One choice lets an amateur radio send by itself: receiver C for APRS, after a question and the PIN.
 - Change a setting of a node over the network.
+- Let an AI app send, change something or read direct messages.
 - Show direct messages from OpenClaw, send one that others can read, or show node ids, keys or the coordinates of other stations.
 - Give OpenClaw a way back: the station has no login on that computer.
 - Load anything from the internet except updates, firmware, and the street map when somebody with the PIN asks for it.

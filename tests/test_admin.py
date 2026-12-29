@@ -541,7 +541,7 @@ def test_usb_source(admin, tmp_path, monkeypatch):
 def test_a_new_version_also_restarts_the_reader_of_the_nodes(admin, monkeypatch):
     monkeypatch.setattr(admin, "panel_answers", lambda: True)
     admin.activate("v2026.12.2", "v2026.12.1")
-    assert "mesh-station-direct.service" in admin.commands[-1]
+    assert "mesh-station-direct.service" in admin.commands[-2] and admin.commands[-1] == ("systemctl", "--no-block", "try-restart", "mesh-station-apps.service")
 
 
 def test_turn_the_picture_and_back(admin, monkeypatch):
