@@ -101,12 +101,12 @@ def test_the_empty_page_says_what_a_restart_does():
 def what_to_show(pages, meshes='["a"]', addons="{}"):
     """The page What to show as its lines, for each call of page(first, map, on)."""
     setup = f"const meshesIn = () => {meshes}, addons = new Map(Object.entries({addons}));" + """
-      const demo = null, real = {}, isEmpty = () => false, NUMBERS = [1, 2], meshName = () => "A", helpers = () => ({}), store = { mapSent: true };
+      const demo = null, real = {}, isEmpty = () => false, NUMBERS = [1, 2], meshName = () => "A", helpers = () => ({}), store = { mapSent: true, gpsSent: [] };
       const el = (tag, name, ...children) => ({ name, text: children.flat().filter((c) => typeof c === "string").join(""), children: children.flat().filter(Boolean) });
       const key = (label, action, name) => ({ name, text: label }), wideKey = (s, label, detail) => ({ name: "wide", text: label, detail }), switchKey = (s, label) => ({ name: "switch", text: label });
       const head = () => null, back = () => null, readHere = meshesIn, writeOn = () => [], throughOpenClaw = () => true, said = (text) => text, setShow = () => {};
       const page = (first, map, on) => {
-        const info = { ticker: { a: [{ id: "f", name: "Family", on }] }, show: { first, map, numbers: { a: [1] }, channel: "" }, reply: {}, private: {}, tools: {} };
+        const info = { ticker: { a: [{ id: "f", name: "Family", on }] }, show: { first, map, numbers: { a: [1] }, channel: "" }, reply: {}, private: {}, tools: {}, sources: { a: { mode: "gateway" } } };
         const lines = showScreen({ info }, back, null)[2].children;
         const [title, keys] = lines[0].children;
         return { lines: lines.filter((l) => l.name !== "text").map((l) => l.text), off: lines.filter((l) => l.disabled).map((l) => l.text),
@@ -367,7 +367,7 @@ def test_messages_of_a_radio_can_be_the_first_page_of_a_station_without_a_mesh()
 def test_the_settings_for_meshes_wait_for_a_mesh():
     radio = '{ "addon-radio": { page: { source: "radio", label: ({ data }) => data.name, messages: () => null }, store: { data: { name: "Shack" } } } }'  # as the add-on has it: its owner can name it
     with_radio, on_messages, with_mesh = *what_to_show('page("numbers", true), page("messages", true)', "[]", radio), *what_to_show('page("numbers", true)', addons=radio)
-    for line in ("Numbers on the overview", "Channels", "Hide the menu on Messages"):
+    for line in ("Numbers on the overview", "GPS of the nodes", "Channels", "Hide the menu on Messages"):
         assert line in with_mesh["lines"] and line not in with_radio["lines"]
     assert [name for name, _ in with_radio["keys"]] == ["Shack", "Messages", "Map"] and with_mesh["keys"][0][0] == "Numbers"
     assert on_messages["says"] == "The display returns here after two minutes"

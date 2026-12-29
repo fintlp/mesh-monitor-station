@@ -13,6 +13,7 @@
   python3 mesh-station.py map on                     also send the stations around you, map off ends it
   python3 mesh-station.py map streets on             load a street map once and store it on the station
   python3 mesh-station.py map satellite on           the same with a satellite picture
+  python3 mesh-station.py gps on                     also send where your own nodes are, gps off ends it
   python3 mesh-station.py mesh meshtastic off        send nothing of this mesh, the station reads a node of its own
   python3 mesh-station.py disconnect                 stop sending and forget the station
 
@@ -35,6 +36,8 @@ With "map on" it also sends the names of the stations that share a position, and
 how far away and in which direction they are. Never a coordinate, also not yours.
 "map streets on" and "map satellite on" also send a picture of the region, so the
 display then shows where you are.
+"gps on" is the only switch that sends coordinates: those of your own nodes, exact to
+about 10 m, with height, and what they tell about satellites and movement.
 """
 import argparse
 import base64
@@ -80,7 +83,7 @@ MAP_KM = 1000
 MAP_STATIONS = LISTED_STATIONS
 MAP_SHIFT_KM = 50  # further away from the middle of the street map, it does not fit any more
 GROUNDS = {"streets": ("street map", 10), "satellite": ("satellite picture", 100)}  # MB to load, once
-PERMISSIONS = ("channels.json", "station-chooses.json", "stores.json", "stations-on", "map-on", *(f"{kind}.json" for kind in GROUNDS))
+PERMISSIONS = ("channels.json", "station-chooses.json", "stores.json", "stations-on", "map-on", "gps-on", *(f"{kind}.json" for kind in GROUNDS))
 MAP_BLUR_KM = 50  # a position less exact than this says nothing
 
 
@@ -556,8 +559,7 @@ def meshtastic_stations(account):
         if n.get("self") is True:
             own = place(n)
             continue
-        bits = number(n.get("precisionBits"))
-        blur = None if bits is None else 0 if bits >= 32 else 2 ** (32 - bits) * 1e-7 * 111.32 / 2
+        blur = blur_of(n)
         hops = "MQTT" if n.get("viaMqtt") is True else number(n.get("hopsAway"))
         metrics = n["deviceMetrics"] if isinstance(n.get("deviceMetrics"), dict) else {}
         # The signal belongs to the last radio on the way, so it says something about this station only without a hop.
@@ -699,6 +701,82 @@ def switch_stations(action, accounts):
         for plugin, label in sent_plugins():
             one = collect_stations(accounts)["stations"].get(plugin)
             print(f"{label}: " + (f"{one['total']} stations known" if one else "the plugin has no list of stations here"))
+    return 1 if problem else 0
+
+
+def blur_of(record):
+    """How far off a Meshtastic position may be in km, because its channel makes it rough. None: not told."""
+    bits = number(record.get("precisionBits"))
+    return None if bits is None else 0 if bits >= 32 else 2 ** (32 - bits) * 1e-7 * 111.32 / 2
+
+
+def seconds_of(stamp):
+    """An ISO time as seconds, or None."""
+    try:
+        return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, ValueError, OverflowError):
+        return None
+
+
+def collect_gps(accounts, now=None):
+    """What the own node of each mesh says about its GPS, the only coordinates that ever leave. The place is exact to about 10 m.
+    Versions of the plugins before "gps" tell only the place and the height."""
+    out, now = {}, time.time() if now is None else now
+    for plugin, _ in sent_plugins():
+        account = accounts.get(plugin)
+        if plugin == "meshtastic":
+            own = next((n for n in rows(state_file(named("meshtastic-nodes", account)), "nodes") if n.get("self") is True), None)
+            gps = own["gps"] if own and isinstance(own.get("gps"), dict) else {}
+            spot, told = place(own), own and {
+                "state": gps.get("mode"), "height": number(own.get("altitude")), "blurKm": blur_of(own), "used": number(gps.get("satellites")), "spread": number(gps.get("pdop")),
+                "speed": number(gps.get("speedKmh")), "course": number(gps.get("courseDeg")), "ageS": age_of(number(gps.get("at")), now), "stored": False}
+        else:
+            own = state_file(named("meshcore-node-status", account))
+            gps = own["gps"] if isinstance(own.get("gps"), dict) else {}
+            spot, told = place(gps) or place(own.get("position")), own and {
+                "state": gps.get("mode"), "height": number(gps.get("altitude")), "stored": number(gps.get("altitude")) is None, "ageS": age_of(seconds_of(gps.get("capturedAt")), now)}
+        if told and (spot or told["state"]):
+            out[plugin] = {**told, "state": str(told["state"] or "")[:10], "lat": spot and round(spot[0], 4), "lon": spot and round(spot[1], 4)}
+    return {"version": 1, "gps": out}
+
+
+def gps_is_on():
+    return (HOME / "gps-on").exists()
+
+
+def send_gps(accounts):
+    """Also in a document of its own, for the same reason. Returns what went wrong."""
+    if not gps_is_on():
+        return None
+    try:
+        send(json.dumps(collect_gps(accounts), separators=(",", ":")))
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return "the station needs version 2026.12.11 or newer for the page GPS" if OLD_STATION in str(error) else str(error)
+    return None
+
+
+def switch_gps(action, accounts):
+    if action == "on":
+        if not (HOME / "config.json").exists():
+            sys.exit("Connect a station first.")
+        write_private(HOME / "gps-on", "")
+        copy_program()
+    if action == "off":
+        (HOME / "gps-on").unlink(missing_ok=True)
+        try:
+            send(json.dumps({"version": 1, "gps": {}}))
+        except (OSError, subprocess.TimeoutExpired):
+            print("The station does not answer. It forgets the position by itself after 15 minutes.")
+    problem = send_gps(accounts) if action == "on" else None
+    print(f"The GPS of your nodes is {'sent' if gps_is_on() else 'not sent'}." + (" Now switch it on at the display, too: Settings, What to show, GPS of the nodes." if action == "on" else ""))
+    if problem:
+        print(f"But it could not be sent now: {problem}")
+    if action != "off":
+        found = collect_gps(accounts)["gps"]
+        for plugin, label in sent_plugins():  # no coordinates here, because an agent reads this
+            one = found.get(plugin)
+            words = "nothing known about its GPS" if not one else "has no position" if one["lat"] is None else "has a position"
+            print(f"{label}: {words}" + (", a later version of the plugin tells more" if one and not one["state"] else ""))
     return 1 if problem else 0
 
 
@@ -965,7 +1043,8 @@ def push(openclaw, accounts, every, job=False):
             send(json.dumps(collect(openclaw, accounts), separators=(",", ":")))
         except (OSError, subprocess.TimeoutExpired) as error:
             problem = str(error)
-        missing = [f"{what}: {why}" for what, why in (("messages", texts), ("list of stations", None if problem else send_stations(accounts)), ("map", None if problem else send_map(accounts))) if why]
+        missing = [f"{what}: {why}" for what, why in (("messages", texts), ("list of stations", None if problem else send_stations(accounts)), ("map", None if problem else send_map(accounts)),
+                                                                    ("GPS of the nodes", None if problem else send_gps(accounts))) if why]
         words = problem or WORKS + (f", but not the {', not the '.join(missing)}" if missing else "")
         if words != last_words:  # one line per change, not one per minute
             print(f"{datetime.now().isoformat(timespec='seconds')} {words}", file=sys.stderr, flush=True)
@@ -1194,6 +1273,8 @@ def main():
     sub.add_parser("disconnect", parents=[common], help="stop sending and forget the station")
     everybody = sub.add_parser("stations", parents=[common], help="send the list of all stations, too")
     everybody.add_argument("action", nargs="?", choices=("on", "off", "state"), default="state")
+    where = sub.add_parser("gps", parents=[common], help="send where your own nodes are, too")
+    where.add_argument("action", nargs="?", choices=("on", "off", "state"), default="state")
     one = sub.add_parser("mesh", parents=[common], help="leave one mesh out, because the station reads a node of its own")
     one.add_argument("plugin", nargs="?", choices=[plugin for plugin, _ in PLUGINS])
     one.add_argument("action", nargs="?", choices=("on", "off"))
@@ -1232,11 +1313,16 @@ def main():
             print(json.dumps(collect_stations(accounts), ensure_ascii=False))
         if map_is_on():
             print(json.dumps(collect_map(accounts), ensure_ascii=False))
+        if gps_is_on():
+            hidden = {plugin: {**one, **({"lat": "not shown here", "lon": "not shown here"} if one["lat"] is not None else {})} for plugin, one in collect_gps(accounts)["gps"].items()}
+            print(json.dumps({"version": 1, "gps": hidden}))
         return 0
     if args.command == "mesh":
         return switch_mesh(args.openclaw, accounts, args.plugin, args.action)
     if args.command == "stations":
         return switch_stations(args.action, accounts)
+    if args.command == "gps":
+        return switch_gps(args.action, accounts)
     if args.command == "channels":
         return channels(args.openclaw, accounts, args.action, args.plugin, args.channel, args.name)
     if args.command == "service":

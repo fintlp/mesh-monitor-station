@@ -64,7 +64,7 @@ It calls `changed(number, receiver, now)` for each change. The list of who was h
 - **Nothing in `ALLOWED` may press the transmit key**, and what is unclear stays out. The one exception that can make a radio send by itself is `use`: the page first shows what the radio would send, and asks. Pressing keys of the radio from here is not tuning: a key can start a transmission. The only ones allowed are SIDE1 and, while it is held, the knob, for the squelch, and the few keys that open a page, each only right after the radio has said that it shows the page where this key belongs. The driver cannot write to the port itself: `send` looks at the list first, for each request.
 - What must be written as a whole, like settings, goes out only as the radio has just told it. `ALLOWED` compares it byte for byte, except for the one thing that changes.
 - Before it tunes, it looks whether the radio is transmitting or repeating.
-- Whoever installs the add-on chooses the driver. Never try several languages on one port: what is harmless in one can mean something else in another.
+- Whoever adds the radio chooses the driver. Never try several languages on one port: what is harmless in one can mean something else in another.
 - What the radio says is not trusted. `radio.py` cleans the texts.
 - Written from a published description of the language, with its source named. No code under another licence.
 - The tests in `tests/test_radio.py` run for every file in the folder. A pretend radio, like `tests/ferrite_example.py`, belongs to each driver.
