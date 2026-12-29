@@ -352,10 +352,12 @@ class Desk:
         name = asked.get("use")
         if do == "uses":
             self.driver.look_uses()
+        elif (pager := asked.get("pager")) is not None and (name != "Pager" or not any(whole(pager, *reach) for reach in uses.get("pagerFrom", []))):
+            return
         elif isinstance(name, str) and name in uses["as"] and (name not in uses["asks"] or asked.get("sure") is True and asked.get("behind_pin") is True):
             self.follows.pop(uses["receiver"], None)
             self.free = now + BETWEEN_S
-            self.driver.use(name, now)
+            self.driver.use(name, now, **({"pager": pager} if pager else {}))
 
     def open(self, can, receiver, page, now):
         """A page of the radio itself, or its first one again. The driver knows which keys that takes."""
@@ -496,7 +498,9 @@ class Desk:
         if self.here and aprs.sound(self.driver.place):
             found["map"] = {"blurKm": self.rough_km if self.driver.rough else 0, "channels": self.repeaters()}
         if self.driver.pages is not None:
-            found["pages"] = [{"number": page["number"], "text": plain(page["text"], 240), "ageS": max(0, round(now - page["at"]))} for page in self.driver.pages if now - page["at"] < KEEP_S][:PAGES]
+            fresh = [page for page in self.driver.pages if now - page["at"] < KEEP_S]
+            found["pages"] = [{"number": page["number"], "text": plain(page["text"], 240), "ageS": max(0, round(now - page["at"]))} for page in fresh[:PAGES]]
+            found["pagesGoOn"] = len(fresh) > PAGES or getattr(self.driver, "pages_go_on", False) and len(fresh) == len(self.driver.pages)  # there can be older ones of today
         if self.acars and "acars" in can:
             found["acars"] = aprs.air(self.driver.air, now, plain)
         if self.may_tune and can.get("use"):

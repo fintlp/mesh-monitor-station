@@ -3010,6 +3010,7 @@
         el("p", "text", "Shows how your LoRa mesh is doing. It sends nothing on the radio, except what you start here after you have switched it on: a message, or a request of the page Tools. It presses no transmit key of an amateur radio beside the meshes. Such a radio can send by itself while its receiver C is used for APRS. No numbers leave your network."),
         el("p", "text", "A new version installs only if the maintainer signed it: when you tap Station update, or in the night to Sunday if you switch on \"Install automatically\" there."),
         el("p", "text", "Independent, not made or endorsed by Meshtastic, MeshCore, OpenClaw, Raspberry Pi, Radtel or Ferrite. The names belong to their owners."),
+        el("p", "text", "Meshtastic® is a registered trademark of Meshtastic LLC. Meshtastic software components are released under various licenses, see GitHub for details. No warranty is provided - use at your own risk. More at meshtastic.org."),
         el("p", "text", "Free software as it is, without any warranty or guarantee, and without liability, to the maximum extent permitted by applicable law. What counts is the MIT licence.")),
       el("div", "codes", el("div", "", qrCode(REPO_QR), el("div", "k", "Guide and help")),
         el("div", "", qrCode(DONATE_QR), el("div", "k", "Buy me a beer")), el("div", "address", REPO, el("div", "gap", "© 2026 fintlp, MIT licence, no warranty"))));

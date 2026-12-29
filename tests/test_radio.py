@@ -453,12 +453,15 @@ def test_only_the_pages_of_the_radio_amateurs(table):
     assert table.view["pages"] is None
 
 
-def test_the_two_frequencies_of_the_paging_network(table):
-    """Austria has its own one."""
-    table.pretend.log = [record(4, "SECRET between", frequency=43900000), record(3, "austria", frequency=43802500), record(2, "others", frequency=43998750), record(1, "SECRET next to it", frequency=43803750)]
+def test_only_pages_in_the_band_of_the_radio_amateurs(table):
+    """Other people can have pagers right below and above it, and in the part that is open to everybody's small transmitters."""
+    secret = (42999999, 43305001, 43392000, 43478999, 44000001, 46623000, 14800000)
+    table.pretend.log = [record(20 - n, f"SECRET {frequency}", frequency=frequency) for n, frequency in enumerate(secret)]
+    table.pretend.log += [record(3, "austria", frequency=43802500), record(2, "others", frequency=43998750), record(1, "typed", frequency=43212500)]
     table.tell({"radio": radio(flags=16), C: slot(None, 43802500, flags=16)})
     table.run(5)
-    assert [p["text"] for p in table.view["pages"]] == ["austria", "others"]
+    assert [p["text"] for p in table.view["pages"]] == ["austria", "others", "typed"]
+    assert "SECRET" not in json.dumps(table.view)
 
 
 def test_a_long_log_is_not_read_to_the_end(table):
@@ -468,6 +471,18 @@ def test_a_long_log_is_not_read_to_the_end(table):
     table.run(9)
     assert 5 < sum(kind == 0x40 for kind, _ in table.pretend.heard) <= table.radio.module.PAGES_LOOKS
     assert len(table.view["pages"]) == 2 * table.radio.module.PAGES_LOOKS
+    assert table.view["pagesGoOn"] is True, "so the page does not say that these are all of a day"
+    table.pretend.log = [record(1, "x")]
+    table.run(12)
+    assert len(table.view["pages"]) == 1 and table.view["pagesGoOn"] is False
+
+
+def test_a_long_log_with_pages_of_yesterday_holds_all_of_today(table):
+    count = 2 * table.radio.module.PAGES_LOOKS + 10
+    table.pretend.log = [record(n, "x", 60 if n > count - 5 else 25 * 3600) for n in range(count, 0, -1)]
+    table.tell({"radio": radio(flags=16), C: slot(None, 43998750, flags=16)})
+    table.run(9)
+    assert len(table.view["pages"]) == 5 and table.view["pagesGoOn"] is False
 
 
 def test_a_strange_log(table):
@@ -1268,6 +1283,50 @@ def test_what_a_receiver_is_used_for(table):
         assert table.view["uses"]["now"] == name
 
 
+def paged_on(whole, frequency):
+    new = bytearray(whole)
+    struct.pack_into("<I", new, 377, frequency // 10)
+    return bytes(new)
+
+
+def test_the_frequency_of_the_pager(table):
+    assert [frequency for frequency, _ in table.view["can"]["use"]["pager"]] == [438025000, 439987500]
+    table.pretend.settings = paged_on(settings("Pager"), 148000000)  # somebody has set it on the radio
+    assert table.view["can"]["use"]["pagerFrom"] == [[430000000, 433050000], [434790000, 440000000]]
+    for frequency in (439987500, 432125000, 430000000, 440000000, 433050000, 434790000, 438025000):
+        assert used(table, "Pager", pager=frequency) == [paged_on(settings("Pager"), frequency)] and table.view["message"] == ""
+        table.wish(do="uses", receiver=C)
+        assert (table.view["uses"]["now"], table.view["uses"]["pager"]) == ("Pager", frequency)
+    table.pretend.settings = paged_on(settings("Pager"), 148000000)
+    assert used(table, "Channel") == [paged_on(settings("Channel"), 148000000)], "any other change leaves it alone"
+
+
+def test_the_pager_takes_no_other_frequency(program, table):
+    for wrong in (148000000, 429999990, 440000010, 433050010, 433920000, 434789990, 438025000.0, True, "438025000", [438025000], 0, -1, {}):
+        assert used(table, "Pager", pager=wrong) == [], wrong
+    for name in ("Channel", "APRS"):
+        assert used(table, name, pager=438025000, sure=True) == []
+    table.wish(do="uses", receiver=C)
+    table.radio.driver.use("Pager", table.now, 148000000)  # past the check of radio.py: the list of the driver stops it
+    with pytest.raises(program.Refused):
+        table.run(3)
+    assert table.pretend.written == []
+
+
+def test_a_radio_that_keeps_the_frequency_of_its_pager_is_noticed(table):
+    before, right = settings("Pager"), table.pretend.answer
+    table.pretend.settings = before
+
+    def answer(kind, payload):
+        found = right(kind, payload)
+        table.pretend.settings = before
+        return found
+
+    table.pretend.answer = answer
+    assert len(used(table, "Pager", pager=439987500)) == 1
+    assert "has not taken this" in table.view["message"]
+
+
 @pytest.mark.parametrize("before", ["KISS", "Tracker"])
 def test_what_somebody_has_chosen_on_the_radio(table, before):
     table.pretend.settings = settings(before)
@@ -1437,10 +1496,14 @@ def test_only_what_the_radio_has_told_can_be_written(program, talk):
     both = bytearray(whole)
     both[304] = 1
     assert not goes(part(200, bytes(both)))
+    assert all(goes(part(200, paged_on(settings("Pager"), frequency))) for frequency in (438025000, 439987500, 432125000))
+    assert not any(goes(part(200, paged_on(settings("Pager"), frequency))) for frequency in (148000000, 433920000, 440000010, 429999990, 0))
     for i in range(482):
         other = bytearray(whole)
         other[i] ^= 2
-        assert not goes(part(i // 200 * 200, bytes(other))), i
+        frequency = struct.unpack_from("<I", other, 377)[0] * 10
+        ours = i in range(377, 381) and (430000000 <= frequency <= 433050000 or 434790000 <= frequency <= 440000000)
+        assert goes(part(i // 200 * 200, bytes(other))) is ours, i
     for wrong in (part(0, what=5), part(0, what=14), part(0, index=1), part(0, length=481), part(100), part(0, size=199), part(0, size=0), part(400) + b"\0", part(600), b"", b"\1", part(0)[:7]):
         assert not goes(wrong)
     talk.CHANGING.clear()

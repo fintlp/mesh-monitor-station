@@ -372,6 +372,22 @@
       tools.el("p", "text", can.use.as.includes(uses.now) ? "One at a time. Only APRS can send by itself, as it is set on the radio." : `Now it is used for ${uses.now}, which somebody has chosen on the radio.`)];
   }
 
+  /** Where the pager listens: the two frequencies of DAPNET, or another one in the band of the radio amateurs. The station drops the pages of all others. */
+  function paging() {
+    const s = chosen();
+    const { can, uses, tune: may } = store.data;
+    const top = title("Frequency of the pager", key("Back", go("receiver"), "small"));
+    if (!may || !can.use || !can.use.pager || can.use.receiver !== s.number || s.use !== "Pager") return [top, tools.el("p", "text", "It can be changed here while this receiver is a pager.")];
+    if (!uses || !uses.sends) return [top, tools.el("p", "hint", store.data.message || "One moment.")];
+    const line = (words, about, press, on) => styled(key([words, styled(tools.el("small", "", about), { color: "inherit", opacity: ".7", whiteSpace: "normal" })], press, `wide${on ? " on" : ""}`, s.sends), { height: "58px" });
+    const list = can.use.pager.map(([frequency, about]) => line(`${mhz(frequency)} MHz`, about,
+      () => { if (frequency !== uses.pager) ask({ do: "use", receiver: s.number, use: "Pager", pager: frequency }); go("receiver")(); }, frequency === uses.pager));
+    const other = isNumber(uses.pager) && !can.use.pager.some(([frequency]) => frequency === uses.pager);
+    if (can.use.pagerFrom) list.push(line("Another frequency", other ? `now ${mhz(uses.pager)} MHz` : "type it in", go("pagerType"), other));
+    return [top, box({ display: "grid", gap: "10px", padding: "2px", marginTop: "14px" }, ...list),
+      tools.el("p", "text", "DAPNET is the network of the radio amateurs. The station shows only pages in their 70 cm band.")];
+  }
+
   /** ACARS is a page of the radio. This one goes on by itself as soon as it is open there. */
   function how() {
     if (flying()) { [view, behind] = ["receiver", false]; return page(); }
@@ -626,11 +642,14 @@
   const bleep = (one) => box({ display: "flex", gap: "14px", padding: "9px 0", borderBottom: "1px solid var(--line)", fontSize: "17px", lineHeight: "1.35" },
     box({ flex: "1", minWidth: "0", overflowWrap: "anywhere" }, said(one.text || "–")), box({ ...MUTED, flex: "none", width: "72px", textAlign: "right" }, String(one.number)), box({ ...MUTED, flex: "none", width: "88px", textAlign: "right" }, ago(one.ageS)));
 
-  /** The pages of the radio amateurs' network, newest first. */
+  /** The pages of the radio amateurs, newest first. */
   function pager(s) {
-    const { pages } = store.data;
+    const { pages, pagesGoOn, can, tune: may } = store.data;
+    const here = may && can.use && can.use.pager && can.use.receiver === s.number;
+    const other = here ? styled(key("Tune", () => { ask({ do: "uses", receiver: s.number }); go("paging")(); }, "word", s.sends), { height: "50px", padding: "0", fontSize: "16px" }) : "";
+    if (other) other.setAttribute("aria-label", "Frequency of the pager");
     return used(s, pages.map(bleep),
-    "No page yet. The station shows only pages of the radio amateurs' network DAPNET: on 438.025 MHz in Austria, on 439.9875 MHz in most other countries. Set the frequency on the radio.", pages.length ? `${pages.length} page${pages.length === 1 ? "" : "s"} of the radio amateurs' network in 24 hours` : "The radio decodes the pages. APRS pauses meanwhile.");
+    `No page yet. The station shows only pages of the radio amateurs. Their network DAPNET is on 438.025 MHz in Austria and on 439.9875 MHz in most other countries. ${here ? "The key Tune changes the frequency." : "Set the frequency on the radio."}`, pages.length ? pagesGoOn ? `The newest ${pages.length} pages of radio amateurs. The radio can have more.` : `${pages.length} page${pages.length === 1 ? "" : "s"} of radio amateurs in 24 hours` : "The radio decodes the pages. APRS pauses meanwhile.", other);
   }
 
   const clock = (at) => {
@@ -754,7 +773,18 @@
   }
 
   function type() {
-    const reaches = store.data.can.frequency || [];
+    return typing(`Frequency for ${chosen().label}`, store.data.can.frequency || [], "Listening is not allowed on every frequency in every country.", "receiver",
+      (frequency) => ask({ do: "frequency", receiver, frequency }));
+  }
+
+  /** Another frequency for the pager. */
+  function pagerType() {
+    const reaches = ((store.data.can || {}).use || {}).pagerFrom || [];
+    if (chosen().use !== "Pager") return paging();
+    return typing("Frequency of the pager", reaches, "Others can have pagers in between.", "paging", (frequency) => ask({ do: "use", receiver, use: "Pager", pager: frequency }));
+  }
+
+  function typing(heading, reaches, about, back, tuned) {
     const value = Math.round(parseFloat(typed) * 1e5) * 10;
     const good = /^\d{1,4}(\.\d{0,5})?$/.test(typed) && reaches.some(([lowest, highest]) => value >= lowest && value <= highest);
     const press = (sign) => () => {
@@ -762,11 +792,11 @@
       else if (typed.length < 10 && (sign !== "." || (typed && !typed.includes(".")))) typed += sign;
       paint(true);
     };
-    const send = () => { ask({ do: "frequency", receiver, frequency: value }); go("receiver")(); };
-    return [title(`Frequency for ${chosen().label}`, key("Back", go("receiver"), "small")),
+    const send = () => { tuned(value); go("receiver")(); };
+    return [title(heading, key("Back", go(back), "small")),
       styled(tools.el("div", "pinrow", tools.el("div", "", tools.el("div", "k", "Frequency in MHz"), tools.el("div", "dots", typed || " "),
-        tools.el("p", "text", `From ${reaches.map(([lowest, highest]) => `${mhz(lowest)} to ${mhz(highest)}`).join(" or ")} MHz. Listening is not allowed on every frequency in every country.`), styled(key("Tune", send, "word main", !good), { height: "60px", width: "100%", marginTop: "16px" })),
-      tools.el("div", "pad", ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "←"].map((sign) => key(sign, press(sign))))), { marginTop: "8px" })];
+        tools.el("p", "text", `From ${reaches.map(([lowest, highest]) => `${mhz(lowest)} to ${mhz(highest)}`).join(" or ")} MHz. ${about}`), styled(key("Tune", send, "word main", !good), { height: "60px", width: "100%", marginTop: "16px" })),
+      styled(tools.el("div", "pad", ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "←"].map((sign) => key(sign, press(sign)))), { rowGap: "8px" })), { marginTop: "8px" })];
   }
 
   const pageName = () => `${post}${kind}${behind}${view}${view === "station" ? station : ""}${receiver}${openedZone()}`;
@@ -775,7 +805,7 @@
     if (!tools || (touching && !now)) return;
     const wrong = view === "pictures" && store.data ? null : trouble(); // the pictures are there without the radio, too
     const scrolled = [".list", ".threads"].map((name) => [name, root.querySelector(name)]).map(([name, node]) => [name, node ? [node.scrollTop, node.scrollLeft] : null]);
-    if (!wrong && !chosen() && receivers().length) receiver = (receivers().find((s) => s.number === store.data.radio.active) || receivers()[0]).number;
+    if (!wrong && !chosen() && receivers().length) receiver = (flying() ? last() : receivers().find((s) => s.number === store.data.radio.active) || receivers()[0]).number; // while ACARS is open, the others pause
     const d = store.data;
     if (view === "how" && d && !d.acars) view = "receiver"; // somebody has switched it off
     if (d && !(d.acars && d.acars.listens)) behind = false;
@@ -786,7 +816,7 @@
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && store.data.state === "swapped" ? styled(key("It belongs here", () => ask({ do: "keep" }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
-      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how }[view]();
+      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how, paging, pagerType }[view]();
     const shown = pageName();
     (tools.steady || ((change) => change()))(() => root.replaceChildren(...nodes.filter(Boolean))); // an older station has no `steady`
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;

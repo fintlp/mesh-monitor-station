@@ -123,3 +123,5 @@ pytest, ruff, iniconfig, pluggy (MIT), packaging (Apache-2.0 or BSD-2-Clause) an
 ## Names
 
 This is an independent project, not made or endorsed by Meshtastic, MeshCore, OpenClaw, Raspberry Pi, Radtel, Ferrite, DAPNET, AMSAT or CelesTrak. These names, and also APRS, belong to their owners, and are used here only to say what the station works with.
+
+Meshtastic® is a registered trademark of Meshtastic LLC. Meshtastic software components are released under various licenses, see GitHub for details. No warranty is provided - use at your own risk. More at [meshtastic.org](https://meshtastic.org).
