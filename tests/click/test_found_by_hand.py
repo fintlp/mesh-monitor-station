@@ -297,6 +297,25 @@ def test_a_zone_shows_the_tap_at_once(show, stations, fault):
     assert len(waits) == 1
 
 
+def test_what_a_receiver_is_used_for_is_asked_again(show, stations):
+    """The page asked once. When that got lost, it said "One moment." until somebody went back."""
+    hand = show(stations("uses-lost", meshes=()))
+    lost = []
+
+    def lose(route):
+        if '"uses"' in route.request.post_data and not lost:
+            lost.append(route)
+            route.fulfill(json={"ok": True})
+        else:
+            route.continue_()
+    hand.page.route("**/addon", lose)
+    hand.press(re.compile("^C, "))
+    hand.press("Use receiver C for")
+    hand.sees("One moment.")
+    expect(hand.page.locator("#main").get_by_role("button", name=re.compile("^Channel"))).to_be_visible(timeout=10_000)
+    assert len(lost) == 1
+
+
 def test_slow_answers_do_not_pile_up(show, stations):
     """The page of the radio asked twice a second, also while the answers were late, until the browser had no connection left for a tap."""
     hand = show(stations("late", meshes=()))
