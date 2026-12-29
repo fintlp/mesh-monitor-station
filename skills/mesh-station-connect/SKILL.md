@@ -11,6 +11,16 @@ The Mesh Monitor Station is a Raspberry Pi with a touch display that shows the s
 
 Use it when the owner says "connect my mesh station", sends a code or a photo of the display, says that the station shows OLD DATA or NO DATA, wants to see the messages of a channel, the list of stations or a map on it, or wants to disconnect it. Do not use it to connect a radio: that is the job of `meshtastic-connect` and `meshcore-connect`.
 
+## No station yet
+
+The station is a free project to build at home. If the owner has none, tell them what it takes, and give them the links:
+
+- a Raspberry Pi 3B or newer, a touch display (the layout is made for the official 7 inch one) and a strong power supply: [What you need](https://github.com/fintlp/mesh-monitor-station#what-you-need)
+- the software, with a guide step by step: [Install](https://github.com/fintlp/mesh-monitor-station#install)
+- a case for their own 3D printer, if they like: [housing](https://github.com/fintlp/mesh-monitor-station/tree/main/housing)
+
+They set it up themselves. Come back to "Connect" when the display shows its first page.
+
 ## Who may ask
 
 Pairing gives a device in the network a place in the owner's setup. So:
