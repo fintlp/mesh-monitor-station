@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker run --rm -v "$PWD":/w -w /w python:3.13 bash tests/click/run.sh  # as in CONTRIBUTING.md
+      - run: docker run --rm --tmpfs /tmp:exec -v "$PWD":/w -w /w python:3.13 bash tests/click/run.sh  # as in CONTRIBUTING.md; /tmp is in memory, like /run on a station, so that a slow disk cannot hold the programs up
 
   # the skill runs on the owner's computer, and the Python that comes with macOS is older than ours
   skill-macos:

@@ -109,7 +109,7 @@ window.stationDemo = (start = Date.now()) => {
     return { ...real, networks: networks(now), configured: { direct: ["meshtastic"], off: [], gateway: true }, messages: messages(now), channels: [FAMILY, LONGFAST, PUBLIC], events: events(), private: direct(), wakes: false, updates: {},
       reply: { pin: false, quick: QUICK, send: { meshtastic: { name: OWN, limit: 200, channels: [FAMILY.id, LONGFAST.id] } } }, tools: { on: true, pin: false },
       show: { ...real.show, first: "numbers", quiet: false, channel: "", map: true, stations: true, overview: [...NUMBERS, "message"], numbers: { meshtastic: NUMBERS, meshcore: NUMBERS } },
-      mapSent: true, stationsSent: true, streets: null, satellite: null, streetsOwn: null, streetsJob: null };
+      mapSent: true, stationsSent: true, gpsSent: [], streets: null, satellite: null, streetsOwn: null, streetsJob: null };
   }
 
   function bench(station) {

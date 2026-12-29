@@ -17,7 +17,7 @@ def test_the_pages_of_the_meshes(show, full, way, size):
     hand.sees("Heard 24 h")
     hand.press("Meshtastic")
     hand.sees("Dinner is ready!")
-    for page, words in (("Radio", "Noise"), ("Traffic", "Positions"), ("Stations", "Hilltop Router"), ("Live", "Heard 1 h")):
+    for page, words in (("Radio", "Noise"), ("Traffic", "Positions"), ("Stations", "Hilltop Router"), ("GPS", "IO91XL"), ("Live", "Heard 1 h")):
         hand.press(hand.page.locator(".pages").get_by_role("button", name=page, exact=True))
         hand.sees(words)
     hand.press("MeshCore")
@@ -179,6 +179,11 @@ def test_the_settings_behind_the_pin(show, full, way, size):
         hand.sees(words)
         hand.press("Back")
         hand.sees("Setup assistant")
+    hand.press("What to show")
+    hand.press("GPS of the nodes")
+    hand.sees("to about 10 m")
+    hand.press("Back")
+    hand.press("Back")
     hand.press("Lock")
     hand.sees("Help and about")
 

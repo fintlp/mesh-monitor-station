@@ -61,6 +61,7 @@ This page lists what the station can do. The way to each page on the display is 
 | Street map for a node that the station reads itself, and This is my place for a node without a position | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_streets` |
 | Middle of the map by name: a town from a list on the station, then a street, or the locator. No address service. Not through OpenClaw | with the map, a tap each time | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_towns` |
 | Page GPS of a node: position, locator, height, and with Meshtastic satellites, speed and direction from the last position that it sent | with a node that the station reads itself | [Security design](SECURITY-DESIGN.md) | `test_direct`, `test_server` |
+| Page GPS of a node through OpenClaw: the same, exact to about 10 m. It needs version 1.6.0 of the skill, and for satellites, speed and direction a later version of the plugins | off, two locks | [The GPS of your nodes](OPENCLAW.md#the-gps-of-your-nodes) | `test_gps` |
 | Street map for a station with only an amateur radio, and a note when it has moved | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_towns`, `test_radio` |
 | Street map behind the stations | off | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets` |
 | Satellite picture behind the stations. Only through OpenClaw | off | [Satellite picture](OPENCLAW.md#a-satellite-picture) | `test_satellite` |
@@ -134,6 +135,7 @@ For the Radtel RT-950 Pro with the Ferrite firmware on its programming cable. Al
 | Allow a channel for the display | `channels` | [Messages of a channel](OPENCLAW.md#messages-of-a-channel) | `test_messages` |
 | Let the station choose the channels | `channels station-on` | [Choose the channels at the station](OPENCLAW.md#choose-the-channels-at-the-station) | `test_messages` |
 | Allow the list of stations | `stations` | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations` |
+| Send the GPS of the own nodes | `gps` | [The GPS of your nodes](OPENCLAW.md#the-gps-of-your-nodes) | `test_gps` |
 | Allow the map | `map` | [The map](OPENCLAW.md#the-map) | `test_map` |
 | Load the street map or the satellite picture once for the station | `map streets`, `map satellite` | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets`, `test_satellite` |
 | Leave one mesh out, because the station reads a node of its own | `mesh` | [A node of its own for one mesh](OPENCLAW.md#a-node-of-its-own-for-one-mesh) | `test_one_mesh` |

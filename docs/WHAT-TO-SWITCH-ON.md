@@ -31,6 +31,7 @@ To begin with, connect the station once: [Connect the station to OpenClaw](OPENC
 | Radio warnings on the page What happened | **radio warnings**, later plugin version. Warnings about noise and reception also need 14 days or more of station history | by itself | by itself |
 | Messages of a channel | **group log** for this channel | allow the channel, or **permit once** that you choose at the station | **Channels**, switch it on |
 | List of all stations | always | **stations on** | **List of stations**, switch it on |
+| Page GPS of your own node | position and height always. Satellites, speed and direction need a later plugin version | **gps on** | **GPS of the nodes**, switch it on |
 | Page Map with distance rings | always | **map on** | **Map**, switch it on |
 | Streets behind the map | nothing | map on, then **streets on** | with the map, button Map |
 | Satellite picture behind the map | nothing | map on, then **satellite on** | with the map, button Sat |
@@ -49,6 +50,7 @@ You can also do all of this [in a terminal](OPENCLAW.md#with-a-terminal). The ag
 | 2, messages, once for all channels | "Let me choose the channels at my mesh station." | [Choose the channels at the station](OPENCLAW.md#choose-the-channels-at-the-station). Everybody with the PIN can then show every channel, also private ones. Needs station 2026.12.7 and skill 1.3.0 |
 | 2, messages, one channel | "Show the messages of the channel Family on my mesh station." | [Messages of a channel](OPENCLAW.md#messages-of-a-channel) |
 | 2, list of stations | "Show the list of stations on my mesh station." | [The list of stations](OPENCLAW.md#the-list-of-stations) |
+| 2, GPS of your nodes | "Show the GPS of my nodes on my mesh station." | [The GPS of your nodes](OPENCLAW.md#the-gps-of-your-nodes). Needs station 2026.12.11 and skill 1.6.0 |
 | 2, map | "Show the map on my mesh station." | [The map](OPENCLAW.md#the-map) |
 | 2, streets | "Show streets on the map of my mesh station." | [A street map behind it](OPENCLAW.md#a-street-map-behind-it) |
 | 2, satellite picture | "Show the satellite picture on my mesh station." | [A satellite picture](OPENCLAW.md#a-satellite-picture) |
