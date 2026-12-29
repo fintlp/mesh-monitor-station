@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026.12.11
+
+- **The page Experimental in the settings is now called Extended functionality.** Its switches are the same.
+- Beside a very short list, the number of entries was cut off. It is left out there now, and the bar still shows the place.
+- **The case for your own 3D printer:** the folder [housing](housing/README.md) has the files of the case and two feet, the list of screws, the print settings and the steps to put it together. It is under CC BY-SA 4.0.
+- The README shows the new pictures of the station, its stand and the nodes, and new pictures of the pages.
+- The texts are up to date: the page Radio for the RT-950 Pro and the add-on Satellites are in use, and the add-on Pager with the RTL-SDR stick is in beta.
+
 ## 2026.12.10
 
 - **Look around without a node:** **Show example data** on the first page of a new station shows two invented meshes, so that you can try every page. It is always marked, nothing is sent or stored, and it ends as soon as you set up a node or OpenClaw. On a station with nodes, the switch is under **What to show**. More in [Look around without a node](README.md#look-around-without-a-node).

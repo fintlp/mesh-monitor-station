@@ -164,6 +164,8 @@ It can be printed in white, too. Here it stands beside a node in white and a rad
   <img src="docs/images/case-light-day.jpg" alt="The same case in white on its stand, between a handheld radio with a clear shell and a white node">
 </picture>
 
+**The small cases of the nodes** in these pictures are for the Heltec V4. Their files are in [heltec-v4-mesh-cases](https://github.com/fintlp/heltec-v4-mesh-cases).
+
 ### A white case that you can buy
 
 | At an angle | From the front | From the side |
