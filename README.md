@@ -2,7 +2,10 @@
 
 **A command and management center for mesh networks and amateur radio, on one touch display, with a link to your own AI agent.**
 
-![The station between a handheld amateur radio and a MeshCore node. A rendered picture with example values](docs/images/station-node-radio.jpg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/station-night.jpg">
+  <img src="docs/images/station-day.jpg" alt="The station on its stand, between a handheld amateur radio and a small Meshtastic node. A rendered picture with example values">
+</picture>
 
 **[Build your own](#install)** · [What you need](#what-you-need) · [What it can do](#what-it-can-do) · [Latest version](https://github.com/fintlp/mesh-monitor-station/releases/latest)
 
@@ -16,10 +19,10 @@ Then one radio after the other joined in. Today the station brings together on o
 - **APRS:** the radio amateurs around you, on the same map as your mesh.
 - **POCSAG and DAPNET:** the pager messages of the radio amateurs' own network.
 - **SSTV:** pictures sent by radio, at times from the International Space Station.
-- **ACARS:** the short messages between aircraft and their airlines, as an experiment that is off at first.
+- **ACARS:** the short messages between aircraft and their airlines. You switch it on in the settings.
 - **Your AI agent:** [OpenClaw](docs/OPENCLAW.md) can be on the same mesh and pass on to the display what it hears.
 
-Start with one node or one radio and add what you like. The radio parts are [in trial](#a-radio-beside-the-meshes).
+Start with one node or one radio and add what you like.
 
 ## What you get
 
@@ -29,7 +32,7 @@ Start with one node or one radio and add what you like. The radio parts are [in 
 | A family channel becomes a notice board that you can read from across the room, and answer right there. | Lost links, weak power and new stations wait in one list, with the time they began. |
 | **You see who is out there** | **Your amateur radio joins in** |
 | ![The page Map with roads, rivers and towns from OpenStreetMap](docs/images/map-streets.png) | ![The overview with both meshes and the radio](docs/images/radio-overview.png) |
-| The stations around you, with distance and direction, on a street map that works without internet once it is loaded. | Who called while nobody was in the room, the APRS stations nearby, and a tap to tune. [In trial](#a-radio-beside-the-meshes), for the Radtel RT-950 Pro. |
+| The stations around you, with distance and direction, on a street map that works without internet once it is loaded. | Who called while nobody was in the room, the APRS stations nearby, and a tap to tune. For the Radtel RT-950 Pro. |
 
 All values in the pictures are invented.
 
@@ -41,7 +44,7 @@ All values in the pictures are invented.
 
 No node yet? [Example data](#look-around-without-a-node) lets you look around first. The steps in detail are under [Install](#install).
 
-**Status: early version.** Installation, display and touch are tested on a Raspberry Pi 3B with the official 7 inch display. The connection to a node also works with a real T-Deck, and the page Radio with a real RT-950 Pro. In addition, the connections to nodes and to OpenClaw are tested with automated tests, pretend nodes and a real SSH login.
+**Where it stands:** it runs on a Raspberry Pi 3B with the official 7 inch touch display, together with Meshtastic and MeshCore nodes and an RT-950 Pro. It still grows quickly. A new version is one tap in the settings, and one more tap goes back.
 
 ## On this page
 
@@ -85,8 +88,8 @@ By day the display is bright, at night dark, or always one of them if you like t
 - **What happened:** what was gone and is back, what is still open, and which stations are new, also after a restart.
 - **[Tools](#tools):** trace the route to a station, see who hears you, and find the best place for an antenna.
 - **[Several nodes and radios](#several-nodes-and-radios):** for example one node in the house and one on the hill, each with its own name and history.
-- **[An amateur radio](#a-radio-beside-the-meshes), in trial:** see and tune its receivers, with APRS, pager, SSTV and ACARS. You add it on the display.
-- **[Add-ons](docs/ADDONS.md), in trial:** the pager messages of DAPNET with an RTL-SDR stick, and the passes of amateur radio satellites. You can also make a page of your own.
+- **[An amateur radio](#a-radio-beside-the-meshes):** see and tune its receivers, with APRS, pager, SSTV and ACARS. You add it on the display.
+- **[Add-ons](docs/ADDONS.md):** the passes of amateur radio satellites, and, in beta, the pager messages of DAPNET with an RTL-SDR stick. You can also make a page of your own.
 - **Easy to look after:** a setup assistant, settings behind a PIN, signed updates with a way back, and help on the display itself.
 - **For everybody at home:** bright by day and dark at night, with all languages and emojis in the messages.
 
@@ -142,21 +145,29 @@ The PIN is chosen on the display here, too. You can run it again at any time, yo
 
 ## Cases
 
-### The black case, made for this station
+### The case made for this station
 
 | In the evening, with the dark display | With a MeshCore node on USB |
 | --- | --- |
-| ![Black case from the front, with the dark display](docs/images/case-black-front.jpg) | ![Black case next to a small MeshCore node, the USB cable runs behind the station](docs/images/case-black-node.jpg) |
+| ![The case on its stand from the front, with the dark display](docs/images/case-black-front.jpg) | ![The case on its stand next to a small MeshCore node, the USB cable runs behind the station](docs/images/case-black-node.jpg) |
 
-Our own design, and it is real: the first one has come out of the 3D printer. **The design files will be published soon**, so that you can print it yourself.
+Our own design for the 3D printer. **The design files will be published soon**, so that you can print it yourself.
 
 - **Nothing sticks out.** The Raspberry Pi sits in the middle behind the display, with all its sockets inside.
 - **A clean front.** An inner frame holds the display from behind and closes the gap around the glass. No screw is visible from the front.
+- **A stand that keeps out of sight.** The display leans back by 12 degrees and seems to float above a flat foot, 207 x 105 x 7 mm. The foot is as wide as the case.
 - **Easy to open.** The back cover slides off upwards. The cables leave through two notches at its lower edge, so they can stay plugged in.
 - **The name is part of the print,** in white, flush with the front.
-- **Size:** 207 x 135 x 56 mm, without the feet. It is made for the first official 7 inch display (800 x 480) with a Raspberry Pi 3. The newer Touch Display 2 does not fit.
+- **Size:** 207 x 135 x 56 mm, without the stand. It is made for the first official 7 inch display (800 x 480) with a Raspberry Pi 3. The newer Touch Display 2 does not fit.
 
-![Back of the black case: the cables leave through two notches at the lower edge of the cover](docs/images/case-black-back.jpg)
+![Back of the case: the cables leave through two notches at the lower edge of the cover](docs/images/case-black-back.jpg)
+
+It can be printed in white, too. Here it stands beside a node in white and a radio with a clear shell:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/case-light-night.jpg">
+  <img src="docs/images/case-light-day.jpg" alt="The same case in white on its stand, between a handheld radio with a clear shell and a white node">
+</picture>
 
 ### A white case that you can buy
 
@@ -164,9 +175,9 @@ Our own design, and it is real: the first one has come out of the 3D printer. **
 | --- | --- | --- |
 | ![White case at an angle](docs/images/case-white.jpg) | ![White case from the front](docs/images/case-white-front.jpg) | ![White case from the side, with the network and USB sockets](docs/images/case-white-side.jpg) |
 
-Modelled after the OneNineDesign case for the first official 7 inch display and a Raspberry Pi 3. This project has no connection to its maker.
+Modelled after the OneNineDesign case for the first official 7 inch display and a Raspberry Pi 3.
 
-All pictures of the cases are rendered, with example values on the display. The printed black case differs a little: it is 1 cm deeper, has more slots for air, and stands on feet that reach out at the back.
+All pictures of the cases are rendered.
 
 ## Three ways to get the numbers
 
@@ -186,9 +197,9 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | [Reply on a channel](#reply-from-the-display) | no: the station has no way to send through OpenClaw, on purpose | yes, off at first | yes, off at first |
 | [Direct messages](#direct-messages), also [written first](#new-message) | no: they never leave the gateway | yes, off at first | yes, off at first |
 | [Tools](#tools) | no: the station has no way to send through OpenClaw, on purpose | yes, sending off at first | yes, sending off at first |
-| [An amateur radio](addons/radio/README.md), in trial | no: OpenClaw does not read this radio | not yet: only the programming cable of the radio is tried | yes, with a radio of its own |
-| [Pages of the radio amateurs with an RTL-SDR stick](addons/sdr/README.md), an add-on in trial | yes | yes | yes |
-| [Passes of amateur radio satellites](addons/satellites/README.md), an add-on in trial | yes | yes | yes |
+| [An amateur radio](addons/radio/README.md) | no: OpenClaw does not read this radio | no: the station reads the radio through its programming cable | yes, with a radio of its own |
+| [Pages of the radio amateurs with an RTL-SDR stick](addons/sdr/README.md), an add-on in beta | yes | yes | yes |
+| [Passes of amateur radio satellites](addons/satellites/README.md), an add-on | yes | yes | yes |
 | History | yes, if the station history of the plugin is on | yes, starts with the first full hour | yes, starts with the first full hour |
 
 **A node serves one connection at a time.** Over the network the station never changes a node. If it reads a node over the network or USB while an app or program uses it, they push each other off. The station refuses this for a network that OpenClaw reports ([how to give it a node of its own](docs/OPENCLAW.md#a-node-of-its-own-for-one-mesh)), and it tries again only slowly when it loses a node.
@@ -208,7 +219,7 @@ Up to six sources stand side by side in the line at the top: nodes, radios and s
 - **Two USB cables with the same name** are told apart by their socket.
 - **More names than fit:** pull the line at the top with a finger.
 
-With little free memory, the station adds no more sources. A Raspberry Pi 3 gives 1.2 A for all its USB sockets together, so several devices need a hub with its own supply. This is tested with pretend nodes and radios, not yet with real ones side by side.
+With little free memory, the station adds no more sources. A Raspberry Pi 3 gives 1.2 A for all its USB sockets together, so several devices need a hub with its own supply.
 
 ## A radio beside the meshes
 
@@ -224,24 +235,24 @@ On the page [Radio](addons/radio/README.md), a Radtel RT-950 Pro with the [Ferri
 - **One receiver, three uses:** receiver C is a channel, listens to APRS, or shows the pager messages of DAPNET.
 - **SSTV:** the last 20 pictures that the radio has received.
 - **GPS:** position, locator and the satellites in the sky. The station can open this page, SSTV and ACARS on the radio, and leave them again.
-- **ACARS, experimental:** the short messages between aircraft and their airlines. Off at first, at your own risk, because in many countries messages that are not meant for you are protected.
+- **ACARS:** the short messages between aircraft and their airlines. You switch it on in the settings. Please check the law of your country first, because messages that are not meant for you can be protected.
 - **The station presses no transmit key.** Only a short list of requests may go to the radio. One tap can make the radio send by itself: receiver C for APRS, if you have set beacons or receipts on the radio. The page says what it would send and asks first.
 - **Up to three radios,** each with a name, for example one on APRS and one on the pager. If two of them have changed cables, the station notices it and tunes neither.
 - **Without a mesh, too:** a station with only a radio works, with the street map.
 
-It is in trial. Its files come with the station, and nothing of it runs until you add a radio: **Mesh setup**, **Add**, **Amateur radio**, then the cable, and whether the display may tune it or only shows it. What is tried with a real radio, and what is not, is in [its guide](addons/radio/README.md).
+Its files come with the station, and nothing of it runs until you add a radio: **Mesh setup**, **Add**, **Amateur radio**, then the cable, and whether the display may tune it or only shows it. Everything about it is in [its guide](addons/radio/README.md).
 
-The add-on [Pager](addons/sdr/README.md) lists what DAPNET sends, the paging network of the radio amateurs. It needs an RTL-SDR stick, only receives, and finds out by itself how far the stick is off its frequency. It is in trial and not tried with a real stick yet.
+The add-on [Pager](addons/sdr/README.md), in beta, lists what DAPNET sends, the paging network of the radio amateurs. It needs an RTL-SDR stick, only receives, and finds out by itself how far the stick is off its frequency.
 
-The add-on [Satellites](addons/satellites/README.md) shows when the ISS and nine other amateur radio satellites pass over, and what to set on your radio. It needs no radio, and it is in trial, too. How to make a page of your own is in [docs/ADDONS.md](docs/ADDONS.md).
+The add-on [Satellites](addons/satellites/README.md) shows when the ISS and nine other amateur radio satellites pass over, and what to set on your radio. It needs no radio. How to make a page of your own is in [docs/ADDONS.md](docs/ADDONS.md).
 
 **Thank you, Ferrite!** The page Radio exists because [Alex Harvey](https://ferritefw.dev) created [Ferrite](https://github.com/FerriteFW/ferrite), a free firmware for the RT-950 Pro, and published how other programs can talk to it. If you own this radio, have a look at Ferrite, and if you like it, [buy its creator a coffee](https://buymeacoffee.com/infamy).
 
-The picture at the top of this page is drawn on a computer. The radio follows photos of the RT-950 Pro, without the name of its maker. The screen of the radio is drawn by the simulator of the Ferrite project, with invented channels. It belongs to that project and is not under the MIT licence.
+The picture at the top of this page is rendered. The screen of the radio in it comes from the simulator of the Ferrite project. It belongs to that project and is not under the MIT licence.
 
 ## Messages and tools on the display
 
-**Messages on the display** shows the newest message of the channels you choose at the bottom of the overview, and all of them on the page Live of the mesh, next to the numbers. The page Messages shows the newest one large. There is a switch per channel under **What to show**, **Channels**, and all are off at first, because everybody in the room can read the display. Direct messages have [their own switches](#direct-messages). When the station reads the node itself: a MeshCore node hands out each message only once: if you switch a channel on, the station takes all messages from the node, and an app that you connect later does not get them.
+**Messages on the display** shows the newest message of the channels you choose at the bottom of the overview, and all of them on the page Live of the mesh, next to the numbers. The page Messages shows the newest one large. There is a switch per channel under **What to show**, **Channels**, and all are off at first, because everybody in the room can read the display. Direct messages have [their own switches](#direct-messages). A MeshCore node that the station reads itself hands out each message only once. If you switch a channel on, the station takes them all, and an app that you connect later does not get them.
 
 ### Reply from the display
 
@@ -335,13 +346,13 @@ Trace route, Who is around me and the button of the signal finder send on the ai
 2. Let the station see it: through OpenClaw, [allow the channel](docs/OPENCLAW.md#messages-of-a-channel) first, or [let the station choose](docs/OPENCLAW.md#choose-the-channels-at-the-station).
 3. On the display: **What to show**, **Channels**, switch it on. Then choose it as the channel of the page Messages, and Messages as the first page. With **Hide the menu on Messages**, only the messages, Read and Menu are left. That is not a lock: Menu opens the other pages.
 
-   ![The notice board without a menu: a large message, Read and Menu](docs/images/messages-only.png)
+   ![The notice board without a menu: a large message, a key for the answer, Read and Menu](docs/images/messages-only.png)
 
 What somebody sends on that channel then appears large, and stays marked as new until somebody taps Read. Only people with the key can write there. The station does not tell the sender that the message was read. If it reads the node directly, you can [reply from the display](#reply-from-the-display).
 
 With the menu, the page has a choice at the top as soon as there is more than one kind of message: All, Direct for the direct messages, and each channel. A number shows new messages in the others.
 
-![The choice at the top of Messages: All, Direct and two channels, one with a new message](docs/images/messages-choice.png)
+![The choice at the top of Messages: All, Direct and three channels](docs/images/messages-choice.png)
 
 The station keeps the messages for 24 hours, in memory only. After a restart, the page starts empty for a node that the station reads itself. Messages of channels through OpenClaw come back in about a minute.
 

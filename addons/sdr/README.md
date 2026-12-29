@@ -1,8 +1,8 @@
 # The page Pager
 
-An add-on in trial. It shows the pages of [DAPNET](https://hampager.de), the paging network of the radio amateurs, received with an RTL-SDR stick: a small USB receiver that was made for television.
+An add-on in beta. It shows the pages of [DAPNET](https://hampager.de), the paging network of the radio amateurs, received with an RTL-SDR stick: a small USB receiver that was made for television.
 
-**State:** tried only with made-up signals, not with a real stick, and not on a Raspberry Pi. How much of a Raspberry Pi 3 it needs is not measured yet. It is not part of a release.
+You install it from the source, see below.
 
 ![The page. All pages are invented](../../docs/images/sdr-pager.png)
 

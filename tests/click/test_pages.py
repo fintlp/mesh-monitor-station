@@ -198,7 +198,7 @@ def test_acars_only_after_the_note(show, stations, way, size):
         hand.press("Settings")
         hand.enter(PIN)
         hand.press("OK")
-        hand.press("Experimental")
+        hand.press("Extended functionality")
         hand.sees("At your own risk")
     settings()
     switch = hand.page.get_by_role("switch")
