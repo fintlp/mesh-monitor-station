@@ -47,7 +47,7 @@ To stop: ask your agent to disconnect the station, or run `python3 mesh-station.
 
 ## What is sent
 
-Per network: stations heard in 1 h and 24 h, noise floor, channel load, the bot's airtime, battery, link state, hourly and daily history, and your radio warnings. Node ids, coordinates and keys are never sent. The only names are the labels on your own warning list. Messages are sent only from channels that you allow, and names of stations only after you switch on the list or the map, see below.
+Per network: stations heard in 1 h and 24 h, noise floor, channel load, the bot's airtime, battery, link state, hourly and daily history, and your radio warnings. Node ids and keys are never sent, and coordinates only of your own nodes, if you switch on [their GPS](#the-gps-of-your-nodes). The only names are the labels on your own warning list. Messages are sent only from channels that you allow, and names of stations only after you switch on the list or the map, see below.
 
 It reads the gateway method `<plugin>.dashboard.snapshot` (read-only). Nothing goes on air and no model is called.
 
@@ -113,6 +113,23 @@ Then on the display: **What to show**, **List of stations**.
 - **Signal** only for a station that your radio hears directly. With a hop in between, the value would be that of the last radio on the way. MeshCore tells neither signal nor battery, so these columns are missing there.
 - **Weather:** with a later version of the Meshtastic plugin, the temperature, humidity and air pressure that sensors sent in the last 24 hours come along, with their names. The page then has the button **Weather**.
 - **After `stations off`**, the display forgets the list at once, or after 15 minutes if it could not be reached.
+
+## The GPS of your nodes
+
+The page **GPS** of a mesh shows where your own node is, its locator and height, and with Meshtastic satellites, speed and direction. A node that the station reads itself has this page anyway. Through OpenClaw it is off until you switch it on twice. Write to your agent: "Show the GPS of my nodes on my mesh station." Or in a terminal:
+
+```
+python3 mesh-station.py gps on
+python3 mesh-station.py gps
+python3 mesh-station.py gps off
+```
+
+Then on the display: **What to show**, **GPS of the nodes**.
+
+- **What is sent:** the position of your own nodes, exact to about 10 m, height, and what the node tells about satellites and movement. This is the only switch that sends coordinates. Those of other stations never leave the gateway.
+- **Where it comes from:** files that the plugins keep on your gateway. Nothing goes on air for it. Meshtastic tells satellites, speed and direction only with a position that the node sends to the mesh, MeshCore not at all.
+- **Which plugin:** position and height come with every version. Whether the GPS is on, satellites and movement need a later version of the plugins.
+- **After `gps off`**, the display forgets the position at once, or after 15 minutes if it could not be reached.
 
 ## A node of its own for one mesh
 

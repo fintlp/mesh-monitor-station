@@ -177,8 +177,8 @@ def test_the_settings_of_the_display(admin, server, monkeypatch):
     admin.show_set(mesh="meshcore", part="day", on=False)
     admin.show_set(quiet=True)
     admin.show_set(chinese=True)
-    assert server.show() == {"first": "messages", "overview": ["day", "hour", "noise", "channel", "airtime", "message"], "channel": FAMILY, "map": False, "stations": False, "quiet": True, "look": "auto",
-                             "chinese": True, "numbers": {"meshtastic": ["day", "hour", "noise", "channel", "airtime", "battery"], "meshcore": ["hour", "noise", "channel", "airtime"]}}
+    assert server.show() == {"first": "messages", "overview": ["day", "hour", "noise", "channel", "airtime", "message"], "channel": FAMILY, "map": False, "stations": False, "gps": False, "quiet": True,
+                             "look": "auto", "chinese": True, "numbers": {"meshtastic": ["day", "hour", "noise", "channel", "airtime", "battery"], "meshcore": ["hour", "noise", "channel", "airtime"]}}
     assert admin.show() == server.show()
     admin.show_set(part="message", on=False)
     assert "message" not in server.show()["overview"] and server.show()["numbers"]["meshcore"] == ["hour", "noise", "channel", "airtime"]

@@ -44,7 +44,8 @@ MAP_FILE = "map-gateway.json"  # receive writes it into the same folder, so it i
 OWN_MAP_FILE = "map-direct.json"  # the same from direct.py, for the nodes that the station reads itself
 STATIONS_FILE = "stations-gateway.json"  # the same for the list of all stations
 TWIN_S = 2 * 60  # so much later can the second node hear a message, or its clock be wrong
-MAP_LASTS_S = 15 * 60  # both are forgotten after this time
+GPS_FILE = "gps-gateway.json"  # the same for what the nodes of OpenClaw say about their GPS
+MAP_LASTS_S = 15 * 60  # all of them are forgotten after this time
 SENT = ("sent", "heard", "delivered", "unheard", "failed", "unsure")  # what is known about a reply from this station
 KINDS = ("client", "router", "repeater", "room", "tracker", "sensor")
 MAP_KM = 1000
@@ -403,9 +404,9 @@ def show():
     """What the display shows, from the settings. admin.py has checked it."""
     try:
         stored = json.loads((ETC / "show.json").read_text())
-        now = {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], **{part: stored.get(part) is True for part in ("map", "stations", "quiet", "chinese")}}
+        now = {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], **{part: stored.get(part) is True for part in ("map", "stations", "gps", "quiet", "chinese")}}
     except (OSError, ValueError, KeyError, TypeError):
-        stored, now = {}, {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "quiet": False, "chinese": False}
+        stored, now = {}, {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "gps": False, "quiet": False, "chinese": False}
     # Before 2026.12.6 there was one list for both meshes.
     now["look"] = stored["look"] if stored.get("look") in ("bright", "dark") else "auto"
     numbers = stored.get("numbers") if isinstance(stored.get("numbers"), dict) else {}
@@ -530,18 +531,30 @@ def positions():
     return found
 
 
+def gateway_gps():
+    """What OpenClaw has sent about the GPS of its nodes, and how old that is. In memory only, and forgotten like the map."""
+    try:
+        file = TICKER / GPS_FILE
+        age, sent = max(0, time.time() - file.stat().st_mtime), json.loads(file.read_text())["gps"]
+        return ({}, 0) if age > MAP_LASTS_S or not isinstance(sent, dict) else (sent, age)
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return {}, 0
+
+
 def nodes_gps():
-    """What each node that the station reads itself says about its GPS, for its page GPS. Of a node through OpenClaw nothing is known here."""
-    found = []
+    """What each node says about its GPS, for its page GPS. Of a node through OpenClaw only while somebody has switched that on here, too."""
+    known, found = configured(), []
     limits = {"height": (-1000, 100_000), "speed": (0, 5000), "course": (0, 360), "spread": (0, 100), "used": (0, 99), "blurKm": (0, 40_000), "lat": (-90, 90), "lon": (-180, 180)}
-    for mesh in configured()["direct"]:
+    sent, sent_age = gateway_gps() if show()["gps"] else ({}, 0)
+    ways = [(mesh, False) for mesh in known["direct"]] + [(mesh, True) for mesh in ("meshtastic", "meshcore") if mesh in sent and mesh not in known["direct"] and mesh not in known["off"]]
+    for mesh, through in ways:
         file = TICKER / f"gps-{mesh}.json"
         try:
-            age, told = max(0, time.time() - file.stat().st_mtime), json.loads(file.read_text())
+            age, told = (sent_age, sent[mesh]) if through else (max(0, time.time() - file.stat().st_mtime), json.loads(file.read_text()))
             one = {name: told[name] if is_number(told.get(name), *limit) else None for name, limit in limits.items()}
             if one["lat"] is None or one["lon"] is None:
                 one["lat"] = one["lon"] = None
-            found.append({"mesh": mesh, "state": plain(told["state"], 10), "stored": told.get("stored") is True, "ageS": older(told.get("ageS"), age), "readS": round(age), **one})
+            found.append({"mesh": mesh, "state": plain(told["state"], 10), "stored": told.get("stored") is True, "ageS": older(told.get("ageS"), age), "readS": round(age), "openclaw": through, **one})
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
             continue
     return found
@@ -767,6 +780,10 @@ def receive(data_file):
         if not TICKER.is_dir():
             sys.exit("no place for the stations, run install.sh once more")
         return write(TICKER / STATIONS_FILE, raw)
+    if isinstance(doc, dict) and doc.get("version") == 1 and isinstance(doc.get("gps"), dict):
+        if not TICKER.is_dir():
+            sys.exit("no place for the GPS, run install.sh once more")
+        return write(TICKER / GPS_FILE, raw)
     if not isinstance(doc, dict) or doc.get("version") != 1 or not isinstance(doc.get("networks"), list):
         sys.exit("not panel data")
     data_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -921,7 +938,8 @@ def handler(data_file, addon_dir, port, settings, flash_file=Path("/var/lib/mesh
                 state = {"networks": tidy(found), "settings": settings, "pinSet": (ETC / "pin.json").exists(), "version": version(), "turned": (ETC / "display-turned").exists(),
                          "configured": known, "clock": clock(), "updates": updates(), "messages": tidy(texts), "channels": tidy(channels), "show": shown,
                          "reply": tidy(replies()), "private": tidy(private()), "tools": tools(), "wakes": wakes(), "night": night(),
-                         "mapSent": bool(around), "stationsSent": bool(sent), **{kind: ground_sent(data_file.with_name(f"{kind}.json")) if shown["map"] else None for kind in GROUNDS},
+                         "mapSent": bool(around), "stationsSent": bool(sent), "gpsSent": [mesh for mesh in ("meshtastic", "meshcore") if mesh in gateway_gps()[0]],
+                         **{kind: ground_sent(data_file.with_name(f"{kind}.json")) if shown["map"] else None for kind in GROUNDS},
                          "streetsOwn": ground_sent(data_file.with_name("streets-own.json")), "streetsNear": streets_near(data_file.with_name("streets-own-place.json")), "streetsJob": streets_job(),
                          "ownMap": own_map(), "mapPlace": map_place(),
                          "addons": list(addons(addon_dir)), "events": tidy(events.view(ways(found, shown))) if events else [],
