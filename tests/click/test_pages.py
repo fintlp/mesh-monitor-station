@@ -450,7 +450,7 @@ def test_encryption_with_a_name(show, stations, way, size):
     hand.press("Settings")
     hand.enter(PIN)
     hand.press("OK")
-    hand.press("Experimental")
+    hand.press("Extended functionality")
     hand.press("AI apps")
     hand.press(hand.page.get_by_role("switch", name="AI apps at home may read"))
     hand.press("More")
