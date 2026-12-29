@@ -77,6 +77,7 @@ SOURCE = ("fintlp/mesh-monitor-station", "station")
 # The maintainer's public key. Every update must be signed with it, see scripts/sign-release.sh.
 SIGNERS = Path(__file__).resolve().with_name("release-signers")
 MESHES = ("meshtastic", "meshcore")
+MOST_RADIOS = 3  # as in radio-install.sh
 MOST_SOURCES = 6  # nodes, radios and sticks together
 FREE_MB = 150  # of memory, for one more node
 OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message")  # what a card on the overview can show
@@ -548,7 +549,7 @@ def unbind():
         (TICKER / f"gateway-{mesh}.json").unlink(missing_ok=True)
         if source["mode"] == "gateway":
             ticker_forget(mesh)
-    for name in ("map-gateway.json", "stations-gateway.json"):
+    for name in ("map-gateway.json", "stations-gateway.json", "gps-gateway.json"):
         (TICKER / name).unlink(missing_ok=True)
     for name in ("streets.json", "satellite.json"):
         DATA.with_name(name).unlink(missing_ok=True)
@@ -648,18 +649,23 @@ def source_set(mesh, mode, host="", port=None, device=None):
     return {"message": source_change(mesh, {**entry, **({"name": now["name"]} if now.get("name") and mode != "off" else {})})}
 
 
+def room_for_one_more(free):
+    """Nodes, radios and sticks share the line at the top and the memory. `free`: there is a number left for it."""
+    bound = (ETC / "binding.json").exists()
+    count = sum(s["mode"] in nodes().READ_HERE or s["mode"] == "gateway" and bound for s in sources().values()) + len(radio_settings()) + (ETC / "sdr.json").exists()
+    if not free or count >= MOST_SOURCES:
+        raise Problem(f"At most {MOST_SOURCES} nodes, radios and sticks at one station")
+    if (memory := memory_free()) is not None and memory < FREE_MB:
+        raise Problem(f"This computer has only {memory} MB of memory left, too little for one more")
+
+
 def source_add(mesh, mode, host="", port=None, device=None):
     """One more node of a mesh. The first one has priority, because only that one can come through OpenClaw."""
     if mesh not in MESHES:
         raise Problem("Bad request")
     now = sources()
     free = [mesh] if now[mesh]["mode"] == "off" else [one for one in (f"{mesh}-{n}" for n in range(2, nodes().EACH + 1)) if one not in now]
-    bound = (ETC / "binding.json").exists()
-    count = sum(s["mode"] in nodes().READ_HERE or s["mode"] == "gateway" and bound for s in now.values()) + len(radio_settings()) + (ETC / "sdr.json").exists()
-    if not free or count >= MOST_SOURCES:
-        raise Problem(f"At most {MOST_SOURCES} nodes, radios and sticks at one station")
-    if (memory := memory_free()) is not None and memory < FREE_MB:
-        raise Problem(f"This computer has only {memory} MB of memory left, too little for one more node")
+    room_for_one_more(bool(free))
     return {"message": source_change(free[0], source_entry(free[0], mode, host, port, device)), "mesh": free[0]}
 
 
@@ -762,16 +768,16 @@ def show():
     try:
         now = json.loads((ETC / "show.json").read_text())
     except (OSError, ValueError):
-        now = {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "quiet": False, "chinese": False}
+        now = {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "gps": False, "quiet": False, "chinese": False}
     numbers = now.get("numbers") or {}
     # Before 2026.12.6 there was one list for both meshes. It stays, for "message" and for a station that goes back to an earlier version.
     usual = [part for part in now["overview"] if part != "message"]
     return {**now, "look": now["look"] if now.get("look") in ("bright", "dark") else "auto", "numbers": {mesh: numbers.get(mesh, [*usual]) for mesh in sources()}}
 
 
-def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=None, mesh=None, stations=None, look=None, chinese=None):
+def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=None, mesh=None, stations=None, look=None, chinese=None, gps=None):
     """One change: the page that comes back by itself, one number of a mesh on the overview, the latest message there,
-    the channel of the page Messages (empty for all), the map, the list of stations, the page Messages without the menu, a bright or dark display, or the Chinese keys."""
+    the channel of the page Messages (empty for all), the map, the list of stations, the GPS of the nodes of OpenClaw, the page Messages without the menu, a bright or dark display, or the Chinese keys."""
     now = show()
     if first is not None:
         if first not in ("numbers", "messages", "map"):
@@ -794,6 +800,10 @@ def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=No
         if not isinstance(stations, bool):
             raise Problem("Bad request")
         now["stations"] = stations
+    if gps is not None:
+        if not isinstance(gps, bool):
+            raise Problem("Bad request")
+        now["gps"] = gps
     if quiet is not None:
         if not isinstance(quiet, bool):
             raise Problem("Bad request")
@@ -826,6 +836,87 @@ def radio_settings():
         with contextlib.suppress(OSError, ValueError):
             found.append(json.loads(file.read_text()))
     return [one for one in found if isinstance(one, dict)]
+
+
+def radio_file(number):
+    return ETC / ("radio.json" if number == 1 else f"radio-{number}.json")
+
+
+def radios():
+    """For the page Mesh setup: each amateur radio, by its number."""
+    found = {}
+    for number in range(1, MOST_RADIOS + 1):
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            one = json.loads(radio_file(number).read_text())
+            found[str(number)] = {"name": sibling("plain").plain(one.get("name") or "")[:16], "device": str(one.get("device")), "tune": one.get("tune") is True, "here": one.get("here") is True}
+    return found
+
+
+def right_radio(number):
+    if type(number) is not int or not 1 <= number <= MOST_RADIOS or not radio_file(number).exists():
+        raise Problem("There is no such radio")
+    return number
+
+
+def radio_add(device, tune):
+    """One more amateur radio. The device has to be one that the station itself has just found, and that nothing uses."""
+    if not isinstance(tune, bool):
+        raise Problem("Bad request")
+    one = next((d for d in usb_list()["devices"] if d["id"] == device), None)
+    if not one:
+        raise Problem("This USB device is not connected")
+    if one["usedBy"]:
+        raise Problem("Something uses this USB device already")
+    free = [n for n in range(1, MOST_RADIOS + 1) if not radio_file(n).exists()]
+    room_for_one_more(bool(free))
+    # A node that is read over the network or through OpenClaw can stand elsewhere. Without one, the radio is where the station is, and its
+    # stations can go on the map. Somebody can change that on the page of the radio.
+    bound = (ETC / "binding.json").exists()
+    elsewhere = any(s["mode"] == "direct" or s["mode"] == "gateway" and bound for s in sources().values())
+    return start_job("radio-add", str(free[0]), one["id"], *([] if tune else ["show"]), *([] if elsewhere else ["beside"]))
+
+
+def radio_remove(number):
+    return start_job("radio-remove", str(right_radio(number)))
+
+
+def radio_set(number, tune=None, here=None):
+    """Whether the display may tune this radio, or whether it stands beside this station, so that its stations can go on the map."""
+    new = {name: value for name, value in (("tune", tune), ("here", here)) if value is not None}
+    if len(new) != 1 or not all(isinstance(value, bool) for value in new.values()):
+        raise Problem("Bad request")
+    file = radio_file(right_radio(number))
+    try:
+        stored = {**json.loads(file.read_text()), **new}
+    except (ValueError, TypeError):
+        raise Problem("The settings of this radio are damaged. Remove it and add it again.") from None
+    save(file, json.dumps(stored) + "\n", 0o644)
+    if here:
+        radio_place()
+    run("systemctl", "restart", "mesh-station-radio.service" if number == 1 else f"mesh-station-radio-{number}.service")
+    return {"message": "Saved", "radios": radios()}
+
+
+def radio_script(*words):
+    """The installer of the add-on Radio, from the signed files of this version. It gets words that were checked before, and no shell sees them."""
+    done = subprocess.run(["bash", str(Path(__file__).resolve().with_name("radio-install.sh")), *words, "quiet"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True, errors="replace", timeout=5 * 60)
+    print(done.stdout, end="")  # the system log
+    if done.returncode:
+        raise Problem(([line.strip() for line in done.stdout.splitlines() if line.strip()] or ["The installer stopped"])[-1][:160])
+
+
+def radio_add_job(number, device, *words):
+    step("Adding the radio")
+    radio_script(device, "number", number, *words)
+    radio_place()  # chosen before there was a radio
+    return "The radio has a page now"
+
+
+def radio_remove_job(number):
+    step("Removing the radio")
+    radio_script("remove", number)
+    return "The radio is gone from this station"
 
 
 def radio_on_map():
@@ -1097,6 +1188,18 @@ def tool(ask):
     if sources()[mesh]["mode"] not in nodes().READ_HERE:
         raise Problem("Only for a node that this station reads itself.")
     return {"message": "", "id": hand_over(mesh, {"tool": ask["tool"], "station": station, "near": ask.get("near") is True}, "request")}
+
+
+def addon_wish(name, wish):
+    """A wish that an add-on fulfils only behind the PIN. Its folder belongs to the program without rights, so nothing there is followed."""
+    if not isinstance(name, str) or not re.fullmatch(r"([a-z][a-z0-9-]{0,19})?", name) or not isinstance(wish, dict) or len(json.dumps(wish)) > 2000:
+        raise Problem("Bad request")
+    try:
+        place = (ETC / "addons" / name if name else ETC / "addon").joinpath("ask").resolve(strict=True)
+        save(place / "allowed.json", json.dumps(wish), 0o644)
+    except OSError:
+        raise Problem("The program of this page is not running.") from None
+    return {"message": ""}
 
 
 def hand_over(mesh, content, what):
@@ -1452,7 +1555,18 @@ def put_in_place(version):
         run_setup(version)
     else:
         switch_to(version)
+        renew_radios(version)
         run("systemctl", "restart", *DIRECT_SERVICES, *SERVICES)
+
+
+def renew_radios(version):
+    """The radios get the program of the version that runs. A version without one leaves them as they are. The meshes go on in any case."""
+    script = OPT / "releases" / version / "radio-install.sh"
+    if script.is_file() and radio_settings():
+        try:
+            run("bash", str(script), "refresh", "quiet", timeout=5 * 60)
+        except (Problem, subprocess.TimeoutExpired) as error:
+            print(f"radio: {error}", file=sys.stderr)
 
 
 def activate(version, before):
@@ -1640,7 +1754,8 @@ def ssh_keys_only():
     print(f"To undo it: sudo rm {path} && sudo systemctl reload ssh")
 
 
-JOBS = {"system-update": system_update, "auto-update": weekly, "station-update": panel_update, "station-rollback": rollback, "flash": flash_job}
+JOBS = {"system-update": system_update, "auto-update": weekly, "station-update": panel_update, "station-rollback": rollback, "flash": flash_job,
+        "radio-add": radio_add_job, "radio-remove": radio_remove_job}
 
 
 running = None  # the name of the job in this process
@@ -1724,6 +1839,7 @@ def info():
         "job": job_state(),
         "binding": bind_state(),
         "sources": {mesh: {**source, "label": nodes().label(mesh, source)} for mesh, source in sources().items()},
+        "radios": radios(),
         "ticker": ticker_info(),
         "throughOpenClaw": through_openclaw(),
         "show": show(),
@@ -1946,6 +2062,13 @@ def request(raw):
         return time_server_set(ask.get("host"))
     if action == "display-set":
         return display_set(ask.get("turned"))
+    if action == "radio-add":
+        return radio_add(ask.get("device"), ask.get("tune"))
+    if action == "radio-remove":
+        return radio_remove(ask.get("radio"))
+    if action == "radio-set":
+        with exclusive():
+            return radio_set(ask.get("radio"), ask.get("tune"), ask.get("here"))
     if action in JOBS and action not in ("flash", "auto-update"):
         return start_job(action)
     if action == "restart":
@@ -1972,7 +2095,8 @@ def request(raw):
     if action == "ticker-set":
         return ticker_set(ask.get("mesh"), ask.get("channel"), ask.get("on"))
     if action == "show-set":
-        return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"), ask.get("map"), ask.get("quiet"), ask.get("mesh"), ask.get("stations"), ask.get("look"), ask.get("chinese"))
+        return show_set(ask.get("first"), ask.get("part"), ask.get("on"), ask.get("channel"), ask.get("map"), ask.get("quiet"), ask.get("mesh"), ask.get("stations"),
+                        **{part: ask.get(part) for part in ("look", "chinese", "gps")})
     if action == "own-map":
         return own_map(ask.get("do"), **{key: ask.get(key) for key in ("id", "east", "north", "text", "town", "street", "square")})
     if action == "reply-set":
@@ -1983,6 +2107,8 @@ def request(raw):
         return tools_set(ask.get("on"), ask.get("pinEach"))
     if action == "experimental-set":
         return experimental_set(ask.get("acars"))
+    if action == "addon-wish":
+        return addon_wish(ask.get("addon"), ask.get("wish"))
     if action == "setup-done":
         return setup_done()
     raise Problem("Unknown action")

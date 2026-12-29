@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Add-on of the mesh monitor station: shows and tunes an amateur radio on the USB port. It never transmits.
+"""Add-on of the mesh monitor station: shows and tunes an amateur radio on the USB port. It presses no transmit key.
+
+One wish can make the radio send by itself: receiver C for APRS, after a question that says what the radio would send.
 
 The page asks through one small file in memory. This program checks each wish and hands it to the driver of the radio.
-This file knows no radio: each kind of radio, and each version of its language, has a driver in the folder drivers.
+This file knows no radio: each kind of radio, and each version of its language, has a driver in a file of its own, radio-NAME.py.
 What may be said to the radio at all is the list ALLOWED of the driver, and the one way out is Desk.send.
 """
 import collections
@@ -36,7 +38,7 @@ PAGES = 50
 PLACED = 500  # channels on the map
 CHOSEN = ETC / "radio-place.json"  # the place that somebody has chosen on the display. admin.py of the station writes it
 CHOSEN_S = 5
-TRIAL = ETC / "experimental.json"  # what somebody has switched on under Experimental features. Without this file, nothing
+TRIAL = ETC / "experimental.json"  # what somebody has switched on under Extended functionality. Without this file, nothing
 ROUGH_KM = 5  # how far off a place from a locator can be
 SHOWN = 256  # channels of one zone
 KEPT = 400  # times that somebody was heard
@@ -59,9 +61,8 @@ PAUSE_S = 2  # a shorter gap belongs to the same call
 
 
 def part(name):
-    """A driver, a file beside this one, or a file of the station: on the Raspberry Pi, or in the repository."""
-    top = HERE.parent.parent
-    file = next(p for p in (HERE / "drivers" / f"{name}.py", HERE / f"{name}.py", top / "current" / f"{name}.py", top / "station" / f"{name}.py") if p.exists())
+    """A file beside this one."""
+    file = HERE / f"{name}.py"
     spec = importlib.util.spec_from_file_location(name, file)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -70,8 +71,8 @@ def part(name):
 
 plain = part("plain").plain
 usb = part("usb")
-aprs = part("aprs")
-pictures = part("pictures")
+aprs = part("radio-aprs")
+pictures = part("radio-pictures")
 
 
 class Activity:
@@ -262,8 +263,12 @@ class Desk:
             if not self.swapped:
                 self.along(now)
                 self.collect()
-        if self.leaving is not None and (not self.follows or now >= self.leaving):
+        if self.leaving is not None and (not self.follows and not self.holding() or now >= self.leaving):
             self.rest(True, now)
+
+    def holding(self):
+        """The driver holds a key of the radio, for the page about the squelch."""
+        return bool(getattr(self.driver, "hold", None))
 
     def recognise(self):
         """Another radio on this cable: nothing is tuned and stored until somebody says that this is right."""
@@ -291,7 +296,9 @@ class Desk:
             self.leaving = None
             if on:
                 self.home_all()
-            if on and any(plan.back is not None for plan in self.follows.values()) and self.driver and self.driver.state == "ready":
+                if self.holding():
+                    self.driver.leave_squelch(now)
+            if on and (self.holding() or any(plan.back is not None for plan in self.follows.values())) and self.driver and self.driver.state == "ready":
                 self.leaving = now + GO_S  # first back to where the receiver was: the transmit key works again afterwards
             else:
                 self.rest(on, now)
@@ -318,15 +325,60 @@ class Desk:
         if do == "follow":
             self.follow(receiver, asked.get("name"), asked.get("steps"), now, time.time() if wall is None else wall)
             return
+        if do in ("use", "uses"):
+            if (uses := can.get("use")) and receiver == uses["receiver"]:
+                self.use(uses, do, asked, now)
+            return
+        if do == "open":
+            self.open(can, receiver, asked.get("page"), now)
+            return
+        if do == "squelch":
+            self.squelch(can, receiver, asked, now)
+            return
         if not isinstance(do, str) or not can.get(do):
             return
-        value = {"step": asked.get("by"), "zone": asked.get("by"), "scan": on, "mute": on, "off": on, "channel": asked.get("channel"), "frequency": asked.get("frequency")}.get(do)
+        value = {"step": asked.get("by"), "zone": asked.get("by"), "scan": on, "mute": on, "off": on, "channel": asked.get("channel"), "frequency": asked.get("frequency"), "mode": asked.get("mode")}.get(do)
+        reaches = can.get("frequency", [])
         if {"step": whole(value, -1, 1) and value != 0, "zone": whole(value, -1, 1) and value != 0, "scan": isinstance(value, bool), "mute": isinstance(value, bool), "off": isinstance(value, bool),
-                "channel": whole(value, 0, 65535) and value in self.driver.channels, "frequency": any(whole(value, *reach) for reach in can.get("frequency", []))}.get(do):
+                "channel": whole(value, 0, 65535) and value in self.driver.channels, "frequency": any(whole(value, *reach) for reach in reaches),
+                "mode": value in [name for name, _ in can.get("mode", [])] and any(whole(self.driver.receivers[receiver]["frequency"], *reach) for reach in reaches)}.get(do):
             if do != "mute":  # whoever tunes it has it: no way back
                 self.follows.pop(receiver, None)
             self.free = now + BETWEEN_S
             self.driver.do(do, receiver, value, now)
+
+    def use(self, uses, do, asked, now):
+        """What a receiver is used for. `uses` only looks. One after which the radio may transmit by itself needs a yes to the question of the page, and the PIN."""
+        name = asked.get("use")
+        if do == "uses":
+            self.driver.look_uses()
+        elif (pager := asked.get("pager")) is not None and (name != "Pager" or not any(whole(pager, *reach) for reach in uses.get("pagerFrom", []))):
+            return
+        elif isinstance(name, str) and name in uses["as"] and (name not in uses["asks"] or asked.get("sure") is True and asked.get("behind_pin") is True):
+            self.follows.pop(uses["receiver"], None)
+            self.free = now + BETWEEN_S
+            self.driver.use(name, now, **({"pager": pager} if pager else {}))
+
+    def open(self, can, receiver, page, now):
+        """A page of the radio itself, or its first one again. The driver knows which keys that takes."""
+        if not isinstance(page, str) or page not in can.get("opens", []) or page == "ACARS" and not self.acars:
+            return
+        if self.follows:
+            self.say("The radio follows a satellite. That page has to wait.", now)
+        else:
+            self.driver.open(page, receiver, now)
+
+    def squelch(self, can, receiver, asked, now):
+        """The page about the squelch says every 2 seconds that it is open. `level` is there when somebody has tapped one."""
+        level, one = asked.get("level"), self.driver.receivers[receiver]
+        if not can.get("squelch") or not isinstance(asked.get("on"), bool):
+            return
+        if not asked["on"]:
+            self.driver.leave_squelch(now)
+        elif self.follows:
+            self.say("The radio follows a satellite. The squelch has to wait.", now)
+        elif not (one["off"] or one["scans"]) and (level is None or whole(level, 0, can["squelch"] - 1)):
+            self.driver.hold_squelch(receiver, level, now)
 
     def rest(self, on, now):
         if on != self.resting and self.driver:
@@ -432,7 +484,7 @@ class Desk:
         plan = next((plan for plan in self.follows.values() if plan.back is None), None)
         found = {"state": "resting" if self.resting else self.state, "tune": self.may_tune, "can": {**can, "follow": self.may_tune and bool(can.get("frequency"))}, "heard": self.activity.view(now),
                  "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None, "messages": None, "pages": None, "map": None,
-                 "pictures": self.album.view(), "receiving": False, "acars": None,
+                 "pictures": self.album.view(), "receiving": False, "acars": None, "uses": None, "squelch": None, "page": None, "opening": False,
                  "follows": {"receiver": plan.receiver, "name": plan.name, "until": plan.until} if plan else None}
         if self.resting or not self.driver:
             return found
@@ -446,14 +498,23 @@ class Desk:
         if self.here and aprs.sound(self.driver.place):
             found["map"] = {"blurKm": self.rough_km if self.driver.rough else 0, "channels": self.repeaters()}
         if self.driver.pages is not None:
-            found["pages"] = [{"number": page["number"], "text": plain(page["text"], 240), "ageS": max(0, round(now - page["at"]))} for page in self.driver.pages if now - page["at"] < KEEP_S][:PAGES]
+            fresh = [page for page in self.driver.pages if now - page["at"] < KEEP_S]
+            found["pages"] = [{"number": page["number"], "text": plain(page["text"], 240), "ageS": max(0, round(now - page["at"]))} for page in fresh[:PAGES]]
+            found["pagesGoOn"] = len(fresh) > PAGES or getattr(self.driver, "pages_go_on", False) and len(fresh) == len(self.driver.pages)  # there can be older ones of today
         if self.acars and "acars" in can:
             found["acars"] = aprs.air(self.driver.air, now, plain)
+        if self.may_tune and can.get("use"):
+            found["uses"] = self.driver.uses
+        if self.may_tune and can.get("squelch"):
+            found["squelch"] = self.driver.squelch and {**self.driver.squelch, "why": plain(self.driver.squelch["why"], 100)}
+        if can.get("opens"):
+            found["page"], found["opening"] = self.driver.page, bool(self.driver.way)
         message = self.driver.message or (self.note[0] if now < self.note[1] else "")
+        along = getattr(self.driver, "on_air", lambda number, now: None)
         return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16), "radio": self.driver.radio, "complete": self.driver.complete, "message": plain(message, 100),
                 "receiving": "pictures" in self.driver.can and self.driver.receiving(now),
                 "receivers": [{**one, "number": number, "name": plain(one["name"], 16), "zoneName": plain(zones.get(one["zone"], ""), 16),
-                               "minute": self.minute.view(number)} for number, one in sorted(self.driver.receivers.items())],
+                               "minute": self.minute.view(number), "air": (air := along(number, now)) and {**air, "text": plain(air["text"], 64)}} for number, one in sorted(self.driver.receivers.items())],
                 "zones": [[number, plain(name, 16), counts[number]] for number, name in sorted(zones.items()) if counts[number]] + ([[None, "No zone", counts[None]]] if counts[None] else []),
                 "channels": [[number, plain(name, 16), frequency] for number, (zone, frequency, name) in sorted(channels.items()) if zone == self.zone][:SHOWN]}
 
@@ -502,7 +563,7 @@ def settings():
                     return stored["device"], stored["driver"], stored.get("tune") is True, aprs.centre(locator) if locator else None, stored.get("here") is True, called(stored.get("name"))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
-    raise SystemExit(f"{SETTINGS.name} is missing or wrong. Run install.sh of the add-on again.")
+    raise SystemExit(f"{SETTINGS.name} is missing or wrong. Remove the radio and add it again.")
 
 
 def chosen_place():
@@ -565,21 +626,25 @@ def position(desk, now):
 
 
 def wished():
-    """The wish of the page, once. It is deleted before anything happens."""
-    file = RUN / "ask.json"
-    try:
-        fresh = time.time() - file.stat().st_mtime < WISH_S
-        raw = file.read_bytes()[:4096]
-        file.unlink()
-        asked = json.loads(raw)
-        return asked if fresh and isinstance(asked, dict) else None
-    except (OSError, ValueError, RecursionError):
-        return None
+    """The wish of the page, once. It is deleted before anything happens. What admin.py has let through after the PIN comes in a file of its own."""
+    for file, behind_pin in ((RUN / "allowed.json", True), (RUN / "ask.json", False)):
+        taken = file.with_suffix(".taken")
+        try:
+            file.replace(taken)  # first out of the way, or a wish that comes right now would be deleted unread
+            about = taken.lstat()
+            raw = taken.read_bytes()[:4096]
+            taken.unlink()
+            asked = json.loads(raw)
+        except (OSError, ValueError, RecursionError):
+            continue
+        if time.time() - about.st_mtime < WISH_S and isinstance(asked, dict) and (not behind_pin or about.st_uid == Path(__file__).stat().st_uid):  # root, like this program
+            return {**asked, "behind_pin": behind_pin}
+    return None
 
 
 def main():
     device, driver, tune, home, here, name = settings()
-    driver = part(driver)
+    driver = part(f"radio-{driver}")
     port = None
 
     def write(data):

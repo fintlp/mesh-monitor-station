@@ -6,7 +6,7 @@ This repository is public. Use placeholders in code, tests, docs, pull requests 
 
 ## The three ways stay even
 
-A node reaches the station through OpenClaw, over the network or over USB. A feature works in all three ways. If one way cannot do it, the table [Three ways to get the numbers](README.md#three-ways-to-get-the-numbers) says "no" or "not yet", and why. Every pull request that adds a feature updates this table. A test checks that each "no" has a reason. It cannot notice a feature that nobody has entered.
+A node reaches the station through OpenClaw, over the network or over USB. A feature works in all three ways. If one way cannot do it, the table [Three ways to get the numbers](docs/USING.md#three-ways-to-get-the-numbers) says "no" or "not yet", and why. Every pull request that adds a feature updates this table. A test checks that each "no" has a reason. It cannot notice a feature that nobody has entered.
 
 ## Release
 
@@ -27,7 +27,7 @@ After a change in `station/`, `system/`, `install.sh` or the `requirements-*.txt
 `tests/click` starts the real station with a pretend radio and invented nodes, and a real browser goes through the pages with a mouse, a finger and a keyboard, while new numbers keep coming in. Nothing on your computer is changed. One test presses every key of every page on eight kinds of station, from a new one to one with several nodes and radios, and fails when program code or a missing value is on the display. They run on every pull request, and with Docker on your own computer, in the folder of this repository:
 
 ```
-docker run --rm -v "$PWD":/w -w /w python:3.13 bash tests/click/run.sh
+docker run --rm --tmpfs /tmp:exec -v "$PWD":/w -w /w python:3.13 bash tests/click/run.sh
 ```
 
 What follows `run.sh` goes to pytest, for example `-k map`. A failed test leaves a picture in `click-pictures/`. If somebody finds a fault by hand, add a test for it to `test_found_by_hand.py`.
@@ -52,7 +52,7 @@ node scripts/privacy-guard.mjs --range origin/main..HEAD
 
 ## Simulated computer
 
-`bash tests/pi/run.sh` installs the station with `install.sh` in a container that behaves like a new Raspberry Pi: the same Debian, with systemd, the firewall and SSH. It checks the services, the page and the security check, then installs a second time and compares the settings. `bash tests/pi/run.sh update` installs the latest release with a PIN, nodes, history and settings, goes to this version, back, and compares. Both need Docker, on Linux or on a Mac, and run on every pull request that touches the installation. The display draws into the memory, without a screen.
+`bash tests/pi/run.sh` installs the station with `install.sh` in a container that behaves like a new Raspberry Pi: the same Debian, with systemd, the firewall and SSH. It checks the services, the page and the security check, then installs a second time and compares the settings. `bash tests/pi/run.sh update` installs the latest release with a PIN, nodes, history and settings, goes to this version, back, and compares. `bash tests/pi/run.sh radio` adds and removes a pretend radio as the display does it, and takes one from the latest release to this version and back. All need Docker, on Linux or on a Mac, and run on every pull request that touches the installation. The display draws into the memory, without a screen.
 
 It is no Raspberry Pi: WiFi, touch, USB, brightness and speed need a real one.
 
@@ -62,7 +62,9 @@ It is no Raspberry Pi: WiFi, touch, USB, brightness and speed need a real one.
 
 ```bash
 SHA=$(git rev-parse HEAD)
-clawhub skill publish skills/mesh-station-connect --slug mesh-station-connect --name "Mesh Station Connect" --owner fintlp --version 1.0.0 --changelog "First version: connect a Mesh Monitor Station to OpenClaw by chat, check it, or disconnect it." --categories communication,integrations --topics meshtastic,meshcore,lora,raspberry-pi --source-repo fintlp/mesh-monitor-station --source-commit "$SHA" --source-ref main --source-path skills/mesh-station-connect --dry-run
+clawhub skill publish skills/mesh-station-connect --slug mesh-station-connect --name "Mesh Station Connect" --owner fintlp --version 1.0.0 --changelog "First version: connect a Mesh Monitor Station to OpenClaw by chat, check it, or disconnect it." --categories communication,integrations --topics meshtastic,meshcore,raspberry-pi,ham-radio,radio --source-repo fintlp/mesh-monitor-station --source-commit "$SHA" --source-ref main --source-path skills/mesh-station-connect --dry-run
 ```
+
+ClawHub allows 5 topics at most. The command replaces the topics that are set on the ClawHub page, so keep both the same.
 
 Read the output, then run it without `--dry-run`. Compare the published files with the commit, and wait for the security scan.

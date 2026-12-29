@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request ends the run of the one before. On main, every commit is looked at to the end.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -23,10 +28,10 @@ jobs:
       - run: .venv/bin/ruff check .
       - run: .venv/bin/pytest -q
       - run: node --check station/panel.js
-      - run: node --check addons/radio/addon.js
+      - run: node --check station/radio.js
       - run: node --check addons/satellites/addon.js
       - run: node --check addons/sdr/addon.js
-      - run: bash -n tests/click/run.sh install.sh addons/radio/install.sh addons/satellites/install.sh addons/sdr/install.sh scripts/sign-release.sh station/starting.sh
+      - run: bash -n tests/click/run.sh install.sh station/radio-install.sh addons/radio/install.sh addons/satellites/install.sh addons/sdr/install.sh scripts/sign-release.sh station/starting.sh
       - run: sudo visudo -cf system/sudoers
       - run: sed s/SSH_PORTS/22/ system/firewall.nft | sudo nft --check -f -
       - run: udevadm verify system/input.rules
@@ -34,12 +39,12 @@ jobs:
   # a real browser goes through the pages, while new numbers keep coming in
   click:
     runs-on: ubuntu-24.04-arm  # like the computers of the station
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker run --rm -v "$PWD":/w -w /w python:3.13 bash tests/click/run.sh  # as in CONTRIBUTING.md
+      - run: docker run --rm --tmpfs /tmp:exec -v "$PWD":/w -w /w python:3.13 bash tests/click/run.sh  # as in CONTRIBUTING.md; /tmp is in memory, like /run on a station, so that a slow disk cannot hold the programs up
 
   # the skill runs on the owner's computer, and the Python that comes with macOS is older than ours
   skill-macos:
