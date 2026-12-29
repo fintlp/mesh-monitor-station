@@ -1,6 +1,6 @@
 # Licences
 
-The station's own code is under the [MIT licence](../LICENSE). This page lists everything it uses. The display shows the same list under **Settings, Help and about, Licences**. A test compares this page with the pinned libraries, so a new one cannot be forgotten.
+The station's own code is under the [MIT licence](../LICENSE), the case in the folder [housing](../housing/README.md) under [CC BY-SA 4.0](../housing/LICENSE). This page lists everything it uses. The display shows the same list under **Settings, Help and about, Licences**. A test compares this page with the pinned libraries, so a new one cannot be forgotten.
 
 ## In this repository
 
@@ -81,7 +81,7 @@ Only with `install.sh --flash`:
 | multimon-ng (reads the pages, only with the add-on Pager) | GPL-2.0-or-later |
 
 - **Satellites:** the orbits come from [CelesTrak](https://celestrak.org) once a day, under its [usage policy](https://celestrak.org/usage-policy.php). They are not in this repository. The frequencies are taken from the lists of [AMSAT](https://www.amsat.org).
-- **Radio:** it uses no library. It is written from the published description of the protocol of [Ferrite](https://github.com/FerriteFW/ferrite), a firmware by its own project under the PolyForm Noncommercial License 1.0.0. No code of Ferrite is in this repository, and the add-on does not install it. If you use Ferrite, its terms apply to you: they allow only noncommercial use.
+- **Radio:** it uses no library. It is written from the published description of the protocol of [Ferrite](https://github.com/FerriteFW/ferrite), a firmware by its own project under the PolyForm Noncommercial License 1.0.0. No code of Ferrite is in this repository, and the station does not install it. If you use Ferrite, its terms apply to you: they allow only noncommercial use.
 - **Pager:** its installer gets [rtl-sdr](https://github.com/osmocom/rtl-sdr) and [multimon-ng](https://github.com/EliasOenal/multimon-ng) from Debian. They run as programs of their own, and nothing of them is in this repository.
 
 ## System packages
