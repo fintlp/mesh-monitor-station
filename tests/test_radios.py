@@ -267,6 +267,20 @@ def test_another_version_of_the_station_brings_its_radio_along(admin, tmp_path):
     assert admin.commands == [("bash", str(release / "radio-install.sh"), "refresh", "quiet")]
 
 
+def test_a_radio_that_was_not_renewed_is_told(admin, monkeypatch):
+    release = admin.OPT / "releases/v2026.12.99"
+    release.mkdir(parents=True)
+    (release / "radio-install.sh").write_text("")
+    (admin.ETC / "radio.json").write_text("{}")
+    assert admin.renew_radios("v2026.12.99") is True
+
+    def run(*_, **__):
+        raise admin.Problem("no space")
+
+    monkeypatch.setattr(admin, "run", run)
+    assert admin.renew_radios("v2026.12.99") is False
+
+
 # Which radio is it?
 
 def meet(program, talk, folder, number, alone=False):  # noqa: F811
