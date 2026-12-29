@@ -62,7 +62,8 @@ case "$*" in
 esac
 """
 COMMANDS = {"sudo": '#!/bin/sh\nshift\nexec "$@"\n', "nmcli": NMCLI, "ip": '#!/bin/sh\necho "default via 192.0.2.1 dev wlan0"\n', "hostname": "#!/bin/sh\necho 192.0.2.10\n",
-            "systemctl": '#!/bin/sh\necho "$@" >> "$MESH_STATION_ETC/systemctl.log"\n'}
+            "systemctl": '#!/bin/sh\necho "$@" >> "$MESH_STATION_ETC/systemctl.log"\n',
+            "timedatectl": '#!/bin/sh\n[ "$1" = show ] && echo Europe/London\n[ "$1" = list-timezones ] && printf "Europe/London\\nUTC\\n"\nexit 0\n'}
 
 
 # The installer of the radio needs a real system, and tests/test_radios.py runs it. This one only notes its words, and then does what the page sees of it.
@@ -171,13 +172,13 @@ class Station:
         self.log = open(folder / "programs.log", "wb")
         self.env = {"PATH": str(commands), "LANG": "C.UTF-8", "RUNTIME_DIRECTORY": str(self.run), "STATE_DIRECTORY": str(folder), "MESH_STATION_ADMIN": str(commands / "admin"),
                     "https_proxy": "http://127.0.0.1:9"}  # nobody listens there, so the page Connection gets a quick no instead of asking GitHub
-        for name in ("etc", "ticker", "serial", "opt", "state", "nm", "flash", "backlight"):
+        for name in ("etc", "ticker", "serial", "opt", "state", "nm", "flash", "backlight", "stick"):
             self.env[f"MESH_STATION_{name.upper()}"] = str(folder / name)
         self.env["MESH_STATION_RADIO"] = str(self.run)
         self.env["MESH_STATION_APPS"] = str(folder / "apps")  # apps.py runs there only when a test starts it
         self.env["MESH_STATION_VIEW"] = str(folder / "view")
         self.env["MESH_STATION_CERTIFICATE"] = str(folder / "certificate")
-        for name in ("apps", "view", "certificate"):
+        for name in ("apps", "view", "certificate", "stick"):
             (folder / name).mkdir()
         self.env["MESH_STATION_PROGRESS"] = str(folder / "data" / "progress.json")
         for name in ("sshd", "timesync", "night"):

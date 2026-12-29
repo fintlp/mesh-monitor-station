@@ -37,6 +37,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import urllib.error
 import urllib.request
 import uuid
@@ -76,6 +77,7 @@ APPS_NAME = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 MEMORY = Path(os.environ.get("MESH_STATION_MEMORY", "/proc/meminfo"))
 SERIAL = Path(os.environ.get("MESH_STATION_SERIAL", "/dev/serial/by-id"))
 BIND_TRIES = 3
+STICK = os.environ.get("MESH_STATION_STICK")  # a folder in the place of a USB stick, for the tests. sudo lets nobody set it
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0 O 1 I L
 HOST_NAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
 HOST_KEY = Path(os.environ.get("MESH_STATION_HOST_KEY", "/etc/ssh/ssh_host_ed25519_key.pub"))
@@ -603,19 +605,23 @@ def usb_list():
     return {"devices": found}
 
 
+def right_host(host):
+    if not isinstance(host, str) or not HOST_NAME.fullmatch(host):
+        raise Problem("The address is not valid")
+    if re.fullmatch(r"[0-9.]+", host):
+        try:
+            ipaddress.IPv4Address(host)
+        except ValueError:
+            raise Problem("The IP address is not valid") from None
+
+
 def source_entry(mesh, mode, host="", port=None, device=None):
     """The settings of one node, checked. A node serves one connection, so no two of them may lead to the same one."""
     if mode not in (("gateway", "direct", "usb", "off") if nodes().first(mesh) else nodes().READ_HERE):
         raise Problem("Bad request")
     entry = {"mode": mode}
     if mode == "direct":
-        if not isinstance(host, str) or not HOST_NAME.fullmatch(host):
-            raise Problem("The address is not valid")
-        if re.fullmatch(r"[0-9.]+", host):
-            try:
-                ipaddress.IPv4Address(host)
-            except ValueError:
-                raise Problem("The IP address is not valid") from None
+        right_host(host)
         if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
             raise Problem("The port must be between 1 and 65535")
         other = next((one for one, s in sources().items() if one != mesh and s["mode"] == "direct" and (s["host"].lower(), s["port"]) == (host.lower(), port)), None)
@@ -1951,8 +1957,56 @@ def ssh_keys_only():
     print(f"To undo it: sudo rm {path} && sudo systemctl reload ssh")
 
 
+# ---- all settings as a file on a USB stick -------------------------------------
+#
+# settings-file.py does the work. What is left to do by hand after loading stays in a file of its own, until somebody has read it.
+
+def settings_file():
+    return sibling("settings-file"), types.SimpleNamespace(**globals())
+
+
+def settings_save_job():
+    step("Saving the settings on the USB stick")
+    part, here = settings_file()
+    return f"Saved as {part.write(here)}. You can pull the stick out now."
+
+
+def settings_found():
+    part, here = settings_file()
+    with exclusive():
+        return {"message": "", "files": part.found(here)}
+
+
+def settings_load(name, mark):
+    part, _ = settings_file()
+    if not isinstance(name, str) or not part.FILE.fullmatch(name) or not isinstance(mark, str) or not re.fullmatch(r"[0-9a-f]{64}", mark):
+        raise Problem("Bad request")
+    return start_job("settings-load", name, mark)
+
+
+def settings_load_job(name, mark):
+    step("Loading the settings. Leave the stick in")
+    part, here = settings_file()
+    todo = part.load(here, name, mark)
+    save(ETC / "settings-todo.json", json.dumps(todo), 0o644)
+    setup_done()
+    return "The settings are loaded. " + ("What is left to do: Settings, Save and load." if todo else "You can pull the stick out now.")
+
+
+def settings_todo():
+    try:
+        return [str(one) for one in json.loads((ETC / "settings-todo.json").read_text())]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def settings_seen():
+    (ETC / "settings-todo.json").unlink(missing_ok=True)
+    return {"message": "", "settingsTodo": []}
+
+
 JOBS = {"system-update": system_update, "auto-update": weekly, "station-update": panel_update, "station-rollback": rollback, "flash": flash_job,
-        "radio-add": radio_add_job, "radio-remove": radio_remove_job}
+        "radio-add": radio_add_job, "radio-remove": radio_remove_job, "settings-save": settings_save_job, "settings-load": settings_load_job}
 
 
 running = None  # the name of the job in this process
@@ -2050,6 +2104,7 @@ def info():
         "timeServer": time_server(),
         "brightness": brightness(),
         "night": night(),
+        "settingsTodo": settings_todo(),
         "setUp": (ETC / "setup-done").exists(),
     }
 
@@ -2140,6 +2195,13 @@ def wake():
     return {"message": ""}
 
 
+def night_timer(plan):
+    lines = [f"OnCalendar=*-*-* {plan[n]}:00\n" for n in ("from", "to")] if plan["on"] else []
+    save(NIGHT, "[Timer]\n" + "".join(lines), 0o644)
+    run("systemctl", "daemon-reload")
+    run("systemctl", "restart", "mesh-station-brightness.timer")
+
+
 def brightness_set(ask):
     before = brightness()
     if before is None:
@@ -2150,10 +2212,7 @@ def brightness_set(ask):
         raise Problem("Bad request")
     save(ETC / "brightness.json", json.dumps(plan), 0o644)
     if [plan[n] for n in ("on", "from", "to")] != [before[n] for n in ("on", "from", "to")]:
-        lines = [f"OnCalendar=*-*-* {plan[n]}:00\n" for n in ("from", "to")] if plan["on"] else []
-        save(NIGHT, "[Timer]\n" + "".join(lines), 0o644)
-        run("systemctl", "daemon-reload")
-        run("systemctl", "restart", "mesh-station-brightness.timer")
+        night_timer(plan)
     brightness_apply()
     return {"brightness": plan, "night": night(), "message": ""}
 
@@ -2267,6 +2326,12 @@ def request(raw):
     if action == "radio-set":
         with exclusive():
             return radio_set(ask.get("radio"), ask.get("tune"), ask.get("here"))
+    if action == "settings-find":
+        return settings_found()
+    if action == "settings-load":
+        return settings_load(ask.get("file"), ask.get("mark"))
+    if action == "settings-seen":
+        return settings_seen()
     if action in JOBS and action not in ("flash", "auto-update"):
         return start_job(action)
     if action == "restart":
