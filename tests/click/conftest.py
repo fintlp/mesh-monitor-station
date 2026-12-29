@@ -19,9 +19,8 @@ def browser():
         opened.close()
 
 
-@pytest.fixture(scope="session")
-def stations(tmp_path_factory):
-    """Each kind of station is started once. What a test changes in the settings, it does on a station of its own."""
+def starter(tmp_path_factory):
+    """Starts each kind of station once, and stops all of them at the end."""
     running = {}
 
     def get(name, **what):
@@ -34,19 +33,24 @@ def stations(tmp_path_factory):
         one.close()
 
 
+# A test that changes something gets a station of its own, and it stops with the test, or its programs would slow down all the later ones.
+stations = pytest.fixture(starter)
+shared = pytest.fixture(starter, scope="session")
+
+
 @pytest.fixture
-def full(stations):
+def full(shared):
     """Two meshes through OpenClaw, and a radio."""
-    return stations("full")
+    return shared("full")
 
 
 @pytest.fixture
-def only_radio(stations):
-    return stations("only-radio", meshes=())
+def only_radio(shared):
+    return shared("only-radio", meshes=())
 
 
 @pytest.fixture
-def show(browser, request):
+def show(browser, request, stations):  # with the stations, so that the pages close before them
     """Opens the display of a station. At the end, no page may have made a mistake or shown broken words, and a failed test leaves a picture."""
     opened = []
 
