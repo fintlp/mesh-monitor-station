@@ -4,6 +4,8 @@ The computer that runs OpenClaw sends a few numbers to the station every minute.
 
 You need [openclaw-meshtastic](https://github.com/fintlp/openclaw-meshtastic) or [openclaw-meshcore](https://github.com/fintlp/openclaw-meshcore), version 2026.12.9 or newer.
 
+Your agent is not on the mesh yet? Write to it: "Install the skill @fintlp/meshtastic-connect and connect my Meshtastic node." For MeshCore the skill is `@fintlp/meshcore-connect`.
+
 ## By chat
 
 You stand at the display with your phone and write to your agent, for example by WhatsApp. No terminal is needed.
