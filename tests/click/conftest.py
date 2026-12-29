@@ -85,4 +85,7 @@ def show(browser, request, stations):  # with the stations, so that the pages cl
 def pytest_runtest_makereport(item, call):
     result = yield
     if call.when == "call":
-        item.failed = result.get_result().failed
+        report = result.get_result()
+        item.failed = report.failed
+        if report.failed and Station.stood_still:
+            report.sections.append(("the computer stood still", "\n".join(Station.stood_still)))
