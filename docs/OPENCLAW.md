@@ -4,6 +4,8 @@ The computer that runs OpenClaw sends a few numbers to the station every minute.
 
 You need [openclaw-meshtastic](https://github.com/fintlp/openclaw-meshtastic) or [openclaw-meshcore](https://github.com/fintlp/openclaw-meshcore), version 2026.12.9 or newer.
 
+Your agent is not on the mesh yet? Write to it: "Install the skill @fintlp/meshtastic-connect and connect my Meshtastic node." For MeshCore the skill is `@fintlp/meshcore-connect`.
+
 ## By chat
 
 You stand at the display with your phone and write to your agent, for example by WhatsApp. No terminal is needed.
@@ -47,7 +49,7 @@ To stop: ask your agent to disconnect the station, or run `python3 mesh-station.
 
 ## What is sent
 
-Per network: stations heard in 1 h and 24 h, noise floor, channel load, the bot's airtime, battery, link state, hourly and daily history, and your radio warnings. Node ids, coordinates and keys are never sent. The only names are the labels on your own warning list. Messages are sent only from channels that you allow, and names of stations only after you switch on the list or the map, see below.
+Per network: stations heard in 1 h and 24 h, noise floor, channel load, the bot's airtime, battery, link state, hourly and daily history, and your radio warnings. Node ids and keys are never sent, and coordinates only of your own nodes, if you switch on [their GPS](#the-gps-of-your-nodes). The only names are the labels on your own warning list. Messages are sent only from channels that you allow, and names of stations only after you switch on the list or the map, see below.
 
 It reads the gateway method `<plugin>.dashboard.snapshot` (read-only). Nothing goes on air and no model is called.
 
@@ -114,6 +116,23 @@ Then on the display: **What to show**, **List of stations**.
 - **Weather:** with a later version of the Meshtastic plugin, the temperature, humidity and air pressure that sensors sent in the last 24 hours come along, with their names. The page then has the button **Weather**.
 - **After `stations off`**, the display forgets the list at once, or after 15 minutes if it could not be reached.
 
+## The GPS of your nodes
+
+The page **GPS** of a mesh shows where your own node is, its locator and height, and with Meshtastic satellites, speed and direction. A node that the station reads itself has this page anyway. Through OpenClaw it is off until you switch it on twice. Write to your agent: "Show the GPS of my nodes on my mesh station." Or in a terminal:
+
+```
+python3 mesh-station.py gps on
+python3 mesh-station.py gps
+python3 mesh-station.py gps off
+```
+
+Then on the display: **What to show**, **GPS of the nodes**.
+
+- **What is sent:** the position of your own nodes, exact to about 10 m, height, and what the node tells about satellites and movement. This is the only switch that sends coordinates. Those of other stations never leave the gateway.
+- **Where it comes from:** files that the plugins keep on your gateway. Nothing goes on air for it. Meshtastic tells satellites, speed and direction only with a position that the node sends to the mesh, MeshCore not at all.
+- **Which plugin:** position and height come with every version. Whether the GPS is on, satellites and movement need a later version of the plugins.
+- **After `gps off`**, the display forgets the position at once, or after 15 minutes if it could not be reached.
+
 ## A node of its own for one mesh
 
 OpenClaw sends both meshes, and the station refuses to read a mesh itself while OpenClaw sends it. If you give the station a node of its own, for example on USB, leave that mesh out first. The other one still comes through OpenClaw. Write to your agent: "Leave Meshtastic out, my mesh station gets a node of its own." Or in a terminal:
@@ -162,7 +181,7 @@ Over the network or USB, the map needs no gateway and only one switch: **What to
 - **The centre** is the position of your node. If it has none, km count from the middle of all stations, and the display says so. Then choose the middle yourself: **Map**, **Centre of the map**, **Search by name**. First a town, then a street of it if you want, or your square of the Maidenhead locator. Or move the street map until your place is under a cross, **Show it on the map**. The place stays on the card of the station until you tap **Forget**.
 - **The street map:** **Map**, **Street map**, **Load it**. The station then loads 10 to 15 MB once, with every street within 5 km and its name, from the same source as [below](#a-street-map-behind-it), and never by itself. It needs the internet only for that. The server of the map sees your internet address and the region, exact to about 2 km. **Delete** is in the same place.
 - **The search asks no address service.** The list of towns is part of the station (GeoNames, about 235,000 places). The names of the streets within 5 km come from the same file as the street map, 1 to 3 MB, only when you tap **Choose a street, too**, and stay in memory. Its server learns the region of the town, not what you type.
-- **A station with only a radio:** the same works without any node, with the add-on [Radio](../addons/radio/README.md) and its word `beside`. The GPS of the radio is the middle. Without reception, the place that you have chosen counts, then the locator of the installation.
+- **A station with only a radio:** the same works without any node, with the page [Radio](../addons/radio/README.md) and its switch **It stands beside this station**. The GPS of the radio is the middle. Without reception, the place that you have chosen counts, then the locator of the installation.
 - **After a move** the street map stays at its true place, and the display says that it belongs to another place as soon as its middle is more than 10 km away. **Load again** gets the one of the new place.
 - **No satellite picture yet:** making it needs too much memory for a small Raspberry Pi.
 
