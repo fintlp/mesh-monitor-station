@@ -6,7 +6,7 @@ This repository is public. Use placeholders in code, tests, docs, pull requests 
 
 ## The three ways stay even
 
-A node reaches the station through OpenClaw, over the network or over USB. A feature works in all three ways. If one way cannot do it, the table [Three ways to get the numbers](README.md#three-ways-to-get-the-numbers) says "no" or "not yet", and why. Every pull request that adds a feature updates this table. A test checks that each "no" has a reason. It cannot notice a feature that nobody has entered.
+A node reaches the station through OpenClaw, over the network or over USB. A feature works in all three ways. If one way cannot do it, the table [Three ways to get the numbers](docs/USING.md#three-ways-to-get-the-numbers) says "no" or "not yet", and why. Every pull request that adds a feature updates this table. A test checks that each "no" has a reason. It cannot notice a feature that nobody has entered.
 
 ## Release
 
