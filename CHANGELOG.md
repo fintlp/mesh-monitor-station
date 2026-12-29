@@ -8,6 +8,12 @@
 - **Updates go back in more cases,** also when the start of the new version takes too long. The message says **is running again** only when the earlier version really answers.
 - After the repair of an update that was cut off, **Earlier version** still works. Until now the repair deleted that version.
 - When an update could not renew the program of a radio, the message says so. The rest of the station is up to date then, and `sudo bash /opt/mesh-station/current/radio-install.sh refresh` tries it again.
+- **The page Experimental in the settings is now called Extended functionality.** Its switches are the same.
+- Beside a very short list, the number of entries was cut off. It is left out there now, and the bar still shows the place.
+- **The case for your own 3D printer:** the folder [housing](housing/README.md) has the files of the case and two feet, the list of screws, the print settings and the steps to put it together. It is under CC BY-SA 4.0.
+- The README shows the new pictures of the station, its stand and the nodes, and new pictures of the pages.
+- The texts are up to date: the page Radio for the RT-950 Pro and the add-on Satellites are in use, and the add-on Pager with the RTL-SDR stick is in beta.
+- The skill `mesh-station-connect` 1.5.1 is up to date: it explains all pages of the station, says where to switch them on, and what you need if you have no station yet.
 
 ## 2026.12.10
 
