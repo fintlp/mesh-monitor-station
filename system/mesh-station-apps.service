@@ -16,6 +16,8 @@ RestartSec=10
 DynamicUser=yes
 # The fingerprints of the keys. Only root can read the file itself.
 LoadCredential=keys:/etc/mesh-station/apps-keys.json
+# The certificate with its key, or nothing while there is no name.
+LoadCredential=tls:/etc/mesh-station/apps-tls.pem
 # When a key was used last, for the display. In memory only.
 RuntimeDirectory=mesh-station-apps
 RuntimeDirectoryPreserve=restart

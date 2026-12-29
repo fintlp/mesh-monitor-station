@@ -149,6 +149,7 @@ Experimental. For apps on a computer in the home network that can add an MCP ser
 | --- | --- | --- | --- |
 | Read the state of the station and its nodes, and what has happened **(next)** | off | [AI apps](AI-APPS.md) | `test_apps`, `click/test_pages` |
 | A key for each app, shown once, removed with a tap **(next)** | - | [Two steps](AI-APPS.md#two-steps) | `test_apps`, `click/test_pages` |
+| Encryption with a free DuckDNS name and a certificate of Let's Encrypt, renewed by the station, after a look if the router allows it **(next)** | off | [Encryption](AI-APPS.md#encryption) | `test_apps`, `click/test_pages` |
 | Names of stations and messages of the channels for the apps **(next)** | off, with a note about strangers before it goes on | [Names and texts from the air](AI-APPS.md#names-and-texts-from-the-air) | `test_apps`, `click/test_pages` |
 
 ## Settings on the display
@@ -221,7 +222,7 @@ On the Raspberry Pi, as `sudo mesh-station-admin` and the command.
 - Let an AI app send, change something or read direct messages.
 - Show direct messages from OpenClaw, send one that others can read, or show node ids, keys or the coordinates of other stations.
 - Give OpenClaw a way back: the station has no login on that computer.
-- Load anything from the internet except updates, firmware, and the street map when somebody with the PIN asks for it.
+- Load anything from the internet except updates, firmware, and, when somebody with the PIN asks for it, the street map and a certificate for AI apps.
 - Take more than one node of a network from OpenClaw.
 
 ## Keeping this page right

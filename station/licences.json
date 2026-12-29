@@ -49,6 +49,7 @@
   {"name": "Noto Color Emoji (font)", "licence": "SIL OFL 1.1, Apache-2.0", "part": "system"},
   {"name": "Chromium", "licence": "BSD-3-Clause and others", "part": "system"},
   {"name": "cage", "licence": "MIT", "part": "system"},
+  {"name": "dehydrated", "licence": "MIT", "part": "system"},
   {"name": "Meshtastic firmware", "licence": "GPL-3.0", "part": "firmware"},
   {"name": "MeshCore firmware", "licence": "MIT", "part": "firmware"}
 ]

@@ -1448,6 +1448,9 @@
     upper: ["1234567890", "QWERTYUIOP", "ASDFGHJKL-", "ZXCVBNM._@"],
     signs: ["!\"#$%&'()*+", ",-./:;<=>?@", "[\\]^_`{|}~"],
   };
+  // For the name and the token of DuckDNS: nothing else can be in them.
+  const NAME_KEYS = { lower: ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm"], upper: ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm"], signs: ["-"] };
+  const TOKEN_KEYS = { lower: ["1234567890", "abcdef-"], upper: ["1234567890", "abcdef-"], signs: ["-"] };
   // For a text instead of a password: German letters, and what a sentence needs.
   const WORDS = {
     lower: ["1234567890", "qwertzuiopü", "asdfghjklöä", "yxcvbnmß,.?"],
@@ -1507,7 +1510,7 @@
     return settings === session ? { ...answer, away } : { ok: false, left: true };
   }
 
-  const ONLY_READ = ["info", "wifi-list", "usb-list", "zone-list", "station-check", "security-check"];
+  const ONLY_READ = ["info", "apps-router", "wifi-list", "usb-list", "zone-list", "station-check", "security-check"];
 
   let saved = Promise.resolve();
 
@@ -2182,7 +2185,25 @@
 
   const setApps = (more) => change("apps-set", more, ({ apps }) => { Object.assign(apps, more); if (!apps.on) apps.strangers = false; });
 
-  const appsAddress = ({ host, port }) => `http://${host}:${port}/mcp`;
+  const appsAddress = ({ host, port, name }) => (name && name.encrypted ? `https://${name.host}:${port}/mcp` : `http://${host}:${port}/mcp`);
+
+  /** What certificate.py could not do. It tries again by itself. */
+  const NAME_FAULTS = { home: "The station has no address in a home network.", names: "DuckDNS does not answer. The station tries again.", token: "DuckDNS does not know this name with this token. Remove it here and enter both again.",
+    authority: "Let's Encrypt gave no certificate. The station tries again later." };
+  const ROUTER = { works: "Your router lets such names through.",
+    blocks: "Your router blocks names that lead to an address at home. Without an exception for duckdns.org in the router (DNS rebind protection), your computers will not find the station.",
+    offline: "Not checked: the station has no way to the internet." };
+
+  /** The name comes first: whoever has none sees if the router would allow it, before they make an account anywhere. */
+  async function openAppsName() {
+    const s = settings;
+    Object.assign(s, { view: "apps-name", router: "", host: "", token: "", message: "" });
+    if (s.info.apps.name) return void draw();
+    const answer = await ask("apps-router");
+    if (answer.left) return;
+    s.router = answer.router || "offline";
+    draw();
+  }
 
   async function addApp() {
     const answer = await ask("apps-add");
@@ -2196,33 +2217,82 @@
 
   /** AI apps in the home network. Two steps for the owner: the switch here, then address and key in the app. */
   function appsScreen(s, back, message) {
-    const { on, strangers, keys } = s.info.apps;
+    const { on, strangers, keys, name } = s.info.apps;
     const about = ({ since, used }) => (used ? `${used.app ? `${used.app}, ` : ""}used ${ago(Date.now() / 1000 - used.at)}` : `since ${moment(since)}, not used yet`);
     return [head("AI apps", back("experimental")), s.message ? message : null, el("div", "list gap",
       switchKey(s, "AI apps at home may read", on, () => setApps({ on: !on })),
       on ? [keys.map((app) => wideKey(s, app.name, about(app), confirmFirst(`Remove ${app.name}?`, "apps-remove", { app: app.id }, "apps", "Its key stops working at once. To connect it again, add it as a new one."))),
         wideKey(s, "Add an app", "shows the address and a key", addApp),
-        wideKey(s, "More", strangers ? "names and texts from the air: on" : "names and texts from the air: off", () => { Object.assign(s, { view: "apps-more", message: "" }); draw(); }),
+        wideKey(s, "More", [strangers ? "names and texts" : "", encryption(name)].filter(Boolean).join(", "), () => { Object.assign(s, { view: "apps-more", message: "" }); draw(); }),
         el("p", "text", `Address: ${appsAddress(s.info.apps)}`)] : null,
       el("p", "text", "Apps in your home network can then ask how the station and your nodes are and what has happened. They can only read: nothing here can be changed, and nothing is sent on the air."),
-      el("p", "text", "The way to the app is not encrypted. Whoever can listen in your home network can read the answers and the key. Do not open this port in your router."))];
+      el("p", "text", `${name && name.encrypted ? "The way to the app is encrypted." : "The way to the app is not encrypted. Whoever can listen in your home network can read the answers and the key."} Do not open this port in your router.`))];
   }
+
+  const encryption = (name) => (!name ? "not encrypted" : name.encrypted ? "encrypted" : name.fault ? "encryption does not work yet" : "getting the certificate…");
 
   /** What nobody needs for the first steps. */
   function appsMoreScreen(s, back, message) {
-    const { strangers } = s.info.apps;
+    const { strangers, name } = s.info.apps;
     return [head("AI apps, more", back("apps")), s.message ? message : null, el("div", "list gap",
       switchKey(s, "Names and texts from the air", strangers, () => { if (strangers) setApps({ strangers: false }); else { Object.assign(s, { view: "apps-air", message: "" }); draw(); } }),
-      el("p", "text", "Without it, the apps get only numbers and what has happened."))];
+      el("p", "text", "Without it, the apps get only numbers and what has happened."),
+      wideKey(s, "Encryption", encryption(name), openAppsName),
+      el("p", "text", "With a free name, the way to your apps is encrypted."))];
+  }
+
+  function appsNameScreen(s, back, message) {
+    const { name } = s.info.apps;
+    const open = (view) => () => { if (s.waiting) return; Object.assign(s, { view, layer: "lower", message: "" }); draw(); };
+    if (s.view === "apps-name" && name) {
+      return [head("Encryption", back("apps-more")), s.message ? message : null, el("div", "list gap",
+        el("p", "text", `Name: ${name.host}`),
+        name.fault ? el("p", "text warn", NAME_FAULTS[name.fault]) : null,
+        el("p", "text", name.encrypted ? `The certificate counts until ${moment(new Date(name.until * 1000).toISOString())}, and the station renews it by itself.` : name.fault ? "Until then the apps go on without encryption." : "The station gets the certificate now. That takes a minute or two."),
+        name.encrypted ? el("p", "text", "In your apps, use the new address from the page before. A key that you made before went through your network without encryption, so better make a new one.") : null,
+        wideKey(s, "Remove this name", "then not encrypted", confirmFirst("Remove this name?", "apps-name-remove", {}, "apps-more", "Your apps then need the other address again. The name itself stays at DuckDNS until you delete it there.")))];
+    }
+    if (s.view === "apps-name") {
+      return [head("Encryption", back("apps-more")), s.message ? message : null, el("div", "list gap",
+        el("p", `text${s.router === "blocks" ? " warn" : ""}`, s.router ? ROUTER[s.router] : "Looking if your router allows it…"),
+        el("p", "text", "For encryption, the station needs a name and a certificate that your apps accept."),
+        el("p", "text", "1. On your computer, open duckdns.org, sign in and add a name. It is free. 2. Type the name and the token of that page here. All else happens by itself, and no port opens to the internet."),
+        wideKey(s, "I have a name", "type it here", open("apps-host")),
+        el("p", "text", "The name and the address of the station at home are then public, for example in lists of certificates. Nobody can reach the station with them from outside. So take a name that says nothing about you."))];
+    }
+    if (s.view === "apps-host") {
+      return [head("Name at DuckDNS", back("apps-name")), entry(s, "host"), s.message ? message : el("p", "message", "Only the part before .duckdns.org"),
+        keyboard(s, "host", 63, "Next", () => { if (s.host) open("apps-token")(); }, NAME_KEYS)];
+    }
+    if (s.view === "apps-token") {
+      return [head("Token of DuckDNS", back("apps-host")), entry(s, "token"), s.message ? message : el("p", "message", `${s.token.replace(/-/g, "").length} of 32. The dashes do not matter.`),
+        keyboard(s, "token", 36, "Next", () => { if (s.token.replace(/-/g, "").length === 32) open("apps-terms")(); else { s.message = "The token has 32 digits and letters"; draw(); } }, TOKEN_KEYS)];
+    }
+    return [head("Get the certificate?", null),
+      el("p", "text", `For ${s.host}.duckdns.org, from Let's Encrypt, free of charge. The station renews it by itself.`),
+      el("p", "text", "With this you accept the Subscriber Agreement of Let's Encrypt. It is at letsencrypt.org/repository."),
+      s.message ? message : null,
+      el("div", "choices gap", key("Cancel", open("apps-token"), "word"), key("Accept, get it", () => { if (!s.waiting) getCertificate(); }, "word main"))];
+  }
+
+  async function getCertificate() {
+    const s = settings;
+    const answer = await ask("apps-name-set", { name: s.host, token: s.token, accepted: true });
+    if (answer.left) return;
+    if (answer.ok) {
+      s.info.apps = answer.apps;
+      Object.assign(s, { token: "", host: "" }, answer.away ? {} : { view: "apps-name" });
+    }
+    draw();
   }
 
   function appKeyScreen(s) {
-    const { port } = s.info.apps;
-    const ip = (s.info.address || [])[0];
+    const { port, name } = s.info.apps;
+    const ip = name && name.encrypted ? "" : (s.info.address || [])[0];
     return [head("Connect the app", key("Done", () => { Object.assign(s, { view: "apps", appKey: "", message: "" }); draw(); }, "small main")),
       el("p", "text", "In your AI app, add an MCP server with this address and this key."),
-      el("div", "photo", el("div", "k", "Address"), el("div", "code line", appsAddress(s.info.apps)), el("div", "k", "Key"), el("div", "code line", s.appKey)),
-      el("p", "text", "The way is not encrypted, so use this only in a home network that you trust."),
+      el("div", "photo", el("div", "k", "Address"), el("div", `code line${appsAddress(s.info.apps).length > 38 ? " long" : ""}`, appsAddress(s.info.apps)), el("div", "k", "Key"), el("div", "code line", s.appKey)),
+      name && name.encrypted ? null : el("p", "text", "The way is not encrypted, so use this only in a home network that you trust."),
       el("p", "text", `The key is shown only now. If the app asks for a header: Authorization, with the word Bearer, a space and the key.${ip ? ` If the name does not work: http://${ip}:${port}/mcp` : ""}`)];
   }
 
@@ -2960,6 +3030,7 @@
       "1. Switch it on. 2. Tap Add an app and type the address and the key into the app, where it adds an MCP server. Each app gets its own key, and you can remove each one.",
       "The apps can only read. They cannot send, tune a radio or change a setting. They never get direct messages, positions or the PIN.",
       "More, Names and texts from the air is a switch of its own. Strangers write these, and a text can try to give orders to the AI. So use an app that may do nothing else on your computer.",
+      "Encryption: without it, whoever can listen in your home network can read the answers and the key. With a free name from duckdns.org the station gets a certificate that your apps accept, and renews it by itself. The page says first if your router allows it.",
       "Apps that ask from the internet, such as ChatGPT or the connectors of Claude, cannot reach the station. Do not open the port in your router.",
       "Does not connect: the computer must be in the same network, not in a guest WiFi. If the name does not work, take the address with numbers. After ten wrong keys in a minute, the station waits for a minute."]],
     ["The security check", [
@@ -3075,6 +3146,7 @@
     if (s.view === "experimental") return experimentalScreen(s, back, message);
     if (s.view === "acars") return acarsScreen(s);
     if (s.view === "apps") return appsScreen(s, back, message);
+    if (/^apps-(name|host|token|terms)$/.test(s.view)) return appsNameScreen(s, back, message);
     if (s.view === "app-key") return appKeyScreen(s);
     if (s.view === "apps-more") return appsMoreScreen(s, back, message);
     if (s.view === "apps-air") return appsAirScreen(s);
@@ -3176,6 +3248,7 @@
   setInterval(() => {
     if (current !== "settings" || settings.waiting || !settings.info) return;
     const following = settings.view === "menu" ? settings.info.job && settings.info.job.busy
+      : /^apps(-more|-name)?$/.test(settings.view) ? settings.info.apps.name && !settings.info.apps.name.encrypted
       : settings.view === "bind" && settings.info.binding && settings.info.binding.waitingS > 0;
     if (following) reloadInfo();
   }, 5000);

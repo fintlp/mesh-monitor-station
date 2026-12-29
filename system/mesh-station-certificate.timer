@@ -1,0 +1,11 @@
+[Unit]
+Description=Mesh monitor station: looks if the address or the certificate for AI apps needs something
+
+# The display enables this, once there is a name. Most looks do nothing: no packet leaves before the address changes, a day is over or the certificate gets old.
+[Timer]
+OnActiveSec=10min
+OnUnitInactiveSec=10min
+RandomizedDelaySec=1min
+
+[Install]
+WantedBy=timers.target

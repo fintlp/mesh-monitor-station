@@ -39,6 +39,7 @@ Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serv
 | `station/admin.py` | Raspberry Pi, root | settings, pairing, updates, restart, shut down |
 | `station/apps-view.py` | Raspberry Pi | picks and cleans what AI apps may read. A part of `server.py` |
 | `station/apps.py` | Raspberry Pi, only while it is switched on | answers [AI apps](AI-APPS.md) in the home network (MCP over HTTP), from the file that `server.py` writes |
+| `station/certificate.py` | Raspberry Pi, only with a DuckDNS name | keeps the address and the [certificate](AI-APPS.md#encryption) for AI apps up to date |
 | `station/audit.py` | Raspberry Pi, root | the security check |
 | `station/nodes.py` | Raspberry Pi | the ids and the names of the nodes, and where their settings are, for `admin.py`, `direct.py` and `server.py` |
 | `station/usb.py` | Raspberry Pi | a name for each USB device that stays the same, for `admin.py`, `direct.py` and add-ons |
@@ -69,6 +70,7 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 | `/var/lib/mesh-station` | the latest numbers, and an hourly history of 90 days for nodes read directly. The street map and the satellite picture, if you asked for them. No messages. The latest station names are in the file with the current numbers. `events.json` is the list of what happened, 30 days, with fingerprints of the known stations instead of names | yes |
 | `/run/mesh-station-direct` | messages for the display, at most 20 per mesh, or 20 per channel through OpenClaw, the list of stations, and the map | no |
 | `/run/mesh-station-view` | what AI apps may read, only while they are switched on | no |
+| `/var/lib/private/mesh-station-certificate` | the certificate for AI apps, its key and the account at Let's Encrypt, only with a name | yes |
 | `/var/lib/mesh-flash` | backups of nodes, with their private keys | yes |
 | `~/.config/mesh-station` on the computer with OpenClaw | the key and the address of the station, the channels that you allowed or that the station chose, with their names, whether the list of stations and the map are on, and the middle of the street map and the satellite picture | yes |
 
@@ -81,6 +83,7 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 | `mesh-station-sdr`, only with the [add-on Pager](../addons/sdr/README.md) | always |
 | `mesh-station-satellites`, only with the [add-on Satellites](../addons/satellites/README.md) | always |
 | `mesh-station-apps`, only while [AI apps](AI-APPS.md) are switched on | always |
+| `mesh-station-certificate.timer`, only with a name for the [certificate](AI-APPS.md#encryption) | every ten minutes, most times without a packet |
 | `mesh-station-firewall`, `-starting` | at the start |
 | `mesh-station-update.timer` | in the night to Sunday |
 | `mesh-station-brightness.timer` | after the start and at the two times of the night |

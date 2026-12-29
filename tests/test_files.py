@@ -98,7 +98,7 @@ def test_the_feature_list_is_complete_and_its_pointers_work():
     admin = (ROOT / "station" / "admin.py").read_text()
     commands = re.findall(r'sub\.add_parser\("([^"]+)"', sender) + re.findall(r'args == \["([^"]+)"\]', admin)
     # Called by other programs of the station, not by people.
-    inside = {"brightness", "auto-update", "bind-listen", "request"}
+    inside = {"apps-certificate", "brightness", "auto-update", "bind-listen", "request"}
     assert len(commands) > 12
     assert [name for name in commands if name not in inside and f"`{name}`" not in text] == []
 
