@@ -1,6 +1,6 @@
 # Licences
 
-The station's own code is under the [MIT licence](../LICENSE). This page lists everything it uses. The display shows the same list under **Settings, Help and about, Licences**. A test compares this page with the pinned libraries, so a new one cannot be forgotten.
+The station's own code is under the [MIT licence](../LICENSE), the case in the folder [housing](../housing/README.md) under [CC BY-SA 4.0](../housing/LICENSE). This page lists everything it uses. The display shows the same list under **Settings, Help and about, Licences**. A test compares this page with the pinned libraries, so a new one cannot be forgotten.
 
 ## In this repository
 

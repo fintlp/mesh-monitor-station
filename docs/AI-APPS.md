@@ -6,7 +6,7 @@ The app can only read. It cannot send anything, tune a radio or change a setting
 
 ## Two steps
 
-1. **On the station:** **Settings**, **Experimental**, **AI apps**, and switch on **AI apps at home may read**. Tap **Add an app**. The display shows an address and a key.
+1. **On the station:** **Settings**, **Extended functionality**, **AI apps**, and switch on **AI apps at home may read**. Tap **Add an app**. The display shows an address and a key.
 2. **In your AI app:** add an MCP server with this address and this key.
 
 ![The page with address and key. The key in the picture is invented](images/ai-apps.png)

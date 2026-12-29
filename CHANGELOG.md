@@ -2,9 +2,14 @@
 
 ## 2026.12.11
 
-- **Ask your station with an AI app, experimental:** an app on a computer in your home network, for example LM Studio with a local model, can read how the station and your nodes are and what has happened. Switch it on under **Settings**, **Experimental**, **AI apps**, then type the address and a key into the app. It can only read. Off at first, each app has its own key, and names and messages from the air stay out until you allow them with a second switch. The way to the app is not encrypted yet. How to do it and what to think of: [docs/AI-APPS.md](docs/AI-APPS.md).
+- **Ask your station with an AI app, experimental:** an app on a computer in your home network, for example LM Studio with a local model, can read how the station and your nodes are and what has happened. Switch it on under **Settings**, **Extended functionality**, **AI apps**, then type the address and a key into the app. It can only read. Off at first, each app has its own key, and names and messages from the air stay out until you allow them with a second switch. The way to the app is not encrypted yet. How to do it and what to think of: [docs/AI-APPS.md](docs/AI-APPS.md).
 - **Security:** the firewall now has one more open port, 8139, for addresses of a home network only. Nothing listens there until you switch on AI apps.
-- **Experimental** is now in the settings of every station, not only of one with a radio.
+- **The page Experimental in the settings is now called Extended functionality,** and every station has it, not only one with a radio.
+- Beside a very short list, the number of entries was cut off. It is left out there now, and the bar still shows the place.
+- **The case for your own 3D printer:** the folder [housing](housing/README.md) has the files of the case and two feet, the list of screws, the print settings and the steps to put it together. It is under CC BY-SA 4.0.
+- The README shows the new pictures of the station, its stand and the nodes, and new pictures of the pages.
+- The texts are up to date: the page Radio for the RT-950 Pro and the add-on Satellites are in use, and the add-on Pager with the RTL-SDR stick is in beta.
+- The skill `mesh-station-connect` 1.5.1 is up to date: it explains all pages of the station, says where to switch them on, and what you need if you have no station yet.
 
 ## 2026.12.10
 

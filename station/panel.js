@@ -2158,7 +2158,7 @@
   function experimentalScreen(s, back, message) {
     const { experimental } = s.info;
     const on = experimental && experimental.acars;
-    return [head("Experimental features", back("menu")), s.message ? message : null, el("div", "list gap",
+    return [head("Extended functionality", back("menu")), s.message ? message : null, el("div", "list gap",
       wideKey(s, "AI apps", appsState(s.info.apps), () => { Object.assign(s, { view: "apps", message: "" }); draw(); }),
       el("p", "text", "Lets an AI app on a computer in your home network read this station, for example one with a local model."),
       experimental ? [switchKey(s, "ACARS: messages of aircraft", on, () => { if (on) setAcars(false); else { Object.assign(s, { view: "acars", message: "" }); draw(); } }),
@@ -2889,19 +2889,19 @@
       "OpenClaw delivers one node of each network. This station reads the others itself. Do not add the node that OpenClaw uses, or both push each other off.",
       "Up to six sources fit: nodes, radios and sticks together. With little free memory, the station adds no more. If the names at the top are wider than the display, pull that line with a finger."]],
     ["A radio beside the meshes", [
-      "The page Radio shows an amateur radio on its programming cable, for now the RT-950 Pro with the Ferrite firmware. It is in trial. Settings, Mesh setup, Add, Amateur radio: choose the cable, then whether the display may tune or only shows. The same place removes it.",
+      "The page Radio shows an amateur radio on its programming cable, for now the RT-950 Pro with the Ferrite firmware. Settings, Mesh setup, Add, Amateur radio: choose the cable, then whether the display may tune or only shows. The same place removes it.",
       "The radio then stands in the line at the top and has a card on the overview. While it is chosen, Messages shows its APRS messages and pages, and Map what it has heard.",
       "Everybody at the display can tune it, unless you have chosen Only show. The station does not press its transmit key. With receiver C for APRS, the radio itself sends the beacons and receipts that are set on it. The page asks first and wants the PIN.",
       "On the page of a receiver: the channel or the frequency, the mode and the squelch. While it is on a broadcast station, you also see stereo and the text that the station sends. Use, on the page of C, makes it a channel, APRS or a pager.",
       "Pictures shows what the radio has received by SSTV. GPS shows the position and the satellites. The station can open these pages on the radio and leave them again. Do not press keys on the radio in that moment.",
       "While the station is connected, the transmit key of the radio does not work. Let go ends the connection, and 10 seconds later the key works again. Look at the frequency on the radio before you send.",
-      "ACARS, the messages between aircraft and their airlines, is under Experimental in the settings. It is off at first and at your own risk: check the law of your country before you switch it on. Then open it on the page of receiver C, under Use, or on the radio with Menu 0 3 8.",
+      "ACARS, the messages between aircraft and their airlines, is under Extended functionality in the settings. It is off at first: check the law of your country before you switch it on. Then open it on the page of receiver C, under Use, or on the radio with Menu 0 3 8.",
       "Not connected: check the cable, if the radio is on, and that KISS is off or not on the cable.",
       "More zones than fit into the line: tap an arrow, or hold the line and pull.",
       "Up to three radios can stand side by side, each with a name. If two of them have changed cables, nothing is tuned until the cables are back or you tap It belongs here.",
       "The add-on Satellites, in the folder addons/satellites, shows when amateur radio satellites pass over. It needs no radio."]],
     ["Pages with an RTL-SDR stick", [
-      "The add-on Pager shows what DAPNET sends, the paging network of the radio amateurs. It needs an RTL-SDR stick on USB and an antenna for 70 cm. It is in trial and not part of a release. How to install it with SSH is in the repository, in the folder addons/sdr.",
+      "The add-on Pager shows what DAPNET sends, the paging network of the radio amateurs. It needs an RTL-SDR stick on USB and an antenna for 70 cm. It is in beta. How to install it with SSH is in the repository, in the folder addons/sdr.",
       "The stick only receives. The pages of the last 24 hours are in memory and gone after a restart.",
       "Cheap sticks are a little off their frequency. The station measures that with the first page that it can read, so the first one can take a while. Adjust again repeats it, for example with another stick.",
       "Quiet: no transmitter on the frequency at the moment. If it never says Receives, try a better antenna or a place at the window.",
@@ -2943,7 +2943,7 @@
       "A Raspberry Pi 3B with display needs a good supply with 5.1 V and 2.5 A, and a short, thick cable. Nodes on USB need more. A USB hub with its own supply helps.",
       "Too hot: from 80 °C the computer slows down. Give it more air."]],
     ["AI apps in the home network", [
-      "Settings, Experimental, AI apps. Off at first. Then an AI app on a computer in your home network can ask how the station and your nodes are, and what has happened.",
+      "Settings, Extended functionality, AI apps. Off at first. Then an AI app on a computer in your home network can ask how the station and your nodes are, and what has happened.",
       "1. Switch it on. 2. Tap Add an app and type the address and the key into the app, where it adds an MCP server. Each app gets its own key, and you can remove each one.",
       "The apps can only read. They cannot send, tune a radio or change a setting. They never get direct messages, positions or the PIN.",
       "More, Names and texts from the air is a switch of its own. Strangers write these, and a text can try to give orders to the AI. So use an app that may do nothing else on your computer.",
@@ -3145,7 +3145,7 @@
         choice("Time", `${store.clock.synced ? timeOfDay() : "not set yet"}, ${cityName(store.clock.zone)}`, () => { Object.assign(s, { view: "time", message: "" }); draw(); }),
         choice("Display, restart", s.info.brightness ? "appearance, brightness" : "appearance, turn", () => { Object.assign(s, { view: "display", message: "" }); draw(); }),
         info.flash ? choice("Flash nodes", "backup, firmware, restore", () => { Object.assign(s, { view: "flash", message: "" }); draw(); }) : null,
-        choice("Experimental", [info.apps.on ? "AI apps" : "", info.experimental && info.experimental.acars ? "ACARS" : ""].filter(Boolean).join(", ") || "off", () => { Object.assign(s, { view: "experimental", message: "" }); draw(); })),
+        choice("Extended functionality", [info.apps.on ? "AI apps" : "", info.experimental && info.experimental.acars ? "ACARS" : ""].filter(Boolean).join(", ") || "off", () => { Object.assign(s, { view: "experimental", message: "" }); draw(); })),
       el("div", "facts", el("div", "", "Address ", el("b", "", (info.address || [])[0] || "–")), el("div", "", "Free ", el("b", "", `${info.freeGb ?? "–"} GB`)), power()),
       el("p", `message${job && !job.busy && !job.ok ? " warn" : ""}`, s.waiting ? "Working…" : s.message || jobLine)];
   }
@@ -3519,7 +3519,7 @@
     [up.disabled, down.disabled] = [node.scrollTop < 2, node.scrollTop > node.scrollHeight - node.clientHeight - 2];
     way.style.setProperty("--from", `${100 * node.scrollTop / node.scrollHeight}%`);
     way.style.setProperty("--part", `${100 * node.clientHeight / node.scrollHeight}%`);
-    const count = inSight(node);
+    const count = node.clientHeight < 154 ? null : inSight(node); // two keys and two lines of text need that much. With less room, the bar shows the place
     [way.hidden, where.hidden] = [Boolean(count), !count];
     const words = count ? `${count[0]}–${count[1]}\nof ${count[2]}` : "";
     if (where.textContent !== words) where.textContent = words;

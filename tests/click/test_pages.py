@@ -194,7 +194,7 @@ def test_acars_only_after_the_note(show, stations, way, size):
         hand.press("Settings")
         hand.enter(PIN)
         hand.press("OK")
-        hand.press("Experimental")
+        hand.press("Extended functionality")
         hand.sees("At your own risk")
     settings()
     switch = hand.page.get_by_role("switch")
@@ -393,7 +393,7 @@ def test_an_ai_app_is_connected_and_removed(show, stations, way, size):
     hand.press("Settings")
     hand.enter(PIN)
     hand.press("OK")
-    hand.press("Experimental")
+    hand.press("Extended functionality")
     expect(hand.page.locator("#main")).not_to_contain_text("ACARS")  # that needs a radio
     hand.press("AI apps")
     hand.sees("They can only read")
@@ -422,13 +422,13 @@ def test_an_ai_app_is_connected_and_removed(show, stations, way, size):
     ask = lambda name: station.ask_apps(port, key, name)  # noqa: E731
     station.wait(lambda: "Lake House" in ask("station_heard"), "the list for the apps")
     assert "Dinner is ready!" in ask("station_texts") and "LongFast" in ask("station_texts")
-    for page in ("AI apps", "Experimental features", "Settings"):
+    for page in ("AI apps", "Extended functionality", "Settings"):
         hand.press("Back")
         expect(hand.page.locator("#main h2")).to_have_text(page)
     hand.press("Lock")
     hand.enter(PIN)
     hand.press("OK")
-    hand.press("Experimental")
+    hand.press("Extended functionality")
     hand.press("AI apps")
     hand.sees("click-test, used now")
     hand.press("App 1")
