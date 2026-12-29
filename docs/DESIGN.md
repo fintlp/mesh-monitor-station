@@ -37,7 +37,7 @@ Three questions, and each has one place on the display:
 - **Nothing to choose, nothing to see.** With one source there is no line at the top. If that is a mesh, Back leads from its pages to the overview. If it is a radio, its page is the first page. A page without content is not in the bar.
 - **After two minutes without a touch** the display is as it was at first: the first page, all sources, the settings locked. Only the signal finder stays for 15 minutes, because somebody is at the antenna meanwhile.
 
-![The envelope at the top right: three new messages](images/new-mail.png)
+![The envelope at the top right: two new messages](images/new-mail.png)
 
 ![The page Connection, with cable and WiFi at the same time](images/connection.png)
 

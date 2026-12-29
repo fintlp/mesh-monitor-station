@@ -250,6 +250,22 @@ def test_what_to_show_fits_without_a_mesh(show, only_radio, high):
     expect(hand.page.locator("#rail")).to_be_hidden()
 
 
+def test_the_count_beside_a_short_list_is_whole(show, stations):
+    """A large message with a key for the answer left so little room that the second line of the count was cut off."""
+    hand = show(stations("short-list", meshes=(), direct=("meshtastic",), radio=0))
+    hand.press(re.compile("^Messages"))
+    hand.sees("Reply to Sam")
+    rail = hand.page.locator("#rail")
+    expect(rail).to_be_visible()
+    hand.page.wait_for_timeout(600)
+    assert rail.evaluate("""(rail) => {
+      const [up, way, where, down] = rail.children, words = document.createRange();
+      words.selectNodeContents(where);
+      const [above, text, below] = [up, words, down].map((one) => one.getBoundingClientRect());
+      return way.hidden !== where.hidden && (where.hidden || (text.top >= above.bottom && text.bottom <= below.top));
+    }""")
+
+
 @pytest.mark.parametrize("fault", ["slow", "lost"])
 def test_a_zone_shows_the_tap_at_once(show, stations, fault):
     """C was tuned by frequency, so no zone was open. The first tap on one showed nothing for 15 seconds."""
@@ -292,3 +308,21 @@ def test_slow_answers_do_not_pile_up(show, stations):
     for route in open_now:
         route.continue_()
     hand.page.unroute("**/addon.json")
+
+
+def test_the_messages_of_aircraft_stay_when_nobody_taps(show, stations):
+    """After two minutes without a tap the page starts again, and it chose receiver A, which pauses while the radio shows ACARS."""
+    station = stations("acars-stays", meshes=())
+    station.settings("experimental.json", {"acars": True})
+    hand = show(station, prepare=lambda page: page.add_init_script("{ const { now } = Date; window.later = 0; Date.now = () => now() + window.later; }"))
+    hand.press("C, 131.550, ACARS")
+    hand.sees("ZZ0123")
+    hand.page.evaluate("window.later += 130_000")
+    hand.page.wait_for_timeout(1000)
+    hand.sees("ZZ0123")
+    hand.press(re.compile("^A, "))
+    hand.sees("pauses")
+    expect(hand.page.locator("#main")).not_to_contain_text("ZZ0123")
+    hand.page.evaluate("window.later += 130_000")
+    hand.sees("ZZ0123")
+    expect(hand.key("Leave ACARS")).to_be_visible()

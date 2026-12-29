@@ -122,7 +122,7 @@ class LiveRadio(ferrite.Pretend):
             return head + ferrite.name(name)
         c, pager = ferrite.slot(None, 14480000, flags=16), self.settings[376]
         if pager:
-            c = ferrite.slot(None, 43802500, flags=16)
+            c = ferrite.slot(None, struct.unpack("<I", self.settings[377:381])[0], flags=16)
         elif not self.settings[304]:
             c = ferrite.slot(None, 14550000)
         if self.mode == "fm":

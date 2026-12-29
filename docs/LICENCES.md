@@ -1,6 +1,6 @@
 # Licences
 
-The station's own code is under the [MIT licence](../LICENSE). This page lists everything it uses. The display shows the same list under **Settings, Help and about, Licences**. A test compares this page with the pinned libraries, so a new one cannot be forgotten.
+The station's own code is under the [MIT licence](../LICENSE), the case in the folder [housing](../housing/README.md) under [CC BY-SA 4.0](../housing/LICENSE). This page lists everything it uses. The display shows the same list under **Settings, Help and about, Licences**. A test compares this page with the pinned libraries, so a new one cannot be forgotten.
 
 ## In this repository
 
@@ -124,3 +124,5 @@ pytest, ruff, iniconfig, pluggy (MIT), packaging (Apache-2.0 or BSD-2-Clause) an
 ## Names
 
 This is an independent project, not made or endorsed by Meshtastic, MeshCore, OpenClaw, Raspberry Pi, Radtel, Ferrite, DAPNET, AMSAT or CelesTrak. These names, and also APRS, belong to their owners, and are used here only to say what the station works with.
+
+Meshtastic® is a registered trademark of Meshtastic LLC. Meshtastic software components are released under various licenses, see GitHub for details. No warranty is provided - use at your own risk. More at [meshtastic.org](https://meshtastic.org).

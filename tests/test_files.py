@@ -105,7 +105,7 @@ def test_the_feature_list_is_complete_and_its_pointers_work():
 
 def test_the_three_ways_stay_even():
     """CONTRIBUTING.md: when one way cannot do something, the table says why."""
-    table = (ROOT / "README.md").read_text().partition("## Three ways to get the numbers")[2].partition("\n\n**")[0]
+    table = (ROOT / "docs" / "USING.md").read_text().partition("## Three ways to get the numbers")[2].partition("\n\n**")[0]
     rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in table.splitlines() if line.startswith("| ")][2:]
     assert len(rows) > 8 and all(len(row) == 4 and all(row) for row in rows)
     for feature, *ways in rows:

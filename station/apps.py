@@ -195,7 +195,7 @@ def call(params, key, counter):
     chosen = next((one for one in tools(view) if one["name"] == params.get("name")), None)
     if chosen is None:
         if any(one["name"] == params.get("name") for one in MORE):
-            return say("Names and texts from the air are switched off at the station, under Settings, Experimental, AI apps.", True)
+            return say("Names and texts from the air are switched off at the station, under Settings, Extended functionality, AI apps.", True)
         raise Refused(-32602, "Unknown tool")
     if wait := counter.wait(key):
         return say(f"Too many questions. Wait {wait} seconds.", True)

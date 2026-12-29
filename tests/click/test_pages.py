@@ -86,6 +86,28 @@ def test_what_a_receiver_is_used_for(show, full, way, size):
     hand.sees("438.025 MHz")
     hand.press(hand.page.locator("#main").get_by_role("button", name="Pager"))
     hand.sees("No page yet")
+    for frequency in ("439.9875", "438.025"):
+        hand.press("Frequency of the pager")
+        hand.sees("type it in")
+        hand.press(re.compile(f"^{frequency} MHz"))
+        hand.sees("No page yet")
+        hand.press(re.compile(f"^C, {frequency}"))
+    hand.press("Frequency of the pager")
+    hand.press("Another frequency")
+    hand.sees("in between")
+    tune = hand.page.locator("#main").get_by_role("button", name="Tune", exact=True)
+    for sign in "433.92":
+        hand.press(hand.page.locator(".pad").get_by_role("button", name=sign, exact=True))
+    expect(tune).to_be_disabled()  # others can have pagers there
+    for sign in "←←←←2.125":
+        hand.press(hand.page.locator(".pad").get_by_role("button", name=sign, exact=True))
+    hand.press(tune)
+    hand.sees("No page yet")
+    hand.press(re.compile("^C, 432.125"))
+    hand.press("Frequency of the pager")
+    hand.sees("now 432.125 MHz")
+    hand.press(re.compile("^438.025 MHz"))
+    hand.press(re.compile("^C, 438.025"))
     hand.press("Use receiver C for")
     hand.press(hand.page.locator("#main").get_by_role("button", name="Channel"))
     hand.sees("Tuned by frequency")
@@ -172,7 +194,7 @@ def test_acars_only_after_the_note(show, stations, way, size):
         hand.press("Settings")
         hand.enter(PIN)
         hand.press("OK")
-        hand.press("Experimental")
+        hand.press("Extended functionality")
         hand.sees("At your own risk")
     settings()
     switch = hand.page.get_by_role("switch")
@@ -371,7 +393,7 @@ def test_an_ai_app_is_connected_and_removed(show, stations, way, size):
     hand.press("Settings")
     hand.enter(PIN)
     hand.press("OK")
-    hand.press("Experimental")
+    hand.press("Extended functionality")
     expect(hand.page.locator("#main")).not_to_contain_text("ACARS")  # that needs a radio
     hand.press("AI apps")
     hand.sees("They can only read")
@@ -400,13 +422,13 @@ def test_an_ai_app_is_connected_and_removed(show, stations, way, size):
     ask = lambda name: station.ask_apps(port, key, name)  # noqa: E731
     station.wait(lambda: "Lake House" in ask("station_heard"), "the list for the apps")
     assert "Dinner is ready!" in ask("station_texts") and "LongFast" in ask("station_texts")
-    for page in ("AI apps", "Experimental features", "Settings"):
+    for page in ("AI apps", "Extended functionality", "Settings"):
         hand.press("Back")
         expect(hand.page.locator("#main h2")).to_have_text(page)
     hand.press("Lock")
     hand.enter(PIN)
     hand.press("OK")
-    hand.press("Experimental")
+    hand.press("Extended functionality")
     hand.press("AI apps")
     hand.sees("click-test, used now")
     hand.press("App 1")
