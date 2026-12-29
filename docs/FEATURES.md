@@ -170,6 +170,7 @@ Experimental. For apps on a computer in the home network that can add an MCP ser
 | Brightness for day and night | - | [Design rules](DESIGN.md) | `test_admin` |
 | Brighter for a new message at night, half a minute | off | [Notice board](USING.md#a-notice-board-at-home) | `test_admin`, `test_server` |
 | Time zone and time server | from the system | [README](../README.md) | `test_admin` |
+| All settings as a readable file on a USB stick, and back, for a new memory card or another station. Without PIN, passwords and keys. Loading leaves everything off that sends **(next)** | - | [Save and load](USING.md#save-and-load-the-settings) | `test_settings_file`, `click/test_saved_settings` |
 | Turn the picture | - | [Install](../README.md#install) | `test_admin` |
 | Restart | - | [README](../README.md) | `test_admin` |
 | Shut down | - | [Before you unplug it](../README.md#before-you-unplug-it) | `test_admin` |

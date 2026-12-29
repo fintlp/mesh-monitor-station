@@ -1510,7 +1510,7 @@
     return settings === session ? { ...answer, away } : { ok: false, left: true };
   }
 
-  const ONLY_READ = ["info", "apps-router", "wifi-list", "usb-list", "zone-list", "station-check", "security-check"];
+  const ONLY_READ = ["info", "apps-router", "wifi-list", "usb-list", "zone-list", "station-check", "security-check", "settings-find"];
 
   let saved = Promise.resolve();
 
@@ -1629,6 +1629,7 @@
     if (settings !== s) return;
     s.message = answer.message || "";
     if (answer.ok && (action === "ticker-set" || action === "private-set")) store = await loadNetworks(); // the page Messages comes or goes with a channel
+    if (answer.ok && action === "settings-load") refreshJob();
     if (answer.ok && action === "shut-down") settings.view = "off";
     else if (answer.ok && action !== "restart") reloadInfo();
     draw();
@@ -2484,10 +2485,11 @@
   let jobDoneAt = 0;
   let jobLooked = false;
   const RADIO_JOBS = ["radio-add", "radio-remove"];
+  const NEW_PAGE = "settings-load"; // nearly everything can be another one after it, so this page starts again, but only when somebody has read the result
   const JOB_CLOSES_MS = 60_000;
   const jobAlive = () => Boolean(job.data && job.data.busy && job.ageS !== null && job.ageS < 30);
   const JOBS = { "system-update": "System update", "auto-update": "Weekly update", "station-update": "Station update", "station-rollback": "Earlier version",
-    "radio-add": "Add a radio", "radio-remove": "Remove a radio" };
+    "radio-add": "Add a radio", "radio-remove": "Remove a radio", "settings-save": "Save the settings", "settings-load": "Load the settings" };
   const TASKS = { backup: "Backup", install: "New firmware", restore: "Restore" };
 
   /** Covers the display while a node is written, so that nobody pulls the cable. */
@@ -2496,8 +2498,13 @@
     return progressScreen(title, flash.data, flashAlive(), "Do not unplug", "Restore the last backup if the node does not work.", () => { flashShown = false; });
   }
 
+  function closeJob() {
+    jobShown = false;
+    if (job.data.action === NEW_PAGE && job.data.ok) location.reload();
+  }
+
   function jobProgress() {
-    return progressScreen(JOBS[job.data.action] || "Job", job.data, jobAlive(), "Leave the power on", "Start it again in the settings.", () => { jobShown = false; });
+    return progressScreen(JOBS[job.data.action] || "Job", job.data, jobAlive(), "Leave the power on", "Start it again in the settings.", closeJob);
   }
 
   function progressScreen(title, state, alive, caution, repair, close) {
@@ -2525,7 +2532,7 @@
     job = await load("/job.json", job);
     // A quick job can be over between two looks, and a station update restarts this page. So a fresh result counts, too.
     const news = job.data && !job.data.busy && job.ageS !== null && job.ageS < 120 && (before || age === null || job.ageS < age); // before: it has just ended, maybe in the same second
-    const fresh = news && !(first && job.data.ok && RADIO_JOBS.includes(job.data.action)); // this page has just started again because of it
+    const fresh = news && !(first && job.data.ok && [...RADIO_JOBS, NEW_PAGE].includes(job.data.action)); // this page has just started again because of it
     if ((jobAlive() && !before) || fresh) { leaveSettings(); jobShown = true; current = "job"; lastTouch = Date.now(); }
     if (before && !jobAlive()) lastTouch = Date.now();
     if (fresh) jobDoneAt = Date.now();
@@ -2533,7 +2540,7 @@
     if (fresh && job.data.ok && RADIO_JOBS.includes(job.data.action)) setTimeout(() => location.reload(), 1500);
     // Only a failure stays until somebody taps OK. Nobody waits for the weekly job, so a good result closes at once.
     if (jobShown && job.data && !job.data.busy && job.data.ok && (job.data.action === "auto-update" || Date.now() - jobDoneAt > JOB_CLOSES_MS)) {
-      jobShown = false;
+      closeJob();
       if (current === "job") { current = "overview"; draw(); }
     }
     if (current === "job" || before !== jobAlive()) draw();
@@ -2888,7 +2895,8 @@
         next ? key(next, action, "word main") : null)];
     if (s.guide === "welcome") {
       return page("Welcome", [el("p", "text", "This assistant connects the station to your mesh. It takes a few minutes, and you can change everything later."),
-        el("p", "text", "Have ready: the computer that runs OpenClaw, or for each node that nothing else uses, its IP address or a USB cable."), turnKey(s)], "Start");
+        el("p", "text", "Have ready: the computer that runs OpenClaw, or for each node that nothing else uses, its IP address or a USB cable."), turnKey(s),
+        open("Load saved settings", "from a USB stick", findSettings)], "Start");
     }
     if (s.guide === "look") return page("Appearance", [el("p", "text", "How should the display look? You see it at once."), lookChoice(s)]);
     if (s.guide === "wifi") {
@@ -2915,6 +2923,49 @@
       throughOpenClaw() ? el("div", "item", "Turn on history and warnings", el("span", "when", "Ask your agent, see Help")) : null,
       el("div", "item", "Run the security check", el("span", "when", "Settings, Security check"))),
       el("div", "", qrCode(DONATE_QR), el("div", "k", "Buy me a beer"), el("small", "", "if you like it")))], "Done", () => { if (!s.waiting) endGuide(); });
+  }
+
+  /* All settings as a file on a USB stick. What is in it, and what not, is in settings-file.py. */
+
+  async function findSettings() {
+    Object.assign(settings, { view: "saved-files", files: null, message: "" });
+    const answer = await ask("settings-find");
+    if (answer.left) return;
+    if (answer.ok) settings.files = answer.files;
+    draw();
+  }
+
+  async function saveSettings() {
+    await ask("settings-save");
+    draw();
+    refreshJob();
+  }
+
+  function savedScreen(s, back, message) {
+    const todo = s.info.settingsTodo || [];
+    return [head("Save and load", back("menu")), message, el("div", "list",
+      todo.length ? [el("p", "text", el("b", "", "Still to do after loading. Switch on or enter again what you use:")), todo.map((one) => el("div", "item", said(one))),
+        wideKey(s, "Done", "forget this list", () => change("settings-seen", {}, (info) => { info.settingsTodo = []; }))] : null,
+      wideKey(s, "Save on a USB stick", "all settings in one file", saveSettings),
+      wideKey(s, "Load from a USB stick", "saved settings", findSettings),
+      el("p", "text", "The file is for a new memory card or another station. Any text editor can open it. Save again after you have changed something."),
+      el("p", "text", "Not in it: the PIN, passwords and keys, the pairing with OpenClaw, messages and history. It names what you have to enter again."),
+      el("p", "text warn", "The file can tell where you live. Keep the stick in a safe place."))];
+  }
+
+  function savedFilesScreen(s, back, message) {
+    const amount = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+    const line = (file) => {
+      if (file.fault) return el("div", "item open", said(file.name), el("div", "", said(file.fault)));
+      const day = file.saved || file.name;
+      const radio = file.radios ? " The station opens the cable of the radio, and some cables then press its transmit key. Look at the radio, and pull the cable if its transmit light comes on." : "";
+      const gone = file.gone ? ` ${file.gone === 1 ? "One node" : `${file.gone} nodes`} of this station ${file.gone === 1 ? "is" : "are"} not in the file and will be removed with the history.` : "";
+      return wideKey(s, said(day), [file.nodes ? amount(file.nodes, "node") : "", file.radios ? amount(file.radios, "radio") : "", file.station].filter(Boolean).join(", "),
+        confirmFirst(`Load the settings of ${day}? They take the place of the settings of this station.`, "settings-load", { file: file.name, mark: file.mark }, s.guide ? "guide" : "saved",
+          `Replies, direct messages and requests on the air are off afterwards.${gone}${radio}`));
+    };
+    return [head("Saved settings", el("div", "buttons", key("Again", () => { if (!s.waiting) findSettings(); }, "small"), back(home("saved")))),
+      s.waiting ? el("p", "question", "Looking at the USB stick.") : message, s.files ? el("div", "list", s.files.map(line)) : null];
   }
 
   /* Help, About and Licences. They hold nothing private, so they need no PIN. */
@@ -3016,6 +3067,11 @@
     ["No history or warnings", [
       "Over the network or USB: the history starts with the first full hour. Radio warnings need OpenClaw.",
       "Through OpenClaw: ask your agent to turn on the station history and to set up radio warnings."]],
+    ["Save and load the settings", [
+      "Settings, Save and load. All settings go into one file on a USB stick with the format FAT32 or exFAT. Any text editor can open it. Save again after you have changed something.",
+      "On a new memory card: choose a PIN, then Load saved settings on the first page of the setup assistant.",
+      "Not in the file: PIN, passwords, keys, the pairing with OpenClaw, messages and history. After loading, replies, direct messages and requests on the air are off, and the page lists what was on.",
+      "The file can tell where you live. Keep the stick in a safe place."]],
     ["Flash a node", [
       "Settings, Flash nodes. Only over a USB cable, and only nodes that you put on the list with SSH.",
       "Every change starts with a full backup. If the node does not come back, the backup is written back.",
@@ -3162,6 +3218,8 @@
     if (s.view === "time-server") return timeServerScreen(s, back, message);
     if (s.view === "look") return lookScreen(s, back, message);
     if (s.view === "brightness") return brightnessScreen(s, back, message);
+    if (s.view === "saved") return savedScreen(s, back, message);
+    if (s.view === "saved-files") return savedFilesScreen(s, back, message);
     if (s.view === "display") return displayScreen(s, back, message);
     if (s.view === "version") return versionScreen(s, back, message);
     if (s.view === "security") return securityScreen(s, back, message);
@@ -3230,6 +3288,7 @@
         choice("Security check", "look for weak settings", openSecurity),
         choice("Time", `${store.clock.synced ? timeOfDay() : "not set yet"}, ${cityName(store.clock.zone)}`, () => { Object.assign(s, { view: "time", message: "" }); draw(); }),
         choice("Display, restart", s.info.brightness ? "appearance, brightness" : "appearance, turn", () => { Object.assign(s, { view: "display", message: "" }); draw(); }),
+        choice("Save and load", (info.settingsTodo || []).length ? "something is left to do" : "all settings, USB stick", () => { Object.assign(s, { view: "saved", message: "" }); draw(); }),
         info.flash ? choice("Flash nodes", "backup, firmware, restore", () => { Object.assign(s, { view: "flash", message: "" }); draw(); }) : null,
         choice("Extended functionality", [info.apps.on ? "AI apps" : "", info.experimental && info.experimental.acars ? "ACARS" : ""].filter(Boolean).join(", ") || "off", () => { Object.assign(s, { view: "experimental", message: "" }); draw(); })),
       el("div", "facts", el("div", "", "Address ", el("b", "", (info.address || [])[0] || "–")), el("div", "", "Free ", el("b", "", `${info.freeGb ?? "–"} GB`)), power()),
