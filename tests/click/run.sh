@@ -7,10 +7,6 @@ trap 'rm -rf "$tools"' EXIT
 python3 -m venv "$tools"
 "$tools/bin/pip" install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r tests/click/requirements.txt
 "$tools/bin/playwright" install --with-deps --only-shell chromium
-try() { "$tools/bin/pytest" -p no:cacheprovider --tb=short --durations=5 "$@"; }
-if [ $# -gt 0 ]; then
-  try tests/click "$@"
-else
-  try tests/click --ignore tests/click/test_every_page.py
-  try tests/click/test_every_page.py --numprocesses 4 -rP  # each kind of station has its own, so they can run at the same time
-fi
+# Side by side, and each one takes the next test when it is ready, because some take minutes. With words of your own, one after the other.
+[ $# -gt 0 ] || set -- --numprocesses 4 --maxschedchunk 1 -rP
+"$tools/bin/pytest" -p no:cacheprovider --tb=short --durations=5 tests/click "$@"

@@ -154,6 +154,8 @@ class Station:
     `off`: what is not connected is switched off in the settings, too. `cable`: a radio is on its cable, and nobody has added it.
     `new`: nobody has chosen a PIN yet."""
 
+    stood_still = []  # when a round of new numbers took this long, the computer of the tests was the slow one, and a failed test says so
+
     def __init__(self, folder, meshes=("meshtastic", "meshcore"), radio=1, new=False, direct=(), off=False, cable=False):
         self.folder, self.meshes, self.direct, self.count, self.extra = folder, meshes, direct, 0, []
         self.programs, self.radios, self.running = [], [], True
@@ -340,7 +342,11 @@ class Station:
     def keep_sending(self):
         while self.running:
             time.sleep(1)
+            began = time.monotonic()
+            self.put(self.folder / "round.json", self.count)  # also where nothing is sent
             self.send()
+            if (took := time.monotonic() - began) > 3:
+                self.stood_still.append(f"{time.strftime('%H:%M:%S')} {self.folder.name}: {took:.1f} s")
 
     def close(self):
         self.running = False
