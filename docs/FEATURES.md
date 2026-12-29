@@ -37,17 +37,17 @@ This page lists what the station can do. The way to each page on the display is 
 | --- | --- | --- | --- |
 | Overview of both networks: stations, noise, channel load, airtime | on | [README](../README.md) | `test_server`, `test_direct` |
 | Live page of a mesh: numbers and messages, or the latest stations | on | [README](../README.md) | `test_server` |
-| Messages of the channels you choose, from a node that the station reads directly | off, a switch per channel | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_ticker` |
+| Messages of the channels you choose, from a node that the station reads directly | off, a switch per channel | [Three ways](USING.md#three-ways-to-get-the-numbers) | `test_ticker` |
 | Messages through OpenClaw | off, two locks | [Messages of a channel](OPENCLAW.md#messages-of-a-channel) | `test_messages` |
-| Reply on a channel from the display, for a node that the station reads directly. A switch for it and one per channel, the PIN each time if you want, 1 message in 30 seconds and 20 in an hour | off | [Reply from the display](../README.md#reply-from-the-display) | `test_replies` |
-| Direct messages to a node that the station reads directly. The text is hidden until the PIN | off | [Direct messages](../README.md#direct-messages) | `test_private` |
-| Reply to a direct message, only when it stays encrypted for the receiver | off | [Direct messages](../README.md#direct-messages) | `test_private` |
-| New message on a channel: write without a message to answer, where replies are switched on | on, together with the replies | [New message](../README.md#new-message) | `test_replies` |
-| New message to a person: only with a known key, favourites first, a warning when a name is used twice, the PIN each time, at most 3 without an answer | off | [New message](../README.md#new-message) | `test_first` |
-| Chinese on the keyboard for messages, by pinyin and without internet | off | [Write Chinese](../README.md#write-chinese) | `test_chinese` |
-| Page Messages, a notice board for the family | off until a channel is on | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
-| Choice on the page Messages: all, the direct messages or one channel, with the number of new messages in the others | on, with more than one of them | [Notice board](../README.md#a-notice-board-at-home) | `test_panel` |
-| The notice board without a menu, with "Hide the menu on Messages" | off | [Notice board](../README.md#a-notice-board-at-home) | `test_messages` |
+| Reply on a channel from the display, for a node that the station reads directly. A switch for it and one per channel, the PIN each time if you want, 1 message in 30 seconds and 20 in an hour | off | [Reply from the display](USING.md#reply-from-the-display) | `test_replies` |
+| Direct messages to a node that the station reads directly. The text is hidden until the PIN | off | [Direct messages](USING.md#direct-messages) | `test_private` |
+| Reply to a direct message, only when it stays encrypted for the receiver | off | [Direct messages](USING.md#direct-messages) | `test_private` |
+| New message on a channel: write without a message to answer, where replies are switched on | on, together with the replies | [New message](USING.md#new-message) | `test_replies` |
+| New message to a person: only with a known key, favourites first, a warning when a name is used twice, the PIN each time, at most 3 without an answer | off | [New message](USING.md#new-message) | `test_first` |
+| Chinese on the keyboard for messages, by pinyin and without internet | off | [Write Chinese](USING.md#write-chinese) | `test_chinese` |
+| Page Messages, a notice board for the family | off until a channel is on | [Notice board](USING.md#a-notice-board-at-home) | `test_messages` |
+| Choice on the page Messages: all, the direct messages or one channel, with the number of new messages in the others | on, with more than one of them | [Notice board](USING.md#a-notice-board-at-home) | `test_panel` |
+| The notice board without a menu, with "Hide the menu on Messages" | off | [Notice board](USING.md#a-notice-board-at-home) | `test_messages` |
 | Choice of the mesh at the top of every page, home symbol | on, with two meshes | [Design rules](DESIGN.md#finding-your-way) | - |
 | Both meshes on one map, All goes through them | on, with two maps | [The map](OPENCLAW.md#the-map) | `test_map` |
 | Signal in words: strong, good or weak next to the dB value, for stations heard directly | on, when the node tells its radio settings | [README](../README.md) | `test_panel` |
@@ -64,8 +64,8 @@ This page lists what the station can do. The way to each page on the display is 
 | Street map behind the stations | off | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets` |
 | Satellite picture behind the stations. Only through OpenClaw | off | [Satellite picture](OPENCLAW.md#a-satellite-picture) | `test_satellite` |
 | List of all stations: name, kind, signal, battery, way, last heard | on for a node that the station reads. Through OpenClaw off, two locks | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations`, `test_server` |
-| Node pages: radio, traffic, node. Not through OpenClaw | on | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
-| Page Tools: trace route, who is around me, signal finder. Not through OpenClaw. 1 request in 35 seconds and 10 in an hour, the PIN each time if you want | the signal finder listens. Sending is off | [Tools](../README.md#tools) | `test_tools` |
+| Node pages: radio, traffic, node. Not through OpenClaw | on | [Three ways](USING.md#three-ways-to-get-the-numbers) | `test_direct` |
+| Page Tools: trace route, who is around me, signal finder. Not through OpenClaw. 1 request in 35 seconds and 10 in an hour, the PIN each time if you want | the signal finder listens. Sending is off | [Tools](USING.md#tools) | `test_tools` |
 | History of 24 hours and 30 days | on. Through OpenClaw only with the station history of the plugin | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_direct`, `test_gateway` |
 | Page What happened: a node or the WiFi gone and back, low power, heat, restart, another version of the station, new stations. 30 days, at most 200 entries, also after a restart | on. New stations through OpenClaw with the list of stations | [What happened](DESIGN.md#what-happened) | `test_events`, `test_panel` |
 | Radio warnings, on the page What happened. Only through OpenClaw, needs a later version of the plugins | off in the plugins | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_gateway` |
@@ -85,8 +85,8 @@ Up to six sources together: nodes, radios and sticks. OpenClaw delivers at most 
 | Feature | Default | More | Tests |
 | --- | --- | --- | --- |
 | Through OpenClaw, with the plugin for Meshtastic or MeshCore | off | [OpenClaw](OPENCLAW.md) | `test_gateway` |
-| Directly over the network. It changes nothing on the node | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct` |
-| Directly over a USB cable | off | [Three ways](../README.md#three-ways-to-get-the-numbers) | `test_direct`, `test_admin` |
+| Directly over the network. It changes nothing on the node | off | [Three ways](USING.md#three-ways-to-get-the-numbers) | `test_direct` |
+| Directly over a USB cable | off | [Three ways](USING.md#three-ways-to-get-the-numbers) | `test_direct`, `test_admin` |
 | Several nodes of one network, each with a name, its own entry at the top, history, channels and warnings | one of each network, through OpenClaw | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_nodes` |
 | What several nodes of one network hear appears once: a message with **Heard by**, one mark for a station on the map, and a new station only when none of them knew it. An answer goes out through one node | on, with several nodes | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_joined` |
 | Tells USB devices with the same name apart, by their socket, and never opens another device in its place | on | [When something fails](ARCHITECTURE.md#when-something-fails) | `test_usb` |
@@ -98,7 +98,7 @@ Up to six sources together: nodes, radios and sticks. OpenClaw delivers at most 
 
 ## Amateur radio
 
-In trial, for the Radtel RT-950 Pro with the Ferrite firmware on its programming cable. All of it is off until somebody adds a radio. What is tried with a real radio is in [its guide](../addons/radio/README.md). The last two rows are add-ons that you install from the source, and they need no such radio.
+For the Radtel RT-950 Pro with the Ferrite firmware on its programming cable. All of it is off until somebody adds a radio. More in [its guide](../addons/radio/README.md). The last two rows are add-ons that you install from the source, and they need no such radio.
 
 | Feature | Default | More | Tests |
 | --- | --- | --- | --- |
@@ -112,13 +112,13 @@ In trial, for the Radtel RT-950 Pro with the Ferrite firmware on its programming
 | APRS: the stations with distance and direction, also on the map, and the messages to read | on, on the map once the radio stands beside the station | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_layers` |
 | Pager: the messages of DAPNET and others in the 70 cm band of the radio amateurs, that the radio decodes. Pages on any other frequency are not shown | on | [The page Radio](../addons/radio/README.md) | `test_radio` |
 | Pictures by SSTV: the last 20, until somebody deletes them | on | [The page Radio](../addons/radio/README.md) | `test_radio` |
-| Experimental: ACARS, the messages between aircraft and their airlines. In memory only | off, with a note about risk and the law before it goes on | [ACARS](../addons/radio/README.md#acars) | `test_radio`, `test_tools`, `click/test_pages` |
+| ACARS, the messages between aircraft and their airlines. In memory only | off, with a note about risk and the law before it goes on | [ACARS](../addons/radio/README.md#acars) | `test_radio`, `test_tools`, `click/test_pages` |
 | Open the pages GPS, ACARS and SSTV on the radio, and leave them. Firmware 0.9.18 only | on, a tap each time | [The page Radio](../addons/radio/README.md) | `test_radio`, `click/test_pages` |
 | Page GPS: position, locator, fix and satellites, and while the radio shows its own GPS pages accuracy, height, speed, direction and the sky with the signal of each satellite | on | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_server` |
 | Middle of the map shows live whether the radio answers, whether its GPS has a fix, and the position | with the map | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_radio`, `test_server` |
 | Tune one receiver along with a satellite while it passes. Needs an add-on that knows the passes | a tap each time | [The page Radio](../addons/radio/README.md) | `test_satellites_radio` |
-| The pages of the radio amateurs' network DAPNET, received with an RTL-SDR stick. It receives only and stores no page. An add-on in trial | off, not installed | [The page Pager](../addons/sdr/README.md) | `test_sdr` |
-| When amateur radio satellites pass over, their way across the sky, and both frequencies with the Doppler shift. An add-on in trial | off, not installed | [The page Satellites](../addons/satellites/README.md) | `test_satellites` |
+| The pages of the radio amateurs' network DAPNET, received with an RTL-SDR stick. It receives only and stores no page. An add-on in beta | off, not installed | [The page Pager](../addons/sdr/README.md) | `test_sdr` |
+| When amateur radio satellites pass over, their way across the sky, and both frequencies with the Doppler shift. An add-on | off, not installed | [The page Satellites](../addons/satellites/README.md) | `test_satellites` |
 
 ## Connection to OpenClaw
 
@@ -150,10 +150,10 @@ In trial, for the Radtel RT-950 Pro with the Ferrite firmware on its programming
 | Cable and WiFi at the same time, each with its own address | - | [Settings](../README.md) | `test_address` |
 | Address from the router (DHCP), or entered by hand | DHCP | [Settings](../README.md) | `test_address` |
 | Choose the source of each mesh, pair with OpenClaw or undo it | - | [OpenClaw](OPENCLAW.md) | `test_admin`, `test_bind` |
-| What to show: first page (numbers, or the radio on a station without a mesh, messages or map), numbers of each mesh, channels, map, list of stations, menu | all numbers, no channel, no map, no list through OpenClaw, with the menu | [Notice board](../README.md#a-notice-board-at-home) | `test_messages`, `test_map` |
+| What to show: first page (numbers, or the radio on a station without a mesh, messages or map), numbers of each mesh, channels, map, list of stations, menu | all numbers, no channel, no map, no list through OpenClaw, with the menu | [Notice board](USING.md#a-notice-board-at-home) | `test_messages`, `test_map` |
 | Appearance: bright, dark, or auto, which is bright by day and dark at night. Also a step of the setup assistant | auto | [Design rules](DESIGN.md#colour) | `test_admin`, `test_messages`, `test_panel` |
 | Brightness for day and night | - | [Design rules](DESIGN.md) | `test_admin` |
-| Brighter for a new message at night, half a minute | off | [Notice board](../README.md#a-notice-board-at-home) | `test_admin`, `test_server` |
+| Brighter for a new message at night, half a minute | off | [Notice board](USING.md#a-notice-board-at-home) | `test_admin`, `test_server` |
 | Time zone and time server | from the system | [README](../README.md) | `test_admin` |
 | Turn the picture | - | [Install](../README.md#install) | `test_admin` |
 | Restart | - | [README](../README.md) | `test_admin` |
@@ -163,11 +163,11 @@ In trial, for the Radtel RT-950 Pro with the Ferrite firmware on its programming
 
 | Feature | Default | More | Tests |
 | --- | --- | --- | --- |
-| Station update, only with the signature of the maintainer | on your tap | [Updates](../README.md#updates) | `test_admin` |
-| Brings new system files and libraries, too. At night such a version waits for your tap | on | [Updates](../README.md#updates) | `test_admin`, `test_audit` |
-| Goes back by itself if the new version does not start, or by hand | on | [Updates](../README.md#updates) | `test_admin` |
-| System update | on your tap, security updates every day | [Updates](../README.md#updates) | `test_admin`, `test_audit` |
-| Looks for updates every week, and installs them if you allow it | installs system updates only | [Updates](../README.md#updates) | `test_audit` |
+| Station update, only with the signature of the maintainer | on your tap | [Updates](USING.md#updates) | `test_admin` |
+| Brings new system files and libraries, too. At night such a version waits for your tap | on | [Updates](USING.md#updates) | `test_admin`, `test_audit` |
+| Goes back by itself if the new version does not start, or by hand | on | [Updates](USING.md#updates) | `test_admin` |
+| System update | on your tap, security updates every day | [Updates](USING.md#updates) | `test_admin`, `test_audit` |
+| Looks for updates every week, and installs them if you allow it | installs system updates only | [Updates](USING.md#updates) | `test_audit` |
 
 ## Security
 
@@ -198,7 +198,7 @@ On the Raspberry Pi, as `sudo mesh-station-admin` and the command.
 | `turn-display` | turns the picture | [Install](../README.md#install) | `test_admin` |
 | `security-check` | runs the security check | [Security check](SECURITY-DESIGN.md#security-check) | `test_audit` |
 | `ssh-keys-only` | switches off SSH login with a password | [Your own login](SECURITY-DESIGN.md#your-own-login) | `test_audit` |
-| `rollback` | goes back to the earlier station version | [Updates](../README.md#updates) | `test_admin` |
+| `rollback` | goes back to the earlier station version | [Updates](USING.md#updates) | `test_admin` |
 | `flash-node`, `flash-forget` | puts a node on the list, or takes it off | [Set it up](FLASHING.md#set-it-up) | `test_flash` |
 
 ## Not possible, on purpose

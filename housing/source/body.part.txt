@@ -1,0 +1,110 @@
+partdown 2
+part "Housing" {
+  material "PETG"
+  color "#5b5b5f"
+  made by print(walls: 4, infill: 25, multicolor: true, piece: "housing", supports: false)
+
+  // X = left to right seen from the front, Y = front to back, Z = up.
+  // The front face is Y = 0 and lies on the print bed.
+  param glass_w: length = 192.96 "Display glass width"
+  param glass_h: length = 110.76 "Display glass height"
+  // why: 0.6 at each side, since PETG shrinks a little and the opening then gets smaller
+  param glass_gap: length = 0.6 in 0.2..1 "Gap around the glass"
+  param border: length = 7 in 6.6..12 "Border at the sides and bottom"
+  param top_strip: length = 17 in 14..30 "Strip for the name"
+  // why: display with stand-offs 20, Pi board 1.4, header and jumper plug 16.5, bend of the wires 6, so about 44 mm. The rest is reserve
+  param room: length = 52 in 42..70 "Depth in front of the back cover"
+  param wall: length = 3.6 in 3..5 "Side and top wall"
+  param floor_t: length = 5.6 in 5.6..8 "Bottom wall"
+  param front_t: length = 3 in 2.4..4 "Front wall"
+  param lid_t: length = 3 in 2.4..4 "Back cover thickness"
+  param lid_gap: length = 0.55 in 0.3..0.9 "Back cover play"
+  param seat: length = 14 in 12..20 "Depth of the display subframe"
+
+  // for M3 inserts 5 mm outside and 6 mm long
+  param insert_hole: length = 4.4 in 3.6..4.8 "Hole for the thread inserts"
+  let insert_depth = 8.7
+  let width = glass_w + 2 * border
+  let height = glass_h + border + top_strip
+  let depth = room + lid_t + lid_gap + 0.45
+  // side_in and low_in are how far the back cover reaches into the walls
+  let side_in = 1.8
+  let low_in = 1.2
+  // the four M3 threads of the display, from Raspberry Pi drawing RP-008246, picture turned by 180 degrees
+  let tab_x = [border + 31.89, border + 31.89 + 126.2]
+  let tab_z = [border + 21.58, border + 21.58 + 65.65]
+  let low_screw_y = 12.5
+  let boss_high = height - 9.6
+  let foot_x = [width / 2 - 46, width / 2 + 46]
+  let notch_x = [26, width - 26]
+  let det_z = height - 12
+
+  sketch front_plan on xz { outline = rect(width, height, center: [width / 2, height / 2], corner: 4) }
+  shell_block = extrude(front_plan, depth, down: true)
+
+  // the inside, open to the back
+  sketch room_plan on xz(-front_t) { inside = rect(width - 2 * wall, height - floor_t - wall, center: [width / 2, floor_t + (height - floor_t - wall) / 2], corner: 1) }
+  room_cut = cut(room_plan, depth: depth)
+
+  // why: the cover lies in slots with a 45 degree back edge, so nothing hangs in the air while printing
+  sketch side_slot on xy(height + 1) { slot_shape = polygon([[wall - side_in, room], [width - wall + side_in, room], [width - wall + side_in, room + lid_t + lid_gap - side_in], [width - wall, room + lid_t + lid_gap], [width - wall, depth + 1], [wall, depth + 1], [wall, room + lid_t + lid_gap], [wall - side_in, room + lid_t + lid_gap - side_in]]) }
+  side_slots = cut(side_slot, depth: height + 1 - floor_t)
+  sketch low_slot on yz(width - wall + side_in) { slot_shape = polygon([[room, floor_t + 1], [room, floor_t - low_in], [room + lid_t + lid_gap - low_in, floor_t - low_in], [room + lid_t + lid_gap, floor_t], [room + lid_t + lid_gap, floor_t + 1]]) }
+  bottom_slot = cut(low_slot, depth: width - 2 * wall + 2 * side_in)
+
+  // small notches where the cover clicks in
+  sketch click_plan on xz(-room) {
+    left_click = polygon([[wall - side_in + 0.5, det_z - 2.6], [wall - side_in + 0.5, det_z + 2.6], [wall - side_in - 0.9, det_z + 1.2], [wall - side_in - 0.9, det_z - 1.2]])
+    right_click = polygon([[width - wall + side_in - 0.5, det_z - 2.6], [width - wall + side_in - 0.5, det_z + 2.6], [width - wall + side_in + 0.9, det_z + 1.2], [width - wall + side_in + 0.9, det_z - 1.2]])
+  }
+  clicks = cut(click_plan, depth: 1.75)
+
+  // one plain opening. The glass ends flush with the border, the subframe closes the gap from behind
+  sketch glass_plan on xz { opening = rect(glass_w + 2 * glass_gap, glass_h + 2 * glass_gap, center: [border + glass_w / 2, border + glass_h / 2], corner: 6.5) }
+  opening = cut(glass_plan, depth: front_t + 0.01)
+
+  // two posts for the upper end of the subframe
+  sketch high_post_plan on xz(-1) { posts = repeat(rect(11, 12.2, center: [0, height - wall - 5.9]), at: [[tab_x[0], 0], [tab_x[1], 0]]) }
+  high_posts = extrude(high_post_plan, seat - 1, down: true)
+  // holes for M3 heat-set inserts, pressed in from behind. 5.3 mm stay solid up to the front face
+  sketch insert_plan on xz(-(seat - insert_depth)) { holes = repeat(circle(d: insert_hole), at: [[tab_x[0], boss_high], [tab_x[1], boss_high]]) }
+  insert_holes = cut(insert_plan, depth: insert_depth + 1)
+  sketch lead_plan on xz(-(seat - 0.6)) { leads = repeat(circle(d: insert_hole + 0.8), at: [[tab_x[0], boss_high], [tab_x[1], boss_high]]) }
+  insert_leads = cut(lead_plan, depth: 1)
+  // warm air leaves at the top, slots run front to back so they print without support
+  sketch top_vents on xy(height + 1) { slots = repeat(slot(from: [width / 2, 12], to: [width / 2, 32], width: 2), at: row(from: [-42, 0], to: [42, 0], count: 15)) }
+  vents_top = cut(top_vents, depth: wall + 2)
+  sketch side_vents on yz(width + 1) { slots = repeat(slot(from: [20, 0], to: [38, 0], width: 2), at: row(from: [0, 44], to: [0, 94], count: 11)) }
+  vents_side = cut(side_vents, depth: width + 2)
+  // room for a finger behind the cover's upper edge
+  sketch finger_plan on xy(height + 1) { half_moon = ellipse(30, 14, center: [width / 2, room]) }
+  finger = cut(finger_plan, depth: wall + 2)
+
+  // dovetail grooves for the rails of the foot, closed at the front
+  sketch dove_plan on xz(-5) { dove = repeat(polygon([[-10.25, -1], [10.25, -1], [10.25, 0], [10.25 + 3 * tan(40 deg), 3], [-10.25 - 3 * tan(40 deg), 3], [-10.25, 0]]), at: [[foot_x[0], 0], [foot_x[1], 0]]) }
+  dovetails = cut(dove_plan, depth: depth)
+  // dents for a foot that clicks in. The present foot holds by its springy sides instead
+  sketch click_foot_plan on yz(0) { dent = polygon([[11, 2.9], [17, 2.9], [16, 3.9], [12, 3.9]]) }
+  foot_click_a = cut(click_foot_plan, from: -(foot_x[0] + 5.5), depth: 11)
+  foot_click_b = cut(click_foot_plan, from: -(foot_x[1] + 5.5), depth: 11)
+
+  // two screws come up from below into the subframe, their heads sunk into the bottom
+  sketch low_screw_plan on xy(floor_t + 1) { screws = repeat(circle(d: 3.8), at: [[tab_x[0], low_screw_y], [tab_x[1], low_screw_y]]) }
+  low_screw_holes = cut(low_screw_plan, depth: floor_t + 2)
+  sketch low_head_plan on xy(3.2) { heads = repeat(circle(d: 6.8), at: [[tab_x[0], low_screw_y], [tab_x[1], low_screw_y]]) }
+  low_heads = cut(low_head_plan, depth: 4)
+  // recesses for 8 mm rubber pads
+  sketch pad_plan on xy(0.8) { pads = repeat(circle(d: 8.8), at: [[20, 6], [width - 20, 6], [20, room - 6], [width - 20, room - 6]]) }
+  pads = cut(pad_plan, depth: 2)
+
+  // a fine bevel keeps the first layer from bulging over the edges
+  front_bevel = chamfer(edges(shell_block.front), 0.5)
+
+  // why: letters as tall as on the node cases, the h is 4.0 mm. Filled in white by the lettering part
+  sketch name_plan on xz { name = move(import("label.svg"), by: [border + 4.64, height - top_strip / 2 - 4.6]) }
+  name = cut(name_plan, depth: 0.6)
+
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1])
+  frame foot_right = place(origin: [foot_x[1] - foot_x[0], 0, 0], z: [0, 0, 1])
+  frame print_bed = place(shell_block.front, at: [2, 2])
+}
