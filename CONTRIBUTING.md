@@ -62,7 +62,9 @@ It is no Raspberry Pi: WiFi, touch, USB, brightness and speed need a real one.
 
 ```bash
 SHA=$(git rev-parse HEAD)
-clawhub skill publish skills/mesh-station-connect --slug mesh-station-connect --name "Mesh Station Connect" --owner fintlp --version 1.0.0 --changelog "First version: connect a Mesh Monitor Station to OpenClaw by chat, check it, or disconnect it." --categories communication,integrations --topics meshtastic,meshcore,lora,raspberry-pi --source-repo fintlp/mesh-monitor-station --source-commit "$SHA" --source-ref main --source-path skills/mesh-station-connect --dry-run
+clawhub skill publish skills/mesh-station-connect --slug mesh-station-connect --name "Mesh Station Connect" --owner fintlp --version 1.0.0 --changelog "First version: connect a Mesh Monitor Station to OpenClaw by chat, check it, or disconnect it." --categories communication,integrations --topics meshtastic,meshcore,raspberry-pi,ham-radio,radio --source-repo fintlp/mesh-monitor-station --source-commit "$SHA" --source-ref main --source-path skills/mesh-station-connect --dry-run
 ```
+
+ClawHub allows 5 topics at most. The command replaces the topics that are set on the ClawHub page, so keep both the same.
 
 Read the output, then run it without `--dry-run`. Compare the published files with the commit, and wait for the security scan.
