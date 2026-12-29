@@ -1,0 +1,17 @@
+partdown 2
+assembly "Mesh Monitor Station housing" {
+  use body = part("body.part")
+  use lettering = part("lettering.part")
+  use cover = part("cover.part")
+  use subframe = part("subframe.part")
+  use stand = part("stand.part")
+  use display = part("display.part")
+  use board = part("pi.part")
+
+  joint letters = fixed(body.base, lettering.base, same_way: true)
+  joint slide = prismatic(body.base, cover.base, limit: 0..140, at: 0, same_way: true)
+  joint frame_seat = fixed(body.base, subframe.base, same_way: true)
+  joint stand_seat = fixed(body.base, stand.base, same_way: true)
+  joint glass = fixed(body.base, display.base, same_way: true)
+  joint stack = fixed(body.base, board.base, same_way: true)
+}

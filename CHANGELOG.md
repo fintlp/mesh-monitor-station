@@ -5,6 +5,12 @@
 - **A full card no longer stops the station from reading a mesh.** Until now, one failed write could end the reading of a node until the next restart. Now the numbers stay in memory and are written as soon as there is room again. A start with a full card works, too, and leaves no half written files behind.
 - **Let go tries longer to bring the receiver back from a satellite,** up to 14 seconds instead of 4. If that does not work, the page says which receiver to look at before you send. Until now it said nothing.
 - A picture that the radio has received (SSTV) is no longer lost when the card is full for a moment and the station then starts again.
+- **The page Experimental in the settings is now called Extended functionality.** Its switches are the same.
+- Beside a very short list, the number of entries was cut off. It is left out there now, and the bar still shows the place.
+- **The case for your own 3D printer:** the folder [housing](housing/README.md) has the files of the case and two feet, the list of screws, the print settings and the steps to put it together. It is under CC BY-SA 4.0.
+- The README shows the new pictures of the station, its stand and the nodes, and new pictures of the pages.
+- The texts are up to date: the page Radio for the RT-950 Pro and the add-on Satellites are in use, and the add-on Pager with the RTL-SDR stick is in beta.
+- The skill `mesh-station-connect` 1.5.1 is up to date: it explains all pages of the station, says where to switch them on, and what you need if you have no station yet.
 
 ## 2026.12.10
 

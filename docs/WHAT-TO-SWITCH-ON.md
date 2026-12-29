@@ -60,7 +60,7 @@ You can also do all of this [in a terminal](OPENCLAW.md#with-a-terminal). The ag
 3. **Send:** you allow this channel for the station, or you permit once that you choose the channels there.
 4. **Show:** cog wheel, PIN, **What to show**, **Channels**, switch on Family.
 
-Then send a message on the channel. It appears after about a minute. For a [notice board](../README.md#a-notice-board-at-home), also choose Messages as the first page.
+Then send a message on the channel. It appears after about a minute. For a [notice board](USING.md#a-notice-board-at-home), also choose Messages as the first page.
 
 ## Directly from the node
 
@@ -72,12 +72,12 @@ OpenClaw is not involved, and none of its settings change anything here.
 | Curves for 24 hours and 30 days | nothing to do, they start with the first full hour |
 | Node pages: radio, traffic, stations, node | nothing to do |
 | Page What happened, also with new stations | nothing to do, it comes with the first event. New stations count after a day |
-| Messages of a channel | **What to show**, **Channels**, switch it on. For MeshCore, read [what this means for your app](../README.md#three-ways-to-get-the-numbers) first |
-| [Reply on a channel](../README.md#reply-from-the-display) | first the channel as above, then **What to show**, **Replies**: switch it on, and the channel to write on. This is not possible through OpenClaw |
-| [Direct messages](../README.md#direct-messages) | **What to show**, **Direct messages**, switch it on. This is not possible through OpenClaw either |
-| [New message](../README.md#new-message) | on a channel: as for a reply. To a person: **What to show**, **Direct messages**, switch on **Reply to direct messages**, then **Write to somebody first**. This is not possible through OpenClaw either |
-| [Chinese on the keyboard](../README.md#write-chinese) | first a way to write, as in the rows above, then **What to show**, **Chinese on the keyboard** |
-| [Trace route, Who is around me](../README.md#tools) | **What to show**, **Tools**, **Send requests on the air**. The signal finder needs no switch. This is not possible through OpenClaw |
+| Messages of a channel | **What to show**, **Channels**, switch it on. For MeshCore, read [what this means for your app](USING.md#three-ways-to-get-the-numbers) first |
+| [Reply on a channel](USING.md#reply-from-the-display) | first the channel as above, then **What to show**, **Replies**: switch it on, and the channel to write on. This is not possible through OpenClaw |
+| [Direct messages](USING.md#direct-messages) | **What to show**, **Direct messages**, switch it on. This is not possible through OpenClaw either |
+| [New message](USING.md#new-message) | on a channel: as for a reply. To a person: **What to show**, **Direct messages**, switch on **Reply to direct messages**, then **Write to somebody first**. This is not possible through OpenClaw either |
+| [Chinese on the keyboard](USING.md#write-chinese) | first a way to write, as in the rows above, then **What to show**, **Chinese on the keyboard** |
+| [Trace route, Who is around me](USING.md#tools) | **What to show**, **Tools**, **Send requests on the air**. The signal finder needs no switch. This is not possible through OpenClaw |
 | Page Map with distance rings | **What to show**, **Map**, switch it on |
 | Streets behind the map | first the map, then **Map**, **Street map**, **Load it**. The station needs the internet once for it |
 | Satellite picture, radio warnings, airtime of the bot | not possible, these come only through OpenClaw |
