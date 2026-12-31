@@ -630,8 +630,13 @@ def whole(value, low, high):
     return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
 
 
-def open_port(path, baud=115200):
-    """Quiet at once: a terminal echoes at first, and what the radio says must not go back to it."""
+def usb_itself(path):
+    """Whether the device speaks USB itself. An adapter with a serial cable behind it is a ttyUSB, and there the two control lines can be the key of the transmitter."""
+    return os.path.basename(os.path.realpath(path)).startswith("ttyACM")
+
+
+def open_port(path, baud=115200, lines=False):
+    """Quiet at once: a terminal echoes at first, and what the radio says must not go back to it. `lines`: this driver needs the two control lines raised."""
     port = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK | os.O_CLOEXEC)
     try:
         fcntl.ioctl(port, termios.TIOCEXCL)
@@ -644,7 +649,7 @@ def open_port(path, baud=115200):
         if termios.tcgetattr(port)[3] & (termios.ECHO | termios.ECHONL | termios.ICANON):
             raise OSError("the port does not become quiet")
         with contextlib.suppress(OSError):  # some radios take these two lines as the key of the transmitter
-            fcntl.ioctl(port, termios.TIOCMBIC, (termios.TIOCM_DTR | termios.TIOCM_RTS).to_bytes(4, "little"))
+            fcntl.ioctl(port, termios.TIOCMBIS if lines and usb_itself(path) else termios.TIOCMBIC, (termios.TIOCM_DTR | termios.TIOCM_RTS).to_bytes(4, "little"))
         return port
     except BaseException:
         os.close(port)
@@ -785,7 +790,7 @@ def main():
                 if os.path.exists(usb.path(device)) and (wrong := usb.trouble(device)):  # not a word to a device that may be something else
                     desk.state = f"usb-{wrong}"
                 else:
-                    port = open_port(usb.path(device), driver.BAUD)
+                    port = open_port(usb.path(device), driver.BAUD, getattr(driver, "LINES", False))
                     desk.connect()
             except FileNotFoundError:
                 desk.state = "unplugged"

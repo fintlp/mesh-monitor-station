@@ -133,7 +133,7 @@ def test_one_place_writes_to_the_port():
     common, source = calls(ADDON / "radio.py"), (ADDON / "radio.py").read_text()
     assert common.count("os.write") == 1 and common.count("self.write") == 1 and common.count("self.module.frame") == 1
     assert not {"os.writev", "os.sendfile", "os.fdopen", "termios.tcsendbreak", "open"} & set(common)
-    assert not re.search(r"TIOCSTI|TIOCMBIS|TIOCMSET|TIOCSBRK", source)
+    assert not re.search(r"TIOCSTI|TIOCMSET|TIOCSBRK", source) and source.count("TIOCMBIS") == 1
     for path in DRIVERS:
         imports = {name.name for node in ast.walk(ast.parse(path.read_text())) if isinstance(node, (ast.Import, ast.ImportFrom)) for name in node.names}
         assert imports <= {"binascii", "collections", "contextlib", "math", "re", "struct"}, "a driver talks to the radio only through send"
@@ -1034,6 +1034,26 @@ def test_the_port_does_not_echo(program):
     finally:
         os.close(radio_side)
         os.close(port)
+
+
+@pytest.mark.parametrize(("device", "lines", "raised"), [("ttyACM0", False, False), ("ttyUSB0", False, False), ("ttyACM0", True, True), ("ttyUSB0", True, False)])
+def test_the_control_lines_stay_down(program, monkeypatch, tmp_path, device, lines, raised):
+    """They can be the key of the transmitter. Only for a driver that asks for it, and never behind a serial adapter, they go up."""
+    radio_side, port = pty.openpty()
+    link, told, real = tmp_path / "usb-Example", [], program.fcntl.ioctl
+    link.symlink_to(os.ttyname(port))
+    monkeypatch.setattr(program.os.path, "realpath", lambda path: f"/dev/{device}")
+    monkeypatch.setattr(program.fcntl, "ioctl", lambda at, what, *rest: told.append((what, *rest)) if what in (termios.TIOCMBIS, termios.TIOCMBIC) else real(at, what, *rest))
+    try:
+        os.close(program.open_port(link, 115200, lines))
+    finally:
+        os.close(radio_side)
+        os.close(port)
+    assert told == [(termios.TIOCMBIS if raised else termios.TIOCMBIC, struct.pack("<I", termios.TIOCM_DTR | termios.TIOCM_RTS))]
+
+
+def test_only_one_driver_asks_for_the_control_lines():
+    assert [path.stem for path in DRIVERS if getattr(load(path.relative_to(ROOT), path.stem), "LINES", False)] == ["radio-rfoundry1"]
 
 
 def test_a_wish_counts_once_and_only_when_it_is_fresh(program, tmp_path, monkeypatch):

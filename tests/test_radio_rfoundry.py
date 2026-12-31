@@ -1,8 +1,12 @@
 """The driver for RadioFoundry: it only reads, and nothing that the radio says can stop it."""
 import base64
 import json
+import os
+import pty
 import random
+import select
 import struct
+import termios
 
 import pytest
 from conftest import load
@@ -204,6 +208,40 @@ def test_a_silent_radio_is_asked_again(table):
     assert table.run(5)["state"] == "silent" and table.radio.view(table.now)["receivers"] == []
     table.pretend.silent = False
     assert table.run(4)["state"] == "ready"
+
+
+@pytest.mark.parametrize("asks", [True, False])
+def test_the_radio_wants_the_control_lines(program, talk, monkeypatch, asks):
+    """While they are down, a real radio takes the port for closed, and a long answer loses its start: of 802 bytes, the last 576 arrive."""
+    cable, port = pty.openpty()
+    up, real, pretend = [True], program.fcntl.ioctl, Pretend()  # Linux raises them when a program opens the port
+    pretend.version["features"] = "x" * 700
+
+    def ioctl(at, what, *rest):
+        if what not in (termios.TIOCMBIS, termios.TIOCMBIC):
+            return real(at, what, *rest)
+        up[0] = what == termios.TIOCMBIS
+
+    monkeypatch.setattr(program.fcntl, "ioctl", ioctl)
+    monkeypatch.setattr(program, "usb_itself", lambda path: True)
+    monkeypatch.setattr(talk, "LINES", asks)
+    opened = program.open_port(os.ttyname(port), talk.BAUD, talk.LINES)
+    try:
+        desk, now = program.Desk(talk, lambda data: os.write(opened, data)), 1000.0
+        desk.connect()
+        for _ in range(100):
+            now += 0.05
+            desk.turn(now)
+            while select.select([cable], [], [], 0)[0]:
+                said = pretend.feed(os.read(cable, 4096))
+                os.write(cable, said if up[0] else said[-576:])
+            while select.select([opened], [], [], 0)[0]:
+                desk.feed(os.read(opened, 4096), now)
+        assert desk.view(now)["state"] == ("ready" if asks else "silent")
+        assert ({kind for kind, _ in pretend.heard} == {0x02}) is not asks
+    finally:
+        for one in (opened, port, cable):
+            os.close(one)
 
 
 def test_a_busy_radio_is_asked_again(table):

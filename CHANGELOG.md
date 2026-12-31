@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **A second kind of radio on the page Radio, in trial:** radios of the MD-UV380 family with the RadioFoundry firmware, over USB. You see channel, mode, signal, who calls or called last, and the display of the radio. It only reads: tuning, keys and the transmit key are not among the three requests that may go to it. Tried with a pretend radio only. [How to add it](addons/radio/README.md#radiofoundry).
+- **A second kind of radio on the page Radio, in trial:** radios of the MD-UV380 family with the RadioFoundry firmware, over USB. You see channel, mode, signal, who calls or called last, and the display of the radio. It only reads: tuning, keys and the transmit key are not among the three requests that may go to it. The reading was tried for a minute with one real radio on a computer, not yet on a station. [How to add it](addons/radio/README.md#radiofoundry).
 
 ## 2026.12.11
 

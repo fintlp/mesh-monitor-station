@@ -50,7 +50,7 @@ This page shows the receivers of an amateur radio on the display of the Mesh Mon
 
 A radio of the MD-UV380 family with the [RadioFoundry](https://github.com/RadioFoundry/RadioFoundry) firmware can stand on the page Radio, too, over its USB programming cable.
 
-**In trial:** built and tried with a pretend radio only, not yet with a real one.
+**In trial:** the reading was tried for a minute with one real radio, a Retevis RT3S on a Mac: channels, modes and the display came. Nobody was on the air, so signal, callers and the warning below are tried with a pretend radio only. With a real radio on a station, nothing is tried yet.
 
 You see:
 
@@ -147,7 +147,7 @@ Over the same cable, a program could also press the transmit key. So this page i
 **Two things to know:**
 
 - Never choose the cable of the radio for a node of Meshtastic or MeshCore. There the station speaks another language to the device.
-- When a program opens a serial port, Linux raises two control lines for a moment. Some radio cables use them as the transmit key. The program lowers them at once. Look at the radio when you connect it for the first time, with the lowest power and an antenna or a dummy load. If its transmit light comes on, pull the cable and tell us.
+- When a program opens a serial port, Linux raises two control lines for a moment. Some radio cables use them as the transmit key. The program lowers them at once. Only for RadioFoundry they stay raised, because that radio needs them, and only if the device speaks USB itself. Behind a serial adapter (`ttyUSB`) they go down for every radio. Look at the radio when you connect it for the first time, with the lowest power and an antenna or a dummy load. If its transmit light comes on, pull the cable and tell us.
 
 Everybody at the display can tune the radio and use receiver C as a channel or as a pager, without the PIN. Only APRS needs it. If you do not want that, choose **Only show**, or install it with the word `show`.
 

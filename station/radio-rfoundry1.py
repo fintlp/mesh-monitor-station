@@ -11,6 +11,7 @@ import struct
 
 NAME = "RadioFoundry, debug link protocol 1"
 BAUD = 115200  # the cable is USB all the way, so the speed does not matter
+LINES = True  # DTR and RTS stay raised. Without them, the radio takes the port for closed and loses the start of long answers
 VERSION, VIEW, SCREENSHOT = 0x02, 0x09, 0x05
 ANSWER, ERROR = 0x80, 0xFF
 OK, BUSY = 0, 3
