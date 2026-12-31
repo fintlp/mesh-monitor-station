@@ -105,6 +105,10 @@ class Problem(Exception):
     """Shown on the panel."""
 
 
+class Unsure(Problem):
+    """Nobody knows whether the node has got it."""
+
+
 def config():
     try:
         return json.loads((ETC / "config.json").read_text())
@@ -1397,7 +1401,7 @@ def hand_over(mesh, content, what):
         try:
             box.unlink()  # whoever takes the file away decides: from here on it can not be sent any more
         except FileNotFoundError:
-            raise Problem(f"The node has not answered. The {what} may have been sent.") from None
+            raise Unsure(f"The node has not answered. The {what} may have been sent.") from None
         raise Problem("The node does not answer. Nothing was sent.")
 
 
@@ -2077,6 +2081,85 @@ def run_job(name, *args):
     return 0 if ok else 1
 
 
+PRESETS = ("LONG_FAST", "MEDIUM_SLOW", "MEDIUM_FAST", "SHORT_SLOW", "SHORT_FAST")  # direct.py knows the same ones, and checks it once more
+PRESET_S = 180  # a node that restarts is back long before
+
+
+def preset_orders():
+    try:
+        stored = json.loads((ETC / "preset.json").read_text())
+        return stored if isinstance(stored, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def presets():
+    """Per Meshtastic node on the USB cable: its preset, why it can not be changed here, and what has become of the last change."""
+    orders, found = preset_orders(), {}
+    for mesh, source in sources().items():
+        if source["mode"] != "usb" or nodes().kind(mesh) != "meshtastic":
+            continue
+        try:
+            told = json.loads((TICKER / f"preset-{mesh}.json").read_text())
+            now, trouble, read, since = str(told["now"]), str(told["trouble"]), float(told["read"]), told["since"]
+        except (OSError, ValueError, KeyError, TypeError):
+            now, trouble, read, since = "", "The node has not told its settings yet.", 0, None
+        order, change = orders.get(mesh), None
+        if isinstance(order, dict) and order.get("device") == source["device"] and time.time() - order["at"] < 24 * 3600:  # another node has nothing to do with it
+            state = ("done" if now == order["to"] else "same") if read > order["at"] else "waiting" if 0 <= time.time() - order["at"] < PRESET_S else "gone"
+            change = {**{key: order[key] for key in ("from", "to", "at", "before")}, "state": state, "since": since if state == "done" else None}
+        found[mesh] = {"now": now, "trouble": trouble, "choices": PRESETS, "change": change}
+    return found
+
+
+def preset_set(mesh, to):
+    """Another radio preset for a node on the USB cable. The node then hears only those with the same one. Nothing is sent over the network for it, and never through OpenClaw."""
+    known = presets().get(mesh) if isinstance(mesh, str) else None
+    if known is None or to not in PRESETS:
+        raise Problem("Only for a Meshtastic node on the USB cable of this station")
+    if known["trouble"]:
+        raise Problem(known["trouble"])
+    if known["change"] and known["change"]["state"] == "waiting":
+        raise Problem("The last change is not finished yet")
+    if to == known["now"]:
+        raise Problem("The node has this preset already")
+    heard = None
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        heard = next((n.get("heard1h") for n in json.loads(DATA.with_name("direct.json").read_text())["networks"] if n["id"] == mesh), None)
+    before, token = preset_orders(), secrets.token_hex(8)
+    order = {"id": token, "from": known["now"], "to": to, "at": time.time(), "before": heard, "device": sources()[mesh]["device"]}
+    save(ETC / "preset.json", json.dumps({**before, mesh: order}), 0o644)
+    try:
+        hand_over(mesh, {"preset": token}, "change")
+    except Unsure:
+        channels_follow(mesh, known["now"], to)
+        raise
+    except Problem:
+        save(ETC / "preset.json", json.dumps(before), 0o644)
+        raise
+    channels_follow(mesh, known["now"], to)
+    return {"message": ""}
+
+
+def channels_follow(mesh, old, new):
+    """A channel without a name of its own is called after the preset, and a channel with another name counts as a new one, which is off.
+    So what was switched on for it is now switched on for the new name, too. The old one stays, for the way back and for a change that has not worked."""
+    old, new = ("".join(word.capitalize() for word in name.split("_")) for name in (old, new))
+
+    def follow(channels):
+        parts = [channel.split(":") for channel in channels]
+        return sorted({*channels, *(f"{one[0]}:{new}:{one[2]}" for one in parts if len(one) == 3 and one[1] == old)})
+
+    chosen, answers = ticker_choice(), replies()
+    if follow(chosen[mesh]) != sorted(chosen[mesh]):
+        save(ETC / "ticker.json", json.dumps({**chosen, mesh: follow(chosen[mesh])}), 0o644)
+    if follow(answers["channels"][mesh]) != sorted(answers["channels"][mesh]):
+        save(ETC / "reply.json", json.dumps({**answers, "channels": {**answers["channels"], mesh: follow(answers["channels"][mesh])}}), 0o644)
+    board = show()
+    if board["channel"] in chosen[mesh] and board["channel"].split(":")[1:2] == [old] and not any(board["channel"] in ids for one, ids in chosen.items() if one != mesh):
+        save(ETC / "show.json", json.dumps({**board, "channel": board["channel"].replace(f":{old}:", f":{new}:")}), 0o644)
+
+
 def info():
     network = connections()
     used = [c["ip"] for c in network.values() if c["used"] and c["ip"]]
@@ -2097,6 +2180,7 @@ def info():
         "reply": replies(),
         "private": private(),
         "tools": tools(),
+        "presets": presets(),
         "experimental": experimental(),
         "apps": apps(),
         "flash": flash_info(),
@@ -2366,6 +2450,8 @@ def request(raw):
         return reply_set(ask.get("on"), ask.get("pinEach"), ask.get("mesh"), ask.get("channel"), ask.get("allowed"), ask.get("quick"))
     if action == "private-set":
         return private_set(ask.get("on"), ask.get("hide"), ask.get("reply"), ask.get("first"), ask.get("pinEach"))
+    if action == "preset-set":
+        return preset_set(ask.get("mesh"), ask.get("to"))
     if action == "tools-set":
         return tools_set(ask.get("on"), ask.get("pinEach"))
     if action == "experimental-set":

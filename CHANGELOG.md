@@ -1,5 +1,11 @@
 # Changelog
 
+## Next
+
+- **Danger zone, the radio preset of a node:** for a Meshtastic node on the USB cable, the display can now change the preset, for example from Long fast to Medium fast. **Settings**, **Mesh setup**, the node, **Danger zone**. It asks for the PIN each time, says who you lose, and tells you afterwards what the node itself says, with a key for the way back. Tried with pretend nodes only. [What to think of before](docs/USING.md#danger-zone-the-radio-preset).
+- **Security:** until now, the settings of the display never changed a node. Now they can change this one value, only over the USB cable. Over the network and through OpenClaw nothing changes.
+- The page Node shows the preset in a line of its own.
+
 ## 2026.12.11
 
 - **Save all settings on a USB stick, and load them again:** for a new memory card or another station. **Settings**, **Save and load**. The file is JSON with plain names, so you can read it in any text editor. PIN, passwords, keys and the pairing with OpenClaw are not in it, and it names what to enter again. A file is checked completely before anything changes. After loading, replies, direct messages and requests on the air are off, and the station lists what was on. A new station offers it on the first page of the setup assistant. What is in the file: [docs/USING.md](docs/USING.md#save-and-load-the-settings).

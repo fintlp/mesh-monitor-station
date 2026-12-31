@@ -16,7 +16,7 @@ This page lists what the station can do. The way to each page on the display is 
 - [Amateur radio](#amateur-radio): receivers, tuning, APRS, pager, SSTV, ACARS, GPS, satellites
 - [Connection to OpenClaw](#connection-to-openclaw): pairing by photo, check, allowed channels, list of stations, map, street map and satellite picture
 - [AI apps](#ai-apps): read the station from a computer at home, experimental
-- [Settings on the display](#settings-on-the-display): PIN, WiFi, what to show, brightness, time, setup assistant
+- [Settings on the display](#settings-on-the-display): PIN, WiFi, what to show, brightness, time, danger zone, setup assistant
 - [Updates](#updates): station, system, every week, way back
 - [Security](#security): cleaned text, security check, firewall
 - [Nodes on USB: backup and firmware](#nodes-on-usb-backup-and-firmware)
@@ -171,6 +171,7 @@ Experimental. For apps on a computer in the home network that can add an MCP ser
 | Brighter for a new message at night, half a minute | off | [Notice board](USING.md#a-notice-board-at-home) | `test_admin`, `test_server` |
 | Time zone and time server | from the system | [README](../README.md) | `test_admin` |
 | All settings as a readable file on a USB stick, and back, for a new memory card or another station. Without PIN, passwords and keys. Loading leaves everything off that sends **(next)** | - | [Save and load](USING.md#save-and-load-the-settings) | `test_settings_file`, `click/test_saved_settings` |
+| Danger zone: another radio preset for a Meshtastic node, only on the USB cable, with the PIN each time. Says what the node itself reports afterwards, and has a key for the way back **(next)** | - | [Danger zone](USING.md#danger-zone-the-radio-preset) | `test_preset`, `click/test_preset` |
 | Turn the picture | - | [Install](../README.md#install) | `test_admin` |
 | Restart | - | [README](../README.md) | `test_admin` |
 | Shut down | - | [Before you unplug it](../README.md#before-you-unplug-it) | `test_admin` |
@@ -220,7 +221,7 @@ On the Raspberry Pi, as `sudo mesh-station-admin` and the command.
 ## Not possible, on purpose
 
 - Send anything on the air by itself, repeat a message, or send through OpenClaw. Only a person at the display can send: on a channel that is switched on for it, a direct message, or a request of the page Tools. One choice lets an amateur radio send by itself: receiver C for APRS, after a question and the PIN.
-- Change a setting of a node over the network.
+- Change a setting of a node over the network or through OpenClaw. Over the USB cable, only the radio preset.
 - Let an AI app send, change something or read direct messages.
 - Show direct messages from OpenClaw, send one that others can read, or show node ids, keys or the coordinates of other stations.
 - Give OpenClaw a way back: the station has no login on that computer.
