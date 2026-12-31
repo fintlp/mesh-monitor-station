@@ -18,7 +18,8 @@
 - When an update could not renew the program of a radio, the message says so. The rest of the station is up to date then, and `sudo bash /opt/mesh-station/current/radio-install.sh refresh` tries it again.
 - **GPS page for nodes of OpenClaw:** where your own node is, with locator and height, and with Meshtastic satellites, speed and direction. Off until you switch it on twice: `mesh-station.py gps on` at the gateway, or ask your agent, and **What to show**, **GPS of the nodes** at the display. It is the only switch that sends coordinates, exact to about 10 m, and only those of your own nodes. It needs version 1.6.0 of the skill `mesh-station-connect`. With the plugins of today you see position and height, a later version of them tells the rest.
 - **Use** and the frequency of the pager on the page Radio could stay at "One moment." until you went back, when the station had missed the question. The page asks again now.
-- Beside a very short list, the number of entries was cut off. It is left out there now, and the bar still shows the place.
+- Beside a very short list, the key for down covered the number of entries. The number is left out there now, and beside the shortest lists the bar, too.
+- The thin border of some keys was cut off, for example at **All**, **Direct** and the channels on the page Messages, and in some lists of the settings.
 - **The case for your own 3D printer:** the folder [housing](housing/README.md) has the files of the case and two feet, the list of screws, the print settings and the steps to put it together. It is under CC BY-SA 4.0.
 - The README shows the new pictures of the station, its stand and the nodes, and new pictures of the pages.
 - The texts are up to date: the page Radio for the RT-950 Pro and the add-on Satellites are in use, and the add-on Pager with the RTL-SDR stick is in beta.

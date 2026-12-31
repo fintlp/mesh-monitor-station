@@ -35,6 +35,21 @@ STICKS_OUT = """() => {
     .map((node) => `${node.tagName.toLowerCase()} "${node.textContent.slice(0, 40)}"`);
 }"""
 
+# Keys whose thin border is cut off. It lies one pixel outside the key, so a line or a list that hides what goes past its edge has to leave room for it. Where one scrolls, only its two ends count.
+CROPPED = """() => [...document.querySelectorAll("#stage button")].flatMap((key) => {
+  const box = key.getBoundingClientRect(), found = new Set();
+  if (!box.width || !getComputedStyle(key).boxShadow.split(/,(?![^(]*\\))/).some((one) => /0px 0px 0px [1-9]/.test(one) && !one.includes("inset"))) return [];
+  for (let node = key.parentElement; node && node.id !== "stage"; node = node.parentElement) {
+    if (getComputedStyle(node).overflowX === "visible") continue;
+    const edge = node.getBoundingClientRect(), near = (gap) => gap > -0.5 && gap < 0.9;
+    if (near(box.left - edge.left) && node.scrollLeft < 1) found.add("left");
+    if (near(edge.right - box.right) && node.scrollLeft > node.scrollWidth - node.clientWidth - 1) found.add("right");
+    if (near(box.top - edge.top) && node.scrollTop < 1) found.add("top");
+    if (near(edge.bottom - box.bottom) && node.scrollTop > node.scrollHeight - node.clientHeight - 1) found.add("bottom");
+  }
+  return found.size ? [`the border of "${key.textContent.slice(0, 40)}" is cut off: ${[...found].join(", ")}`] : [];
+})"""
+
 
 MIDDLE = """(node) => {
   node.scrollIntoView({ block: "nearest", inline: "nearest" });
