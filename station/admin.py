@@ -2085,28 +2085,53 @@ PRESETS = ("LONG_FAST", "MEDIUM_SLOW", "MEDIUM_FAST", "SHORT_SLOW", "SHORT_FAST"
 PRESET_S = 180  # a node that restarts is back long before
 
 
-def preset_orders():
+def orders_in(file):
+    """Per mesh the last order for its node, from preset.json or slots.json."""
     try:
-        stored = json.loads((ETC / "preset.json").read_text())
-        return stored if isinstance(stored, dict) else {}
-    except (OSError, ValueError):
+        stored = json.loads(file.read_text())
+        return {mesh: order for mesh, order in stored.items() if isinstance(order, dict)}
+    except (OSError, ValueError, AttributeError):
         return {}
+
+
+def usb_nodes():
+    """The Meshtastic nodes on the USB cable. Only these can be changed."""
+    return {mesh: source for mesh, source in sources().items() if source["mode"] == "usb" and nodes().kind(mesh) == "meshtastic"}
+
+
+def order_state(order, source, read, done):
+    """What has become of an order. None: it was for another node, or it is an old story."""
+    if not order or order["device"] != source["device"] or time.time() - order["at"] >= 24 * 3600:
+        return None
+    return ("done" if done(order["to"]) else "same") if read > order["at"] else "waiting" if 0 <= time.time() - order["at"] < PRESET_S else "gone"
+
+
+def give_order(file, mesh, order, letter):
+    """Puts an order where only root can write, and tells direct.py. What was not sent leaves nothing behind."""
+    if any(known.get(mesh, {}).get("change") and known[mesh]["change"]["state"] == "waiting" for known in (presets(), slots())):
+        raise Problem("The last change is not finished yet")
+    before, token = orders_in(file), secrets.token_hex(8)
+    save(file, json.dumps({**before, mesh: {"id": token, "at": time.time(), "device": sources()[mesh]["device"], **order}}), 0o644)
+    try:
+        hand_over(mesh, {letter: token}, "change")
+    except Unsure:
+        raise
+    except Problem:
+        save(file, json.dumps(before), 0o644)
+        raise
 
 
 def presets():
     """Per Meshtastic node on the USB cable: its preset, why it can not be changed here, and what has become of the last change."""
-    orders, found = preset_orders(), {}
-    for mesh, source in sources().items():
-        if source["mode"] != "usb" or nodes().kind(mesh) != "meshtastic":
-            continue
+    orders, found = orders_in(ETC / "preset.json"), {}
+    for mesh, source in usb_nodes().items():
         try:
             told = json.loads((TICKER / f"preset-{mesh}.json").read_text())
             now, trouble, read, since = str(told["now"]), str(told["trouble"]), float(told["read"]), told["since"]
         except (OSError, ValueError, KeyError, TypeError):
             now, trouble, read, since = "", "The node has not told its settings yet.", 0, None
         order, change = orders.get(mesh), None
-        if isinstance(order, dict) and order.get("device") == source["device"] and time.time() - order["at"] < 24 * 3600:  # another node has nothing to do with it
-            state = ("done" if now == order["to"] else "same") if read > order["at"] else "waiting" if 0 <= time.time() - order["at"] < PRESET_S else "gone"
+        if state := order_state(order, source, read, lambda to, now=now: to == now):
             change = {**{key: order[key] for key in ("from", "to", "at", "before")}, "state": state, "since": since if state == "done" else None}
         found[mesh] = {"now": now, "trouble": trouble, "choices": PRESETS, "change": change}
     return found
@@ -2119,23 +2144,15 @@ def preset_set(mesh, to):
         raise Problem("Only for a Meshtastic node on the USB cable of this station")
     if known["trouble"]:
         raise Problem(known["trouble"])
-    if known["change"] and known["change"]["state"] == "waiting":
-        raise Problem("The last change is not finished yet")
     if to == known["now"]:
         raise Problem("The node has this preset already")
     heard = None
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
         heard = next((n.get("heard1h") for n in json.loads(DATA.with_name("direct.json").read_text())["networks"] if n["id"] == mesh), None)
-    before, token = preset_orders(), secrets.token_hex(8)
-    order = {"id": token, "from": known["now"], "to": to, "at": time.time(), "before": heard, "device": sources()[mesh]["device"]}
-    save(ETC / "preset.json", json.dumps({**before, mesh: order}), 0o644)
     try:
-        hand_over(mesh, {"preset": token}, "change")
+        give_order(ETC / "preset.json", mesh, {"from": known["now"], "to": to, "before": heard}, "preset")
     except Unsure:
         channels_follow(mesh, known["now"], to)
-        raise
-    except Problem:
-        save(ETC / "preset.json", json.dumps(before), 0o644)
         raise
     channels_follow(mesh, known["now"], to)
     return {"message": ""}
@@ -2160,6 +2177,67 @@ def channels_follow(mesh, old, new):
         save(ETC / "show.json", json.dumps({**board, "channel": board["channel"].replace(f":{old}:", f":{new}:")}), 0o644)
 
 
+SLOT_BYTES = 11
+SLOTS = 8
+
+
+def slots():
+    """Per Meshtastic node on the USB cable: its channels, which of them this station can take away again, and what has become of the last change. Never a key."""
+    orders, found = orders_in(ETC / "slots.json"), {}
+    for mesh, source in usb_nodes().items():
+        try:
+            told = json.loads((TICKER / f"slots-{mesh}.json").read_text())
+            channels, trouble, why, read = [(str(c["name"]), str(c["kind"])) for c in told["channels"]], str(told["trouble"]), str(told["why"]), float(told["read"])
+        except (OSError, ValueError, KeyError, TypeError):
+            channels, trouble, why, read = [], "The node has not told its channels yet.", "", 0
+        order, change, public = orders.get(mesh), None, {name for name, kind in channels if kind == "public"}
+        added = order["added"] if order and order["device"] == source["device"] else []
+        if state := order_state(order, source, read, lambda to, order=order, public=public: (to in public) == (order["do"] == "add")):
+            change = {"do": order["do"], "to": order["to"], "state": state, "why": why if state == "same" else ""}
+        found[mesh] = {"channels": [{"name": name, "kind": kind, "mine": kind == "public" and name in added, "last": at == len(channels) - 1} for at, (name, kind) in enumerate(channels)],
+                       "free": max(0, SLOTS - len(channels)), "trouble": trouble, "change": change}
+    return found
+
+
+def slot_set(mesh, do, name):
+    """One more public channel for a node on the USB cable, or one that this station has added away again. The others are never written."""
+    known = slots().get(mesh) if isinstance(mesh, str) else None
+    if known is None or do not in ("add", "remove") or not isinstance(name, str):
+        raise Problem("Only for a Meshtastic node on the USB cable of this station")
+    if known["trouble"]:
+        raise Problem(known["trouble"])
+    there = {c["name"]: c for c in known["channels"]}
+    if do == "add":
+        if not name or name != " ".join(name.split()) or not name.isprintable():
+            raise Problem("Type a name, without a space at its ends")
+        if len(name.encode()) > SLOT_BYTES:
+            raise Problem(f"The name is too long. {SLOT_BYTES} bytes fit, and letters like ä need two")
+        if name.casefold() in ("admin", "gpio", "serial", "mqtt"):
+            raise Problem("Meshtastic uses this name for something else")
+        if name in there:
+            raise Problem("The node has a channel with this name already")
+        if not known["free"]:
+            raise Problem("The node has no free place for one more channel")
+    elif not there.get(name, {}).get("mine") or not there[name]["last"]:
+        raise Problem("Only the last channel can be removed here, and only if this station has added it. Use the app")
+    order = orders_in(ETC / "slots.json").get(mesh)
+    added = order["added"] if order and order["device"] == sources()[mesh]["device"] else []
+    give_order(ETC / "slots.json", mesh, {"do": do, "to": name, "added": sorted({c for c in added if c in there} | {name})}, "slot")
+    if do == "add":
+        forget_channel(mesh, name)
+    return {"message": ""}
+
+
+def forget_channel(mesh, name):
+    """A new channel is off, also when there was one with the same name before."""
+    old = {f"{index}:{name}:public" for index in range(SLOTS)}
+    chosen, answers = ticker_choice(), replies()
+    if old & set(chosen[mesh]):
+        save(ETC / "ticker.json", json.dumps({**chosen, mesh: [c for c in chosen[mesh] if c not in old]}), 0o644)
+    if old & set(answers["channels"][mesh]):
+        save(ETC / "reply.json", json.dumps({**answers, "channels": {**answers["channels"], mesh: [c for c in answers["channels"][mesh] if c not in old]}}), 0o644)
+
+
 def info():
     network = connections()
     used = [c["ip"] for c in network.values() if c["used"] and c["ip"]]
@@ -2181,6 +2259,7 @@ def info():
         "private": private(),
         "tools": tools(),
         "presets": presets(),
+        "slots": slots(),
         "experimental": experimental(),
         "apps": apps(),
         "flash": flash_info(),
@@ -2452,6 +2531,8 @@ def request(raw):
         return private_set(ask.get("on"), ask.get("hide"), ask.get("reply"), ask.get("first"), ask.get("pinEach"))
     if action == "preset-set":
         return preset_set(ask.get("mesh"), ask.get("to"))
+    if action == "slot-set":
+        return slot_set(ask.get("mesh"), ask.get("do"), ask.get("name"))
     if action == "tools-set":
         return tools_set(ask.get("on"), ask.get("pinEach"))
     if action == "experimental-set":

@@ -197,16 +197,23 @@ def node_of(kept, received, restarts):
             if message.WhichOneof("payload_variant") == "packet":
                 received.append(message.packet)
                 order = admin_pb2.AdminMessage.FromString(message.packet.decoded.payload)
-                if not kept.get("locked"):
+                if order.WhichOneof("payload_variant") == "set_channel":
+                    if not kept.get("locked"):
+                        kept["slots"][order.set_channel.index] = order.set_channel
+                elif not kept.get("locked"):
                     kept["lora"].CopyFrom(order.set_config.lora)
                 if restarts:
                     return
             if message.want_config_id:
                 send(my_info=mesh_pb2.MyNodeInfo(my_node_num=1))
-                send(node_info=mesh_pb2.NodeInfo(num=1, user=mesh_pb2.User(id="!00000001", long_name="My node")))
+                send(node_info=mesh_pb2.NodeInfo(num=1, user=mesh_pb2.User(id="!00000001", long_name="My node", is_licensed=kept.get("licensed", False))))
                 send(config=config_pb2.Config(lora=kept["lora"]))
                 send(config=config_pb2.Config(security=config_pb2.Config.SecurityConfig(is_managed=kept.get("managed", False))))
-                send(channel=channel_pb2.Channel(index=0, role="PRIMARY", settings=channel_pb2.ChannelSettings(name=kept.get("name", ""), psk=kept.get("psk", b"\1"))))
+                for index in range(8) if "slots" in kept else ():
+                    if index != kept.get("lost"):
+                        send(channel=kept["slots"].get(index) or channel_pb2.Channel(index=index))
+                if "slots" not in kept:
+                    send(channel=channel_pb2.Channel(index=0, role="PRIMARY", settings=channel_pb2.ChannelSettings(name=kept.get("name", ""), psk=kept.get("psk", b"\1"))))
                 send(config_complete_id=message.want_config_id)
     return talk
 

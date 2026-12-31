@@ -1828,6 +1828,7 @@
   function dangerScreen(s, back) {
     const { now, trouble } = presetOf(s);
     return [head("Danger zone", back("source")), el("div", "list", el("p", "text warn", "What you change here changes the node itself, not only this station."),
+      wideKey(s, "Channels of the node", "see them, or add one", () => { Object.assign(s, { view: "slots", message: "" }); draw(); }),
       trouble ? null : wideKey(s, "Radio preset", `now ${presetName(now)}`, () => { Object.assign(s, { view: "preset", message: "" }); draw(); }),
       trouble ? el("p", "text", `The radio preset cannot be changed here. ${trouble}`) : null)];
   }
@@ -1841,30 +1842,35 @@
       change && change.state !== "waiting" ? wideKey(s, "Last change", `from ${presetName(change.from)} to ${presetName(change.to)}`, () => { Object.assign(s, { view: "preset-result", message: "" }); draw(); reloadInfo(); }) : null)];
   }
 
-  function presetPinScreen(s) {
-    const p = s.preset;
-    const from = presetName(presetOf(s).now);
-    const about = el("div", "", el("p", "question near", "Change ", said(meshName(s.mesh)), ` from ${from} to ${presetName(p.to)}?`),
-      el("p", "text warn", `It loses everybody who stays on ${from}, also your own nodes.`),
-      (store.health || {}).power === "low" ? el("p", "text warn", "This computer has too little voltage now. The node restarts, and may not start again.") : el("p", "text", "The node may restart. Leave the cable in."));
-    return [head("Danger zone", key("Cancel", () => { if (!p.waiting) { Object.assign(s, { view: "preset", message: "" }); draw(); } }, "small")),
-      pinPad(p, about, el("p", "message", p.waiting ? "Working…" : p.message), "OK", () => changePreset(s))];
+  /** The last question before a change, always with the PIN. p: what to change, from is the page to go back to. */
+  function dangerPin(s, p, from, about, done) {
+    return [head("Danger zone", key("Cancel", () => { if (!p.waiting) { Object.assign(s, { view: from, message: "" }); draw(); } }, "small")),
+      pinPad(p, about, el("p", "message", p.waiting ? "Working…" : p.message), "OK", done)];
   }
 
-  async function changePreset(s) {
-    const p = s.preset;
+  async function changeNode(s, p, action, what, result) {
     if (p.waiting || !p.pin) return;
+    const { view } = s;
     Object.assign(p, { waiting: true, message: "" });
-    const answer = await ask("preset-set", { mesh: s.mesh, to: p.to, pin: p.pin });
+    const answer = await ask(action, { mesh: s.mesh, ...what, pin: p.pin });
     if (answer.left) return;
     Object.assign(p, { waiting: false, pin: "", message: answer.message || "" });
     s.message = "";
     if (answer.ok) {
       await reloadInfo();
       if (settings !== s) return;
-      if (s.view === "preset-pin") s.view = "preset-result";
+      if (s.view === view) s.view = result;
     }
     draw();
+  }
+
+  function presetPinScreen(s) {
+    const p = s.preset;
+    const from = presetName(presetOf(s).now);
+    const about = el("div", "", el("p", "question near", "Change ", said(meshName(s.mesh)), ` from ${from} to ${presetName(p.to)}?`),
+      el("p", "text warn", `It loses everybody who stays on ${from}, also your own nodes.`),
+      (store.health || {}).power === "low" ? el("p", "text warn", "This computer has too little voltage now. The node restarts, and may not start again.") : el("p", "text", "The node may restart. Leave the cable in."));
+    return dangerPin(s, p, "preset", about, () => changeNode(s, p, "preset-set", { to: p.to }, "preset-result"));
   }
 
   function presetResultScreen(s) {
@@ -1881,6 +1887,67 @@
       change.state === "waiting" ? el("p", "text", "It can take three minutes.") : null,
       change.state === "gone" ? el("p", "text", "Unplug the node and plug it in again. If it does not start, give it a charger of its own.") : null,
       el("div", "choices gap", mayGoBack ? again : null, change.state === "gone" ? key("Look again", reloadInfo, "word") : null, ok)];
+  }
+
+  /* The channels of the node. A new one is public and comes last, so that no other channel is ever written. */
+
+  const slotsOf = (s) => (s.info.slots || {})[s.mesh];
+  const SLOT_BYTES = 11;
+  const SLOT_KINDS = { first: "the first one, always stays", public: "everybody can read it", private: "with a key of its own" };
+
+  function slotsScreen(s, back) {
+    const { channels, free, trouble, change } = slotsOf(s);
+    const line = (channel) => (channel.mine && channel.last && !trouble
+      ? wideKey(s, said(channel.name), "added here, tap to remove it", () => { Object.assign(s, { view: "slot-pin", message: "", slot: { do: "remove", name: channel.name, pin: "", waiting: false, message: "" } }); draw(); })
+      : row(said(channel.name), SLOT_KINDS[channel.kind]));
+    return [head("Channels of the node", back("danger")), el("div", "list",
+      trouble ? el("p", "text", `The channels cannot be changed here. ${trouble}`)
+        : free ? wideKey(s, "Add a public channel", `${free} place${free === 1 ? " is" : "s are"} free`, () => { Object.assign(s, { view: "slot-name", message: "", slot: { do: "add", name: "", layer: "upper", pin: "", waiting: false, message: "" } }); draw(); })
+          : el("p", "text", "All 8 places are in use."),
+      channels.map(line),
+      change && change.state !== "waiting" ? wideKey(s, "Last change", [change.do === "add" ? "add " : "remove ", said(change.to)], () => { Object.assign(s, { view: "slot-result", message: "" }); draw(); reloadInfo(); }) : null)];
+  }
+
+  function slotNameScreen(s, back) {
+    const p = s.slot;
+    const size = bytes(p.name);
+    return [head("Name of the channel", back("slots")), entry(p, "name"),
+      p.message && p.wrong === p.name ? el("p", "message", p.message) : el("div", "meter", el("span", size > SLOT_BYTES ? "warn" : "", `${size} of ${SLOT_BYTES} bytes`), el("span", "cut", "exactly as the others have it, also capital letters")),
+      keyboard(p, "name", 30, "Next", () => {
+        p.name = p.name.trim();
+        p.message = !p.name ? "Type the name first." : size > SLOT_BYTES ? "The name is too long. Letters like ä need two bytes." : slotsOf(s).channels.some((c) => c.name === p.name) ? "The node has a channel with this name already." : "";
+        p.wrong = p.name; // the words go when somebody types on
+        if (!p.message) s.view = "slot-pin";
+        draw();
+      }, WORDS)];
+  }
+
+  function slotPinScreen(s) {
+    const p = s.slot;
+    const node = said(meshName(s.mesh));
+    const about = p.do === "add"
+      ? el("div", "", el("p", "question near", "Add the public channel ", said(p.name), " to ", node, "?"), el("p", "text warn", "Everybody can read and write there."),
+        el("p", "text", "The other channels stay as they are. Your position is not shared on it."))
+      : el("div", "", el("p", "question near", "Remove the channel ", said(p.name), " from ", node, "?"), el("p", "text", "The other channels stay as they are. You can add it again."));
+    return dangerPin(s, p, p.do === "add" ? "slot-name" : "slots", about, () => changeNode(s, p, "slot-set", { do: p.do, name: p.name }, "slot-result"));
+  }
+
+  function slotResultScreen(s) {
+    const { change: last, trouble } = slotsOf(s);
+    const [node, name, add] = [said(meshName(s.mesh)), said(last.to), last.do === "add"];
+    const sentence = { waiting: ["Waiting for ", node, ". Leave the cable in."], done: [name, add ? " is on the node. The node has confirmed it." : " is no longer on the node. The node has confirmed it."],
+      same: [name, add ? " is not on the node." : " is still on the node."], gone: [node, " has not come back."] }[last.state];
+    const shown = add && last.state === "done" ? (s.info.ticker[s.mesh] || []).find((c) => c.name === last.to && c.public) : null;
+    const leave = () => { Object.assign(s, { view: "slots", message: "" }); draw(); };
+    const show = shown && !shown.on;
+    return [head("Channels of the node", null), el("p", `question near${last.state === "gone" || last.state === "same" ? " warn" : ""}`, ...sentence),
+      last.state === "waiting" ? el("p", "text", "It can take a minute.") : null,
+      last.state === "same" && (last.why || trouble) ? el("p", "text", said(last.why || trouble)) : null,
+      last.state === "gone" ? el("p", "text", "Unplug the node and plug it in again. If it does not start, give it a charger of its own.") : null,
+      show ? el("p", "text", "Its messages are not on the display yet. Show them here, too? Everybody in the room can read them.") : shown ? el("p", "text", "Its messages are on the display.") : null,
+      s.message ? el("p", "message", s.message) : null,
+      el("div", "choices gap", last.state === "gone" ? key("Look again", reloadInfo, "word") : null, key(show ? "Not now" : "OK", leave, show ? "word" : "word main"),
+        show ? key("Show them", () => change("ticker-set", { mesh: s.mesh, channel: shown.id, on: true }, ({ ticker }) => { ticker[s.mesh].find((c) => c.id === shown.id).on = true; }), "word main") : null)];
   }
 
   /** One more node: first its mesh, then the ways to read it, then its name. Or an amateur radio. */
@@ -3254,6 +3321,10 @@
     if (s.view === "preset") return presetScreen(s, back);
     if (s.view === "preset-pin") return presetPinScreen(s);
     if (s.view === "preset-result") return presetResultScreen(s);
+    if (s.view === "slots") return slotsScreen(s, back);
+    if (s.view === "slot-name") return slotNameScreen(s, back);
+    if (s.view === "slot-pin") return slotPinScreen(s);
+    if (s.view === "slot-result") return slotResultScreen(s);
     if (s.view === "radio-cable") return radioCableScreen(s, back, message);
     if (s.view === "radio-may") return radioMayScreen(s, back, message);
     if (s.view === "radio") return radioScreen(s, back, message);
@@ -3377,7 +3448,7 @@
   // Follow a running job or a waiting code. A station update restarts this page, so a lost answer is normal.
   setInterval(() => {
     if (current !== "settings" || settings.waiting || !settings.info) return;
-    const following = settings.view === "preset-result" ? presetOf(settings).change.state === "waiting" : settings.view === "menu" ? settings.info.job && settings.info.job.busy
+    const following = settings.view === "preset-result" ? presetOf(settings).change.state === "waiting" : settings.view === "slot-result" ? slotsOf(settings).change.state === "waiting" : settings.view === "menu" ? settings.info.job && settings.info.job.busy
       : /^apps(-more|-name)?$/.test(settings.view) ? settings.info.apps.name && !settings.info.apps.name.encrypted
       : settings.view === "bind" && settings.info.binding && settings.info.binding.waitingS > 0;
     if (following) reloadInfo();

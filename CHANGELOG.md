@@ -3,7 +3,8 @@
 ## Next
 
 - **Danger zone, the radio preset of a node:** for a Meshtastic node on the USB cable, the display can now change the preset, for example from Long fast to Medium fast. **Settings**, **Mesh setup**, the node, **Danger zone**. It asks for the PIN each time, says who you lose, and tells you afterwards what the node itself says, with a key for the way back. Tried with pretend nodes only. [What to think of before](docs/USING.md#danger-zone-the-radio-preset).
-- **Security:** until now, the settings of the display never changed a node. Now they can change this one value, only over the USB cable. Over the network and through OpenClaw nothing changes.
+- **Danger zone, add a public channel:** in the same place, type the name, enter the PIN, and the node has one more channel with the standard key of Meshtastic. The other channels stay as they are. What you have added here you can remove here. Tried with pretend nodes only. [How it works](docs/USING.md#danger-zone-the-channels-of-the-node).
+- **Security:** until now, the settings of the display never changed a node. Now they can change the radio preset and add a public channel, only over the USB cable. Over the network and through OpenClaw nothing changes.
 - The page Node shows the preset in a line of its own.
 
 ## 2026.12.11
