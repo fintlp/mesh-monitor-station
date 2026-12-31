@@ -81,6 +81,7 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 | --- | --- |
 | `mesh-station-server`, `-direct`, `-kiosk` | always |
 | `mesh-station-radio`, and `mesh-station-radio-2` and `-3` for more radios, only after a [radio](../addons/radio/README.md) was added | always |
+| `mesh-station-radio-link`, only after a radio with RadioFoundry was added. As root, it gives the radio as a network adapter to its program | when it is plugged in, and when the program starts |
 | `mesh-station-sdr`, only with the [add-on Pager](../addons/sdr/README.md) | always |
 | `mesh-station-satellites`, only with the [add-on Satellites](../addons/satellites/README.md) | always |
 | `mesh-station-apps`, only while [AI apps](AI-APPS.md) are switched on | always |

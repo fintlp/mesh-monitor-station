@@ -136,7 +136,7 @@ def test_one_place_writes_to_the_port():
     assert not re.search(r"TIOCSTI|TIOCMSET|TIOCSBRK", source) and source.count("TIOCMBIS") == 1
     for path in DRIVERS:
         imports = {name.name for node in ast.walk(ast.parse(path.read_text())) if isinstance(node, (ast.Import, ast.ImportFrom)) for name in node.names}
-        assert imports <= {"binascii", "collections", "contextlib", "math", "re", "struct"}, "a driver talks to the radio only through send"
+        assert imports <= {"binascii", "collections", "contextlib", "json", "math", "re", "struct"}, "a driver talks to the radio only through send"
         assert not {"frame", "open", "eval", "exec", "__import__"} & set(calls(path))
 
 

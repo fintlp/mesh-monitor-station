@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **A second kind of radio on the page Radio, in trial:** radios of the MD-UV380 family with the RadioFoundry firmware, over USB. You see channel, mode, signal, who calls or called last, and the display of the radio. It only reads: tuning, keys and the transmit key are not among the three requests that may go to it. The reading was tried for a minute with one real radio on a computer, not yet on a station. [How to add it](addons/radio/README.md#radiofoundry).
+- **Listen to such a radio, in trial:** set it to **USB network at start**, and the station plays its sound, too. Heard from a real radio on a computer, and at the station only with the network code of the firmware so far. [How to do it](addons/radio/README.md#with-sound-the-radio-as-a-network-adapter).
+- **Security, only with such a radio:** it is a network adapter then, and could send packets over the air. So the station gives it to the program of the radio alone, in a network with one address, the radio itself. For that, a small program runs as root when the radio is plugged in, and the program of the radio may open connections, to this address only. Keys and the transmit key are refused twice, by the station and by the radio.
 
 ## 2026.12.11
 

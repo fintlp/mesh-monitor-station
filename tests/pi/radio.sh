@@ -35,9 +35,9 @@ page() { check "the page of radio $1 gets its numbers" sh -c "curl --silent --fa
 # The program is the one of the version that is installed, and nothing else is left there.
 program_of() {
   local name problems=""
-  for name in radio radio-aprs radio-pictures radio-settings radio-sound radio-ferrite1 radio-rfoundry1 plain usb; do cmp "/root/$1/station/$name.py" "$program/$name.py" || problems=yes; done
+  for name in radio radio-aprs radio-pictures radio-settings radio-sound radio-net radio-link radio-ferrite1 radio-rfoundry1 plain usb; do cmp "/root/$1/station/$name.py" "$program/$name.py" || problems=yes; done
   cmp "/root/$1/station/radio.js" $etc/addon/addon.js || problems=yes
-  [ "$(find $program -name '*.py' | wc -l)" = 9 ] || { find $program; problems=yes; }
+  [ "$(find $program -name '*.py' | wc -l)" = 11 ] || { find $program; problems=yes; }
   [ -z "$problems" ]
 }
 

@@ -1,0 +1,15 @@
+[Unit]
+Description=Mesh monitor station: gives a radio that is a network adapter on USB to its program, and to nothing else
+After=mesh-station-radio.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/mesh-station/addons/radio/radio-link.py
+NoNewPrivileges=yes
+# Moving an adapter into another network needs both, and entering the network of another user's program the third one.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_SYS_ADMIN CAP_SYS_PTRACE
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+LockPersonality=yes

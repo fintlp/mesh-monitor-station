@@ -33,6 +33,7 @@ STATE = Path(os.environ.get("STATE_DIRECTORY", "/var/lib/mesh-station-radio"))
 LOCATOR = re.compile(r"[A-R]{2}[0-9]{2}[A-X]{2}")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,15}")
 AGAIN_S = 5
+SOON_S = 1  # a radio that is a network adapter leaves the cable again if nobody speaks to it in the first seconds
 TELL_S = 0.4
 WISH_S = 5  # an older wish is not carried out any more
 PAGES = 50
@@ -78,6 +79,7 @@ usb = part("usb")
 aprs = part("radio-aprs")
 pictures = part("radio-pictures")
 sound = part("radio-sound")
+net = part("radio-net")
 
 
 class Activity:
@@ -768,9 +770,12 @@ def main():
 
     def write(data):
         with contextlib.suppress(OSError):  # the reading side notices a pulled cable
-            os.write(port, data)
+            port.write(data) if isinstance(port, net.Wire) else os.write(port, data)
 
     def pace(speed):
+        if isinstance(port, net.Wire):
+            port.fresh()  # a new conversation, so nothing of the old one stays open
+            return
         with contextlib.suppress(OSError, termios.error):
             set_speed(port, speed)
 
@@ -784,12 +789,16 @@ def main():
             desk.experiment(wants_acars())
             desk.album.again()
             place = tell_place(desk.driver, place) if here else None
-        if port is None and now - opened >= AGAIN_S:
+        if port is None and now - opened >= (SOON_S if hasattr(driver, "Net") else AGAIN_S):
             opened = now
             try:
                 if os.path.exists(usb.path(device)) and (wrong := usb.trouble(device)):  # not a word to a device that may be something else
                     desk.state = f"usb-{wrong}"
+                elif hasattr(driver, "Net") and not os.path.exists(usb.path(device)) and net.there():  # the same radio, as a network adapter
+                    port, desk.module = net.Wire(), driver.Net
+                    desk.connect()
                 else:
+                    desk.module = driver
                     port = open_port(usb.path(device), driver.BAUD, getattr(driver, "LINES", False))
                     desk.connect()
             except FileNotFoundError:
@@ -806,6 +815,16 @@ def main():
             told = now
         if port is None:
             time.sleep(0.2)
+            continue
+        if isinstance(port, net.Wire):
+            if desk.listens:
+                time.sleep(GATHER_S)
+            for piece in port.read(0.05):
+                desk.feed(piece, time.monotonic())
+            if not net.there():  # pulled out, or switched off
+                port.fresh()
+                port = None
+                desk.lost(now, "unplugged")
             continue
         if select.select([port], [], [], 0.05)[0]:
             if desk.listens:  # sound comes in hundreds of small pieces a second, and one look at several of them is enough

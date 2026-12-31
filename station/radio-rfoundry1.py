@@ -1,12 +1,15 @@
 """Driver: RadioFoundry on the radios of the MD-UV380 family (TYT MD-UV380 and MD-UV390, Retevis RT3S), debug link protocol 1.
 
 It only reads: what the radio is on, how strong the signal is, who called last on DMR, and the picture on its display.
-Written from the published description of the link, docs/spec/debuglink.md of https://github.com/RadioFoundry/RadioFoundry.
+The radio can be one of two things on USB: a serial port, or a network adapter, and only as that it hands out its sound. `Net` below is the second way.
+Written from the published descriptions, docs/spec/debuglink.md and docs/spec/tcp-services.md of https://github.com/RadioFoundry/RadioFoundry.
 How a driver works stands in DRIVERS.md, beside the add-on Radio.
 """
 import binascii
 import contextlib
+import json
 import math
+import re
 import struct
 
 NAME = "RadioFoundry, debug link protocol 1"
@@ -162,8 +165,10 @@ def read_shot(raw):
 class Driver:
     """One conversation: a request, its answer, the next request. The radio says nothing on its own."""
 
+    FIRST, CAN = VERSION, CAN  # the first request, and what the page may offer
+
     def __init__(self, send, changed, home=None):
-        self.send, self.changed, self.can = send, changed, CAN
+        self.send, self.changed, self.can = send, changed, self.CAN
         self.state, self.about, self.message, self.complete, self.unit = "silent", "", "", True, None
         self.radio, self.receivers = {"active": 0, "sends": False, "low": False, "percent": None, "dry": False}, {}
         self.zones, self.channels, self.places = {}, {}, {}
@@ -203,7 +208,7 @@ class Driver:
         if self.state in ("other", "lost"):
             return
         if self.state != "ready":
-            self.request(VERSION, b"", self.welcome, now)
+            self.request(self.FIRST, b"", self.welcome, now)
             return
         looks = now - self.watched < WATCHED_S
         if not looks:
@@ -344,3 +349,231 @@ class Driver:
             self.shot = None
         except ValueError:
             self.shot = self.display = None
+
+
+# The same radio as a network adapter on USB: questions as a browser asks them, and one connection that stays while somebody listens
+
+STATUS, SOUND, WORD, PONG, BYE = 0x100, 0x101, 0x102, 0x103, 0x104
+RATE, BLOCK = 8000, 160  # samples in a second, and in one piece of sound
+STREAM_S = 3  # until the sound must be open
+SILENT_S = 12  # the radio says something every 5 seconds
+QUIET_S = 0.5  # without sound for so long, the squelch is closed
+NOTE_S = 30
+LONGEST_FRAME = 4096
+KEY, ACCEPTS = b"dGhlIHNhbXBsZSBub25jZQ==", b"s3pPLMBiTxaQ9kYGzzhZRbK+xOo="  # the pair of the standard, RFC 6455. It proves nothing here, the cable is private
+WS_TEXT, WS_BINARY, WS_BYE, WS_PING, WS_PONG = 1, 2, 8, 9, 10
+HOST = b"12.255.255.254"  # as in radio-net.py. privacy-guard: allow
+
+
+def ask(path, more=b""):
+    return b"GET " + path + b" HTTP/1.1\r\nHost: " + HOST + b"\r\n" + more + b"\r\n"
+
+
+def said(kind, payload):
+    """One frame to the radio. The standard wants a mask, and one of zeros leaves the bytes readable."""
+    return bytes([0x80 | kind, 0x80 | len(payload)]) + bytes(4) + payload
+
+
+def web_frame(kind, payload, number):
+    return {VIEW: lambda: ask(b"/api/view?section=" + SECTIONS[payload[0]].encode()), SCREENSHOT: lambda: ask(b"/api/screen.bmp"), STATUS: lambda: ask(b"/status"),
+            SOUND: lambda: ask(b"/ws", b"Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + KEY + b"\r\n"),
+            WORD: lambda: said(WS_TEXT, payload), PONG: lambda: said(WS_PONG, payload), BYE: lambda: said(WS_BYE, payload)}[kind](), number
+
+
+def answered(raw):
+    """What is in a complete good answer, or None."""
+    head, _, body = raw.partition(b"\r\n\r\n")
+    lines = head.split(b"\r\n")
+    length = next((line.partition(b":")[2].strip() for line in lines[1:] if line.lower().startswith(b"content-length:")), b"")
+    return body if re.fullmatch(rb"HTTP/1\.[01] 200( .*)?", lines[0]) and length.isdigit() and int(length[:8]) == len(body) else None
+
+
+def table(raw):
+    """A flat list of names and values, all as text, as they come over the serial port."""
+    try:
+        found = json.loads(raw or b"{}")
+    except (ValueError, RecursionError):
+        return {}
+    return {key: str(value) for key, value in found.items() if type(value) in (str, int)} if isinstance(found, dict) else {}
+
+
+def read_bmp(raw):
+    """The picture of the display: 16 colours, the first row on top."""
+    if len(raw) < 118 or raw[:2] != b"BM":
+        raise ValueError("no picture")
+    start, _, width, height, _, bits, packed = struct.unpack("<IIiiHHI", raw[10:34])
+    row, wide = (width + 7) // 8 * 4, (width + 1) // 2
+    if bits != 4 or packed or start != 118 or not 0 < width <= 320 or not 0 < -height <= 240 or len(raw) != start - height * row:
+        raise ValueError("another kind of display")
+    return {"width": width, "height": -height, "palette": [red >> 3 << 11 | green >> 2 << 5 | blue >> 3 for blue, green, red, _ in struct.iter_unpack("4B", raw[54:118])],
+            "points": b"".join(raw[at:at + wide] for at in range(start, len(raw), row))}
+
+
+def mu_law(value):
+    """One sample of 16 bits as G.711 µ-law."""
+    size = min(abs(value), 32635) + 0x84
+    part = size.bit_length() - 8
+    return ~((0x80 if value < 0 else 0) | part << 4 | size >> part + 3 & 15) & 0xFF
+
+
+LAW = bytes(mu_law((at if at < 8192 else at - 16384) * 4) for at in range(16384))  # µ-law has 14 bits, so the last two do not matter
+
+
+class NetDriver(Driver):
+    """The questions and their meaning are the ones of the serial port. What differs is how they are asked, and the sound."""
+
+    FIRST = STATUS
+    CAN = {**CAN, "listen": RATE}
+
+    def __init__(self, send, changed, home=None):
+        super().__init__(send, changed, home)
+        self.started = 0  # when the clock of the radio began
+        self.listens, self.sounds, self.fast, self.hears = False, False, False, None
+        self.pace, self.play = lambda speed: None, lambda sound: None
+        self.stream, self.came, self.heard, self.opened = None, bytearray(), -math.inf, -math.inf  # None, asked or open
+        self.told = -math.inf
+
+    def turn(self, now):
+        if self.state == "silent" and self.waiting and now >= self.waiting["until"]:
+            self.waiting = None  # nobody has answered yet, so from the first question
+        super().turn(now)
+        if self.message and now - self.told > NOTE_S:
+            self.message = ""
+        self.sound(now)
+
+    def feed(self, piece, now):
+        kind, data = piece
+        if kind == "stream":
+            self.streamed(data, now)
+        elif self.waiting and data:  # without an answer, the question is asked again after its time
+            asked, self.waiting = self.waiting, None
+            asked["then"](OK, data, now)
+
+    def welcome(self, _status, raw, now):
+        """Which version it is, stands in the list of what the radio is on."""
+        told = table(answered(raw))
+        up = count(told, "uptime_s")
+        if up is None:
+            self.state = "other"
+            return
+        self.about, self.started = told.get("version", ""), now - up
+        self.request(VIEW, bytes([CORE]), self.known, now)
+
+    def known(self, _status, raw, now):
+        self.state = "ready" if count(table(answered(raw)), "view") in VIEWS else "other"
+
+    def look(self, section):
+        take = {CORE: self.read_core, CHANNEL: self.read_channel, CALL: self.read_call, FEATURES: self.read_features, BOARD: self.read_board}[section]
+
+        def then(_status, raw, now):
+            told = table(answered(raw))
+            if told.get("section") == SECTIONS[section]:
+                take(told, int((now - self.started) * 1000) % 2 ** 32, now)
+        return then
+
+    def ask_shot(self, now):
+        self.request(SCREENSHOT, b"", self.shown, now)
+
+    def shown(self, _status, raw, now):
+        self.shot = self.display = None
+        with contextlib.suppress(ValueError):
+            self.display = {**read_bmp(answered(raw) or b""), "at": now}
+
+    # The sound
+
+    def listen(self, on):
+        self.listens = on
+        if on:
+            self.message = ""
+
+    def no_sound(self, why, now):
+        self.listens, self.message, self.told = False, why, now
+
+    def sound(self, now):
+        if self.stream and not self.listens:
+            if self.stream == "open":
+                self.send(BYE, b"", 0)
+            self.closed()
+        elif self.listens and not self.stream and self.state == "ready":
+            self.stream, self.opened, self.heard = "asked", now, -math.inf
+            self.came.clear()
+            self.send(SOUND, b"", 0)
+        elif self.stream and now - self.opened > (STREAM_S if self.stream == "asked" else SILENT_S):
+            self.closed()
+            self.no_sound("The radio sends no sound.", now)
+        self.hears = 0 if self.sounds and now - self.heard < QUIET_S else None
+
+    def closed(self):
+        self.stream, self.sounds, self.fast = None, False, False
+
+    def streamed(self, data, now):
+        """Everything on the connection that stays."""
+        if not self.stream:
+            return
+        if not data:
+            self.closed()
+            self.no_sound("The radio has ended the sound.", now)
+            return
+        self.came += data
+        if self.stream == "asked":
+            head, end, rest = bytes(self.came).partition(b"\r\n\r\n")
+            if not end and len(head) < 1024:
+                return
+            if not head.startswith(b"HTTP/1.1 101 ") or ACCEPTS not in head:
+                self.closed()
+                self.no_sound("Another program listens to this radio already." if b" 503 " in head[:20] else "The radio sends no sound.", now)
+                return
+            self.stream, self.came, self.sounds, self.fast = "open", bytearray(rest), True, True
+            self.send(WORD, b"a1", 0)
+        self.opened = now
+        while self.stream and len(self.came) >= 2:
+            kind, length, start = self.came[0], self.came[1], 2
+            if length == 126:
+                if len(self.came) < 4:
+                    return
+                length, start = struct.unpack(">H", self.came[2:4])[0], 4
+            if not kind & 0x80 or length > LONGEST_FRAME or self.came[1] > 126:  # the radio sends whole and short frames only
+                self.closed()
+                self.no_sound("The radio sends no sound.", now)
+                return
+            if len(self.came) < start + length:
+                return
+            payload = bytes(self.came[start:start + length])
+            del self.came[:start + length]
+            self.told_one(kind & 15, payload, now)
+
+    def told_one(self, kind, payload, now):
+        if kind == WS_BINARY and len(payload) == 2 + 2 * BLOCK and payload[:1] == b"A":
+            self.heard = now
+            if self.listens:
+                self.play(bytes(LAW[value >> 2] for value in struct.unpack(f"<{BLOCK}H", payload[2:])))
+        elif kind == WS_PING and len(payload) <= 125:
+            self.send(PONG, payload, 0)
+        elif kind == WS_BYE:
+            self.closed()
+            self.no_sound("The radio has ended the sound.", now)
+        elif kind == WS_TEXT and payload.startswith(b'{"hello":'):
+            about = payload.replace(b" ", b"")
+            if b'"control":false' not in about:  # this connection could press the transmit key. It never does, and it must not be able to either
+                self.send(BYE, b"", 0)
+                self.closed()
+                self.no_sound("The radio would take keys from the station, so the station does not listen.", now)
+            elif b'"audio":true' not in about:
+                self.no_sound("This firmware sends no sound over USB.", now)
+
+
+class Net:
+    """What radio.py uses in place of this file while the radio is a network adapter."""
+
+    NAME, BAUD, CAN, Driver = "RadioFoundry, web server of the radio", BAUD, NetDriver.CAN, NetDriver
+    frame = staticmethod(web_frame)
+    # All that may go to the radio here. Keys, the transmit key, the knob, tuning and a new firmware go over the connection of the sound as other words, and none of them is here.
+    ALLOWED = {
+        STATUS: lambda p: p == b"",
+        VIEW: lambda p: len(p) == 1 and p[0] in SECTIONS,
+        SCREENSHOT: lambda p: p == b"",
+        SOUND: lambda p: p == b"",
+        WORD: lambda p: p == b"a1",
+        PONG: lambda p: len(p) <= 125,
+        BYE: lambda p: p == b"",
+    }

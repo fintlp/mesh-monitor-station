@@ -19,6 +19,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 PLACE=/opt/mesh-station/addons/radio
 ETC=/etc/mesh-station
 UNITS=/etc/systemd/system
+RULES=/etc/udev/rules.d/91-mesh-station-radio.rules
+# The radio itself, in the RadioFoundry firmware, as in radio-net.py.
+RADIO_ADDRESS=12.255.255.254  # privacy-guard: allow
 # With the two meshes, that is as much as has room at the top of the display.
 MOST=3
 # Each radio has a program of its own. Another one needs some 15 MB, and the display must not run out of memory.
@@ -81,7 +84,7 @@ put_in_place() {
   local n name
   install -d -m 755 /opt/mesh-station/addons "$PLACE"
   rm -rf "$PLACE/drivers" "$PLACE/aprs.py" "$PLACE/pictures.py" "$PLACE/settings.py"  # what an earlier version of this script has put there
-  for name in radio radio-aprs radio-pictures radio-settings radio-sound "${DRIVERS[@]/#/radio-}" plain usb; do
+  for name in radio radio-aprs radio-pictures radio-settings radio-sound radio-net radio-link "${DRIVERS[@]/#/radio-}" plain usb; do
     install -m 644 "$HERE/$name.py" "$PLACE/"
   done
   for n in $(installed); do
@@ -100,10 +103,38 @@ put_in_place() {
       sed -e "s#/radio\.py\$#& $n#" -e "s#=mesh-station-radio\$#&-$n#" "$HERE/radio.service" > "$UNITS/$UNIT"
       chmod 644 "$UNITS/$UNIT"
     fi
+    # A radio that can be a network adapter on USB: its program may speak to it, in a network of its own in which there is nothing else.
+    # That network ends with the program, so the adapter is handed over at each start.
+    if grep -q "\"driver\": \"rfoundry1\"" "$SETTINGS"; then
+      sed -i -e "s/^RestrictAddressFamilies=AF_UNIX\$/& AF_INET/" -e "/^PrivateNetwork=yes\$/a IPAddressDeny=any\nIPAddressAllow=$RADIO_ADDRESS" \
+        -e "/^ExecStart=/a ExecStartPost=-+/usr/bin/systemctl --no-block start mesh-station-radio-link.service" "$UNITS/$UNIT"
+    fi
     systemctl daemon-reload
     systemctl enable "$UNIT"
     systemctl restart "$UNIT"
   done
+  link
+}
+
+# Only with such a radio, this computer hands its adapter to the program. Without one, nothing of it is there.
+link() {
+  local n wanted=""
+  for n in $(installed); do
+    places "$n"
+    if grep -q "\"driver\": \"rfoundry1\"" "$SETTINGS"; then wanted="yes"; fi
+  done
+  if [ -n "$wanted" ]; then
+    install -m 644 "$HERE/radio-link.service" "$UNITS/mesh-station-radio-link.service"
+    install -m 644 "$HERE/radio-link.rules" "$RULES"
+    systemctl daemon-reload
+    udevadm control --reload || true
+    # It can be plugged in already.
+    systemctl start --no-block mesh-station-radio-link.service
+  elif [ -e "$RULES" ] || [ -e "$UNITS/mesh-station-radio-link.service" ]; then
+    rm -f "$RULES" "$UNITS/mesh-station-radio-link.service"
+    systemctl daemon-reload
+    udevadm control --reload || true
+  fi
 }
 
 if [ "${1:-}" = "refresh" ]; then
@@ -130,6 +161,7 @@ if [ "${1:-}" = "remove" ]; then
     rm -rf "$PLACE"  # the middle of the map that somebody has chosen stays, in radio-place.json, too. It is not of this radio
   fi
   systemctl daemon-reload
+  link
   restart_display
   echo "The page of this radio is gone."
   exit 0

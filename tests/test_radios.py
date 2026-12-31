@@ -25,15 +25,15 @@ def pi(tmp_path):
     (tmp_path / "usb").mkdir()
     bench = Bench(tmp_path / "usb")
     shutil.copytree(ROOT / "station", top / "opt/mesh-station/current")
-    for folder in ("etc/mesh-station/addon", "etc/systemd/system", "var/lib", "run", "bin"):
+    for folder in ("etc/mesh-station/addon", "etc/systemd/system", "etc/udev/rules.d", "var/lib", "run", "bin"):
         (top / folder).mkdir(parents=True)
     file = top / "opt/mesh-station/current/radio-install.sh"
     script = file.read_text()
-    for place in ("/opt/mesh-station", "/etc/mesh-station", "/etc/systemd", "/var/lib/mesh-station-radio", "/run/mesh-station-radio"):
+    for place in ("/opt/mesh-station", "/etc/mesh-station", "/etc/systemd", "/etc/udev", "/var/lib/mesh-station-radio", "/run/mesh-station-radio"):
         script = script.replace(place, f"{top}{place}")
     (top / "meminfo").write_text("MemAvailable:  400000 kB\n")
     file.write_text(script.replace("/proc/meminfo", str(top / "meminfo")))
-    for name, does in (("id", "echo 0"), ("systemctl", f'echo "$*" >> {top}/calls')):
+    for name, does in (("id", "echo 0"), ("systemctl", f'echo "$*" >> {top}/calls'), ("udevadm", f'echo "udevadm $*" >> {top}/calls')):
         (top / "bin" / name).write_text(f"#!/bin/sh\n{does}\n")
         (top / "bin" / name).chmod(0o755)
 
@@ -135,7 +135,8 @@ def test_an_update_renews_the_radios_that_are_there(pi):
     (pi.top / "calls").unlink()
     assert pi.install("refresh", "quiet")[0] == 0
     assert (pi.stored(), pi.stored("-2")) == before and all(page.read_text() == (ADDON / "radio.js").read_text() for page in pages)
-    assert sorted(file.name for file in place.iterdir()) == sorted(["radio.py", "plain.py", "usb.py", *(f"radio-{name}.py" for name in ("aprs", "pictures", "settings", "sound", "ferrite1", "rfoundry1"))])
+    parts = ("aprs", "pictures", "settings", "sound", "net", "link", "ferrite1", "rfoundry1")
+    assert sorted(file.name for file in place.iterdir()) == sorted(["radio.py", "plain.py", "usb.py", *(f"radio-{name}.py" for name in parts)])
     assert (pi.top / "var/lib" / SERVICE / "unit.json").exists(), "nobody has said that this is another radio"
     calls = (pi.top / "calls").read_text().splitlines()
     assert {f"restart {SERVICE}.service", f"restart {SERVICE}-2.service"} <= set(calls) and not [one for one in calls if "kiosk" in one]
