@@ -7,7 +7,7 @@
   <img src="docs/images/station-day.jpg" alt="The station on its stand, between a handheld amateur radio and a small Meshtastic node. A rendered picture with example values">
 </picture>
 
-**[Build your own](#install)** · [What you need](#what-you-need) · [What it can do](#what-it-can-do) · [Latest version](https://github.com/fintlp/mesh-monitor-station/releases/latest)
+**[Watch the video](https://youtu.be/lZ-qO26oCBU)** (50 seconds) · **[Build your own](#install)** · [What you need](#what-you-need) · [What it can do](#what-it-can-do) · [Latest version](https://github.com/fintlp/mesh-monitor-station/releases/latest)
 
 ## From information station to command center
 
