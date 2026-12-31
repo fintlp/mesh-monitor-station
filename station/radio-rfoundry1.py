@@ -216,7 +216,7 @@ class Driver:
         if self.shot:  # the rest of a picture comes first, because the radio waits with its drawing
             self.ask_shot(now)
             return
-        for section, each in ((CORE, CORE_S), (CALL, CALL_S), (CHANNEL, CHANNEL_S), (FEATURES, FEATURES_S), (BOARD, BOARD_S)):
+        for section, each in ((CORE, CORE_S), (CHANNEL, CHANNEL_S), (CALL, CALL_S), (FEATURES, FEATURES_S), (BOARD, BOARD_S)):
             if now - self.due[section] >= each:
                 self.due[section] = now
                 self.request(VIEW, bytes([section]), self.look(section), now)
@@ -262,7 +262,7 @@ class Driver:
         number = None if own else count(told, "channel_number", 1, 65535)
         zone = None if number is None else count(told, "zone_index", 0, 65535)
         self.zones = {} if zone is None else {zone: told.get("zone_name", "")}
-        key = frequency, number, told.get("mode"), told.get("channel_name")
+        key = frequency, number, told.get("mode"), told.get("channel_name"), told.get("am")
         if self.channel.get("key") != key:  # what is known about the last one does not belong to this one
             self.channel = {"key": key}
             self.due[CHANNEL] = -math.inf
@@ -281,13 +281,16 @@ class Driver:
             return "AM" if told.get("am") == "1" else "NFM" if self.channel.get("narrow") else "FM"
         return MODES.get(kind, "") + self.channel.get("slot", "")
 
-    def read_channel(self, told, _clock, _now):
+    def read_channel(self, told, _clock, now):
         if "key" not in self.channel or count(told, "ch.rx_hz", 1) != self.channel["key"][0] or told.get("ch.mode") != self.channel["key"][2]:
             self.due[CHANNEL] += 1 - CHANNEL_S  # somebody has just tuned it, so again in a second
             return
         colour, slot = count(told, "ch.color_code", 0, 15), count(told, "ch.timeslot", 1, 2)
         self.channel.update(narrow=told.get("ch.bw") == "12k5", tone=(read_tone(told.get("ch.rx_tone", "")) or read_tone(told.get("ch.tx_tone", ""))) if told.get("ch.mode") == "fm" else "",
                             slot=f", CC {colour}, TS {slot}" if told.get("ch.mode") == "dmr" and None not in (colour, slot) else "")
+        if 0 in self.receivers:  # at once, and not only when the radio is asked again where it is
+            self.receivers[0].update(mode=self.mode({"mode": self.channel["key"][2], "am": self.channel["key"][4]}), tone=self.channel["tone"])
+            self.changed(0, self.receivers[0], now)
 
     def read_call(self, told, clock, now):
         """The call that is going on, or else the last one. The radio also tells where a caller is, and that is left out."""

@@ -462,3 +462,12 @@ def test_without_its_address_there_is_no_way(link, tmp_path, monkeypatch, told):
     before = link.run
     monkeypatch.setattr(link, "run", lambda *words: before(*words) and told if words[-1] == "ask" else before(*words))
     assert link.main() == 1 and not any("route add" in line for line in link.said)
+
+
+def test_the_mode_is_whole_from_the_first_moment(table):
+    """The state says only FM. How wide it is stands in the list of the channel, which is asked next."""
+    shown = [view["receivers"][0]["mode"] for view in (table.run(0.05) for _ in range(20)) if view["receivers"]]
+    assert set(shown[2:]) == {"NFM"} and set(shown[:2]) <= {"FM", "NFM"}
+    table.pretend.views["core"].update(rx_hz=145_500_000)
+    table.pretend.views["channel"].update({"ch.rx_hz": 145_500_000, "ch.bw": "25k"})
+    assert table.run(2)["receivers"][0]["mode"] == "FM"
