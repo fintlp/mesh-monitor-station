@@ -92,6 +92,17 @@ def test_what_the_installer_refuses(pi):
     assert code == 1 and "Only 97 MB" in said and not list(pi.etc.glob("radio*.json"))
 
 
+def test_the_kind_of_radio_is_said_once(pi):
+    pi.bench.plug("ttyUSB0", "1.2")
+    cable = pi.bench.name("1.2")
+    for words in (["driver"], ["driver", ""], ["driver", "other"], ["driver", "ferrite1 rfoundry1"], ["driver", "../x"]):
+        assert pi.install(cable, *words)[0] == 1 and not (pi.etc / "radio.json").exists(), words
+    assert pi.install(cable, "driver", "rfoundry1")[0] == 0 and pi.stored()["driver"] == "rfoundry1"
+    assert pi.install(cable, "show")[0] == 0 and (pi.stored()["driver"], pi.stored()["tune"]) == ("rfoundry1", False)
+    assert pi.install("refresh", "quiet")[0] == 0 and pi.stored()["driver"] == "rfoundry1"
+    assert pi.install(cable, "driver", "ferrite1")[0] == 0 and pi.stored()["driver"] == "ferrite1"
+
+
 def test_a_cable_can_be_replaced_and_moved(pi):
     pi.bench.plug("ttyUSB0", "1.2")
     old = pi.bench.name("1.2")
@@ -124,7 +135,7 @@ def test_an_update_renews_the_radios_that_are_there(pi):
     (pi.top / "calls").unlink()
     assert pi.install("refresh", "quiet")[0] == 0
     assert (pi.stored(), pi.stored("-2")) == before and all(page.read_text() == (ADDON / "radio.js").read_text() for page in pages)
-    assert sorted(file.name for file in place.iterdir()) == sorted(["radio.py", "radio-aprs.py", "radio-pictures.py", "radio-settings.py", "radio-sound.py", "radio-ferrite1.py", "plain.py", "usb.py"])
+    assert sorted(file.name for file in place.iterdir()) == sorted(["radio.py", "plain.py", "usb.py", *(f"radio-{name}.py" for name in ("aprs", "pictures", "settings", "sound", "ferrite1", "rfoundry1"))])
     assert (pi.top / "var/lib" / SERVICE / "unit.json").exists(), "nobody has said that this is another radio"
     calls = (pi.top / "calls").read_text().splitlines()
     assert {f"restart {SERVICE}.service", f"restart {SERVICE}-2.service"} <= set(calls) and not [one for one in calls if "kiosk" in one]
@@ -182,7 +193,7 @@ def test_a_radio_is_added_at_the_display(pi, desk):
     (pi.etc / "sources.json").write_text(json.dumps({"meshcore": {"mode": "direct", "host": "192.0.2.7", "port": 5000}}))
     desk.ask("radio-add", device=second, tune=False)
     assert pi.stored("-2") == {"device": second, "driver": "ferrite1", "tune": False, "locator": "", "here": False, "name": ""}, "a node in the network can stand elsewhere"
-    assert desk.admin.radios() == {"1": {"name": "", "device": first, "tune": True, "here": True}, "2": {"name": "", "device": second, "tune": False, "here": False}}
+    assert desk.admin.radios() == {"1": {"name": "", "device": first, "tune": True, "here": True, "driver": "ferrite1"}, "2": {"name": "", "device": second, "tune": False, "here": False, "driver": "ferrite1"}}
     desk.ask("radio-remove", radio=1)
     assert not (pi.etc / "radio.json").exists() and pi.stored("-2") and list(desk.admin.radios()) == ["2"]
     desk.ask("radio-add", device=first, tune=False)

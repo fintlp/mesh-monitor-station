@@ -43,7 +43,36 @@ This page shows the receivers of an amateur radio on the display of the Mesh Mon
 
 - An installed Mesh Monitor Station, 2026.12.10 or newer.
 - A Radtel RT-950 Pro with the [Ferrite](https://github.com/FerriteFW/ferrite) firmware, and its cable with a serial chip. KISS must be off, or not on the cable. This part of the station is written from the published description of the protocol, and nothing of that firmware is in this repository.
+- Or, in trial, a radio of the MD-UV380 family with the RadioFoundry firmware, see [RadioFoundry](#radiofoundry).
 - Other radios need [a driver of their own](DRIVERS.md).
+
+## RadioFoundry
+
+A radio of the MD-UV380 family with the [RadioFoundry](https://github.com/RadioFoundry/RadioFoundry) firmware can stand on the page Radio, too, over its USB programming cable.
+
+**In trial:** built and tried with a pretend radio only, not yet with a real one.
+
+You see:
+
+- frequency, channel, zone, mode with colour code and time slot, tone, signal, and the activity of the last minute,
+- who was heard, and who calls or called last: name, number, and to which talk group,
+- the display of the radio, behind the key **Display**. The station asks for it only while that page is open.
+
+**It only reads.** Three requests may go to the radio: its version, five of its lists, and a picture of its display. Tuning, keys, the transmit key and everything that writes are not in the list, so they do not leave the program. A radio like this never gets the keys for tuning, also with **Show and tune**.
+
+- The firmware can tell where a caller is. The station drops that at once.
+- The names of callers are what they send or what stands in the list of the radio. Nobody checks them.
+- If the radio says that the firmware may be for its other version, 5 W or 10 W, the page **Display** shows a warning. That does not catch every wrong file, so look at the label of the radio.
+- A version of its language that the station does not know is left alone, and the page says so.
+- Only one program can use the cable. Remove the radio from the station, or pull the cable, before you use a program for its channels.
+
+The display cannot add this radio yet, because the station never tries several languages on one cable. So say with the script which one it is:
+
+```bash
+sudo bash addons/radio/install.sh usb-NAME driver rfoundry1
+```
+
+That stays until the radio is removed. **Earlier version** goes back to a station that does not know this radio: its page is then empty until the next update.
 
 ## Listen
 

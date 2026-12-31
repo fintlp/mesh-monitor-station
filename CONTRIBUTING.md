@@ -24,7 +24,7 @@ After a change in `station/`, `system/`, `install.sh` or the `requirements-*.txt
 
 ## Click tests
 
-`tests/click` starts the real station with a pretend radio and invented nodes, and a real browser goes through the pages with a mouse, a finger and a keyboard, while new numbers keep coming in. Nothing on your computer is changed. One test presses every key of every page on eight kinds of station, from a new one to one with several nodes and radios, and fails when program code or a missing value is on the display. They run on every pull request, and with Docker on your own computer, in the folder of this repository:
+`tests/click` starts the real station with a pretend radio and invented nodes, and a real browser goes through the pages with a mouse, a finger and a keyboard, while new numbers keep coming in. Nothing on your computer is changed. One test presses every key of every page on nine kinds of station, from a new one to one with several nodes and radios, and fails when program code or a missing value is on the display. They run on every pull request, and with Docker on your own computer, in the folder of this repository:
 
 ```
 docker run --rm --tmpfs /tmp:exec -v "$PWD":/w -w /w python:3.13 bash tests/click/run.sh

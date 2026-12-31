@@ -13,7 +13,7 @@
   let store = { ageS: null, data: null };
   let where = null; // what the radio says about its GPS, only while that page is open
   let looked = 0;
-  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "mode", "use", "sure", "pin", "squelch", "how", "sound"
+  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "mode", "use", "sure", "pin", "squelch", "how", "sound", "display"
   let station = null; // the APRS station that somebody has opened, by its name
   let post = false; // the page Messages of the station shows what this radio has read
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
@@ -28,6 +28,7 @@
   let holding = null; // the receiver whose squelch page is open: the radio holds a key meanwhile
   let told = 0;
   let askedUses = 0;
+  let peeked = 0; // when the station was last told that somebody looks at the display of the radio
   let loud = null; // the volume that somebody has just tapped, until the station tells it
   let aim = null; // the level that somebody has just tapped, until the radio has it
   const number = (/\/addons\/radio-(\d)\//.exec((document.currentScript && document.currentScript.src) || "") || [])[1];
@@ -103,6 +104,13 @@
     const { uses } = store.data || {};
     const s = chosen();
     if (["use", "paging"].includes(view) && !post && s && !flying() && !(uses && uses.sends) && Date.now() - askedUses > 2900) askUses(s);
+  }
+
+  /** The display of the radio is read only while its page is open here. The station has to hear that again and again. */
+  function keepDisplay() {
+    if (view !== "display" || post || Date.now() - peeked < 1900) return;
+    peeked = Date.now();
+    ask({ do: "display", on: true });
   }
 
   const openedZone = () => (wanted ? wanted.zone : store.data && store.data.zone);
@@ -319,7 +327,7 @@
   /** Why something did not work, or cannot work now. */
   function hurdle(s) {
     const { message, tune: may, radio } = store.data;
-    return message || (!may ? "Tuning is switched off." : s.locked && !s.use ? s.locked : s.sends || radio.sends ? "The radio is transmitting." : radio.low ? `Battery of the radio ${radio.percent} %, low` : "");
+    return message || (!may && ["step", "channel", "frequency"].some((name) => store.data.can[name]) ? "Tuning is switched off." : s.locked && !s.use ? s.locked : s.sends || radio.sends ? "The radio is transmitting." : radio.low ? `Battery of the radio ${radio.percent} %, low` : "");
   }
 
   function page() {
@@ -345,6 +353,7 @@
       }) : "", can.frequency ? small("Frequency", go("type")) : "",
       can.off ? small(s.off ? "Switch on" : "Switch off", wish({ do: "off", on: !s.off }), locked || s.scans) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : "",
       can.pictures ? styled(small(store.data.receiving ? "Picture coming" : fresh() ? "New picture" : "Pictures", go("pictures"), false), can.gps ? {} : { gridColumn: "1 / -1" }) : "",
+      can.display ? styled(small("Display", () => { peeked = 0; go("display")(); keepDisplay(); }, false), { gridColumn: "1 / -1" }) : "",
       can.gps ? styled(small("GPS", () => { where = null; go("gps")(); lookUp().then(() => paint()); }, false), can.pictures ? {} : { gridColumn: "1 / -1" }) : "");
   }
 
@@ -485,9 +494,45 @@
       air ? box({ marginTop: "6px", fontSize: "22px", lineHeight: "1.3", overflowWrap: "anywhere", ...(air.text ? {} : MUTED) }, air.text ? said(air.text) : "No text from this station") : "");
   }
 
+  /** The last call on DMR: who, to whom, and when. */
+  function caller() {
+    const one = store.data.caller;
+    if (!one) return "";
+    const to = one.to ? `to ${one.group ? "TG " : ""}${one.to}${one.toName ? ` ${one.toName}` : ""}` : "";
+    return box({ display: "flex", gap: "10px", alignItems: "baseline", marginTop: "9px", fontSize: "17px" }, styled(tools.el("span", "", one.on ? "Calls now" : "Last call"), { ...MUTED, flex: "none" }),
+      box({ flex: "1", minWidth: "0", ...cut }, tools.el("b", "", said(one.name || String(one.id))), " ", said([one.name ? String(one.id) : "", to].filter(Boolean).join(", "))),
+      box({ ...MUTED, flex: "none" }, one.on ? (isNumber(one.signal) ? `${one.signal} dBm`.replace("-", "−") : "") : ago(one.ageS)));
+  }
+
+  /** What the radio shows on its own display. Only to look at: no key of the radio can be pressed here. */
+  function display() {
+    const { display: one, can, warning, about: firmware } = store.data;
+    const back = key("Back", go("receiver"), "small");
+    const notes = [warning ? tools.el("p", "text", tools.el("span", "warn", warning)) : null, tools.el("p", "note", [firmware ? `Firmware ${firmware}.` : "", can.display || ""].filter(Boolean).join(" "))];
+    const raw = one && [one.width, one.height].every((n) => Number.isInteger(n) && n > 0 && n <= 320) && Array.isArray(one.palette) && one.palette.length === 16 ? atob(one.points) : "";
+    const row = one ? (one.width + 1) >> 1 : 0;
+    if (!raw || raw.length !== row * one.height) return [title("Display of the radio", back), tools.el("p", "hint", "One moment."), ...notes];
+    const node = document.createElement("canvas");
+    [node.width, node.height] = [one.width, one.height];
+    node.setAttribute("role", "img");
+    node.setAttribute("aria-label", "Display of the radio");
+    const pen = node.getContext("2d");
+    const image = pen.createImageData(one.width, one.height);
+    for (let i = 0; i < one.width * one.height; i += 1) {
+      const x = i % one.width;
+      const pair = raw.charCodeAt(((i / one.width) | 0) * row + (x >> 1));
+      const point = one.palette[x % 2 ? pair & 15 : pair >> 4];
+      image.data.set([(point >> 11) * 255 / 31, (point >> 5 & 63) * 255 / 63, (point & 31) * 255 / 31, 255], i * 4);
+    }
+    pen.putImageData(image, 0, 0);
+    const wide = !upright();
+    Object.assign(node.style, { display: "block", imageRendering: "pixelated", width: wide ? "auto" : "100%", height: wide ? "100%" : "auto", maxWidth: "100%", objectFit: "contain", minHeight: "0" });
+    return [title("Display of the radio", back), box({ flex: wide ? "1" : "none", minHeight: "0", marginTop: "10px", overflow: "hidden" }, node), ...notes];
+  }
+
   function single(s) {
     const why = hurdle(s);
-    const calls = store.data.heard.filter((c) => c.receiver === s.number).slice(0, 3);
+    const calls = store.data.heard.filter((c) => c.receiver === s.number).slice(0, store.data.caller ? 2 : 3);
     const plan = store.data.follows;
     const time = plan && new Date(plan.until * 1000).toTimeString().slice(0, 5);
     const where = plan && plan.receiver === s.number ? `Follows ${plan.name} until ${time}` : s.channel === null ? "Tuned by frequency" : `Channel ${s.channel + 1}${s.zoneName ? `, ${s.zoneName}` : ""}`;
@@ -505,7 +550,7 @@
           signal ? styled(tools.el("span", "", `${s.signal} dBm`.replace("-", "−")), { ...MUTED, flex: "none" }) : ""),
         ...(broadcast(s) ? [] : [meter(s),
           box({ display: "flex", justifyContent: "space-between", fontSize: "14px", color: "var(--muted)", margin: "4px 0 3px" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now")),
-          minute(s, 34)]), heard),
+          minute(s, 34)]), caller(), heard),
       keys(s))];
   }
 
@@ -871,7 +916,7 @@
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && store.data.state === "swapped" ? styled(key("It belongs here", () => ask({ do: "keep" }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
-      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how, paging, pagerType, sound }[view]();
+      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how, paging, pagerType, sound, display }[view]();
     const shown = pageName();
     (tools.steady || ((change) => change()))(() => root.replaceChildren(...nodes.filter(Boolean))); // an older station has no `steady`
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;
@@ -883,6 +928,7 @@
     if (!root.isConnected) { view = "receiver"; noPin(); return; }
     keepZone();
     keepUses();
+    keepDisplay();
     if (looks) return; // one after the other, or old numbers could come after new ones
     looks = true;
     try {

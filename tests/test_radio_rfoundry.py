@@ -1,0 +1,265 @@
+"""The driver for RadioFoundry: it only reads, and nothing that the radio says can stop it."""
+import base64
+import json
+import random
+import struct
+
+import pytest
+from conftest import load
+from rfoundry_example import PALETTE, Pretend, answer, call, pack, picture
+
+BLOCKED = {0x06: "a key", 0x07: "the transmit key", 0x0A: "tuning, tone burst, settings", 0x0C: "the memory", 0x0D: "a restart", 0x0E: "messages on the air", 0x0F: "storage", 0x11: "APRS", 0x1C: "the codeplug",
+           0x20: "registers", 0x24: "the transmitter", 0x29: "the port for itself"}
+
+
+@pytest.fixture
+def program():
+    return load("station/radio.py", "addon_radio_rfoundry")
+
+
+@pytest.fixture
+def talk():
+    return load("station/radio-rfoundry1.py", "driver_rfoundry1")
+
+
+class Table:
+    """The program and the pretend radio, without a cable, with a clock of their own."""
+
+    def __init__(self, program, talk, tune=True):
+        self.now, self.sent, self.pretend = 1000.0, [], Pretend()
+        self.radio = program.Desk(talk, self.sent.append, tune)
+        self.radio.connect()
+
+    def run(self, seconds, watch=False):
+        for i in range(int(seconds * 20)):
+            self.now += 0.05
+            self.pretend.clock += 50
+            if watch and i % 40 == 0:
+                self.radio.wish({"do": "display", "on": True}, self.now)
+            self.radio.turn(self.now)
+            while self.sent:
+                self.radio.feed(self.pretend.feed(self.sent.pop(0)), self.now)
+        return self.radio.view(self.now)
+
+
+@pytest.fixture
+def table(program, talk):
+    return Table(program, talk)
+
+
+def test_it_can_only_read(program, talk):
+    assert set(talk.ALLOWED) == {0x02, 0x05, 0x09} and not set(talk.ALLOWED) & set(BLOCKED)
+    sent = []
+    desk = program.Desk(talk, sent.append)
+    for kind, payload in ((0x07, b"\x01"), (0x06, bytes([3, 19, 1, 0])), (0x0A, bytes([1, 1])), (0x0A, bytes([23, 1])), (0x02, b"\x01"), (0x09, b""), (0x09, b"\x02"), (0x09, bytes([0, 0])),
+                          (0x05, b""), (0x05, bytes(5)), (0x05, bytes([0, 0, 1, 0, 3])), (0x05, bytes(6)), (0x29, b"\x01")):
+        with pytest.raises(program.Refused):
+            desk.send(kind, payload, 1)
+    assert sent == []
+
+
+def test_a_whole_evening_asks_nothing_else(table):
+    """Whatever the page sends, only the three requests leave."""
+    for asked in ({"do": "step", "by": 1}, {"do": "zone", "by": 1}, {"do": "scan", "on": True}, {"do": "mute", "on": True}, {"do": "off", "on": True}, {"do": "frequency", "frequency": 438_500_000},
+                  {"do": "channel", "channel": 1}, {"do": "mode", "mode": "FM"}, {"do": "open", "page": "Home"}, {"do": "squelch", "on": True, "level": 1}, {"do": "use", "use": "APRS", "sure": True},
+                  {"do": "rest", "on": True}, {"do": "listen", "on": True}, {"do": "follow", "name": "X", "steps": [[1, 1], [2, 0]]}, {"do": "display", "on": 1}, {"do": "display"}):
+        table.run(1)
+        table.radio.wish({"receiver": 0, "behind_pin": True, **asked}, table.now)
+    view = table.run(5, watch=True)
+    assert {kind for kind, _ in table.pretend.heard} == {0x02, 0x05, 0x09} and view["state"] == "ready" and view["message"] == ""
+
+
+def test_the_frame_of_the_description(talk):
+    data, number = talk.frame(0x09, b"\x00", 258)
+    assert number == 2 and data[:7] == b"\xa5\x5a\x09\x02\x01\x00\x00" and len(data) == 9
+    import binascii
+    assert binascii.crc_hqx(b"123456789", 0xFFFF) == 0x29B1
+
+
+def test_what_the_radio_is_on(table):
+    view = table.run(2)
+    one = view["receivers"][0]
+    assert view["state"] == "ready" and view["about"] == "1a2b3c4d" and len(view["receivers"]) == 1
+    assert (one["frequency"], one["name"], one["channel"], one["zoneName"], one["mode"]) == (438_500_000, "Hilltop", 6, "Repeaters", "DMR, CC 1, TS 2")
+    assert one["open"] is False and one["signal"] is None and view["radio"]["percent"] == 80 and view["warning"] == ""
+    json.dumps(view, allow_nan=False)
+
+
+def test_analog_and_tuned_by_frequency(table):
+    table.run(2)
+    table.pretend.channel.update({"ch.rx_tone": "none:0", "ch.tx_tone": "ctcss:1000", "ch.bw": "25k"})
+    table.pretend.tune(mode="fm", vfo=1, channel_number=0, channel_name="VFO", rx_hz=145_500_000)
+    one = table.run(1)["receivers"][0]
+    assert (one["mode"], one["tone"], one["channel"], one["name"], one["zoneName"]) == ("FM", "100.0", None, "", "")
+    table.pretend.channel.update({"ch.rx_tone": "dcs:19", "ch.bw": "12k5"})
+    table.pretend.tune(rx_hz=145_600_000)
+    one = table.run(1)["receivers"][0]
+    assert (one["mode"], one["tone"]) == ("NFM", "D023N")
+    table.pretend.tune(am=1, rx_hz=121_500_000)
+    assert table.run(1)["receivers"][0]["mode"] == "AM"
+
+
+def test_the_tone_of_the_last_channel_is_not_shown_at_the_next(table):
+    table.pretend.channel["ch.rx_tone"] = "ctcss:1000"
+    table.pretend.tune(mode="fm")
+    assert table.run(2)["receivers"][0]["tone"] == "100.0"
+    table.pretend.core["rx_hz"] = 145_000_000  # the section about the channel is still the old one
+    assert table.run(2)["receivers"][0]["tone"] == ""
+
+
+def test_signal_and_who_was_heard(table):
+    table.run(2)
+    table.pretend.core.update(state="rx", rssi_dbm=-81)
+    view = table.run(3)
+    assert view["receivers"][0]["open"] and view["receivers"][0]["signal"] == -81 and view["heard"][0]["on"] and max(v for v in view["receivers"][0]["minute"] if v) == -81
+    table.pretend.core.update(state="idle", rssi_dbm=-127)
+    view = table.run(3)
+    assert view["receivers"][0]["signal"] is None and view["heard"][0]["name"] == "Hilltop" and 2 < view["heard"][0]["lastS"] < 4
+    table.pretend.core.update(state="tx")
+    assert table.run(1)["receivers"][0]["sends"] and table.run(1)["radio"]["sends"]
+
+
+def test_the_last_caller(table):
+    assert table.run(2)["caller"] is None
+    table.pretend.core.update(state="rx", rssi_dbm=-90)
+    table.pretend.call.update({**call("call", 1234567, 91, "N0CALL", "World"), "call.rssi_dbm": -92})
+    one = table.run(1)["caller"]
+    assert one == {"id": 1234567, "name": "N0CALL", "to": 91, "group": True, "toName": "World", "on": True, "signal": -92, "ageS": 0}
+    table.pretend.core.update(state="idle")
+    table.pretend.call.update({**call("call"), **call("last", 1234567, 91, "N0CALL", "World"), "last.ms": table.pretend.clock})
+    one = table.run(10)["caller"]
+    assert one["on"] is False and one["signal"] == -92 and 9 <= one["ageS"] <= 10
+    table.pretend.call.update({**call("last", 7654321, 1234567, "", "", 0), "last.ms": table.pretend.clock})
+    one = table.run(2)["caller"]
+    assert (one["id"], one["name"], one["group"], one["signal"]) == (7654321, "", False, None), "nothing of the caller before"
+
+
+def test_the_place_of_a_caller_stays_in_the_radio(table):
+    table.pretend.call.update(call("last", 1234567, 91, "N0CALL"))
+    assert "51.5" not in json.dumps(table.run(3)) and "51.5" not in repr(vars(table.radio.driver))
+
+
+def test_the_display_only_while_somebody_looks(table):
+    table.run(5)
+    assert 0x05 not in {kind for kind, _ in table.pretend.heard}
+    shown = table.run(3, watch=True)["display"]
+    assert (shown["width"], shown["height"], shown["palette"]) == (160, 128, PALETTE) and base64.b64decode(shown["points"]) == picture() and shown["ageS"] <= 1
+    table.pretend.shown, table.pretend.drawn = picture(2), 2
+    assert base64.b64decode(table.run(3, watch=True)["display"]["points"]) == picture(2)
+    before = table.run(8)
+    count = len([1 for kind, _ in table.pretend.heard if kind == 0x05])
+    table.run(5)
+    assert before["display"] is None and count == len([1 for kind, _ in table.pretend.heard if kind == 0x05])
+
+
+def test_the_display_is_there_for_a_radio_that_is_only_shown(program, talk):
+    assert Table(program, talk, tune=False).run(4, watch=True)["display"]
+
+
+def test_two_pictures_are_never_mixed(table):
+    dice = random.Random(4)
+    table.pretend.shown = dice.randbytes(10240)  # eleven parts
+    table.pretend.draws = 3
+    assert base64.b64decode(table.run(4, watch=True)["display"]["points"]) == table.pretend.shown
+    table.pretend.shown, table.pretend.draws = dice.randbytes(10240), 10 ** 6  # it draws all the time
+    assert base64.b64decode(table.run(4, watch=True)["display"]["points"]) != table.pretend.shown
+    table.pretend.draws = 0
+    table.pretend.flags = 1
+    assert table.run(3, watch=True)["state"] == "ready"
+
+
+def test_another_display_is_left_out(table, talk):
+    good = b"".join([struct.pack("<HHBBBBBBIIIIB", 160, 128, 4, 3, 0, 0, 0, 0, 10, 0, 10240, 1, 0), bytes(32), bytes(10)])
+    assert talk.read_shot(good)[0]["size"] == 10240
+    inside = struct.pack("<HHBBBBBBIIIIB", 160, 128, 4, 3, 1, 1, 2, 2, 10, 0, 78 * 126, 1, 2) + bytes(42)
+    assert (talk.read_shot(inside)[0]["width"], talk.read_shot(inside)[0]["height"]) == (156, 126)
+    for wrong in (b"", good[:58],
+                  struct.pack("<HHBBBBBBIIIIB", 160, 128, 16, 3, 0, 0, 0, 0, 10, 0, 40960, 1, 0) + bytes(42), struct.pack("<HHBBBBBBIIIIB", 160, 128, 4, 3, 0, 0, 200, 0, 10, 0, 10240, 1, 2) + bytes(42),
+                  struct.pack("<HHBBBBBBIIIIB", 160, 128, 4, 3, 0, 0, 0, 0, 10, 0, 2 ** 31, 1, 0) + bytes(42), struct.pack("<HHBBBBBBIIIIB", 5000, 5000, 4, 3, 0, 0, 0, 0, 10, 0, 10240, 1, 0) + bytes(42)):
+        with pytest.raises(ValueError):
+            talk.read_shot(wrong)
+
+
+def test_unpacking(talk):
+    dice = random.Random(3)
+    for _ in range(200):
+        data = b"".join(bytes([dice.randrange(256)]) * dice.randrange(1, 400) for _ in range(dice.randrange(1, 20)))
+        assert talk.unpack(pack(data), len(data)) == data
+    assert talk.unpack(b"\x32abc\x03\x00\x50hello", 14) == b"abcabcabchello"  # a match that runs into itself
+    for wrong in (b"", b"\x10", b"\x32abc\x00\x00\x10x", b"\x32abc\x09\x00\x10x", b"\xf0\xff\xff", b"\x50hello", b"\x1fa\x01\x00\xff\xff\xff\xff\x00\x10x"):
+        with pytest.raises(ValueError):
+            talk.unpack(wrong, 10)
+
+
+@pytest.mark.parametrize("change", [{"proto": 2}, {"view": 11}, {"view": 5}, {"view": "x"}])
+def test_another_version(table, change):
+    table.pretend.version.update(change)
+    assert table.run(3)["state"] == "other"
+    assert {kind for kind, _ in table.pretend.heard} == {0x02}
+
+
+def test_a_silent_radio_is_asked_again(table):
+    table.run(2)
+    table.pretend.silent = True
+    assert table.run(5)["state"] == "silent" and table.radio.view(table.now)["receivers"] == []
+    table.pretend.silent = False
+    assert table.run(4)["state"] == "ready"
+
+
+def test_a_busy_radio_is_asked_again(table):
+    table.run(2)
+    table.pretend.busy = 8
+    assert table.run(3)["state"] == "ready"
+
+
+def test_a_warning_about_the_wrong_firmware(table):
+    table.pretend.board["board.variant_mismatch"] = 1
+    assert "5 W or 10 W" in table.run(3)["warning"]
+
+
+def test_scanning_and_a_low_battery(table):
+    table.pretend.features.update(scan="zone", battery="low", battery_pct=9)
+    view = table.run(4)
+    assert view["receivers"][0]["scans"] and view["radio"]["low"] and view["radio"]["percent"] == 9
+
+
+def test_text_from_the_radio_is_cleaned(table):
+    table.pretend.core["channel_name"] = "\x1b[2J<img src=x>\x07 and so on"
+    table.pretend.call.update(call("last", 1234567, 91, "\x1b[2J" + "x" * 99))
+    view = table.run(3)
+    assert view["receivers"][0]["name"].isprintable() and len(view["receivers"][0]["name"]) <= 16 and view["caller"]["name"].isprintable() and len(view["caller"]["name"]) <= 32
+
+
+def test_a_second_line_of_the_same_name_changes_nothing(talk):
+    assert talk.words(b"rx_hz=1\nname=a=b\nrx_hz=2\nno line")["rx_hz"] == "1" and talk.words(b"name=a=b")["name"] == "a=b"
+
+
+def test_broken_bytes_never_stop_it(table, talk):
+    dice = random.Random(9)
+    table.run(2, watch=True)
+    good = [answer(kind | 0x80, 1, table.pretend.reply(kind, payload)) for kind, payload in ((2, b""), (9, b"\0"), (9, b"\1"), (9, b"\3"), (9, b"\x07"), (9, b"\x1c"), (5, bytes(4) + b"\3"))]
+    for i in range(6000):
+        raw = bytearray(dice.choice(good))
+        body = raw[6:-2]
+        for _ in range(dice.randrange(1, 6)):
+            body[dice.randrange(len(body))] = dice.randrange(256)
+        driver = table.radio.driver
+        kind = raw[2] & 0x7F
+        then = driver.shown if kind == 5 else driver.welcome if kind == 2 else driver.look(dice.choice(list(talk.SECTIONS)))
+        driver.state, driver.shot = "ready", {"head": None, "data": bytearray()}
+        driver.waiting = {"kind": kind, "payload": b"", "number": 1, "then": then, "until": table.now + 9, "tries": 1, "busy": False}
+        table.radio.feed(answer(kind | 0x80, 1, bytes(body[:dice.randrange(1, len(body) + 1)] if i % 3 else body)), table.now)
+        table.radio.feed(dice.randbytes(30), table.now)
+        if i % 300 == 0:
+            json.dumps(table.radio.view(table.now), allow_nan=False)
+    assert len(table.radio.driver.frames.data) < 2100
+    table.radio.connect()
+    assert table.run(5)["state"] == "ready"
+
+
+def test_answers_in_pieces_and_after_rubbish(talk):
+    raw = b"\xa5\xa5\x5a\xff\xff\xff\xff noise" + answer(0x82, 7, b"\0proto=1\n") + b"\xa5"
+    frames, found = talk.Frames(), []
+    for byte in raw:
+        found += frames.feed(bytes([byte]))
+    assert found == [(0x82, 7, b"\0proto=1\n")]

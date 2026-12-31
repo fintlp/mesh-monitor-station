@@ -162,7 +162,8 @@ class Walk:
 # The longest walk comes first, so that nobody waits for it at the end.
 KINDS = {"many": {"meshes": ("meshcore",), "direct": ("meshtastic", "meshtastic-2"), "radio": 2}, "one mesh": {"meshes": ("meshcore",), "off": True, "radio": 0},
          "new": {"meshes": (), "radio": 0}, "a radio at a new station": {"meshes": ()}, "only a radio": {"meshes": (), "off": True}, "two radios": {"meshes": (), "off": True, "radio": 2},
-         "one node": {"meshes": (), "direct": ("meshtastic",), "radio": 0}, "a mesh and a radio": {"meshes": ("meshtastic",), "off": True}}
+         "one node": {"meshes": (), "direct": ("meshtastic",), "radio": 0}, "a mesh and a radio": {"meshes": ("meshtastic",), "off": True},
+         "RadioFoundry": {"meshes": (), "off": True, "foundry": True}}
 # A walk that ends too early finds nothing and would look fine.
 EVERYWHERE = {"Settings", "Connection", "Mesh setup", "What to show", "Network", "Time", "Time zone", "Display and restart", "System update", "Security check", "Help and about", "USB devices"}
 RADIO, NODE = {"GPS", "Pictures", "APRS messages", "Channel for", "Frequency for"}, {"Replies", "Direct messages", "New message to", "Signal finder"}
@@ -179,6 +180,7 @@ def test_no_page_shows_broken_words(show, stations, kind):
         walk.go()
     print(f"{len(walk.pressed)} keys on {len(walk.ways)} pages: {', '.join(sorted(set(walk.seen)))}")
     what = {"radio": 1, "direct": (), **KINDS[kind]}
-    assert EVERYWHERE | (RADIO if what["radio"] else set()) | (NODE if what["direct"] else set()) <= set(walk.seen)
+    of_radio = {"Display of the radio"} if what.get("foundry") else RADIO if what["radio"] else set()
+    assert EVERYWHERE | of_radio | (NODE if what["direct"] else set()) <= set(walk.seen)
     assert page.evaluate(BROKEN) == []
     assert walk.cropped == {}

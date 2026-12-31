@@ -157,6 +157,8 @@ def main():
         sys.exit("Run this with sudo.")
     radio = part(HERE / "radio.py")
     device, name, *_ = radio.settings()
+    if name != "ferrite1":
+        sys.exit("This is for a radio with the Ferrite firmware.")
     driver = radio.part(f"radio-{name}")
     unit = "mesh-station-radio.service"
     whole = b""
