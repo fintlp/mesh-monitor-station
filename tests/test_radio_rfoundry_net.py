@@ -1,9 +1,11 @@
 """RadioFoundry as a network adapter on USB: the same reading, the sound, and that nothing but the radio is within reach."""
+import contextlib
 import json
 import os
 import re
 import socket
 import struct
+import sys
 import threading
 
 import pytest
@@ -13,7 +15,7 @@ from test_radios import SERVICE, pi  # noqa: F401
 from test_usb import Bench  # noqa: F401
 
 SERIAL = "0123456789abcdef01234567"
-RADIO = "12.255.255.254"  # the radio on this cable, the same in every radio with this firmware. privacy-guard: allow
+RADIO = "12.0.39.21"  # the address of a radio with the number 10005. privacy-guard: allow
 HELLO = {"hello": 1, "proto": 1, "caps": ["status"], "control": False, "audio": True, "keys": [3, 7], "ptt": 7}
 
 
@@ -56,7 +58,7 @@ class Pretend:
                 return [("stream", frame(8, b"")), ("stream", b"")]
             return []
         path = data.split(b" ")[1].decode()
-        assert data.endswith(b"\r\n\r\n") and b"\r\nHost: " + RADIO.encode() + b"\r\n" in data
+        assert data.endswith(b"\r\n\r\n") and b"\r\nHost: radio\r\n" in data
         self.asked.append(path)
         if self.silent:
             return []
@@ -274,7 +276,7 @@ def server():
 
 def test_the_connections(server):
     net = load("station/radio-net.py", "radio_net")
-    wire = net.Wire(server.getsockname())
+    wire = net.Wire(*server.getsockname())
     read = lambda: next(found for found in iter(lambda: wire.read(1), None) if found)  # noqa: E731
     wire.write(b"a word before there is a connection")
     assert wire.read(0) == []
@@ -307,28 +309,36 @@ def test_nobody_there_and_an_endless_answer(server):
     net = load("station/radio-net.py", "radio_net")
     with socket.create_server(("127.0.0.1", 0)) as gone:
         place = gone.getsockname()
-    wire = net.Wire(place)
+    wire = net.Wire(*place)
     wire.write(b"GET /status HTTP/1.1\r\n\r\n")
     assert next(found for found in iter(lambda: wire.read(1), None) if found) == [("answer", b"")]
-    wire = net.Wire(server.getsockname())
+    wire = net.Wire(*server.getsockname())
     wire.write(b"GET /status HTTP/1.1\r\n\r\n")
     end, _ = server.accept()
-    threading.Thread(target=lambda: [end.sendall(bytes(1000)) for _ in range(100)], daemon=True).start()
+
+    def talk():
+        with contextlib.suppress(OSError):
+            for _ in range(100):
+                end.sendall(bytes(1000))
+    threading.Thread(target=talk, daemon=True).start()
     name, data = next(found for found in iter(lambda: wire.read(1), None) if found)[0]
     assert name == "answer" and len(data) == net.MOST and wire.lines == {}
     end.close()
 
 
-def test_one_place_only(tmp_path, monkeypatch):
-    net, link, install = load("station/radio-net.py", "radio_net"), load("station/radio-link.py", "radio_link"), (ROOT / "station/radio-install.sh").read_text()
-    assert net.ADDRESS == link.RADIO == RADIO and f"RADIO_ADDRESS={RADIO} " in install and net.NAME == link.NAME
-    assert not link.MINE.startswith(("12.", "13.", "225."))
-    monkeypatch.setattr(net, "SEEN", tmp_path / "dev")
-    assert not net.there()
-    (tmp_path / "dev").write_text("Inter-|   Receive\n face |bytes\n    lo:  0 0\n radio01: 0\n")
-    assert not net.there()
-    (tmp_path / "dev").write_text("Inter-|   Receive\n face |bytes\n    lo:  0 0\nradio0: 0 0\n")
-    assert net.there()
+WAYS = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+ONE = "radio0\t1527000C\t00000000\t0005\t0\t0\t0\tFFFFFFFF\t0\t0\t0\n"
+
+
+@pytest.mark.parametrize("ways,address", [("", None), (WAYS, None), (WAYS + ONE, RADIO), (WAYS + ONE + ONE, None), (WAYS + ONE.replace("radio0", "radio01"), None),
+                                          (WAYS + ONE.replace("FFFFFFFF", "000000FF"), None), (WAYS + "radio0\tx\n", None), (WAYS + ONE.replace("1527000C", "zz"), None)])
+def test_one_place_only(tmp_path, monkeypatch, ways, address):
+    net, link = load("station/radio-net.py", "radio_net"), load("station/radio-link.py", "radio_link")
+    assert net.NAME == link.NAME and not link.MINE.startswith(("12.", "13.", "225."))
+    monkeypatch.setattr(net, "WAYS", tmp_path / "route")
+    assert net.there() is None
+    (tmp_path / "route").write_text(ways)
+    assert net.there() == address
 
 
 # The way of the adapter into the room of the program
@@ -351,7 +361,7 @@ def link(tmp_path, monkeypatch):
 
     def run(*words):
         module.said.append(" ".join(words))
-        return str(os.getpid())
+        return RADIO if words[-1] == "ask" else str(os.getpid())
     monkeypatch.setattr(module, "run", run)
     monkeypatch.setattr(module, "network", lambda pid: f"net:[{pid}]")
     (tmp_path / "net/lo").mkdir(parents=True)
@@ -368,7 +378,8 @@ def test_only_the_radio_with_this_number_and_only_its_program(link, tmp_path):
     inside = f"nsenter --net=/proc/{pid}/ns/net"
     assert link.said == ["systemctl show --property MainPID --value mesh-station-radio-2.service", "ip link set dev usb0 down", f"ip link set dev usb0 netns {pid} name radio0",
                          f"{inside} sh -c if [ -d /proc/sys/net/ipv6 ]; then echo 1 > /proc/sys/net/ipv6/conf/radio0/disable_ipv6; fi", f"{inside} ip address add 192.0.2.1/32 dev radio0",
-                         f"{inside} ip link set dev radio0 multicast off up", f"{inside} ip route add {RADIO}/32 dev radio0 src 192.0.2.1"]
+                         f"{inside} ip link set dev radio0 multicast off up", f"{inside} {sys.executable} -I {link.__file__} ask",
+                         f"{inside} ip route add {RADIO}/32 dev radio0 src 192.0.2.1"]
 
 
 @pytest.mark.parametrize("serial", ["ffffffffffffffffffffffff", "", "0123", "usb-Example_", "../x"])
@@ -397,7 +408,7 @@ def test_what_the_installer_adds_for_such_a_radio_only(pi):  # noqa: F811
     assert rules.exists() and unit.exists() and (pi.units / f"{SERVICE}.service").read_text() == plain
     at = other.index("PrivateNetwork=yes")
     assert f"ExecStartPost=-+/usr/bin/systemctl --no-block start {SERVICE}-link.service" in other
-    assert other[at + 1:at + 4] == ["IPAddressDeny=any", f"IPAddressAllow={RADIO}", "RestrictAddressFamilies=AF_UNIX AF_INET"]
+    assert other[at + 1:at + 4] == ["IPAddressDeny=any", "IPAddressAllow=12.0.0.0/8", "RestrictAddressFamilies=AF_UNIX AF_INET"]  # privacy-guard: allow
     assert f"start --no-block {SERVICE}-link.service" in (pi.top / "calls").read_text()
     assert pi.install("remove", "2")[0] == 0
     assert not rules.exists() and not unit.exists() and (pi.units / f"{SERVICE}.service").exists()
@@ -410,3 +421,44 @@ def test_the_rule_and_the_helper():
         assert part in rule[0]
     source = (ROOT / "station/radio-link.py").read_text()
     assert "shell=True" not in source and source.count("subprocess.run(") == 1
+
+
+# The radio tells its address
+
+MAC, NUMBER = bytes.fromhex("020000000001"), 0x01020304
+
+
+def answer(radio=RADIO, gives="13.0.39.21", kind=2, number=NUMBER, mac=MAC, port=67):  # privacy-guard: allow
+    told = struct.pack(">BBBBI8x", 2, 1, 6, 0, number) + socket.inet_aton(gives) + socket.inet_aton(radio) + bytes(4) + mac + bytes(202) + b"\x63\x82\x53\x63"
+    told += bytes([53, 1, kind, 0, 54, 4]) + socket.inet_aton(radio) + bytes([51, 4, 0, 0, 2, 88, 255])
+    datagram = struct.pack(">HHHH", port, 68, 8 + len(told), 0) + told
+    return b"\xff" * 6 + bytes(6) + b"\x08\0" + struct.pack(">BBHHHBBH4s4s", 0x45, 0, 20 + len(datagram), 0, 0, 64, 17, 0, socket.inet_aton(radio), b"\xff" * 4) + datagram
+
+
+def test_the_question_for_the_address():
+    module = load("station/radio-link.py", "radio_link")
+    asks = module.question(MAC, NUMBER)
+    assert asks[:14] == b"\xff" * 6 + MAC + b"\x08\0" and module.total(asks[14:34]) == 0
+    assert asks[26:34] == bytes(4) + b"\xff" * 4 and asks[34:38] == struct.pack(">HH", 68, 67)  # from nobody, to everybody on the cable
+    assert len(asks) == 14 + 20 + 8 + 300 and struct.unpack(">H", asks[16:18])[0] == len(asks) - 14 and asks[70:76] == MAC and asks[278:286] == b"\x63\x82\x53\x63\x35\x01\x01\xff"
+
+
+def test_only_the_address_of_the_radio_is_taken():
+    module = load("station/radio-link.py", "radio_link")
+    assert module.offered(answer(), MAC, NUMBER) == RADIO
+    for wrong in ({"number": 1}, {"mac": bytes(6)}, {"kind": 5}, {"port": 68}, {"gives": "13.0.39.22"}, {"radio": "192.0.2.7", "gives": "192.0.2.8"},  # privacy-guard: allow
+                  {"radio": "12.255.255.254", "gives": "13.255.255.254"}, {"radio": "12.0.0.0", "gives": "13.0.0.0"}):  # privacy-guard: allow
+        assert module.offered(answer(**wrong), MAC, NUMBER) is None, wrong
+    good = answer()
+    for at in range(len(good)):
+        assert module.offered(good[:at], MAC, NUMBER) in (None, RADIO)
+        for value in (0, 1, 255):
+            assert module.offered(good[:at] + bytes([value]) + good[at + 1:], MAC, NUMBER) in (None, RADIO)
+
+
+@pytest.mark.parametrize("told", ["", "12.0.39", "12.0.39.21\n12.0.39.22", "192.0.2.7", "default"])  # privacy-guard: allow
+def test_without_its_address_there_is_no_way(link, tmp_path, monkeypatch, told):
+    adapter(tmp_path, "usb0")
+    before = link.run
+    monkeypatch.setattr(link, "run", lambda *words: before(*words) and told if words[-1] == "ask" else before(*words))
+    assert link.main() == 1 and not any("route add" in line for line in link.said)

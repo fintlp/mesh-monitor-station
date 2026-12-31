@@ -4,28 +4,31 @@ radio-link.py has put this adapter into the closed room of the radio program: no
 room, one address can be reached, and it is the radio itself. What may be said to it is the list ALLOWED of the driver, as on a cable.
 """
 import contextlib
+import ipaddress
 import select
 import socket
 from pathlib import Path
 
 NAME = "radio0"  # the adapter, as radio-link.py calls it
-ADDRESS, PORT = "12.255.255.254", 80  # in the RadioFoundry firmware, this is the radio on this cable, whatever its number is. Never another one over the air. privacy-guard: allow
+PORT = 80
 MOST = 65536  # bytes of one answer
-SEEN = Path("/proc/net/dev")
+WAYS = Path("/proc/net/route")
 
 
 def there():
-    """Is a radio plugged in as a network adapter, and in this room?"""
-    with contextlib.suppress(OSError):
-        return any(line.partition(":")[0].strip() == NAME for line in SEEN.read_text().splitlines())
-    return False
+    """The address of the radio, once it is in this room: the one and only way out of it, as radio-link.py has made it. Else None."""
+    with contextlib.suppress(OSError, ValueError, IndexError):
+        ways = [line.split() for line in WAYS.read_text().splitlines()[1:]]
+        if len(ways) == 1 and ways[0][0] == NAME and ways[0][7] == "FFFFFFFF":
+            return str(ipaddress.ip_address(bytes.fromhex(ways[0][1])[::-1]))
+    return None
 
 
 class Wire:
     """At most two connections: a question, which ends with its answer, and one that stays, for the sound."""
 
-    def __init__(self, place=(ADDRESS, PORT)):
-        self.place, self.lines = place, {}
+    def __init__(self, address, port=PORT):
+        self.place, self.lines = (address, port), {}
 
     def fresh(self):
         for name in list(self.lines):
@@ -43,6 +46,7 @@ class Wire:
             return
         name = "stream" if data.startswith(b"GET /ws ") else "answer"
         self.drop(name)
+        data = data.replace(b"Host: radio\r\n", b"Host: %s\r\n" % self.place[0].encode(), 1)
         end = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         end.setblocking(False)
         self.lines[name] = {"end": end, "out": bytearray(data), "in": bytearray()}

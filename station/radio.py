@@ -794,8 +794,8 @@ def main():
             try:
                 if os.path.exists(usb.path(device)) and (wrong := usb.trouble(device)):  # not a word to a device that may be something else
                     desk.state = f"usb-{wrong}"
-                elif hasattr(driver, "Net") and not os.path.exists(usb.path(device)) and net.there():  # the same radio, as a network adapter
-                    port, desk.module = net.Wire(), driver.Net
+                elif hasattr(driver, "Net") and not os.path.exists(usb.path(device)) and (address := net.there()):  # the same radio, as a network adapter
+                    port, desk.module = net.Wire(address), driver.Net
                     desk.connect()
                 else:
                     desk.module = driver

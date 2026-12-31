@@ -88,12 +88,13 @@ On USB, this radio is either a serial port or a network adapter, and it hands ou
 - The volume knob of the radio counts here, too. At zero, nothing comes.
 - You hear it while the squelch is open, FM and DMR. DMR sound over USB is not tried yet.
 - One program can listen at a time. While the web page of the radio is open somewhere with its sound, the station says so.
+- After a new DMR number, or another **USB link address** than **By DMR ID**, the station does not find the radio any more. Leave the setting on **By DMR ID**, and pull the cable once after a new number.
 - To go back, switch **USB network at start** off again. Without sound, the serial port is all that the station needs.
 
 **Why the station locks this adapter away.** As a network adapter, the radio passes packets for most addresses on over the air, on a DMR channel, and a program at the address that it hands out may press its transmit key. So the adapter never becomes a network of the station:
 
 - NetworkManager leaves it alone, and `radio-link.py` puts it into a network of its own, together with the program of the radio and nothing else. The browser, OpenClaw and all other programs cannot reach it.
-- In there, one address can be reached, and it is the radio itself. There is no way to any other address, and no IPv6.
+- In there, one address can be reached, and it is the radio itself. It is made from the DMR number in the radio, and `radio-link.py` asks the radio for it. There is no way to any other address, and no IPv6.
 - The station does not take the address that the radio hands out. From any other one, the radio itself refuses keys, the transmit key and tuning, and sends nothing on. The station looks at this before it listens: if the radio would take keys, it hangs up.
 - The list of requests holds eight addresses of the radio to read, the word for sound on, and the two answers that keep a connection alive or end it. The words for keys, the knob, tuning and a new firmware are not in it.
 

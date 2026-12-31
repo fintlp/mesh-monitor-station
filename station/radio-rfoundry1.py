@@ -362,11 +362,10 @@ NOTE_S = 30
 LONGEST_FRAME = 4096
 KEY, ACCEPTS = b"dGhlIHNhbXBsZSBub25jZQ==", b"s3pPLMBiTxaQ9kYGzzhZRbK+xOo="  # the pair of the standard, RFC 6455. It proves nothing here, the cable is private
 WS_TEXT, WS_BINARY, WS_BYE, WS_PING, WS_PONG = 1, 2, 8, 9, 10
-HOST = b"12.255.255.254"  # as in radio-net.py. privacy-guard: allow
 
 
 def ask(path, more=b""):
-    return b"GET " + path + b" HTTP/1.1\r\nHost: " + HOST + b"\r\n" + more + b"\r\n"
+    return b"GET " + path + b" HTTP/1.1\r\nHost: radio\r\n" + more + b"\r\n"
 
 
 def said(kind, payload):

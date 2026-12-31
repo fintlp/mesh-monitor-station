@@ -20,8 +20,8 @@ PLACE=/opt/mesh-station/addons/radio
 ETC=/etc/mesh-station
 UNITS=/etc/systemd/system
 RULES=/etc/udev/rules.d/91-mesh-station-radio.rules
-# The radio itself, in the RadioFoundry firmware, as in radio-net.py.
-RADIO_ADDRESS=12.255.255.254  # privacy-guard: allow
+# In here is the address of each radio with the RadioFoundry firmware. radio-link.py makes the way to one of them only.
+RADIO_ADDRESSES=12.0.0.0/8  # privacy-guard: allow
 # With the two meshes, that is as much as has room at the top of the display.
 MOST=3
 # Each radio has a program of its own. Another one needs some 15 MB, and the display must not run out of memory.
@@ -106,7 +106,7 @@ put_in_place() {
     # A radio that can be a network adapter on USB: its program may speak to it, in a network of its own in which there is nothing else.
     # That network ends with the program, so the adapter is handed over at each start.
     if grep -q "\"driver\": \"rfoundry1\"" "$SETTINGS"; then
-      sed -i -e "s/^RestrictAddressFamilies=AF_UNIX\$/& AF_INET/" -e "/^PrivateNetwork=yes\$/a IPAddressDeny=any\nIPAddressAllow=$RADIO_ADDRESS" \
+      sed -i -e "s/^RestrictAddressFamilies=AF_UNIX\$/& AF_INET/" -e "/^PrivateNetwork=yes\$/a IPAddressDeny=any\nIPAddressAllow=$RADIO_ADDRESSES" \
         -e "/^ExecStart=/a ExecStartPost=-+/usr/bin/systemctl --no-block start mesh-station-radio-link.service" "$UNITS/$UNIT"
     fi
     systemctl daemon-reload
