@@ -541,17 +541,26 @@ class Preset:
 
     CHOICES = ("LONG_FAST", "MEDIUM_SLOW", "MEDIUM_FAST", "SHORT_SLOW", "SHORT_FAST")  # all 250 kHz wide, which every usual region allows
     FROM = (*CHOICES, "LONG_SLOW", "VERY_LONG_SLOW", "LONG_MODERATE", "SHORT_TURBO", "LONG_TURBO")  # others belong to regions with rules of their own
+    FRESH_S = 60  # so long an accepted order waits for the new connection
     CLOSE_S = 3  # firmware 2.7 restarts 7 seconds after the change, 2.8 does not. The connection ends before that
     REST_S = 30  # and the next one waits until then, so that nobody asks a starting node for everything
 
     def __init__(self, mesh, folder, orders):
         self.mesh, self.orders, self.file = mesh, orders, folder and folder / f"preset-{mesh}.json"
-        self.now, self.trouble, self.read, self.since, self.taken, self.rest = "", "", 0, None, None, 0
+        self.now, self.trouble, self.read, self.since, self.taken, self.rest, self.next = "", "", 0, None, None, 0, None
 
     def offer(self, now, trouble):
         """After each connection over USB: the name of the preset, and why it can not be changed here, or nothing."""
         self.now, self.trouble, self.read = now, trouble, time.time()
         self.save()
+
+    def accept(self, order):
+        """The reader connects again before it changes something: what it has read may be hours old, and somebody may have changed the node since."""
+        self.next = (order, time.time() + self.FRESH_S)
+
+    def accepted(self):
+        (order, until), self.next = self.next or (None, 0), None
+        return order if time.time() < until else None
 
     def order(self):
         try:
@@ -956,22 +965,23 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
             ticker.tools.sent(request, packet, 30 if request.tool == "around" else 60)
         ticker.outbox.tell(request.letter, True)
 
-    def change(order):
+    def change(to):
         """Sends all radio values back as the node has told them, with another preset. A copy, so that the display shows the old one until the node says otherwise."""
         message = admin_pb2.AdminMessage()
         message.set_config.lora.CopyFrom(link.localNode.localConfig.lora)
-        message.set_config.lora.modem_preset = config_pb2.Config.LoRaConfig.ModemPreset.Value(order.to)
+        message.set_config.lora.modem_preset = config_pb2.Config.LoRaConfig.ModemPreset.Value(to)
         link.localNode._sendAdmin(message)
         again.append(time.time() + ticker.preset.CLOSE_S)
         ticker.preset.rest = time.time() + ticker.preset.REST_S
-        ticker.outbox.tell(order.letter, True)
 
     def send_reply():
         ticker.private.tick()
         ticker.tools.tick()
         reply = None if again else ticker.outbox.take()  # after a change of the preset, nothing goes out before the node has told its settings again
         if isinstance(reply, Change):
-            change(reply)
+            ticker.preset.accept(reply)
+            ticker.outbox.tell(reply.letter, True)
+            again.append(0)
         elif isinstance(reply, Request):
             ask(reply)
         elif reply:
@@ -990,7 +1000,12 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
     try:
         ticker.offer(channels_meshtastic(link))
         if port is None:  # the cable, so the node is here and stays reachable with every preset
-            ticker.preset.offer(*preset_meshtastic(link))
+            now, trouble = preset_meshtastic(link)
+            order = ticker.preset.accepted()
+            if order and not trouble and now != order.to:
+                change(order.to)
+            else:
+                ticker.preset.offer(now, trouble)
         ticker.outbox.offer((link.getMyNodeInfo() or {}).get("user", {}).get("longName"), MESHTASTIC_BYTES, MESHTASTIC_BYTES)
         pub.subscribe(on_text, "meshtastic.receive.text")
         pub.subscribe(on_routing, "meshtastic.receive.routing")

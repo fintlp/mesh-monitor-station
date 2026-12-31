@@ -232,7 +232,10 @@ def test_a_change_goes_to_the_node_and_is_read_back(direct, tmp_path, monkeypatc
     ticker = ticker_with(direct, tmp_path)
     ticker.preset.now = ""
     letter(tmp_path)
-    read(direct, ticker, node_of(kept, received, False), lambda: False)  # it ends by itself, to connect again
+    read(direct, ticker, node_of(kept, received, False), lambda: False)  # it ends by itself, to read the node once more before the change
+    assert not received and told(tmp_path)["sent"] is True
+    kept["lora"].hop_limit = before.hop_limit = 6  # somebody has changed this meanwhile, with an app
+    read(direct, ticker, node_of(kept, received, False), lambda: False)
     (packet,) = received
     assert packet.to == 1 and packet.decoded.portnum == 6  # to the own node, as an admin message
     from meshtastic.protobuf import admin_pb2
@@ -246,6 +249,18 @@ def test_a_change_goes_to_the_node_and_is_read_back(direct, tmp_path, monkeypatc
     monkeypatch.setattr(direct.Preset, "count", lambda *_: setattr(ticker, "again", True))
     read(direct, ticker, node_of(kept, received, False), lambda: getattr(ticker, "again", False))
     assert told(tmp_path, "preset")["now"] == ("LONG_FAST" if locked else "MEDIUM_FAST") and len(received) == 1
+
+
+def test_a_change_that_no_longer_fits_is_dropped(direct, tmp_path):
+    pytest.importorskip("meshtastic")
+    received = []
+    for values, wait in (({"channel_num": 20, "region": "US"}, 60), ({"modem_preset": "MEDIUM_FAST"}, 60), ({}, -1)):
+        ticker = ticker_with(direct, tmp_path)
+        (tmp_path / "preset-meshtastic.json").unlink()
+        ticker.preset.FRESH_S = wait
+        ticker.preset.accept(direct.Change("a1", "MEDIUM_FAST"))
+        read(direct, ticker, node_of({"lora": lora(**values)}, received, False), (tmp_path / "preset-meshtastic.json").exists)
+        assert not received and ticker.preset.next is None
 
 
 def test_a_node_over_the_network_is_never_changed(direct, tmp_path):
