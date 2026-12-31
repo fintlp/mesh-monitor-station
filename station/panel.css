@@ -97,11 +97,12 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .chooser h2 { display: none; }
 .head .buttons { align-items: center; flex: none; }
 .chooser .key.small { margin: 0; }
-.threads { margin: 0; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+/* What scrolls or hides something cuts off all that goes past its edge, also the border and the shadow of its keys. So it is 3 pixels larger on each side, and nothing else moves. */
+.threads { margin: -3px; padding: 3px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .threads button { display: flex; align-items: center; gap: 8px; flex: none; max-width: 210px; }
 .upright .chooser { flex-wrap: wrap; }
 .upright .chooser h2 { display: block; }
-.upright .threads { order: 1; flex: 0 0 100%; }
+.upright .threads { order: 1; flex: 0 0 calc(100% + 6px); }
 .filters { flex-wrap: wrap; }
 .filters button { white-space: nowrap; }
 .pages { margin-bottom: -2px; flex-wrap: wrap; }
@@ -130,7 +131,7 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .more { font-style: normal; font-weight: 400; color: var(--muted); margin-left: 10px; }
 .live { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 0 28px; flex: 1; min-height: 0; margin-top: 12px; }
 .live section { display: flex; flex-direction: column; min-height: 0; }
-.channels { margin: 0 0 8px; overflow: hidden; }
+.channels { margin: -3px -3px 5px; padding: 3px; overflow: hidden; }
 .chat { padding: 6px 0 12px; }
 .bubble { width: fit-content; max-width: 92%; background: var(--panel); border-radius: 4px 12px 12px 12px; padding: 7px 12px; margin-top: 10px; font-size: 18px; line-height: 1.35; overflow-wrap: anywhere; overflow: hidden; }
 .bubble.same { margin-top: 4px; border-radius: 12px; }
@@ -221,10 +222,10 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .beside { margin-top: 0; }
 .hint { margin-top: 26px; font-size: 19px; line-height: 1.5; color: var(--muted); }
 .hint b { color: var(--ink); font-weight: 600; }
-.list { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; min-height: 0; flex: 1; touch-action: pan-y; }
+.list { margin-inline: -3px; padding-inline: 3px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; min-height: 0; flex: 1; touch-action: pan-y; }
 .list .k { margin: 14px 0 4px; }
 /* The keys beside a list that goes on: up, down, and between them how far down it is. The list makes room, so nothing lies above it. */
-.long .list { padding-right: 54px !important; scrollbar-width: none; }
+.long .list { padding-right: 57px !important; scrollbar-width: none; }
 .long .who.titles { padding-right: 54px; }
 #rail { position: absolute; width: 44px; padding: 4px 0 2px; display: flex; flex-direction: column; gap: 6px; }
 #rail[hidden] { display: none; }
