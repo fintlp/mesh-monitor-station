@@ -360,3 +360,18 @@ def test_the_messages_of_aircraft_stay_when_nobody_taps(show, stations):
     hand.page.evaluate("window.later += 130_000")
     hand.sees("ZZ0123")
     expect(hand.key("Leave ACARS")).to_be_visible()
+
+
+def test_a_list_that_stops_halfway_cuts_no_border(show, stations):
+    """The check of the borders took a key at the edge of a list for a cut one, when the list stopped exactly there."""
+    hand = show(stations("halfway", meshes=(), direct=("meshtastic",), radio=0))
+    hand.press("Meshtastic")
+    hand.press("Tools")
+    hand.press("Trace route")
+    hand.sees("Lighthouse")
+    for place in ("list.scrollTop + key.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom", "list.scrollHeight"):  # exactly below this key, and at the end
+        hand.page.locator("#main .list").evaluate(f"""(list) => {{
+          const key = [...list.children].find((one) => one.textContent.startsWith("Lighthouse"));
+          list.scrollTop = {place};
+        }}""")
+        assert hand.page.evaluate(CROPPED) == []
