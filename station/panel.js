@@ -3711,7 +3711,7 @@
     rail.hidden = !long;
     if (!long) return;
     const node = longList();
-    let [left, top] = [node.offsetWidth - 44, 0];
+    let [left, top] = [node.offsetWidth - 3 - 44, 0]; // the list is 3 pixels wider than what is in it
     for (let at = node; at && at !== $("stage"); at = at.offsetParent) [left, top] = [left + at.offsetLeft, top + at.offsetTop];
     Object.assign(rail.style, { left: `${left}px`, top: `${top}px`, height: `${node.clientHeight}px` });
     lookRail();
@@ -3737,7 +3737,7 @@
     way.style.setProperty("--from", `${100 * node.scrollTop / node.scrollHeight}%`);
     way.style.setProperty("--part", `${100 * node.clientHeight / node.scrollHeight}%`);
     const count = node.clientHeight < 154 ? null : inSight(node); // two keys and two lines of text need that much. With less room, the bar shows the place
-    [way.hidden, where.hidden] = [Boolean(count), !count];
+    [way.hidden, where.hidden] = [Boolean(count) || node.clientHeight < 130, !count]; // and the bar needs the two keys and a little way between them, or it lies on a key
     const words = count ? `${count[0]}–${count[1]}\nof ${count[2]}` : "";
     if (where.textContent !== words) where.textContent = words;
   }

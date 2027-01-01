@@ -4,8 +4,9 @@ import re
 import time
 
 import pytest
+from hands import CROPPED
 from playwright.sync_api import expect
-from station import MORE_ZONES, PIN
+from station import MESSAGES, MORE_ZONES, PIN
 
 # The map is a picture, so this notes which names were drawn into it last, and where.
 NOTE_NAMES = """{
@@ -250,9 +251,13 @@ def test_what_to_show_fits_without_a_mesh(show, only_radio, high):
     expect(hand.page.locator("#rail")).to_be_hidden()
 
 
-def test_the_count_beside_a_short_list_is_whole(show, stations):
-    """A large message with a key for the answer left so little room that the second line of the count was cut off."""
+@pytest.mark.parametrize("size", [(800, 480), (1920, 1080)], ids=["display", "monitor"])
+@pytest.mark.parametrize("words", ["Dinner is ready!", "Hello from the hills! The view is clear today. Can you hear me well?"], ids=["one-line", "two-lines"])
+def test_the_keys_beside_a_short_list_cover_nothing(show, stations, monkeypatch, size, words):
+    """A large message with a key for the answer left so little room that the key for down covered the count, and later the bar."""
+    monkeypatch.setitem(MESSAGES, "meshtastic", [(60, 1, "Sam", words), *MESSAGES["meshtastic"][1:]])
     hand = show(stations("short-list", meshes=(), direct=("meshtastic",), radio=0))
+    hand.page.set_viewport_size({"width": size[0], "height": size[1]})
     hand.press(re.compile("^Messages"))
     hand.sees("Reply to Sam")
     rail = hand.page.locator("#rail")
@@ -261,9 +266,19 @@ def test_the_count_beside_a_short_list_is_whole(show, stations):
     assert rail.evaluate("""(rail) => {
       const [up, way, where, down] = rail.children, words = document.createRange();
       words.selectNodeContents(where);
-      const [above, text, below] = [up, words, down].map((one) => one.getBoundingClientRect());
-      return way.hidden !== where.hidden && (where.hidden || (text.top >= above.bottom && text.bottom <= below.top));
+      const [above, text, bar, below] = [up, words, way, down].map((one) => one.getBoundingClientRect());
+      const least = parseFloat(getComputedStyle(way, "::after").minHeight) * above.width / up.offsetWidth; // the mark in the bar is at least this high
+      return above.bottom <= below.top && (where.hidden || (text.top >= above.bottom && text.bottom <= below.top)) && (way.hidden || bar.height > least);
     }""")
+
+
+@pytest.mark.parametrize("size", ["lying", "upright"])
+def test_the_borders_of_the_keys_are_whole(show, stations, size):
+    """The line with All, Direct and the channels cut off the thin border of its keys at the top, at the bottom and at its end."""
+    hand = show(stations("borders", meshes=(), direct=("meshtastic",), radio=0), size=size)
+    hand.press(re.compile("^Messages"))
+    expect(hand.page.locator("#main .threads button")).to_have_count(4)
+    assert hand.page.evaluate(CROPPED) == []
 
 
 @pytest.mark.parametrize("fault", ["slow", "lost"])
@@ -345,3 +360,18 @@ def test_the_messages_of_aircraft_stay_when_nobody_taps(show, stations):
     hand.page.evaluate("window.later += 130_000")
     hand.sees("ZZ0123")
     expect(hand.key("Leave ACARS")).to_be_visible()
+
+
+def test_a_list_that_stops_halfway_cuts_no_border(show, stations):
+    """The check of the borders took a key at the edge of a list for a cut one, when the list stopped exactly there."""
+    hand = show(stations("halfway", meshes=(), direct=("meshtastic",), radio=0))
+    hand.press("Meshtastic")
+    hand.press("Tools")
+    hand.press("Trace route")
+    hand.sees("Lighthouse")
+    for place in ("list.scrollTop + key.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom", "list.scrollHeight"):  # exactly below this key, and at the end
+        hand.page.locator("#main .list").evaluate(f"""(list) => {{
+          const key = [...list.children].find((one) => one.textContent.startsWith("Lighthouse"));
+          list.scrollTop = {place};
+        }}""")
+        assert hand.page.evaluate(CROPPED) == []
