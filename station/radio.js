@@ -137,7 +137,9 @@
     const now = store.data && store.data.scope;
     scoping = true;
     const age = sight ? Date.now() - sight.at : 0;
-    if (sight && now && ((now.centre === sight.centre && now.step === sight.step && age > 900) || age > (now.why ? 1500 : 6000))) sight = null; // what the page has at first can be from before the tap, and even the same place
+    const there = Boolean(sight && now && now.centre === sight.centre && now.step === sight.step);
+    if (sight && now && !there) sight.old = false;
+    if (sight && now && ((there && age > (sight.old ? 3000 : 900)) || age > (now.why ? 1500 : 6000))) sight = null; // what the page has at first can be from before the tap
     if (!now && !sight && goal) sight = { ...goal, at: Date.now() }; // the radio was away for a moment
     if (Date.now() - scopeTold > (sight ? 900 : 1900)) {
       scopeTold = Date.now();
@@ -151,7 +153,9 @@
     const inside = reaches.find(([lowest, highest]) => centre >= lowest && centre <= highest);
     const ends = reaches.flat().sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre));
     goal = { centre: inside ? centre : ends[0], step };
-    [sight, scopeTold] = [{ ...goal, at: Date.now() }, 0];
+    const now = store.data.scope;
+    const old = Boolean(sight && now && now.centre === goal.centre && now.step === goal.step); // back again before the radio has shown the last place: these numbers are no answer
+    [sight, scopeTold] = [{ ...goal, at: Date.now(), old }, 0];
   }
 
   function noPin() {

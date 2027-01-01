@@ -284,15 +284,20 @@ def test_a_swipe_on_the_scope_moves_it_and_never_tunes(show, full, way):
 
 SLOW = """() => {
   const real = window.fetch;
+  let last = null; // the last whole sweep
   window.slow = 0;
   window.fetch = async (...all) => {
     const answer = await real(...all);
     if (!all[1] || !all[1].method || all[1].method === "GET") await new Promise((go) => setTimeout(go, window.slow));
-    if (!window.blank || !/json/.test(answer.headers.get("content-type") || "")) return answer;
+    if (!/json/.test(answer.headers.get("content-type") || "")) return answer;
     const text = await answer.text();
     const nothing = { centre: null, step: null, bars: null, levels: [], noise: null };
-    const without = JSON.parse(text, (key, value) => (key === "scope" && value && value.bars && value.levels ? { ...value, ...nothing } : value));
-    return new Response(JSON.stringify(without), { headers: answer.headers });
+    const told = JSON.parse(text, (key, value) => {
+      if (key !== "scope" || !value || !value.levels) return value;
+      if (value.bars) last = value;
+      return window.blank ? { ...value, ...nothing } : window.middle && last ? { ...last, centre: window.middle } : value;
+    });
+    return new Response(JSON.stringify(told), { headers: answer.headers });
   };
 }"""
 
@@ -305,7 +310,7 @@ def test_quick_taps_on_the_scope_all_count(show, full):
     hand.press("Scope")
     picture = hand.page.get_by_role("img", name=re.compile("^Band scope around"))
     picture.wait_for()
-    full.wait(lambda: full.radio.sweep, "the scope")
+    full.wait(lambda: full.radio.sweep and full.radio.sweep[0] == 14560000, "the scope around receiver A")  # and no more where another test left it
     start = full.radio.sweep
     hand.page.evaluate(SLOW)
     hand.page.evaluate("window.slow = 1000")
@@ -323,6 +328,30 @@ def test_quick_taps_on_the_scope_all_count(show, full):
     hand.pull(picture, 100)
     width = picture.bounding_box()["width"]
     full.wait(lambda: abs((start[0] - full.radio.sweep[0]) / start[1] - 200 / width * start[2]) <= 3, "both swipes")
+
+
+def test_the_scope_waits_for_the_last_tap(show, full):
+    """Lower and then Higher, and the lower part comes late. Narrower in that moment is still about the last place."""
+    hand = show(full)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.press(re.compile("^A, "))
+    hand.press("Scope")
+    hand.page.get_by_role("img", name=re.compile("^Band scope around")).wait_for()
+    full.wait(lambda: full.radio.sweep and full.radio.sweep[0] == 14560000, "the scope around receiver A")  # and no more where another test left it
+    start = full.radio.sweep
+    hand.page.evaluate(SLOW)
+    hand.page.evaluate("(middle) => { window.middle = middle; }", start[0] * 10)  # what the page is told for now
+    hand.press("Lower")
+    full.wait(lambda: full.radio.sweep[0] < start[0], "a lower part of the band")
+    lower = full.radio.sweep[0] * 10  # the radio counts in 10 Hz
+    hand.press("Higher")
+    hand.page.wait_for_timeout(1500)
+    hand.page.evaluate("(middle) => { window.middle = middle; }", lower)
+    hand.page.get_by_role("img", name=re.compile(f"^Band scope around {lower / 1e6:.3f}")).wait_for()
+    hand.press("Narrower")
+    hand.page.evaluate("window.middle = 0")
+    full.wait(lambda: full.radio.sweep[1] < start[1], "a narrower part")
+    assert full.radio.sweep[0] == start[0], "around the last place"
 
 
 @every_way
