@@ -222,9 +222,9 @@ The file is text, and you can read it in any text editor. A part of it:
 
 - **In it:** nodes with their names and addresses, channels to show, what each page shows, radios, the middle of the map, brightness, time zone, updates, quick answers.
 - **Not in it:** the PIN, WiFi passwords, the pairing with OpenClaw, the keys of AI apps, the DuckDNS name and its token, a fixed address of the station, add-ons, messages, history, and the street map itself. `enterAgain` names those that the station had.
-- **After loading, nothing sends:** replies, direct messages and requests on the air are off, also if they were on before. **Save and load** lists what was on, so that you can switch it on again.
+- **After loading, the station sends nothing into the mesh:** replies, direct messages and requests on the air are off, also if they were on before. **Save and load** lists what was on, so that you can switch it on again.
 - **AI apps** stay as they are on the station that loads the file.
-- **USB devices** are found by their name. A radio that is not plugged in is not added, and the list says so. A radio that is already there and is not in the file stays.
+- **USB devices** are found by their name. A radio that is not plugged in is not added, and the list says so. A radio that is already there and is not in the file stays. If the file allows everybody at the display to tune a radio that could only show before, or that is new, the question before says so. Loading does not change what is set on the radio itself: one with receiver C on APRS goes on sending its beacons and receipts.
 - **The file can tell where you live**, by the middle of the map and the names. Keep the stick in a safe place.
 
 You can change the file yourself. The station checks all of it first. If something is wrong, it says what, and changes nothing. A part that you leave out stays as it is on the station. If there are `nodes`, they take the place of all nodes of the station. A node that you have added and that is not in the file goes, with its history. The question before says so.
