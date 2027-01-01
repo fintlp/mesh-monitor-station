@@ -148,7 +148,8 @@
     }
     const now = store.data && store.data.scope;
     scoping = true;
-    if (sight && now && ((now.centre === sight.centre && now.step === sight.step) || Date.now() - sight.at > (now.why ? 1500 : 6000))) sight = null;
+    const age = sight ? Date.now() - sight.at : 0;
+    if (sight && now && ((now.centre === sight.centre && now.step === sight.step && age > 900) || age > (now.why ? 1500 : 6000))) sight = null; // what the page has at first can be from before the tap, and even the same place
     if (!now && !sight && goal) sight = { ...goal, at: Date.now() }; // the radio was away for a moment
     if (Date.now() - scopeTold > (sight ? 900 : 1900)) {
       scopeTold = Date.now();
@@ -429,8 +430,12 @@
     };
   }
 
-  /** What the picture is drawn from. While the scope pauses, its last sweep stays. */
-  const pictured = () => (store.data && store.data.scope) || (store.data && hearing && falls[0]) || null;
+  /** What the picture is drawn from. While the scope pauses, or the radio is on its way to another part of the band, its last sweep stays, so a second swipe has something to hold. */
+  const pictured = () => {
+    const now = store.data && store.data.scope;
+    const waits = now ? !now.bars && !now.why : store.data && hearing;
+    return waits && falls.length ? falls[0] : now || null;
+  };
 
   const sweepPicture = document.createElement("canvas");
   Object.assign(sweepPicture.style, { display: "block", position: "absolute", inset: "0", width: "100%", height: "100%", touchAction: "none", cursor: "crosshair" });
@@ -673,7 +678,7 @@
   function scope() {
     const s = chosen();
     const { can, tune: may, message } = store.data;
-    const now = pictured();
+    const now = hearing ? pictured() : store.data.scope;
     const back = key("Back", go("receiver"), "small");
     if (!may || !can.scope) return [title("Scope", back), tools.el("p", "text", "This radio sends no scope to the station.")];
     const { steps, bars } = can.scope;
