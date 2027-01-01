@@ -288,7 +288,9 @@ SLOW = """() => {
   window.fetch = async (...all) => {
     const answer = await real(...all);
     if (!all[1] || !all[1].method || all[1].method === "GET") await new Promise((go) => setTimeout(go, window.slow));
-    return answer;
+    if (!window.blank || !/json/.test(answer.headers.get("content-type") || "")) return answer;
+    const text = await answer.text();
+    return new Response(JSON.stringify(JSON.parse(text, (key, value) => (key === "scope" && value && value.bars && value.levels ? { ...value, centre: null, step: null, bars: null, levels: [], noise: null } : value))), { headers: answer.headers });
   };
 }"""
 
@@ -312,7 +314,10 @@ def test_quick_taps_on_the_scope_all_count(show, full):
     full.wait(lambda: full.radio.sweep == start, "the first part again")
     hand.page.wait_for_timeout(2500)
     assert full.radio.sweep == start, "and it stays there"
-    hand.pull(picture, 100)  # twice, and the radio has not even begun with the first
+    picture = hand.page.get_by_role("img", name=re.compile("^Band scope"))
+    hand.page.evaluate("window.blank = true")  # the radio is on its way, and has no sweep yet
+    hand.page.wait_for_timeout(1500)
+    hand.pull(picture, 100)
     hand.pull(picture, 100)
     width = picture.bounding_box()["width"]
     full.wait(lambda: abs((start[0] - full.radio.sweep[0]) / start[1] - 200 / width * start[2]) <= 3, "both swipes")
