@@ -32,7 +32,7 @@ ChatGPT and the connectors of the Claude app ask from the internet. They cannot 
 | Tool | What it tells |
 | --- | --- |
 | `station_status` | how the station is, and each node: noise, load of the channel, airtime, battery, stations heard. With `history` also the last day |
-| `station_events` | what is on the page What happened |
+| `station_events` | what is on the page What happened. With the second switch, also the names of new stations |
 | `station_heard` | the names of the stations and how they were heard, only with the second switch |
 | `station_texts` | the messages on the channels that the display shows, only with the second switch |
 
