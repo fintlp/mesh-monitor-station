@@ -300,6 +300,24 @@ def test_the_low_power_mode(show, full, way, size):
 
 
 @every_way
+def test_the_battery_of_the_radio(show, full, way, size):
+    """Everywhere at the top, and on its page with the reason. It goes as soon as the battery is charged."""
+    hand = show(full, way, size)
+    full.radio.percent = 27
+    try:
+        expect(hand.page.locator("body")).to_contain_text("Radio: battery 27 %", timeout=15000)
+        hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+        for receiver in "AC":
+            hand.press(re.compile(f"^{receiver}, "))
+            hand.sees("Radio battery 27 %. Charge it: below 20 %, Low Power Mode leaves only one receiver on.")
+            assert hand.page.evaluate(STICKS_OUT) == []
+            assert hand.page.evaluate("() => [...document.querySelectorAll('#main .note')].every((one) => one.scrollWidth <= one.clientWidth)"), "not cut off"
+    finally:
+        full.radio.percent = 84
+    expect(hand.page.locator("body")).not_to_contain_text("attery", timeout=15000)
+
+
+@every_way
 def test_the_map(show, full, way, size):
     hand = show(full, way, size)
     hand.press("Map")

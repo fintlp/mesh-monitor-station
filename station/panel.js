@@ -119,7 +119,8 @@
   function receiving() {
     return [...addons.values()].filter((one) => one.page.fault && one.seen).map((one) => {
       try {
-        return { label: nameOf(one), fault: String(one.page.fault(one.store) || "").slice(0, 24) };
+        const [fault, warning] = ["fault", "warning"].map((what) => String((one.page[what] && one.page[what](one.store)) || "").slice(0, 24));
+        return { label: nameOf(one), fault, warning };
       } catch (error) {
         console.error(error);
         return { label: nameOf(one), fault: "no data" };
@@ -145,6 +146,8 @@
     if (offline()) return [dead ? "bad" : "some", offline()]; // the cause, not what follows from it
     if (dead) return ["bad", others.length === 1 && count === 1 ? faults[0] : "No data"];
     if (faults.length > 0) return ["some", faults[0]];
+    const soon = others.find((one) => one.warning);
+    if (soon) return ["some", `${soon.label}: ${soon.warning}`];
     const warnings = seen.reduce((sum, n) => sum + openWarnings(n).length, 0);
     return warnings ? ["some", warnings === 1 ? "1 warning" : `${warnings} warnings`] : ["ok", seen.every((n) => n.link) ? "All OK" : "Data OK"];
   }
@@ -299,7 +302,7 @@
     return el("div", "meshes", tab("", "Overview"), sources().map(({ id, label, network: n, one }) => {
       if (one) {
         const count = id === mesh ? 0 : Number(tell(one, "news", 0)) || 0;
-        return tab(id, label, count ? el("em", "", String(count)) : null, id !== mesh && one.seen && tell(one, "fault", "") ? el("i", "") : null);
+        return tab(id, label, count ? el("em", "", String(count)) : null, id !== mesh && one.seen && (tell(one, "fault", "") || tell(one, "warning", "")) ? el("i", "") : null);
       }
       const news = inView(n.id) ? 0 : unreadIn(n.id);
       const wrong = !inView(n.id) && (trouble(n) || openWarnings(n).length > 0);
@@ -557,7 +560,7 @@
 
   /** A radio beside the meshes: its name, how it is, and what it says about itself. */
   function sourceCard({ id, label, one }) {
-    const fault = one.seen ? tell(one, "fault", "") : "";
+    const fault = one.seen ? tell(one, "fault", "") || tell(one, "warning", "") : "";
     const card = el("section", "card", head([label, el("i", "more", "›")], fault ? el("span", "state off", fault[0].toUpperCase() + fault.slice(1)) : el("span", "state", "Link OK")), tell(one, "card", null));
     card.setAttribute("role", "button");
     card.addEventListener("click", () => openMesh(id));
