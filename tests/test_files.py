@@ -41,8 +41,15 @@ def test_sshd_accepts_the_settings(tmp_path):
     key = tmp_path / "key"
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
     config = tmp_path / "sshd_config"
-    config.write_text(f"HostKey {key}\nInclude {ROOT}/system/sshd.conf\nPasswordAuthentication yes\n")
     sshd = shutil.which("sshd") or "/usr/sbin/sshd"
+    ours = (ROOT / "system/sshd.conf").read_text()
+    said = subprocess.run([sshd, "-V"], capture_output=True, text=True)
+    version = re.search(r"OpenSSH_(\d+)\.(\d+)", said.stderr + said.stdout)
+    own_rules = bool(version) and tuple(map(int, version.groups())) >= (9, 9)  # Debian 13 has 10.0. tests/pi logs in there
+    if not own_rules:
+        ours = re.sub(r"^ +PAMServiceName .*\n", "", ours, flags=re.M)
+    (tmp_path / "ours.conf").write_text(ours)
+    config.write_text(f"HostKey {key}\nInclude {tmp_path}/ours.conf\nPasswordAuthentication yes\n")
 
     def settings(user):
         cmd = [sshd, "-T", "-f", str(config), "-C", f"user={user},host=x,addr=192.0.2.9"]
@@ -53,6 +60,8 @@ def test_sshd_accepts_the_settings(tmp_path):
     assert "disableforwarding yes" in bound
     assert "authenticationmethods publickey" in bound
     assert "server.py" not in settings("someone")
+    assert ("pamservicename mesh-station-gateway" in bound) == own_rules
+    assert "mesh-station-gateway" not in settings("someone")
 
 
 def test_the_station_shows_its_own_licence():

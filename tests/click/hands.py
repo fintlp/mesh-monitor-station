@@ -72,6 +72,14 @@ class Hands:
         words = name if isinstance(name, re.Pattern) else re.compile(rf"^\s*{re.escape(name)}([\s\d›,]|$)")
         return self.page.get_by_role("button", name=words).first
 
+    def resize(self, width, height):
+        """Another window. On a busy computer the page can take a moment to fit, and until then its keys are still in their old places."""
+        self.page.set_viewport_size({"width": width, "height": height})
+        self.page.wait_for_function("""([width, height]) => {
+  const stage = document.getElementById("stage").getBoundingClientRect();
+  return Math.abs(stage.width - width) < 2 && Math.abs(stage.height - height) < 2;
+}""", arg=[width, height])
+
     def press(self, target):
         target = self.key(target) if isinstance(target, (str, re.Pattern)) else target
         expect(target).to_be_visible()
