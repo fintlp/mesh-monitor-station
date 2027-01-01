@@ -13,7 +13,7 @@
   let store = { ageS: null, data: null };
   let where = null; // what the radio says about its GPS, only while that page is open
   let looked = 0;
-  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "mode", "use", "sure", "pin", "squelch", "how", "sound"
+  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "mode", "use", "sure", "pin", "squelch", "how", "sound", "dry", "scope"
   let station = null; // the APRS station that somebody has opened, by its name
   let post = false; // the page Messages of the station shows what this radio has read
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
@@ -30,6 +30,14 @@
   let askedUses = 0;
   let loud = null; // the volume that somebody has just tapped, until the station tells it
   let aim = null; // the level that somebody has just tapped, until the radio has it
+  let scoping = false; // the page with the band scope is open: the radio measures, and hears nothing else meanwhile
+  let scopeTold = 0;
+  let sight = null; // the middle and the step that somebody has just tapped, until the radio has them
+  let goal = null; // the last ones
+  let marked = null; // the frequency that somebody has tapped in the picture
+  let peaks = null; // the highest level of each bar since the picture last moved
+  let holds = true; // somebody wants to see them
+  let falls = []; // the sweeps that this page has seen, the newest first. They are kept nowhere else
   const number = (/\/addons\/radio-(\d)\//.exec((document.currentScript && document.currentScript.src) || "") || [])[1];
   const called = ({ data }) => String((data && data.name) || (number ? `Radio ${number}` : "Radio")); // the owner has chosen it at the installation
   let picture = null; // the one that is shown, or null for the newest
@@ -80,7 +88,7 @@
     }
   }
 
-  const go = (next) => () => { view = next; typed = ""; noPin(); keepSquelch(); paint(true); };
+  const go = (next) => () => { view = next; typed = ""; noPin(); keepSquelch(); keepScope(); paint(true); };
 
   /** Opens a zone in the list of channels. The page shows at once that the tap has arrived, and says it again until the station has done it. */
   function openZone(zone) {
@@ -117,6 +125,32 @@
       ask({ do: "squelch", receiver: holding, on: false });
       [holding, aim] = [null, null];
     }
+  }
+
+  /** While the page with the band scope is open, the radio is told every 2 seconds. A few seconds after this stops, it is a receiver again. */
+  function keepScope(open = view === "scope" && !post) {
+    if (!open) {
+      if (scoping) ask({ do: "scope", receiver, on: false });
+      [scoping, sight] = [false, null];
+      return;
+    }
+    const now = store.data && store.data.scope;
+    scoping = true;
+    if (sight && now && ((now.centre === sight.centre && now.step === sight.step) || Date.now() - sight.at > (now.why ? 1500 : 6000))) sight = null;
+    if (!now && !sight && goal) sight = { ...goal, at: Date.now() }; // the radio was away for a moment
+    if (Date.now() - scopeTold > (sight ? 900 : 1900)) {
+      scopeTold = Date.now();
+      ask({ do: "scope", receiver, on: true, ...(sight ? { centre: sight.centre, step: sight.step } : {}) }); // a tap that got lost is said again
+    }
+  }
+
+  /** Another part of the band, or another width. Between its bands, the radio cannot measure, so the middle goes to the nearest end. */
+  function aimScope(centre, step) {
+    const reaches = store.data.can.scope.frequency;
+    const inside = reaches.find(([lowest, highest]) => centre >= lowest && centre <= highest);
+    const ends = reaches.flat().sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre));
+    goal = { centre: inside ? centre : ends[0], step };
+    [sight, scopeTold] = [{ ...goal, at: Date.now() }, 0];
   }
 
   function noPin() {
@@ -196,7 +230,8 @@
   // With a broadcast station, the radio tells neither a call nor a signal as with the others, so its scale and the last minute stay away.
   const broadcast = (s) => s.use === "Broadcast" && !s.off;
   const hears = (s) => s.open || Boolean(broadcast(s) && s.air && s.air.ratio);
-  const word = (s) => (s.off ? "off" : s.sends ? "sends" : s.scans ? "scanning" : s.open ? "receives" : s.muted ? "muted" : hears(s) ? "receives" : broadcast(s) && !s.air ? "not known" : "quiet");
+  const rests = (s) => Boolean(store.data.radio.saves) && s.number !== store.data.radio.active && !s.off; // in the Low Power Mode of the radio, only the active one works
+  const word = (s) => (s.off || rests(s) ? "off" : s.sends ? "sends" : s.scans ? "scanning" : s.open ? "receives" : s.muted ? "muted" : hears(s) ? "receives" : broadcast(s) && !s.air ? "not known" : "quiet");
 
   const GREEN = "var(--fine, var(--accent))";
   const MUTED = { fontSize: "15px", color: "var(--muted)" };
@@ -218,7 +253,7 @@
   }
 
   const cut = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
-  const upright = () => Boolean(root.parentElement && root.parentElement.clientWidth < 600);
+  const upright = () => (root.parentElement || document.getElementById("main")).clientWidth < 600; // at the first look, root has no place on the page yet
   const label = (s) => (s.name ? said(s.name) : s.use || s.zoneName || "no channel");
 
   /** ACARS is no receiver of its own. While it is open on the radio, it stands in the place of the last one, and the others pause. */
@@ -230,14 +265,14 @@
     const air = flying() ? store.data.acars : null;
     const ear = store.data.sound ? listener() : "";
     return box({ display: "grid", gridTemplateColumns: `repeat(${receivers().length}, minmax(0, 1fr))${ear ? upright() ? " 46px" : " 58px" : ""}`, gap: "8px", flex: "none", padding: "2px" }, ...receivers().map((s) => {
-      const [plane, rests] = [air && s === last(), air && s !== last()];
+      const [plane, pauses] = [air && s === last(), (air && s !== last()) || rests(s)];
       const here = s.number === receiver;
       const button = styled(key("", () => { [receiver, behind] = [s.number, false]; go("receiver")(); }, here ? "on" : ""),
-        { height: "58px", padding: upright() ? "0 8px" : "0 12px", display: "flex", alignItems: "center", gap: upright() ? "6px" : "10px", textAlign: "left", minWidth: "0", opacity: s.off || rests ? ".55" : "1" });
+        { height: "58px", padding: upright() ? "0 8px" : "0 12px", display: "flex", alignItems: "center", gap: upright() ? "6px" : "10px", textAlign: "left", minWidth: "0", opacity: s.off || pauses ? ".55" : "1" });
       if (here) Object.assign(button.style, { background: "var(--ink)", color: "var(--bg)" });
       const live = !air && (hears(s) || s.sends);
-      const [at, name] = plane ? [mhz(air.frequency), "ACARS"] : [mhz(s.frequency), rests ? "pauses" : label(s)];
-      button.setAttribute("aria-label", `${s.label}, ${at}, ${plane ? "ACARS" : rests ? "pauses" : word(s)}`);
+      const [at, name] = plane ? [mhz(air.frequency), "ACARS"] : [mhz(s.frequency), pauses ? "pauses" : label(s)];
+      button.setAttribute("aria-label", `${s.label}, ${at}, ${plane ? "ACARS" : pauses ? "pauses" : word(s)}`);
       button.append(styled(tools.el("span", "", s.label), { fontSize: "24px", fontWeight: "600" }),
         box({ flex: "1", minWidth: "0", lineHeight: "1.25" }, box({ fontSize: upright() ? "16px" : "19px", fontWeight: "600", ...cut }, at), box({ fontSize: "14px", fontWeight: "400", opacity: ".8", ...cut }, name)),
         ...(air ? [] : [upright() || broadcast(s) ? "" : styled(minute(s, 28, 3, "currentColor"), { width: ear ? "48px" : "74px", flex: "none" }),
@@ -319,7 +354,14 @@
   /** Why something did not work, or cannot work now. */
   function hurdle(s) {
     const { message, tune: may, radio } = store.data;
-    return message || (!may ? "Tuning is switched off." : s.locked && !s.use ? s.locked : s.sends || radio.sends ? "The radio is transmitting." : radio.low ? `Battery of the radio ${radio.percent} %, low` : "");
+    return message || (!may ? "Tuning is switched off." : s.locked && !s.use ? s.locked : s.sends || radio.sends ? "The radio is transmitting." : radio.low && !radio.saves ? `Battery of the radio ${radio.percent} %, low` : "");
+  }
+
+  /** The radio saves its battery and does much less. Without this, it would look as if nobody was there. */
+  function saver() {
+    const { radio } = store.data;
+    const active = receivers().find((s) => s.number === radio.active);
+    return radio.saves ? `Low Power Mode${isNumber(radio.percent) ? ` at ${radio.percent} %` : ""}: only ${active ? active.label : "one receiver"} receives, in short bursts.` : "";
   }
 
   function page() {
@@ -334,18 +376,327 @@
     const wish = (what) => () => ask({ receiver, ...what });
     const small = (name, action, off = locked) => styled(key(name, action, "word", off), { height: upright() ? "50px" : can.pictures ? "40px" : "48px", padding: "0", fontSize: "16px" }); // six rows have to fit
     const step = s.channel === null ? "Step" : "Channel";
+    const ends = [can.off ? small(s.off ? "Switch on" : "Switch off", wish({ do: "off", on: !s.off }), locked || s.scans) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : ""].filter(Boolean);
+    const pair = [can.channel ? small("Channels", () => { // a receiver that is tuned by frequency has no zone, so the list opens where it was, or at the first one
+      const { zones, zone } = store.data;
+      openZone(s.zone ?? (zone !== null && zones.some(([number]) => number === zone) ? zone : zones.length ? zones[0][0] : null));
+      go("channels")();
+    }) : "", can.frequency ? small("Frequency", go("type")) : ""].filter(Boolean);
     return box({ display: "grid", gridTemplateColumns: "1fr 1fr", gap: can.pictures ? "6px 8px" : "8px", alignContent: "start", padding: "2px" },
       can.step ? small(`▲ ${step}`, wish({ do: "step", by: 1 })) : "", can.zone ? small(s.channel === null ? "Band ▸" : "Zone ▸", wish({ do: "zone", by: 1 })) : "",
       can.step ? small(`▼ ${step}`, wish({ do: "step", by: -1 })) : "", can.zone ? small(s.channel === null ? "◂ Band" : "◂ Zone", wish({ do: "zone", by: -1 })) : "",
       can.scan ? small(s.scans ? "Stop" : "Scan", wish({ do: "scan", on: !s.scans }), locked || s.off) : "", can.mute ? small(s.muted ? "Sound" : "Mute", wish({ do: "mute", on: !s.muted }), !may || s.sends || s.off) : "",
-      can.channel ? small("Channels", () => { // a receiver that is tuned by frequency has no zone, so the list opens where it was, or at the first one
-        const { zones, zone } = store.data;
-        openZone(s.zone ?? (zone !== null && zones.some(([number]) => number === zone) ? zone : zones.length ? zones[0][0] : null));
-        go("channels")();
-      }) : "", can.frequency ? small("Frequency", go("type")) : "",
-      can.off ? small(s.off ? "Switch on" : "Switch off", wish({ do: "off", on: !s.off }), locked || s.scans) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : "",
+      ...(!can.scope || !may ? pair : [box({ gridColumn: "1 / -1", display: "grid", gridTemplateColumns: "minmax(0, 8fr) minmax(0, 9fr) minmax(0, 6fr)", gap: "8px" }, ...pair, small("Scope", openScope(s), false))]),
+      ...(can.dry && may ? [box({ gridColumn: "1 / -1", display: "grid", gridTemplateColumns: ends.length > 1 ? "minmax(0, 5fr) minmax(0, 4fr) minmax(0, 4fr)" : "1fr 1fr", gap: "8px" }, ...ends, dryKey(small("Dry TX", go("dry"), false)))] : ends),
       can.pictures ? styled(small(store.data.receiving ? "Picture coming" : fresh() ? "New picture" : "Pictures", go("pictures"), false), can.gps ? {} : { gridColumn: "1 / -1" }) : "",
       can.gps ? styled(small("GPS", () => { where = null; go("gps")(); lookUp().then(() => paint()); }, false), can.pictures ? {} : { gridColumn: "1 / -1" }) : "");
+  }
+
+  const LOWEST_DBM = -130; // the bars of the scope go from here
+  const HIGHEST_DBM = -50; // to here
+  const FALLS = 90; // so many sweeps at most
+  const BUSY = 10; // so many dB above the noise is a signal
+  const FINGER = 14; // pixels to each side
+  // The waterfall in the colours of the station, from the noise to the strongest: at night each brighter than the one before, by day each darker.
+  const NIGHT = [[26, 25, 23], [98, 46, 18], [180, 76, 18], [239, 108, 26], [242, 183, 5], [253, 252, 249]];
+  const DAY = [[243, 241, 235], [245, 208, 96], [240, 150, 20], [222, 92, 20], [150, 48, 10], [30, 29, 27]];
+  const wide = (hertz) => (hertz >= 1e6 ? `${hertz / 1e6} MHz` : `${hertz / 1e3} kHz`);
+  const level = (dbm) => `${dbm} dBm`.replace("-", "−");
+
+  function openScope(s) {
+    return () => {
+      const { steps, bars } = store.data.can.scope;
+      [marked, peaks, falls] = [null, null, []];
+      fingers.clear(); // one that was still down when the page went away
+      slide = null;
+      const again = goal && Math.abs(s.frequency - goal.centre) <= goal.step * bars / 2; // back from listening: the same part of the band
+      aimScope(again ? goal.centre : s.frequency || 145000000, again ? goal.step : broadcast(s) ? steps[steps.length - 1] : steps[1]);
+      store.data.scope = null;
+      go("scope")();
+    };
+  }
+
+  const sweepPicture = document.createElement("canvas");
+  Object.assign(sweepPicture.style, { display: "block", position: "absolute", inset: "0", width: "100%", height: "100%", touchAction: "none", cursor: "crosshair" });
+  sweepPicture.setAttribute("role", "img");
+
+  /** What the picture shows: what somebody has just asked for, also while the radio is still on its way there. Under a finger it moves along. */
+  let slide = null;
+  const sightOf = (now) => slide || sight || now;
+  /** Where a frequency is in the picture, in pixels. */
+  const pixel = (seen, now, width, frequency) => ((frequency - seen.centre) / seen.step / now.bars + 0.5) * width + width / now.bars / 2;
+  const barOf = (one, frequency) => Math.round((frequency - one.centre) / one.step + one.bars / 2);
+
+  /** The bars, the frequencies under them, and the waterfall with the height of a line. */
+  function partsOf(height) {
+    const top = Math.round((height - 20) * 0.5);
+    return { top, below: top + 20, line: Math.max(2, (height - top - 20) / FALLS) };
+  }
+
+  const fingers = new Map();
+  let swiped = false; // no tap any more
+  const spot = () => {
+    const all = [...fingers.values()].slice(0, 2);
+    return { x: all.reduce((sum, [x]) => sum + x / all.length, 0), apart: all.length > 1 ? Math.hypot(all[0][0] - all[1][0], all[0][1] - all[1][1]) : 0 };
+  };
+  sweepPicture.addEventListener("pointerdown", (event) => {
+    swiped = fingers.size > 0;
+    fingers.set(event.pointerId, [event.offsetX, event.offsetY]);
+    sweepPicture.setPointerCapture(event.pointerId);
+  });
+  sweepPicture.addEventListener("pointermove", (event) => {
+    const now = store.data && store.data.scope;
+    if (!fingers.has(event.pointerId) || !now || !now.bars) return;
+    const before = spot();
+    const [x, y] = fingers.get(event.pointerId);
+    if (!swiped && Math.hypot(event.offsetX - x, event.offsetY - y) < 8) return; // a finger is never quite still
+    swiped = true;
+    fingers.set(event.pointerId, [event.offsetX, event.offsetY]);
+    const after = spot();
+    const { centre, step } = sightOf(now);
+    const { steps } = store.data.can.scope;
+    const width = sweepPicture.clientWidth;
+    const next = before.apart > 10 && after.apart > 10 ? Math.min(steps[steps.length - 1], Math.max(steps[0], step * before.apart / after.apart)) : step;
+    slide = { centre: centre + now.bars * ((before.x / width - 0.5) * step - (after.x / width - 0.5) * next), step: next }; // what is under the finger stays there
+    drawScope();
+  });
+  for (const end of ["pointerup", "pointercancel"]) sweepPicture.addEventListener(end, (event) => {
+    fingers.delete(event.pointerId);
+    if (fingers.size || !slide) return;
+    const now = store.data && store.data.scope;
+    const to = slide;
+    slide = null;
+    if (!now || now.centre === null || end === "pointercancel") return void paint(true);
+    const from = sightOf(now);
+    const step = store.data.can.scope.steps.reduce((best, one) => (Math.abs(Math.log(one / to.step)) < Math.abs(Math.log(best / to.step)) ? one : best));
+    aimScope(from.centre + Math.round((to.centre - from.centre) / step) * step, step); // in whole bars, so that the channels stay in the middle of theirs
+    keepScope();
+    paint(true);
+  });
+  sweepPicture.addEventListener("click", (event) => {
+    const now = store.data && store.data.scope;
+    if (swiped || !now || !now.bars || !falls.length) return;
+    const [seen, width, x] = [sightOf(now), sweepPicture.clientWidth, event.offsetX];
+    const far = (frequency) => Math.abs(pixel(seen, now, width, frequency) - x);
+    if (marked !== null && far(marked) <= FINGER) return void tuneScope(); // the second tap on it
+    const { below, line } = partsOf(sweepPicture.clientHeight);
+    const one = falls[event.offsetY < below ? 0 : Math.floor((event.offsetY - below) / line)] || falls[0]; // in the waterfall, the sweep under the finger: the signal can be gone by now
+    const near = signals(one).map((i) => frequencyOf(one, i)).filter((frequency) => far(frequency) <= FINGER); // a finger is wider than a signal
+    marked = near.length ? near[0] : frequencyOf(one, barOf(one, seen.centre + (Math.floor(x / width * now.bars) - now.bars / 2) * seen.step));
+    paint(true);
+  });
+
+  /** The frequency of a bar, or of the known channel in it, because a wide bar is not exact. */
+  function frequencyOf(now, bar) { // `now` is a sweep
+    const middle = now.centre + (bar - now.bars / 2) * now.step;
+    const known = ((store.data.scope || now).names || []).filter(([frequency]) => barOf(now, frequency) === bar).sort((a, b) => Math.abs(a[0] - middle) - Math.abs(b[0] - middle));
+    return known.length ? known[0][0] : middle;
+  }
+
+  /** The bars that stand out of the noise and above their neighbours, the strongest first. */
+  function signals(now) {
+    if (!isNumber(now.noise)) return [];
+    const level = (i) => (isNumber(now.levels[i]) ? now.levels[i] : -Infinity);
+    return now.levels.map((_, i) => i).filter((i) => level(i) >= now.noise + BUSY && level(i) >= level(i - 1) && level(i) > level(i + 1)).sort((a, b) => level(b) - level(a));
+  }
+
+  const deaf = (s) => Boolean(s.locked) || s.sends || s.scans;
+
+  /** To the marked signal, and to the page of the receiver. The station ends the scope by itself before it tunes. */
+  function tuneScope() {
+    if (marked === null || deaf(chosen())) return;
+    scoping = false;
+    ask({ do: "frequency", receiver, frequency: marked });
+    go("receiver")();
+  }
+
+  const colourOf = (name) => { // as the page shows it, day or night
+    const probe = styled(document.createElement("i"), { color: name, display: "none" });
+    root.append(probe);
+    const parts = (getComputedStyle(probe).color.match(/[\d.]+/g) || [0, 0, 0]).slice(0, 3).map(Number);
+    probe.remove();
+    return parts;
+  };
+
+  /** Above, the last sweep as bars. Below, the ones before it, a line for each, with the newest at the top. */
+  function drawScope() {
+    const now = store.data && store.data.scope;
+    const [width, height] = [sweepPicture.clientWidth, sweepPicture.clientHeight];
+    if (!sweepPicture.isConnected || !width || !height) return;
+    const sharp = window.devicePixelRatio || 1;
+    [sweepPicture.width, sweepPicture.height] = [Math.round(width * sharp), Math.round(height * sharp)];
+    const pen = sweepPicture.getContext("2d");
+    pen.scale(sharp, sharp);
+    pen.font = `13px ${getComputedStyle(root.parentElement).fontFamily}`;
+    const [empty, green, ink, faint, quiet] = ["var(--panel)", GREEN, "var(--ink)", "var(--line)", "var(--muted)"].map(colourOf);
+    const rgb = (parts) => `rgb(${parts.map(Math.round).join(" ")})`;
+    const mix = (a, b, share) => a.map((value, i) => value + (b[i] - value) * share);
+    const share = (dbm) => Math.min(1, Math.max(0, (dbm - LOWEST_DBM) / (HIGHEST_DBM - LOWEST_DBM)));
+    const heat = empty[0] > 128 ? DAY : NIGHT;
+    const tint = (dbm, noise) => {
+      const at = Math.min(0.9999, Math.max(0, (dbm - noise) / (HIGHEST_DBM - noise))) * (heat.length - 1);
+      return rgb(mix(heat[Math.floor(at)], heat[Math.floor(at) + 1], at % 1));
+    };
+    const { top, below, line } = partsOf(height);
+    pen.fillStyle = rgb(empty);
+    pen.fillRect(0, 0, width, top);
+    pen.fillStyle = rgb(heat[0]);
+    pen.fillRect(0, below, width, height - below);
+    if (!now || !now.bars) return;
+    const seen = sightOf(now);
+    const last = falls[0]; // it stays until the radio has measured the new part of the band
+    const at = (frequency) => pixel(seen, now, width, frequency);
+    const wideOf = (one) => width / now.bars * one.step / seen.step;
+    const left = (one, i) => at(one.centre + (i - one.bars / 2) * one.step) - wideOf(one) / 2;
+    const y = (dbm) => top - share(dbm) * (top - 4);
+    pen.textBaseline = "middle";
+    pen.fillStyle = rgb(faint);
+    for (let dbm = -110; dbm < HIGHEST_DBM; dbm += 20) pen.fillRect(0, Math.round(y(dbm)), width, 1);
+    const trace = (one, colour, thick, filled) => { // what was not measured stays a gap
+      const { levels } = one;
+      for (let i = 0; i < levels.length; i += 1) {
+        if (!isNumber(levels[i])) continue;
+        const first = i;
+        while (i + 1 < levels.length && isNumber(levels[i + 1])) i += 1;
+        const path = new Path2D();
+        path.moveTo(left(one, first), y(levels[first]));
+        for (let bar = first; bar <= i; bar += 1) path.lineTo(left(one, bar + 0.5), y(levels[bar]));
+        path.lineTo(left(one, i + 1), y(levels[i]));
+        if (filled) {
+          const area = new Path2D(path);
+          area.lineTo(left(one, i + 1), top);
+          area.lineTo(left(one, first), top);
+          pen.fillStyle = rgb(mix(empty, colour, 0.3));
+          pen.fill(area);
+        }
+        [pen.strokeStyle, pen.lineWidth, pen.lineJoin] = [rgb(colour), thick, "round"];
+        pen.stroke(path);
+      }
+    };
+    if (holds && peaks) trace(peaks, mix(empty, quiet, 0.75), 1, false);
+    if (last) trace(last, green, 2, true);
+    if (last && isNumber(last.noise)) { // what is above this line is a signal
+      pen.fillStyle = rgb(quiet);
+      for (let x = 0; x < width; x += 8) pen.fillRect(x, Math.round(y(last.noise + BUSY)), 4, 1);
+    }
+    pen.fillStyle = rgb(quiet);
+    for (let dbm = -110; dbm < HIGHEST_DBM; dbm += 20) pen.fillText(String(dbm).replace("-", "−"), 4, y(dbm) - 8);
+    falls.forEach((one, row) => { // what was measured before somebody moved it stays at its own frequency
+      if (below + row * line < height) one.levels.forEach((dbm, i) => { if (isNumber(dbm)) { pen.fillStyle = tint(dbm, one.noise); pen.fillRect(left(one, i), below + row * line, wideOf(one) + 0.5, line + 0.5); } });
+    });
+    pen.fillStyle = rgb(heat[heat.length - 1]); // how long ago it was
+    for (let s = 15, free = below + 10; falls.length && s <= 120; s += 15) {
+      const row = falls.findIndex((one) => falls[0].at - one.at >= s * 1000);
+      const at = below + row * line;
+      if (row < 0 || at > height - 8) break;
+      if (at < free) continue;
+      pen.fillRect(0, Math.round(at), 6, 1);
+      pen.fillText(s < 60 ? `${s} s` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ""}`, 9, at);
+      free = at + 18;
+    }
+    pen.fillStyle = rgb(ink);
+    for (const [place, x, align] of [[0, 2, "left"], [0.25, width / 4, "center"], [0.5, width / 2, "center"], [0.75, width * 0.75, "center"], [1, width - 2, "right"]]) {
+      if (width < 520 && place % 0.5) continue;
+      pen.textAlign = align;
+      pen.fillText(mhz(Math.round((seen.centre + Math.round((place - 0.5) * now.bars) * seen.step) / 10) * 10), x, top + 11);
+    }
+    const here = chosen();
+    const taken = [];
+    const sign = (x, text) => { // the names stand in one line at the top, each only where there is room
+      const half = pen.measureText(text).width / 2 + 5;
+      const middle = Math.min(width - half, Math.max(half + 34, x)); // the scale is on the left
+      if (x < 0 || x > width || taken.some(([from, to]) => middle - half < to && middle + half > from)) return;
+      taken.push([middle - half, middle + half]);
+      pen.fillText(text, middle, 10);
+    };
+    pen.textAlign = "center";
+    pen.fillStyle = rgb(quiet);
+    for (const [frequency] of now.names || []) pen.fillRect(Math.round(at(frequency)), top - 4, 1, 4); // a known channel
+    pen.fillStyle = rgb(ink);
+    for (const i of last ? signals(last) : []) {
+      const known = (now.names || []).find(([frequency]) => frequency === frequencyOf(last, i));
+      if (known) sign(at(known[0]), known[1]);
+    }
+    if (here.frequency && at(here.frequency) >= 0 && at(here.frequency) <= width) { // where the receiver is tuned to
+      const x = Math.round(at(here.frequency));
+      for (let row = 20; row < top; row += 6) pen.fillRect(x, row, 1, 3);
+      pen.fillText(here.label, Math.min(width - 6, x + 8), top - 12);
+    }
+    if (marked !== null) {
+      const x = Math.round(at(marked));
+      const dbm = last ? last.levels[barOf(last, marked)] : null;
+      pen.fillStyle = rgb(ink); // an arrow onto it, so that the signal itself stays in sight
+      pen.fillRect(x - 1, 20, 2, Math.max(0, (isNumber(dbm) ? y(dbm) : top) - 27));
+      pen.beginPath();
+      const tip = Math.max(28, (isNumber(dbm) ? y(dbm) : top) - 1);
+      pen.moveTo(x - 6, tip - 8);
+      pen.lineTo(x + 6, tip - 8);
+      pen.lineTo(x, tip);
+      pen.fill();
+    }
+  }
+
+  /** How strong everything is around one frequency. It only receives. */
+  function scope() {
+    const s = chosen();
+    const { can, tune: may, scope: now, message } = store.data;
+    const back = key("Back", go("receiver"), "small");
+    if (!may || !can.scope) return [title("Scope", back), tools.el("p", "text", "This radio sends no scope to the station.")];
+    const { steps, bars } = can.scope;
+    const { centre, step } = sight || (now && now.centre !== null ? now : goal || { centre: s.frequency, step: steps[1] });
+    if (now && now.levels.length && (!falls.length || falls[0].count !== now.count || falls[0].centre !== now.centre)) {
+      falls = [{ ...now, at: Date.now() }, ...falls].slice(0, FALLS);
+      const same = peaks && peaks.centre === now.centre && peaks.step === now.step;
+      peaks = { centre: now.centre, step: now.step, bars: now.bars, levels: now.levels.map((dbm, i) => (same && isNumber(peaks.levels[i]) && !(dbm > peaks.levels[i]) ? peaks.levels[i] : dbm)) };
+    }
+    if (marked !== null && Math.abs(marked - centre) > step * bars / 2) marked = null;
+    const ready = Boolean(now && now.levels.length);
+    const bar = ready && marked !== null ? barOf(now, marked) : -1;
+    const name = bar < 0 ? null : (now.names || []).find(([frequency]) => frequency === marked);
+    const found = ready ? signals(now) : [];
+    const next = found[(found.indexOf(bar) + 1) % found.length]; // the strongest, then the one after it
+    const at = steps.indexOf(step);
+    const aimed = (middle, next) => () => { aimScope(middle, next); keepScope(); paint(true); };
+    const small = (name, action, off = false, className = "word", spoken = "") => {
+      const button = styled(key(name, action, className, off), { height: "48px", padding: "0", fontSize: "16px", minWidth: "0" });
+      if (spoken) button.setAttribute("aria-label", spoken);
+      return button;
+    };
+    const keys = box({ display: "grid", gridTemplateColumns: `repeat(${upright() ? 3 : 6}, minmax(0, 1fr))`, gap: "8px", padding: "2px", marginTop: "8px", flex: "none" },
+      small("◂ Lower", aimed(centre - step * bars / 2, step), false, "word", "Lower"), small("Higher ▸", aimed(centre + step * bars / 2, step), false, "word", "Higher"), small(found.includes(bar) ? "Next signal" : "Strongest", () => { marked = frequencyOf(now, next); paint(true); }, !found.length || sight !== null), // not out of the picture from before the last tap
+      small("Narrower", aimed(marked ?? centre, steps[at - 1]), at < 1), small("Wider", aimed(centre, steps[at + 1]), at < 0 || at > steps.length - 2),
+      small(`Tune ${s.label}`, tuneScope, marked === null || deaf(s), "word main"));
+    const words = now && now.why ? [tools.el("span", "warn", now.why)] : message ? [tools.el("span", "warn", message)] : !ready ? [tools.el("span", "", "One moment.")]
+      : isNumber(now.listens) ? [tools.el("span", "", `The radio listens to ${mhz(now.listens)} MHz.`)]
+        : marked !== null ? [tools.el("strong", "", `${mhz(marked)} MHz`), name ? styled(tools.el("span", "", said(name[1])), cut) : "", tools.el("span", "", isNumber(now.levels[bar]) ? level(now.levels[bar]) : "")] : [tools.el("span", "", "Tap a signal.")];
+    const hold = key("Peaks", () => { [holds, peaks] = [!holds, null]; paint(true); }, holds ? "small on" : "small");
+    hold.setAttribute("aria-pressed", String(holds));
+    sweepPicture.setAttribute("aria-label", ready ? `Band scope around ${mhz(now.centre)} MHz` : "Band scope");
+    requestAnimationFrame(drawScope); // now it is on the page
+    return [title("Scope", now && now.why ? key("Try again", aimed(centre, step), "small") : "", hold, back),
+      box({ display: "flex", flexWrap: upright() ? "wrap" : "nowrap", justifyContent: "space-between", alignItems: "baseline", gap: "2px 16px", fontSize: "18px", lineHeight: "1.4", marginTop: "6px", flex: "none" }, box({ display: "flex", gap: "12px", ...(upright() ? { flex: "1 0 100%" } : { minWidth: "0" }) }, ...words),
+        box({ ...MUTED, flex: "none" }, [ready && isNumber(now.noise) ? `Noise ${level(now.noise)}` : "", `${wide(step * bars)} wide`].filter(Boolean).join(", "))),
+      box({ position: "relative", flex: "1", minHeight: "120px", marginTop: "4px" }, sweepPicture), keys,
+      tools.el("p", "note", marked !== null && !deaf(s) ? `Tap the signal again to hear it on ${s.label}. Scope then brings you back here.` : "While this page is open, the radio only measures. You hear nothing, and APRS pauses.")];
+  }
+
+  /** It is dark while the radio holds its transmitter at zero, so nobody wonders why nobody answers. */
+  function dryKey(button) {
+    if (!store.data.radio.dry) return button;
+    button.setAttribute("aria-label", "Dry TX, on");
+    return styled(button, { background: "var(--ink)", color: "var(--bg)" });
+  }
+
+  /** Dry TX: the radio sends without power, for tests. It goes on from here, and off only on the radio. */
+  function dry() {
+    const { can, radio, tune: may, message } = store.data;
+    const top = title("Dry TX", key("Back", go("receiver"), "small"));
+    const off = `To switch it off, use the radio: ${can.dry}, or switch the radio off and on. The station cannot do that.`;
+    if (radio.dry) return [top, tools.el("p", "text", tools.el("strong", "", "It is on. "), "The radio holds the power of its transmitter at zero, so nobody hears you."), tools.el("p", "text", off)];
+    if (!may || !can.dry) return [top, tools.el("p", "text", "It cannot be switched on from here.")];
+    return [top, tools.el("p", "text", "For tests: the radio does everything as if it were sending, but holds the power at zero. Nobody hears you then."), tools.el("p", "text", off),
+      styled(key("Switch it on", () => { ask({ do: "dry", receiver, on: true }); store.data.message = ""; paint(true); }, "word main", Boolean(radio.sends)), { height: "60px", width: "240px", marginTop: "14px" }),
+      message ? complaint() : radio.sends ? tools.el("p", "text", "The radio is transmitting.") : ""];
   }
 
   /** The mode is a key where the radio can change it, and only a word where not. */
@@ -487,7 +838,7 @@
 
   function single(s) {
     const why = hurdle(s);
-    const calls = store.data.heard.filter((c) => c.receiver === s.number).slice(0, 3);
+    const calls = store.data.heard.filter((c) => c.receiver === s.number).slice(0, saver() ? 2 : 3);
     const plan = store.data.follows;
     const time = plan && new Date(plan.until * 1000).toTimeString().slice(0, 5);
     const where = plan && plan.receiver === s.number ? `Follows ${plan.name} until ${time}` : s.channel === null ? "Tuned by frequency" : `Channel ${s.channel + 1}${s.zoneName ? `, ${s.zoneName}` : ""}`;
@@ -496,6 +847,7 @@
       box({ flex: "1", minWidth: "0", ...cut }, said(c.name || mhz(c.frequency))), box({ width: "56px" }, isNumber(c.signal) ? strength(c.signal) : "–"), box({ width: "54px" }, long(c.lastS)), box({ width: "88px", textAlign: "right", color: "var(--muted)" }, c.on ? "now" : ago(c.ageS)))),
       calls.length ? "" : box({ ...MUTED, borderTop: "1px solid var(--line)", paddingTop: "6px" }, "Nobody heard yet"));
     Object.assign(heard.style, { marginTop: "9px", cursor: "pointer" });
+    const notice = saver() ? styled(tools.el("div", "warn", saver()), { fontSize: "16px", marginTop: "9px" }) : "";
     heard.addEventListener("click", go("log"));
     return [line(), box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "minmax(0, 1fr) 262px", gap: "12px 24px", alignContent: "start", flex: "1", minHeight: "0", marginTop: "10px" },
       box({ minWidth: "0" },
@@ -505,7 +857,7 @@
           signal ? styled(tools.el("span", "", `${s.signal} dBm`.replace("-", "−")), { ...MUTED, flex: "none" }) : ""),
         ...(broadcast(s) ? [] : [meter(s),
           box({ display: "flex", justifyContent: "space-between", fontSize: "14px", color: "var(--muted)", margin: "4px 0 3px" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now")),
-          minute(s, 34)]), heard),
+          minute(s, 34)]), notice, notice && upright() ? "" : heard), // no room for both above the keys
       keys(s))];
   }
 
@@ -614,7 +966,7 @@
         box({ flex: "1", minWidth: "0", visibility: upright() ? "hidden" : "visible" }, minute(s, 28), box({ display: "flex", justifyContent: "space-between", fontSize: "13px", color: "var(--muted)" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now"))),
         purpose(s, "word", { height: "50px", padding: "0", width: narrow, fontSize: "16px" }), threshold(s, "word", { height: "50px", padding: "0", width: upright() ? "82px" : "104px", fontSize: upright() ? "15px" : "16px" }), extra, can.mute && !(may && can.squelch) ? small(s.muted ? "Sound" : "Mute", () => ask({ do: "mute", receiver, on: !s.muted }), !may || s.sends) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : ""),
       lines.length ? many(lines) : tools.el("p", "hint", empty),
-      tools.el("p", "note", why ? tools.el("span", "warn", why) : count)];
+      tools.el("p", "note", why || saver() ? tools.el("span", "warn", why || saver()) : count)];
   }
 
   const letters = () => store.data.messages || [];
@@ -871,7 +1223,7 @@
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && store.data.state === "swapped" ? styled(key("It belongs here", () => ask({ do: "keep" }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
-      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how, paging, pagerType, sound }[view]();
+      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how, paging, pagerType, sound, dry, scope }[view]();
     const shown = pageName();
     (tools.steady || ((change) => change()))(() => root.replaceChildren(...nodes.filter(Boolean))); // an older station has no `steady`
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;
@@ -880,6 +1232,7 @@
 
   setInterval(async () => {
     keepSquelch(root.isConnected && view === "squelch" && !post);
+    keepScope(root.isConnected && view === "scope" && !post);
     if (!root.isConnected) { view = "receiver"; noPin(); return; }
     keepZone();
     keepUses();

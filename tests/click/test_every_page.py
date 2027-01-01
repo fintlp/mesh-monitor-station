@@ -3,7 +3,7 @@ import collections
 import re
 
 import pytest
-from hands import BROKEN
+from hands import BROKEN, CROPPED
 from station import PIN
 
 # What would end the walk or change the station under it. The question before it is a page like any other and is looked at.
@@ -77,6 +77,7 @@ class Walk:
     def __init__(self, page):
         self.page, self.pressed, self.ways, self.seen = page, set(), {}, []
         self.missed = collections.Counter()
+        self.cropped = {}
         self.way, self.last = [], {}  # how each page looked the last time
 
     def look(self):
@@ -88,6 +89,8 @@ class Walk:
             self.ways[now["page"]] = [SETTINGS] if now["title"] == "Settings" else []
             self.seen.append(re.sub(r" [AB]$|:.*", "", now["title"]))
         self.last[now["page"]] = now
+        for one in self.page.evaluate(CROPPED):
+            self.cropped.setdefault(one, now["page"])
         ways = self.ways[now["page"]]
         if self.way not in ways and len(ways) < MOST_WAYS:
             ways.append(self.way)
@@ -178,3 +181,4 @@ def test_no_page_shows_broken_words(show, stations, kind):
     what = {"radio": 1, "direct": (), **KINDS[kind]}
     assert EVERYWHERE | (RADIO if what["radio"] else set()) | (NODE if what["direct"] else set()) <= set(walk.seen)
     assert page.evaluate(BROKEN) == []
+    assert walk.cropped == {}

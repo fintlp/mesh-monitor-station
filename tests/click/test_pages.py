@@ -77,6 +77,41 @@ def test_the_pages_of_the_radio(show, full, way, size):
     hand.sees("Heard 24 h")
 
 
+@pytest.mark.parametrize("size", ["lying", "upright"])
+@pytest.mark.parametrize("way", ["mouse", "finger", "keyboard"])
+def test_dry_tx(show, stations, way, size):
+    hand = show(stations(f"dry-{way}-{size}"), way, size)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.press("Dry TX")
+    hand.sees("The station cannot do that")
+    hand.press("Switch it on")
+    hand.sees("nobody hears you")
+    expect(hand.page.get_by_role("button", name="Switch it on")).to_have_count(0)  # and no key to switch it off
+    hand.press("Back")
+    hand.press("Dry TX, on")
+    hand.sees("It is on.")
+
+
+KEEP_PLACES = """() => {
+  const places = window.places = [], main = document.querySelector("#main");
+  new MutationObserver(() => {
+    const key = [...main.querySelectorAll("button")].find((one) => one.textContent === "Let go");
+    if (key) places.push(Math.round(key.getBoundingClientRect().x));
+  }).observe(main, { childList: true, subtree: true });
+}"""
+
+
+@pytest.mark.parametrize("size", ["lying", "upright"])
+def test_the_radio_page_has_its_keys_in_place_at_once(show, stations, size):
+    """An upright display got the wide page for a moment, and a quick tap on a key met the calls."""
+    hand = show(stations(f"place-{size}"), "mouse", size)
+    hand.page.evaluate(KEEP_PLACES)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.page.wait_for_timeout(1500)
+    places = hand.page.evaluate("() => window.places")
+    assert len(places) > 1 and len(set(places)) == 1, places
+
+
 @every_way
 def test_what_a_receiver_is_used_for(show, full, way, size):
     hand = show(full, way, size)
@@ -149,6 +184,119 @@ def test_the_squelch(show, full, way, size):
         hand.press("Back")
         full.wait(lambda: not full.radio.held, "the key of the radio")
         hand.sees("Last minute")
+
+
+@every_way
+def test_the_scope(show, full, way, size):
+    hand = show(full, way, size)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.press(re.compile("^A, "))
+    hand.press("Scope")
+    hand.sees("Tap a signal")
+    hand.sees("1.5 MHz wide")
+    assert full.radio.sweep[1:] == (1250, 120)
+    tune = hand.page.locator("#main").get_by_role("button", name="Tune A", exact=True)
+    expect(tune).to_be_disabled()
+    hand.press("Wider")
+    hand.sees("3 MHz wide")
+    hand.press("Lower")
+    full.wait(lambda: full.radio.sweep[0] < 14500000, "another part of the band")
+    hand.press("Higher")
+    hand.press("Narrower")
+    hand.sees("1.5 MHz wide")
+    expect(hand.key("Strongest")).to_be_enabled()  # with the first sweep of this width
+    hand.press("Strongest")
+    hand.sees("145.725 MHz")
+    hand.sees("Lakeside")
+    hand.sees("−72 dBm")
+    hand.press("Next signal")
+    hand.gone("145.725 MHz")
+    hand.press("Peaks")
+    expect(hand.key("Peaks")).to_have_attribute("aria-pressed", "false")
+    hand.press(tune)
+    hand.sees("Last minute")
+    full.wait(lambda: full.radio.sweep is None, "the end of the scope")
+    hand.press("Scope")
+    full.wait(lambda: full.radio.sweep, "the scope")
+    hand.press("Back")
+    full.wait(lambda: full.radio.sweep is None, "the end of the scope")
+
+
+def test_a_second_tap_on_a_signal_tunes(show, full):
+    hand = show(full)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.press(re.compile("^A, "))
+    hand.press("Scope")
+    hand.press("Wider")
+    hand.sees("3 MHz wide")
+    expect(hand.key("Strongest")).to_be_enabled()
+    picture = hand.page.get_by_role("img", name=re.compile("^Band scope around"))
+    size = picture.bounding_box()
+    centre, step, bars = full.radio.sweep
+    there = ((14572500 - centre) / step + bars / 2 + 0.5) * size["width"] / bars
+    picture.click(position={"x": there + 9, "y": size["height"] - 20})  # beside it, as a finger does
+    hand.sees("145.725 MHz")
+    hand.sees("Tap the signal again")
+    picture.click(position={"x": there - 200, "y": 40})  # elsewhere: another mark, and the receiver stays
+    hand.gone("145.725 MHz")
+    assert full.radio.sweep
+    picture.click(position={"x": there, "y": 40})
+    hand.sees("145.725 MHz")
+    picture.click(position={"x": there + 9, "y": 40})
+    hand.sees("Last minute")
+    full.wait(lambda: full.radio.sweep is None, "the end of the scope")
+    hand.press("Scope")
+    hand.sees("3 MHz wide")  # back where it was
+    full.wait(lambda: full.radio.sweep == (centre, step, bars), "the same part of the band")
+
+
+@pytest.mark.parametrize("way", ["mouse", "finger"])
+def test_a_swipe_on_the_scope_moves_it_and_never_tunes(show, full, way):
+    hand = show(full, way)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.press(re.compile("^A, "))
+    hand.press("Scope")
+    expect(hand.key("Strongest")).to_be_enabled()
+    hand.press("Strongest")
+    hand.sees("145.725 MHz")
+    picture = hand.page.get_by_role("img", name=re.compile("^Band scope around"))
+    size = picture.bounding_box()
+    centre, step, bars = full.radio.sweep
+    hand.pull(picture, 200)  # to the right: lower frequencies come in
+    full.wait(lambda: full.radio.sweep[0] < centre, "another part of the band")
+    moved = (centre - full.radio.sweep[0]) / step
+    assert abs(moved - 200 / size["width"] * bars) <= 2 and (centre - full.radio.sweep[0]) % step == 0 and full.radio.sweep[1] == step
+    hand.pull(picture, 40)
+    if way == "finger":
+        x, y = hand.middle(picture)
+        before = full.radio.sweep
+        hand.touch("touchStart", [{"x": x - 50, "y": y, "id": 1}, {"x": x + 50, "y": y, "id": 2}])
+        for far in range(50, 111, 10):
+            hand.touch("touchMove", [{"x": x - far, "y": y, "id": 1}, {"x": x + far, "y": y, "id": 2}])
+            hand.page.wait_for_timeout(20)
+        hand.touch("touchEnd", [])
+        hand.sees("0.6 MHz wide" if before[1] == 500 else "600 kHz wide")
+        full.wait(lambda: full.radio.sweep[1] == 500, "a narrower part")
+    hand.page.wait_for_timeout(300)
+    hand.sees("wide")
+    assert full.radio.sweep, "still the scope"
+
+
+@every_way
+def test_the_low_power_mode(show, full, way, size):
+    hand = show(full, way, size)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.press(re.compile("^A, "))
+    hand.sees("Last minute")
+    full.radio.saves = True
+    try:
+        expect(hand.page.locator("#main")).to_contain_text("Low Power Mode at 84 %: only A receives", timeout=15000)
+        assert hand.page.evaluate(STICKS_OUT) == []
+        hand.press(re.compile("^C, .*, pauses"))
+        hand.sees("only A receives")
+    finally:
+        full.radio.saves = False
+    expect(hand.page.locator("#main")).not_to_contain_text("Low Power Mode", timeout=15000)
 
 
 @every_way
