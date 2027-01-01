@@ -78,7 +78,8 @@ END
   sleep 1
   check "it is still in its room" connected
   check "the program starts" systemctl start $room-2
-  check "it lives in this room" sh -c "grep -q radio0 /proc/\$(systemctl show --property MainPID --value $room-2)/net/dev"
+  # systemd calls it started a moment before its process is in there and the program begins.
+  check "it lives in this room" within "grep -q radio0 /proc/\$(systemctl show --property MainPID --value $room-2)/net/dev"
   check "it was never a network of this computer" never
   check "nothing went to the radio that could go on air" silent
 
@@ -104,7 +105,7 @@ echo "== After a start of the computer with the radio on its cable"
 watcher=$(pgrep -f "ip monitor")
 far=$(pgrep -f far.py)
 check "it is in its room" connected
-check "the program runs" systemctl is-active $room-2
+check "the program runs" within "systemctl is-active $room-2"
 check "it was seen on its way" was_here
 check "it was never a network of this computer" never
 check "nothing went to the radio that could go on air" silent
