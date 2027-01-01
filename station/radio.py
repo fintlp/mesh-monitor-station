@@ -41,6 +41,7 @@ CHOSEN_S = 5
 TRIAL = ETC / "experimental.json"  # what somebody has switched on under Extended functionality. Without this file, nothing
 ROUGH_KM = 5  # how far off a place from a locator can be
 SHOWN = 256  # channels of one zone
+SIGNS = 200  # channels in the picture of the band scope
 KEPT = 400  # times that somebody was heard
 KEEP_S = 24 * 3600
 SHORTEST_S = 0.3
@@ -483,6 +484,16 @@ class Desk:
         elif step in can["steps"] and whole(step, 1, 10 ** 6) and any(whole(centre, *reach) for reach in can["frequency"]):
             self.driver.hold_scope((centre, step), now)
 
+    def signs(self, scope):
+        """The channels in the picture of the band scope, by their frequency. Of two with the same one, the first counts."""
+        if not scope.get("bars") or scope.get("centre") is None:
+            return []
+        half, found = scope["step"] * scope["bars"] / 2, {}
+        for _, (_, frequency, name) in sorted(self.driver.channels.items()):
+            if abs(frequency - scope["centre"]) <= half and (name := plain(name, 16)):
+                found.setdefault(frequency, name)
+        return [list(one) for one in sorted(found.items())[:SIGNS]]
+
     def rest(self, on, now):
         if on != self.resting and self.driver:
             self.lost(now, "silent")
@@ -618,7 +629,7 @@ class Desk:
         if self.may_tune and can.get("squelch"):
             found["squelch"] = self.driver.squelch and {**self.driver.squelch, "why": plain(self.driver.squelch["why"], 100)}
         if self.may_tune and can.get("scope"):
-            found["scope"] = self.driver.scope and {**self.driver.scope, "why": plain(self.driver.scope["why"], 100)}
+            found["scope"] = self.driver.scope and {**self.driver.scope, "why": plain(self.driver.scope["why"], 100), "names": self.signs(self.driver.scope)}
         found["sound"] = self.sound_view()
         if can.get("opens"):
             found["page"], found["opening"] = self.driver.page, bool(self.driver.way)

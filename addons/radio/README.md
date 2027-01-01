@@ -74,15 +74,19 @@ The station can play what the receivers of the radio hear. The sound comes over 
 In trial, tried with a pretend radio and the simulator of the firmware. It needs Ferrite 0.9.21 on the radio. With an older firmware, there is no such key.
 
 1. On the page of a receiver, tap **Scope**. It begins at the frequency of that receiver.
-2. Above, the bars show the last sweep, in dBm. Below is the waterfall: a line for each sweep, the newest at the top. What is no stronger than the noise stays pale.
-3. Tap a signal, or **Strongest**. You see its frequency and its level. **Tune A** takes receiver A there and ends the scope.
-4. **Lower** and **Higher** move by half the width. **Narrower** and **Wider** change the width: 0.6, 1.5, 3 or 6 MHz. **Back** ends the scope.
+2. Above is the last sweep, in dBm, and a thin line for the highest level of each frequency so far. **Peaks** switches that line off, and on again from the beginning. What is above the dashed line, 10 dB over the noise, counts as a signal. Below is the waterfall: a line for each sweep, the newest at the top, with marks for how long ago it was. The stronger a signal, the darker it is by day, and the brighter at night.
+3. Tap a signal. You see its frequency, its level, and the name if it is one of your channels. **Tap it again**, or tap **Tune A**, and receiver A goes there so that you hear it. **Scope** then brings you back to the same part of the band.
+4. In the waterfall, you can tap a signal that is already gone, too.
+5. **Strongest** marks the strongest signal, and **Next signal** the one after it.
+6. Swipe sideways to move along the band, and pinch with two fingers to zoom. A swipe never tunes. **Lower** and **Higher** move by half the width, and **Narrower** and **Wider** change it: 0.6, 1.5, 3 or 6 MHz. **Back** ends the scope.
 
 ![The scope. All signals are invented](../../docs/images/radio-scope.png)
 
 - While the page is open, the radio only measures, one frequency after the other. You hear nothing, and APRS and the other receivers pause. A few seconds after the page is gone, they go on by themselves.
 - One sweep has 120 steps and takes a bit more than a second, so a short signal can be missed.
 - A signal shows with the width of the filter of the radio. With **Wider**, the steps are larger, and a narrow signal between two of them can look weaker or be missing.
+- A signal beside your channels is as exact as the steps: 5, 12.5, 25 or 50 kHz. Tap **Narrower** before you tune to it.
+- The dotted line with the letter shows where the receiver is tuned to, and the small marks at the lower edge are your channels.
 - The radio can refuse it and then says why, for example while it scans, transmits or is in its Low Power Mode.
 - The scope only receives. The waterfall is kept nowhere and is gone with the page.
 

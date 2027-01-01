@@ -1038,6 +1038,18 @@ def test_the_scope_shows_how_strong_everything_is(scope_table):
     assert scope_table.view["scope"] is None and scopes(scope_table)[-1] == b"\0" and scope_table.pretend.sweep is None
 
 
+def test_the_scope_names_the_channels_in_the_picture(scope_table):
+    scope_table.radio.driver.channels.update({900: (1, 145_600_000, "Again"), 901: (1, 145_612_500, ""), 902: (1, 145_650_000, "A\x07<b>B")})
+    now = at_scope(scope_table, 145_500_000, 12_500, seconds=6)
+    names = dict(now["names"])
+    assert list(names) == sorted(names) and names.keys() >= {145_500_000, 145_600_000, 145_650_000, 145_725_000} and 145_612_500 not in names
+    assert (names[145_500_000], names[145_600_000], names[145_725_000]) == ("Calling 2 m", "Hilltop", "Lakeside"), "of two on one frequency, the first"
+    assert "\x07" not in names[145_650_000]
+    assert at_scope(scope_table, 120_000_000, 5_000, seconds=6)["names"] == []
+    scope_table.radio.driver.channels = {i: (1, 145_000_000 + i * 5_000, f"C{i}") for i in range(300)}
+    assert len(at_scope(scope_table, 145_500_000, 50_000, seconds=6)["names"]) == 200
+
+
 def test_an_older_firmware_has_no_scope(table):
     assert "scope" not in table.view["can"] and {"use", "squelch", "opens"} <= set(table.view["can"])
     table.wish(do="scope", receiver=A, on=True, centre=145_500_000, step=12_500)

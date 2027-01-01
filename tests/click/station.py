@@ -138,7 +138,7 @@ class LiveRadio(ferrite.Pretend):
         """Noise, a repeater that is always there, and somebody who talks now and then."""
         centre, step, bars = self.sweep
         levels = [-121 + (i * 7 + count * 5) % 6 for i in range(bars)]
-        for frequency, strength, width in ((14565000, -72, 600), (14550000, -95 if count // 12 % 2 else -121, 500), (14480000, -104 if count % 9 < 3 else -121, 500), (14502500, -88, 500)):
+        for frequency, strength, width in ((14572500, -72, 600), (14550000, -95 if count // 12 % 2 else -121, 500), (14480000, -104 if count % 9 < 3 else -121, 500), (14502500, -88, 500)):
             for i in range(bars):
                 away = abs(centre + (i - bars // 2) * step - frequency)
                 levels[i] = max(levels[i], round(strength - 30 * max(0, away - width / 2) / width))
