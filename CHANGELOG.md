@@ -21,6 +21,8 @@
 - **The page Experimental in the settings is now called Extended functionality,** and every station has it, not only one with a radio.
 - **A full card no longer stops the station from reading a mesh.** Until now, one failed write could end the reading of a node until the next restart. Now the numbers stay in memory and are written as soon as there is room again. A start with a full card works, too, and leaves no half written files behind.
 - **Let go tries longer to bring the receiver back from a satellite,** up to 14 seconds instead of 4. If that does not work, the page says which receiver to look at before you send. Until now it said nothing.
+- **The system log reaches back much further,** so that the cause of a fault in the night is still there in the morning. On a station with OpenClaw it ended after about three hours, because each delivery wrote 19 lines into it. Now there are 3, and the log may take up to 48 MB of memory. Every login stays in it, also each one that was refused. Nothing goes to the card. [How to read it](docs/USING.md#the-system-log).
+- **Security:** the login of the gateway has rules of its own (PAM) now, which accept no password. It can still do one thing only, hand over its numbers.
 - A picture that the radio has received (SSTV) is no longer lost when the card is full for a moment and the station then starts again.
 - **Updates go back in more cases,** also when the start of the new version takes too long. The message says **is running again** only when the earlier version really answers.
 - After the repair of an update that was cut off, **Earlier version** still works. Until now the repair deleted that version.

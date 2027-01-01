@@ -78,6 +78,7 @@ This page lists what the station can do. The way to each page on the display is 
 | WiFi sign next to the clock, and No WiFi as the cause | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
 | All languages and emojis, also from right to left | on | [Security design](SECURITY-DESIGN.md) | `test_plain` |
 | Quiet start with a progress bar | on | [Development](../README.md#development) | `test_start`, `test_admin` |
+| A system log of up to 48 MB in memory, for finding faults. Nothing of it goes to the card | on | [The system log](USING.md#the-system-log) | `test_audit` |
 | Help and licences on the display | on | [Licences](LICENCES.md) | `test_files` |
 
 ## Where the numbers come from

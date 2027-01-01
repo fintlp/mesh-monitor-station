@@ -116,6 +116,7 @@ chmod 755 /usr/local/sbin/mesh-station-admin
 visudo -cqf "$HERE/system/sudoers"
 install -m 440 "$HERE/system/sudoers" /etc/sudoers.d/mesh-station
 install -d -m 755 /etc/ssh/sshd_config.d /etc/chromium/policies/managed
+install -m 644 "$HERE/system/gateway.pam" /etc/pam.d/mesh-station-gateway  # before the SSH settings that name it
 install -m 644 "$HERE/system/sshd.conf" /etc/ssh/sshd_config.d/mesh-station.conf
 install -d -m 755 /run/sshd  # missing until SSH has run once, and the test needs it
 if ! sshd -t; then
@@ -157,6 +158,13 @@ udevadm trigger --action=change --subsystem-match=input --settle || true
 install -m 644 "$HERE/system/sysctl.conf" /etc/sysctl.d/90-mesh-station.conf
 /usr/lib/systemd/systemd-sysctl /etc/sysctl.d/90-mesh-station.conf || true
 
+# More room for the system log, which is in memory only.
+install -d -m 755 /etc/systemd/journald.conf.d
+if ! cmp -s "$HERE/system/journald.conf" /etc/systemd/journald.conf.d/90-mesh-station.conf; then
+  install -m 644 "$HERE/system/journald.conf" /etc/systemd/journald.conf.d/90-mesh-station.conf
+  systemctl restart systemd-journald.service || true  # what is in the log stays there
+fi
+
 SSH_PORTS="$(sshd -T | awk '$1 == "port" { print $2 }' | sort -un | paste -sd, -)"
 sed "s/SSH_PORTS/${SSH_PORTS:-22}/" "$HERE/system/firewall.nft" > /etc/mesh-station/firewall.nft
 chmod 644 /etc/mesh-station/firewall.nft
@@ -175,8 +183,8 @@ systemctl enable --now mesh-station-brightness.timer
 if [ -n "$FIRST_TIMER" ]; then systemctl enable --now mesh-station-update.timer; fi
 
 # For the security check: what this script put in place.
-sha256sum /etc/sudoers.d/mesh-station /etc/ssh/sshd_config.d/mesh-station.conf /etc/pam.d/mesh-station-kiosk \
-  /etc/chromium/policies/managed/mesh-station.json /etc/sysctl.d/90-mesh-station.conf /etc/udev/rules.d/90-mesh-station.rules /etc/mesh-station/firewall.nft \
+sha256sum /etc/sudoers.d/mesh-station /etc/ssh/sshd_config.d/mesh-station.conf /etc/pam.d/mesh-station-kiosk /etc/pam.d/mesh-station-gateway \
+  /etc/chromium/policies/managed/mesh-station.json /etc/sysctl.d/90-mesh-station.conf /etc/systemd/journald.conf.d/90-mesh-station.conf /etc/udev/rules.d/90-mesh-station.rules /etc/mesh-station/firewall.nft \
   /etc/apt/apt.conf.d/20auto-upgrades /usr/local/sbin/mesh-station-admin \
   /etc/systemd/system/mesh-station-{server,direct,apps,certificate,kiosk,firewall,update,brightness,starting}.service /etc/systemd/system/mesh-station-update.timer /etc/systemd/system/mesh-station-certificate.timer /etc/systemd/system/mesh-station-brightness.timer \
   > /etc/mesh-station/installed
