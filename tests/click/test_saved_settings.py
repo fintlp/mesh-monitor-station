@@ -77,3 +77,27 @@ def test_a_new_station_takes_the_settings_from_a_stick(show, stations, way, size
     open_settings(hand)
     hand.sees("something is left to do")  # not the assistant again
     assert set(json.loads((station.etc / "sources.json").read_text())) == {"meshtastic", "meshcore"}
+
+
+@every_way
+def test_the_question_says_what_a_file_changes(show, stations, way, size):
+    """The longest question: a node goes, and everybody can tune a radio that could only show before. Cancel and Yes still have room."""
+    station = stations(f"tunes-{way}-{size}", meshes=(), direct=("meshtastic", "meshtastic-2"), radio=1)
+    assert station.admin(action="settings-save", pin=PIN)["ok"]
+    (file,) = (station.folder / "stick").iterdir()
+    told, stored = json.loads(file.read_text()), json.loads((station.etc / "radio.json").read_text())
+    hand = show(station, way, size)
+    for tune in (True, False):
+        station.settings("radio.json", {**stored, "tune": tune})
+        open_settings(hand)
+        hand.press("Save and load")
+        hand.press("Load from a USB stick")
+        hand.press(re.compile("1 radio"))
+        hand.sees("are off afterwards")
+        (hand.gone if tune else hand.sees)("can then tune one more radio")
+        (hand.gone if tune else hand.sees)("One node of this station is not in the file")
+        assert hand.key("Yes").is_visible()
+        hand.press("Cancel")
+        hand.press("Back")
+        hand.press("Lock")
+        file.write_text(json.dumps({**told, "nodes": {"meshtastic": told["nodes"]["meshtastic"]}}))

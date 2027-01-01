@@ -179,11 +179,12 @@ def picture(number, lines=256, whole=True, code=8, at=1_800_000_000, frequency=4
 NO_PICTURE = b"\xff" * 0x29000
 
 
-def settings(use="APRS"):
-    """The whole settings of the radio. Only the four switches and the frequency of the pager mean something here."""
+def settings(use="APRS", saver=(2, 20)):
+    """The whole settings of the radio. Only the four switches, the Low Power Mode (Auto, below 20 %) and the frequency of the pager mean something here."""
     whole = bytearray(i * 7 % 251 for i in range(482))
     for at, name in ((304, "APRS"), (375, "KISS"), (376, "Pager"), (418, "Tracker")):
         whole[at] = name == use
+    whole[306:308] = saver
     whole[377:381] = struct.pack("<I", 43802500)
     return bytes(whole)
 

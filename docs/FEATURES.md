@@ -78,6 +78,7 @@ This page lists what the station can do. The way to each page on the display is 
 | WiFi sign next to the clock, and No WiFi as the cause | on | [Design rules](DESIGN.md#the-idea) | `test_network` |
 | All languages and emojis, also from right to left | on | [Security design](SECURITY-DESIGN.md) | `test_plain` |
 | Quiet start with a progress bar | on | [Development](../README.md#development) | `test_start`, `test_admin` |
+| A system log of up to 48 MB in memory, for finding faults. Nothing of it goes to the card | on | [The system log](USING.md#the-system-log) | `test_audit` |
 | Help and licences on the display | on | [Licences](LICENCES.md) | `test_files` |
 
 ## Where the numbers come from
@@ -112,6 +113,7 @@ For the Radtel RT-950 Pro with the Ferrite firmware on its programming cable. Al
 | A radio of the MD-UV380 family with RadioFoundry, only to look and listen: channel, mode, signal, callers, its display, and its sound when it is a network adapter on USB. In trial | off, added with the script | [RadioFoundry](../addons/radio/README.md#radiofoundry) | `test_radio_rfoundry`, `test_radio_rfoundry_net` |
 | Squelch of each receiver, with the noise floor while that page is open. Firmware 0.9.18 or 0.9.21 | on, without the PIN | [The page Radio](../addons/radio/README.md) | `test_radio`, `click/test_pages` |
 | Band scope: how strong everything around a frequency is, as bars and as a waterfall. The radio hears nothing else meanwhile. Firmware 0.9.21. In trial | on, a tap each time, without the PIN | [Scope](../addons/radio/README.md#scope) | `test_radio`, `click/test_pages` |
+| Warning at the top of every page when the battery of the radio is low, before its Low Power Mode begins, and a note on the page Radio while it is on. The warning goes while the radio is charged | on | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_panel`, `click/test_pages` |
 | Dry TX: the radio holds its transmitter at zero, for tests. On from here, off only on the radio | off, a tap each time, without the PIN | [The page Radio](../addons/radio/README.md) | `test_radio`, `click/test_pages` |
 | Broadcast stations: stereo, signal-to-noise ratio, and the text that the station sends along (RDS) | on | [The page Radio](../addons/radio/README.md) | `test_radio`, `click/test_pages` |
 | Use of receiver C: a channel, APRS or a pager, and the frequency of the pager, one of the two of DAPNET or another one in the 70 cm band of the radio amateurs. With APRS, the radio sends the beacons and receipts that are set on it, so the page asks first and wants the PIN. Firmware 0.9.18 or 0.9.21 | your choice | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_radio_settings` |
