@@ -99,7 +99,7 @@ def test_every_file_of_settings_is_saved_or_named(admin):
     source = (admin.Path(admin.__file__)).read_text()
     known = {"config.json", "pin.json", "authorized_keys", "binding.json", "apps-keys.json", "apps-tls.pem", "apps-name.json", "apps.json", "flash.json", "sdr.json",
              "setup-done", "updates-found.json", "settings-todo.json",
-             "radio-place.json", "experimental.json", "preset.json", "addon", "addons"}
+             "radio-place.json", "experimental.json", "preset.json", "slots.json", "addon", "addons"}
     saved = {"sources.json", "ticker.json", "show.json", "reply.json", "private.json", "tools.json", "brightness.json", "auto-updates.json", "display-turned", "radio.json"}
     assert set(admin.re.findall(r'ETC / "([^"]+)"', source)) == known | saved
 

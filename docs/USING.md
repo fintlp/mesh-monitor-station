@@ -8,7 +8,7 @@ What the pages of the display can do, and what to switch on for them. How to bui
 | read and write messages | [Messages on the display](#messages-on-the-display), [Reply](#reply-from-the-display), [Direct messages](#direct-messages), [New message](#new-message), [Write Chinese](#write-chinese) |
 | have a notice board for the family | [A notice board at home](#a-notice-board-at-home) |
 | check your mesh | [Tools](#tools) |
-| change the radio preset of a node | [Danger zone](#danger-zone-the-radio-preset) |
+| change the radio preset of a node, or add a channel | [Radio preset](#danger-zone-the-radio-preset), [channels](#danger-zone-the-channels-of-the-node) |
 | keep it up to date | [Updates](#updates) |
 | be ready for a broken memory card | [Save and load the settings](#save-and-load-the-settings) |
 
@@ -32,6 +32,7 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | [Direct messages](#direct-messages), also [written first](#new-message) | no: they never leave the gateway | yes, off at first | yes, off at first |
 | [Tools](#tools) | no: the station has no way to send through OpenClaw, on purpose | yes, sending off at first | yes, sending off at first |
 | [Change the radio preset](#danger-zone-the-radio-preset) | no: the station has no way to send through OpenClaw, on purpose | no: the node could get lost, and only the cable is sure to reach it afterwards | Meshtastic only, with the PIN each time |
+| [Add a public channel](#danger-zone-the-channels-of-the-node) | no: the station has no way to send through OpenClaw, on purpose | no: the station cannot tell yet if OpenClaw uses the node | Meshtastic only, with the PIN each time |
 | [An amateur radio](../addons/radio/README.md) | no: OpenClaw does not read this radio | no: the station reads the radio through its programming cable | yes, with a radio of its own |
 | [Pages of the radio amateurs with an RTL-SDR stick](../addons/sdr/README.md), an add-on in beta | yes | yes | yes |
 | [Passes of amateur radio satellites](../addons/satellites/README.md), an add-on | yes | yes | yes |
@@ -163,6 +164,23 @@ A faster preset needs less time on the air for each message, and reaches less fa
 - **The way back** is a key on the last page, and it asks for the PIN again.
 - **Channels stay switched on.** A first channel without a name is called after the preset, for example LongFast, so it gets another name. What you had switched on for it under Channels and Replies goes along.
 - **Sometimes the station does not change it** and says why: the node has no region, radio values of its own, a fixed frequency or slot, is locked by an administrator, or its public channel has the name of a preset typed in. Then use the app.
+
+Tried with pretend nodes only so far.
+
+## Danger zone: the channels of the node
+
+Many regions have a public channel of their own beside the first one. You can add it at the display: **Settings**, **Mesh setup**, the node, **Danger zone**, **Channels of the node**, **Add a public channel**. This works only for a Meshtastic node on the USB cable of the station.
+
+![The channels of the node, and the key to add one](images/node-channels.png)
+
+- **The name must be exactly the same** as the others have it, also capital letters. 11 bytes fit, and letters like ä need two.
+- **Everybody can read and write there.** The channel gets the standard key of Meshtastic. For a private channel, use the app.
+- **The new channel comes last.** The station never writes another channel. It does not share your position on the new one, and does not pass it on to the internet (MQTT).
+- **All channels of a node share one radio preset.** So you hear only nodes with the same preset there, too.
+- **The display shows its messages only when you want it.** After the change, the station asks.
+- **Remove:** tap a channel that this station has added. This works while it is the last one. For all others, use the app.
+
+![Before the change, the display says what it means and asks for the PIN](images/node-channels-pin.png)
 
 Tried with pretend nodes only so far.
 
