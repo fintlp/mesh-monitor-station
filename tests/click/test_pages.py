@@ -187,6 +187,23 @@ def test_the_squelch(show, full, way, size):
 
 
 @every_way
+def test_the_low_power_mode(show, full, way, size):
+    hand = show(full, way, size)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.press(re.compile("^A, "))
+    hand.sees("Last minute")
+    full.radio.saves = True
+    try:
+        expect(hand.page.locator("#main")).to_contain_text("Low Power Mode at 84 %: only A receives", timeout=15000)
+        assert hand.page.evaluate(STICKS_OUT) == []
+        hand.press(re.compile("^C, .*, pauses"))
+        hand.sees("only A receives")
+    finally:
+        full.radio.saves = False
+    expect(hand.page.locator("#main")).not_to_contain_text("Low Power Mode", timeout=15000)
+
+
+@every_way
 def test_the_map(show, full, way, size):
     hand = show(full, way, size)
     hand.press("Map")

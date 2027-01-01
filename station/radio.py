@@ -405,6 +405,9 @@ class Desk:
             return
         if not isinstance(do, str) or not can.get(do):
             return
+        if do == "channel" and whole(asked.get("channel"), 0, 65535) and asked["channel"] not in self.driver.channels:
+            self.say("The radio has no such channel." if self.driver.complete else "The channels are still being read. Try again in a moment.", now)
+            return
         value = {"step": asked.get("by"), "zone": asked.get("by"), "scan": on, "mute": on, "off": on, "channel": asked.get("channel"), "frequency": asked.get("frequency"), "mode": asked.get("mode")}.get(do)
         reaches = can.get("frequency", [])
         if {"step": whole(value, -1, 1) and value != 0, "zone": whole(value, -1, 1) and value != 0, "scan": isinstance(value, bool), "mute": isinstance(value, bool), "off": isinstance(value, bool),
@@ -601,7 +604,8 @@ class Desk:
             found["page"], found["opening"] = self.driver.page, bool(self.driver.way)
         message = self.driver.message or (self.note[0] if now < self.note[1] else "")
         along = getattr(self.driver, "on_air", lambda number, now: None)
-        return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16), "radio": self.driver.radio, "complete": self.driver.complete, "message": plain(message, 100),
+        return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16), "radio": {**self.driver.radio, "saves": getattr(self.driver, "saves", False)},
+                "complete": self.driver.complete, "message": plain(message, 100),
                 "receiving": "pictures" in self.driver.can and self.driver.receiving(now),
                 "receivers": [{**one, "number": number, "name": plain(one["name"], 16), "zoneName": plain(zones.get(one["zone"], ""), 16),
                                "minute": self.minute.view(number), "air": (air := along(number, now)) and {**air, "text": plain(air["text"], 64)}} for number, one in sorted(self.driver.receivers.items())],
