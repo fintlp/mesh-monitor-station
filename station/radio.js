@@ -218,7 +218,7 @@
   }
 
   const cut = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
-  const upright = () => Boolean(root.parentElement && root.parentElement.clientWidth < 600);
+  const upright = () => (root.parentElement || document.getElementById("main")).clientWidth < 600; // at the first look, root has no place on the page yet
   const label = (s) => (s.name ? said(s.name) : s.use || s.zoneName || "no channel");
 
   /** ACARS is no receiver of its own. While it is open on the radio, it stands in the place of the last one, and the others pause. */

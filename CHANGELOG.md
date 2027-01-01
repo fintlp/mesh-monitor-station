@@ -21,6 +21,7 @@
 - **GPS page for nodes of OpenClaw:** where your own node is, with locator and height, and with Meshtastic satellites, speed and direction. Off until you switch it on twice: `mesh-station.py gps on` at the gateway, or ask your agent, and **What to show**, **GPS of the nodes** at the display. It is the only switch that sends coordinates, exact to about 10 m, and only those of your own nodes. It needs version 1.6.0 of the skill `mesh-station-connect`. With the plugins of today you see position and height, a later version of them tells the rest.
 - **Use** and the frequency of the pager on the page Radio could stay at "One moment." until you went back, when the station had missed the question. The page asks again now.
 - Beside a very short list, the key for down covered the number of entries. The number is left out there now, and beside the shortest lists the bar, too.
+- On an upright display, the page Radio had its keys in another place for a moment after it was opened, so a quick tap could meet something else. They are in place at once now.
 - The thin border of some keys was cut off, for example at **All**, **Direct** and the channels on the page Messages, and in some lists of the settings.
 - **The case for your own 3D printer:** the folder [housing](housing/README.md) has the files of the case and two feet, the list of screws, the print settings and the steps to put it together. It is under CC BY-SA 4.0.
 - The README shows the new pictures of the station, its stand and the nodes, and new pictures of the pages.

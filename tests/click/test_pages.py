@@ -92,6 +92,26 @@ def test_dry_tx(show, stations, way, size):
     hand.sees("It is on.")
 
 
+KEEP_PLACES = """() => {
+  const places = window.places = [], main = document.querySelector("#main");
+  new MutationObserver(() => {
+    const key = [...main.querySelectorAll("button")].find((one) => one.textContent === "Let go");
+    if (key) places.push(Math.round(key.getBoundingClientRect().x));
+  }).observe(main, { childList: true, subtree: true });
+}"""
+
+
+@pytest.mark.parametrize("size", ["lying", "upright"])
+def test_the_radio_page_has_its_keys_in_place_at_once(show, stations, size):
+    """An upright display got the wide page for a moment, and a quick tap on a key met the calls."""
+    hand = show(stations(f"place-{size}"), "mouse", size)
+    hand.page.evaluate(KEEP_PLACES)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.page.wait_for_timeout(1500)
+    places = hand.page.evaluate("() => window.places")
+    assert len(places) > 1 and len(set(places)) == 1, places
+
+
 @every_way
 def test_what_a_receiver_is_used_for(show, full, way, size):
     hand = show(full, way, size)
