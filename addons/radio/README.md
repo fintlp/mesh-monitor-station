@@ -77,14 +77,17 @@ In trial, tried with a pretend radio and the simulator of the firmware. It needs
 
 1. On the page of a receiver, tap **Scope**. It begins at the frequency of that receiver.
 2. Above is the last sweep, in dBm, and a thin line for the highest level of each frequency so far. **Peaks** switches that line off, and on again from the beginning. What is above the dashed line, 10 dB over the noise, counts as a signal. Below is the waterfall: a line for each sweep, the newest at the top, with marks for how long ago it was. The stronger a signal, the darker it is by day, and the brighter at night.
-3. Tap a signal. You see its frequency, its level, and the name if it is one of your channels. **Tap it again**, or tap **Tune A**, and receiver A goes there so that you hear it. **Scope** then brings you back to the same part of the band.
+3. Tap a signal. You see its frequency, its level, and the name if it is one of your channels. **Tap it again**, or tap **Hear it**, and you hear it: receiver A goes there, and this page stays. The radio cannot listen and measure at the same time, so the scope pauses and keeps its last picture. One more tap on the signal, or **Go on**, and it measures again. When you leave the page, A goes back to where it was. **Tune A** goes there for good, and **Scope** then brings you back to the same part of the band.
 4. In the waterfall, you can tap a signal that is already gone, too.
 5. **Strongest** marks the strongest signal, and **Next signal** the one after it.
 6. Swipe sideways to move along the band, and pinch with two fingers to zoom. A swipe never tunes. **Lower** and **Higher** move by half the width, and **Narrower** and **Wider** change it: 0.6, 1.5, 3 or 6 MHz. **Back** ends the scope.
 
 ![The scope. All signals are invented](../../docs/images/radio-scope.png)
 
-- While the page is open, the radio only measures, one frequency after the other. You hear nothing, and APRS and the other receivers pause. A few seconds after the page is gone, they go on by themselves.
+![The scope pauses while you hear a signal. All signals are invented](../../docs/images/radio-scope-hear.png)
+
+- While the scope runs, the radio only measures, one frequency after the other. You hear nothing, and APRS and the other receivers pause. While you hear a signal, they work.
+- A receives it in the mode that it has there, for example FM. In the airband it has to be AM: **Tune A**, then choose the mode. A few seconds after the page is gone, they go on by themselves.
 - One sweep has 120 steps and takes a bit more than a second, so a short signal can be missed.
 - A signal shows with the width of the filter of the radio. With **Wider**, the steps are larger, and a narrow signal between two of them can look weaker or be missing.
 - A signal beside your channels is as exact as the steps: 5, 12.5, 25 or 50 kHz. Tap **Narrower** before you tune to it.

@@ -34,6 +34,7 @@
   let scopeTold = 0;
   let sight = null; // the middle and the step that somebody has just tapped, until the radio has them
   let goal = null; // the last ones
+  let hearing = null; // the frequency in it that somebody wants to hear. The scope pauses meanwhile
   let marked = null; // the frequency that somebody has tapped in the picture
   let peaks = null; // the highest level of each bar since the picture last moved
   let holds = true; // somebody wants to see them
@@ -131,7 +132,18 @@
   function keepScope(open = view === "scope" && !post) {
     if (!open) {
       if (scoping) ask({ do: "scope", receiver, on: false });
-      [scoping, sight] = [false, null];
+      [scoping, sight, hearing] = [false, null, null];
+      return;
+    }
+    if (hearing) {
+      const told = store.data && store.data.hears;
+      if (told && told.frequency === hearing.frequency) hearing.came = true;
+      else if (hearing.came || Date.now() - hearing.at > 8000) hearing.lost = true; // somebody has tuned the radio, or it cannot
+      [scoping, sight] = [true, null];
+      if (Date.now() - scopeTold > (hearing.came ? 1900 : 900)) {
+        scopeTold = Date.now();
+        ask({ do: "scope", receiver, on: true, ...(hearing.came || hearing.lost ? {} : { hear: hearing.frequency }) }); // only until the station has it, because afterwards somebody can tune at the radio
+      }
       return;
     }
     const now = store.data && store.data.scope;
@@ -156,6 +168,7 @@
     const now = store.data.scope;
     const old = Boolean(sight && now && now.centre === goal.centre && now.step === goal.step); // back again before the radio has shown the last place: these numbers are no answer
     [sight, scopeTold] = [{ ...goal, at: Date.now(), old }, 0];
+    hearing = null;
   }
 
   function noPin() {
@@ -427,10 +440,11 @@
     };
   }
 
-  /** What the picture is drawn from. While the radio is on its way to another part of the band, that is the last sweep, so a second swipe has something to hold. */
+  /** What the picture is drawn from. While the scope pauses, or the radio is on its way to another part of the band, its last sweep stays, so a second swipe has something to hold. */
   const pictured = () => {
     const now = store.data && store.data.scope;
-    return now && !now.bars && !now.why && falls.length ? falls[0] : now;
+    const waits = now ? !now.bars && !now.why : store.data && hearing;
+    return waits && falls.length ? falls[0] : now || null;
   };
 
   const sweepPicture = document.createElement("canvas");
@@ -495,7 +509,7 @@
     if (swiped || !now || !now.bars || !falls.length) return;
     const [seen, width, x] = [sightOf(now), sweepPicture.clientWidth, event.offsetX];
     const far = (frequency) => Math.abs(pixel(seen, now, width, frequency) - x);
-    if (marked !== null && far(marked) <= FINGER) return void tuneScope(); // the second tap on it
+    if (marked !== null && far(marked) <= FINGER) return void (hearing && hearing.frequency === marked ? goOn() : hearIt()); // the second tap on it
     const { below, line } = partsOf(sweepPicture.clientHeight);
     const one = falls[event.offsetY < below ? 0 : Math.floor((event.offsetY - below) / line)] || falls[0]; // in the waterfall, the sweep under the finger: the signal can be gone by now
     const near = signals(one).map((i) => frequencyOf(one, i)).filter((frequency) => far(frequency) <= FINGER); // a finger is wider than a signal
@@ -519,7 +533,24 @@
 
   const deaf = (s) => Boolean(s.locked) || s.sends || s.scans;
 
-  /** To the marked signal, and to the page of the receiver. The station ends the scope by itself before it tunes. */
+  /** The receiver goes to the marked signal, and this page stays. The scope pauses, because the radio cannot do both. */
+  function hearIt() {
+    if (marked === null || deaf(chosen())) return;
+    [hearing, scopeTold] = [{ frequency: marked, at: Date.now() }, 0];
+    store.data.message = "";
+    keepScope();
+    paint(true);
+  }
+
+  /** The scope measures again, the same part of the band. */
+  function goOn() {
+    const { centre, step } = falls[0] || goal;
+    aimScope(centre, step);
+    keepScope();
+    paint(true);
+  }
+
+  /** To the marked signal for good, and to the page of the receiver. The station ends the scope by itself before it tunes. */
   function tuneScope() {
     if (marked === null || deaf(chosen())) return;
     scoping = false;
@@ -656,7 +687,8 @@
   /** How strong everything is around one frequency. It only receives. */
   function scope() {
     const s = chosen();
-    const { can, tune: may, scope: now, message } = store.data;
+    const { can, tune: may, message } = store.data;
+    const now = hearing ? pictured() : store.data.scope;
     const back = key("Back", go("receiver"), "small");
     if (!may || !can.scope) return [title("Scope", back), tools.el("p", "text", "This radio sends no scope to the station.")];
     const { steps, bars } = can.scope;
@@ -683,18 +715,22 @@
       small("◂ Lower", aimed(centre - step * bars / 2, step), false, "word", "Lower"), small("Higher ▸", aimed(centre + step * bars / 2, step), false, "word", "Higher"), small(found.includes(bar) ? "Next signal" : "Strongest", () => { marked = frequencyOf(now, next); paint(true); }, !found.length || sight !== null), // not out of the picture from before the last tap
       small("Narrower", aimed(marked ?? centre, steps[at - 1]), at < 1), small("Wider", aimed(centre, steps[at + 1]), at < 0 || at > steps.length - 2),
       small(`Tune ${s.label}`, tuneScope, marked === null || deaf(s), "word main"));
-    const words = now && now.why ? [tools.el("span", "warn", now.why)] : message ? [tools.el("span", "warn", message)] : !ready ? [tools.el("span", "", "One moment.")]
+    const there = hearing && !hearing.lost && hearing.came && Math.abs(s.frequency - hearing.frequency) < 100;
+    const heard = hearing && now && (now.names || []).find(([frequency]) => frequency === hearing.frequency);
+    const words = hearing ? [tools.el("strong", "", `${mhz(hearing.frequency)} MHz`), heard ? styled(tools.el("span", "", said(heard[1])), cut) : "", ...(hearing.lost ? [tools.el("span", "warn", message || `${s.label} is not there any more.`)]
+      : [tools.el("span", "", !there ? "One moment." : s.muted ? `${s.label} is muted` : !s.open ? "Quiet now" : isNumber(s.signal) ? level(s.signal) : "You hear it")])]
+      : now && now.why ? [tools.el("span", "warn", now.why)] : message ? [tools.el("span", "warn", message)] : !ready ? [tools.el("span", "", "One moment.")]
       : isNumber(now.listens) ? [tools.el("span", "", `The radio listens to ${mhz(now.listens)} MHz.`)]
         : marked !== null ? [tools.el("strong", "", `${mhz(marked)} MHz`), name ? styled(tools.el("span", "", said(name[1])), cut) : "", tools.el("span", "", isNumber(now.levels[bar]) ? level(now.levels[bar]) : "")] : [tools.el("span", "", "Tap a signal.")];
     const hold = key("Peaks", () => { [holds, peaks] = [!holds, null]; paint(true); }, holds ? "small on" : "small");
     hold.setAttribute("aria-pressed", String(holds));
     sweepPicture.setAttribute("aria-label", ready ? `Band scope around ${mhz(now.centre)} MHz` : "Band scope");
     requestAnimationFrame(drawScope); // now it is on the page
-    return [title("Scope", now && now.why ? key("Try again", aimed(centre, step), "small") : "", hold, back),
+    return [title("Scope", now && now.why ? key("Try again", aimed(centre, step), "small") : "", hearing ? key("Go on", goOn, "small") : marked !== null && !deaf(s) ? key("Hear it", hearIt, "small") : "", hold, back),
       box({ display: "flex", flexWrap: upright() ? "wrap" : "nowrap", justifyContent: "space-between", alignItems: "baseline", gap: "2px 16px", fontSize: "18px", lineHeight: "1.4", marginTop: "6px", flex: "none" }, box({ display: "flex", gap: "12px", ...(upright() ? { flex: "1 0 100%" } : { minWidth: "0" }) }, ...words),
-        box({ ...MUTED, flex: "none" }, [ready && isNumber(now.noise) ? `Noise ${level(now.noise)}` : "", `${wide(step * bars)} wide`].filter(Boolean).join(", "))),
+        box({ ...MUTED, flex: "none" }, hearing ? "The scope pauses" : [ready && isNumber(now.noise) ? `Noise ${level(now.noise)}` : "", `${wide(step * bars)} wide`].filter(Boolean).join(", "))),
       box({ position: "relative", flex: "1", minHeight: "120px", marginTop: "4px" }, sweepPicture), keys,
-      tools.el("p", "note", marked !== null && !deaf(s) ? `Tap the signal again to hear it on ${s.label}. Scope then brings you back here.` : "While this page is open, the radio only measures. You hear nothing, and APRS pauses.")];
+      tools.el("p", "note", hearing ? `Tap the signal again, and the scope goes on. Back puts ${s.label} where it was.` : marked !== null && !deaf(s) ? `Tap the signal again to hear it. Tune ${s.label} stays there.` : "While this page is open, the radio only measures. You hear nothing, and APRS pauses.")];
   }
 
   /** It is dark while the radio holds its transmitter at zero, so nobody wonders why nobody answers. */
@@ -855,7 +891,7 @@
 
   function single(s) {
     const why = hurdle(s);
-    const calls = store.data.heard.filter((c) => c.receiver === s.number).slice(0, notice() ? 2 : 3);
+    const calls = store.data.heard.filter((c) => c.receiver === s.number).slice(0, upright() && store.data.can.pictures ? 1 : notice() ? 2 : 3); // six rows of keys leave room for one
     const plan = store.data.follows;
     const time = plan && new Date(plan.until * 1000).toTimeString().slice(0, 5);
     const where = plan && plan.receiver === s.number ? `Follows ${plan.name} until ${time}` : s.channel === null ? "Tuned by frequency" : `Channel ${s.channel + 1}${s.zoneName ? `, ${s.zoneName}` : ""}`;
