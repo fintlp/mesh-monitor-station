@@ -187,6 +187,20 @@ def test_the_question_says_how_many_nodes_go(admin, part, stick):
     assert admin.settings_found()["files"][0]["gone"] == 1
 
 
+@pytest.mark.parametrize(("before", "in_file", "said"), [(False, True, 1), (True, True, 0), (False, False, 0), (True, False, 0), (None, True, 1), (None, False, 0)])
+def test_the_question_says_when_a_radio_can_be_tuned_afterwards(admin, part, stick, before, in_file, said):
+    fill(admin)
+    told = collected(admin, part)
+    told["radios"]["1"]["mayTune"] = in_file
+    (stick / "mesh-station-settings.json").write_text(json.dumps(told))
+    radio = admin.ETC / "radio.json"
+    if before is None:
+        radio.unlink()
+    else:
+        radio.write_text(json.dumps({**json.loads(radio.read_text()), "tune": before}))
+    assert admin.settings_found()["files"][0]["tunes"] == said
+
+
 def change(way, value):
     def do(told):
         *path, last = way

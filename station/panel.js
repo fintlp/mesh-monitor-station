@@ -2961,11 +2961,12 @@
     const line = (file) => {
       if (file.fault) return el("div", "item open", said(file.name), el("div", "", said(file.fault)));
       const day = file.saved || file.name;
-      const radio = file.radios ? " The station opens the cable of the radio, and some cables then press its transmit key. Look at the radio, and pull the cable if its transmit light comes on." : "";
+      const radio = file.radios ? " The station opens the cable of the radio, and some cables then press its transmit key. Pull the cable if the transmit light comes on." : "";
       const gone = file.gone ? ` ${file.gone === 1 ? "One node" : `${file.gone} nodes`} of this station ${file.gone === 1 ? "is" : "are"} not in the file and will be removed with the history.` : "";
+      const tunes = file.tunes ? ` Everybody at the display can then tune ${file.tunes === 1 ? "one more radio" : `${file.tunes} more radios`}.` : "";
       return wideKey(s, said(day), [file.nodes ? amount(file.nodes, "node") : "", file.radios ? amount(file.radios, "radio") : "", file.station].filter(Boolean).join(", "),
         confirmFirst(`Load the settings of ${day}? They take the place of the settings of this station.`, "settings-load", { file: file.name, mark: file.mark }, s.guide ? "guide" : "saved",
-          `Replies, direct messages and requests on the air are off afterwards.${gone}${radio}`));
+          `Replies, direct messages and requests on the air are off afterwards.${tunes}${gone}${radio}`));
     };
     return [head("Saved settings", el("div", "buttons", key("Again", () => { if (!s.waiting) findSettings(); }, "small"), back(home("saved")))),
       s.waiting ? el("p", "question", "Looking at the USB stick.") : message, s.files ? el("div", "list", s.files.map(line)) : null];
@@ -3267,7 +3268,7 @@
     }
     if (s.view === "off") return [head("Shutting down", null), el("p", "question", UNPLUG)];
     if (s.view === "confirm") {
-      return [head("Settings", null), el("p", "question", s.question), s.detail ? el("p", "text", s.detail) : null, el("div", `choices${s.detail ? " gap" : ""}`, key("Cancel", () => { s.view = s.after; draw(); }, "word"), key("Yes", () => runJob(s.action, s.extra, s.after), "word main"))];
+      return [head("Settings", null), el("p", s.detail.length > 200 ? "question near" : "question", s.question), s.detail ? el("p", "text", s.detail) : null, el("div", `choices${s.detail ? " gap" : ""}`, key("Cancel", () => { s.view = s.after; draw(); }, "word"), key("Yes", () => runJob(s.action, s.extra, s.after), "word main"))];
     }
     const info = s.info || {};
     const job = info.job;
