@@ -290,7 +290,9 @@ SLOW = """() => {
     if (!all[1] || !all[1].method || all[1].method === "GET") await new Promise((go) => setTimeout(go, window.slow));
     if (!window.blank || !/json/.test(answer.headers.get("content-type") || "")) return answer;
     const text = await answer.text();
-    return new Response(JSON.stringify(JSON.parse(text, (key, value) => (key === "scope" && value && value.bars && value.levels ? { ...value, centre: null, step: null, bars: null, levels: [], noise: null } : value))), { headers: answer.headers });
+    const nothing = { centre: null, step: null, bars: null, levels: [], noise: null };
+    const without = JSON.parse(text, (key, value) => (key === "scope" && value && value.bars && value.levels ? { ...value, ...nothing } : value));
+    return new Response(JSON.stringify(without), { headers: answer.headers });
   };
 }"""
 
