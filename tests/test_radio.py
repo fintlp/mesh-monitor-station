@@ -1248,17 +1248,16 @@ def test_an_unknown_firmware_is_warned_of_without_a_level(program, talk):
 
 def test_the_warning_goes_while_it_is_charged(table):
     assert battery(table, 26, 25) is True
-    assert battery(table, 26) is True, "one point can be a battery that recovers"
-    assert battery(table, 27) is False
-    assert battery(table, 28, 29) is False
-    assert battery(table, 28) is False
+    assert battery(table, 26) is False
+    assert battery(table, 26, every=1500) is False, "the next point can take 20 minutes"
+    assert battery(table, 27, 28) is False
     assert battery(table, 27) is True, "off the charger again"
 
 
 def test_charging_counts_in_the_low_power_mode_too(table):
     table.pretend.saves = True
     assert battery(table, 16, 15, 14) is True, "a charger that gives too little"
-    assert battery(table, 15, 16) is False and table.view["radio"]["saves"] is True
+    assert battery(table, 15) is False and table.view["radio"]["saves"] is True
 
 
 def test_the_first_look_after_it_was_switched_on_is_no_charging(table):

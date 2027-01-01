@@ -148,8 +148,8 @@ SAVER = "The radio is in its Low Power Mode. SIDE1 and SIDE2, held for a second,
 SAVER_MODE, SAVER_LEVEL, SAVER_AUTO, SAVER_LEVELS = 306, 307, 2, (10, 20, 30, 40)
 SAVER_S = 300  # how often that is read, and only while the battery is low enough for it to matter
 WEAK, AHEAD = 30, 10  # percent: weak from here on, or so far ahead of the level
-# The radio does not tell that it is charged. But what it shows goes up only then, one percent in two minutes. Faster is its first look after it was switched on.
-CHARGED, RISE_LEAST_S = 2, 60
+# The radio does not tell that it is charged. But what it shows goes up only then, by one percent and at most every two minutes. Faster is its first look after it was switched on.
+RISE_LEAST_S = 60
 
 # What the page may offer with this radio.
 CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wide"], ["NAM", "narrow, for the airband"]],
@@ -805,7 +805,7 @@ class Driver:
         self.scope, self.band, self.long = None, None, None  # the same for the band scope, and how long the settings of this version are
         self.saves = False  # the radio is in its Low Power Mode
         self.saver, self.saver_read = None, -math.inf  # below which percent it goes into it: 0 if it does not, or if nobody knows. None: not read yet
-        self.battery, self.turning, self.moved_at, self.charges = None, None, -math.inf, False  # its percent, the lowest or highest one since it last turned, when it changed
+        self.battery, self.moved_at, self.charges = None, -math.inf, False  # its percent, when that changed, and whether it is being charged
         self.page, self.way, self.moved = None, None, None  # the page that can be left from here, the way to one, and the receivers before and since
         self.listens, self.sounds, self.fast, self.shift = False, False, False, None  # wanted, on, the speed of the cable, and a change of it
         self.hears, self.sounded, self.quiet = None, -math.inf, 0  # the receiver that is heard, when the last word about sound came, and how often none came
@@ -1034,19 +1034,10 @@ class Driver:
             self.saver = read_saver(payload, self.long) if status == OK and len(payload) > 2 else 0
 
     def charged(self, percent, now):
-        """Finds out from its percent whether the battery is being charged."""
-        if percent is None or percent == self.battery:
-            return
-        if self.battery is None or percent > self.battery and (percent > self.battery + 1 or now - self.moved_at < RISE_LEAST_S):
-            self.turning, self.charges = percent, False
-        elif self.charges:
-            self.turning = max(self.turning, percent)
-            if percent <= self.turning - CHARGED:
-                self.turning, self.charges = percent, False
-        else:
-            self.turning = min(self.turning, percent)
-            self.charges = percent >= self.turning + CHARGED
-        self.battery, self.moved_at = percent, now
+        """Finds out from its percent whether the battery is being charged: the last step was one up."""
+        if percent is not None and percent != self.battery:
+            self.charges = self.battery is not None and percent == self.battery + 1 and now - self.moved_at >= RISE_LEAST_S
+            self.battery, self.moved_at = percent, now
 
     def weak(self):
         """The battery should be charged soon, and nobody does it yet."""
