@@ -13,7 +13,7 @@
   let store = { ageS: null, data: null };
   let where = null; // what the radio says about its GPS, only while that page is open
   let looked = 0;
-  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "mode", "use", "sure", "pin", "squelch", "how", "sound", "display"
+  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "mode", "use", "sure", "pin", "squelch", "how", "sound", "dry", "display"
   let station = null; // the APRS station that somebody has opened, by its name
   let post = false; // the page Messages of the station shows what this radio has read
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
@@ -226,7 +226,7 @@
   }
 
   const cut = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
-  const upright = () => Boolean(root.parentElement && root.parentElement.clientWidth < 600);
+  const upright = () => (root.parentElement || document.getElementById("main")).clientWidth < 600; // at the first look, root has no place on the page yet
   const label = (s) => (s.name ? said(s.name) : s.use || s.zoneName || "no channel");
 
   /** ACARS is no receiver of its own. While it is open on the radio, it stands in the place of the last one, and the others pause. */
@@ -342,6 +342,7 @@
     const wish = (what) => () => ask({ receiver, ...what });
     const small = (name, action, off = locked) => styled(key(name, action, "word", off), { height: upright() ? "50px" : can.pictures ? "40px" : "48px", padding: "0", fontSize: "16px" }); // six rows have to fit
     const step = s.channel === null ? "Step" : "Channel";
+    const ends = [can.off ? small(s.off ? "Switch on" : "Switch off", wish({ do: "off", on: !s.off }), locked || s.scans) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : ""].filter(Boolean);
     return box({ display: "grid", gridTemplateColumns: "1fr 1fr", gap: can.pictures ? "6px 8px" : "8px", alignContent: "start", padding: "2px" },
       can.step ? small(`▲ ${step}`, wish({ do: "step", by: 1 })) : "", can.zone ? small(s.channel === null ? "Band ▸" : "Zone ▸", wish({ do: "zone", by: 1 })) : "",
       can.step ? small(`▼ ${step}`, wish({ do: "step", by: -1 })) : "", can.zone ? small(s.channel === null ? "◂ Band" : "◂ Zone", wish({ do: "zone", by: -1 })) : "",
@@ -351,10 +352,29 @@
         openZone(s.zone ?? (zone !== null && zones.some(([number]) => number === zone) ? zone : zones.length ? zones[0][0] : null));
         go("channels")();
       }) : "", can.frequency ? small("Frequency", go("type")) : "",
-      can.off ? small(s.off ? "Switch on" : "Switch off", wish({ do: "off", on: !s.off }), locked || s.scans) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : "",
+      ...(can.dry && may ? [box({ gridColumn: "1 / -1", display: "grid", gridTemplateColumns: ends.length > 1 ? "minmax(0, 5fr) minmax(0, 4fr) minmax(0, 4fr)" : "1fr 1fr", gap: "8px" }, ...ends, dryKey(small("Dry TX", go("dry"), false)))] : ends),
       can.pictures ? styled(small(store.data.receiving ? "Picture coming" : fresh() ? "New picture" : "Pictures", go("pictures"), false), can.gps ? {} : { gridColumn: "1 / -1" }) : "",
       can.display ? styled(small("Display", () => { peeked = 0; go("display")(); keepDisplay(); }, false), { gridColumn: "1 / -1" }) : "",
       can.gps ? styled(small("GPS", () => { where = null; go("gps")(); lookUp().then(() => paint()); }, false), can.pictures ? {} : { gridColumn: "1 / -1" }) : "");
+  }
+
+  /** It is dark while the radio holds its transmitter at zero, so nobody wonders why nobody answers. */
+  function dryKey(button) {
+    if (!store.data.radio.dry) return button;
+    button.setAttribute("aria-label", "Dry TX, on");
+    return styled(button, { background: "var(--ink)", color: "var(--bg)" });
+  }
+
+  /** Dry TX: the radio sends without power, for tests. It goes on from here, and off only on the radio. */
+  function dry() {
+    const { can, radio, tune: may, message } = store.data;
+    const top = title("Dry TX", key("Back", go("receiver"), "small"));
+    const off = `To switch it off, use the radio: ${can.dry}, or switch the radio off and on. The station cannot do that.`;
+    if (radio.dry) return [top, tools.el("p", "text", tools.el("strong", "", "It is on. "), "The radio holds the power of its transmitter at zero, so nobody hears you."), tools.el("p", "text", off)];
+    if (!may || !can.dry) return [top, tools.el("p", "text", "It cannot be switched on from here.")];
+    return [top, tools.el("p", "text", "For tests: the radio does everything as if it were sending, but holds the power at zero. Nobody hears you then."), tools.el("p", "text", off),
+      styled(key("Switch it on", () => { ask({ do: "dry", receiver, on: true }); store.data.message = ""; paint(true); }, "word main", Boolean(radio.sends)), { height: "60px", width: "240px", marginTop: "14px" }),
+      message ? complaint() : radio.sends ? tools.el("p", "text", "The radio is transmitting.") : ""];
   }
 
   /** The mode is a key where the radio can change it, and only a word where not. */
@@ -916,7 +936,7 @@
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && store.data.state === "swapped" ? styled(key("It belongs here", () => ask({ do: "keep" }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
-      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how, paging, pagerType, sound, display }[view]();
+      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how, paging, pagerType, sound, dry, display }[view]();
     const shown = pageName();
     (tools.steady || ((change) => change()))(() => root.replaceChildren(...nodes.filter(Boolean))); // an older station has no `steady`
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;
