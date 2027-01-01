@@ -186,11 +186,20 @@ def test_the_squelch(show, full, way, size):
         hand.sees("Last minute")
 
 
+def on_its_channel(hand, full):
+    """The page of receiver A. Another test can have left it on a frequency."""
+    full.radio.vfo.clear()
+    full.radio.at[0] = 0
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.press(re.compile("^A, "))
+    hand.sees("145.600")
+    hand.sees("Channel 1")
+
+
 @every_way
 def test_the_scope(show, full, way, size):
     hand = show(full, way, size)
-    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
-    hand.press(re.compile("^A, "))
+    on_its_channel(hand, full)
     hand.press("Scope")
     hand.sees("Tap a signal")
     hand.sees("1.5 MHz wide")
@@ -222,10 +231,9 @@ def test_the_scope(show, full, way, size):
     full.wait(lambda: full.radio.sweep is None, "the end of the scope")
 
 
-def test_a_second_tap_on_a_signal_tunes(show, full):
+def test_a_second_tap_on_a_signal_lets_you_hear_it(show, full):
     hand = show(full)
-    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
-    hand.press(re.compile("^A, "))
+    on_its_channel(hand, full)
     hand.press("Scope")
     hand.press("Wider")
     hand.sees("3 MHz wide")
@@ -243,8 +251,20 @@ def test_a_second_tap_on_a_signal_tunes(show, full):
     picture.click(position={"x": there, "y": 40})
     hand.sees("145.725 MHz")
     picture.click(position={"x": there + 9, "y": 40})
-    hand.sees("Last minute")
-    full.wait(lambda: full.radio.sweep is None, "the end of the scope")
+    hand.sees("The scope pauses")
+    full.wait(lambda: full.radio.sweep is None and full.radio.vfo.get(0) == 14572500, "the receiver on the signal")
+    expect(hand.page.locator("#main")).to_contain_text(re.compile("145\\.725 MHz.*dBm"))
+    hand.page.wait_for_timeout(2500)
+    assert full.radio.sweep is None, "the scope waits"
+    picture.click(position={"x": there + 9, "y": 40})  # once more: it goes on
+    full.wait(lambda: full.radio.sweep == (centre, step, bars), "the same part of the band")
+    hand.sees("Noise")
+    hand.press("Hear it")
+    hand.sees("The scope pauses")
+    hand.press("Go on")
+    hand.sees("Noise")
+    hand.press("Back")
+    full.wait(lambda: full.radio.sweep is None and not full.radio.vfo and full.radio.at[0] == 0, "the receiver where it was")
     hand.press("Scope")
     hand.sees("3 MHz wide")  # back where it was
     full.wait(lambda: full.radio.sweep == (centre, step, bars), "the same part of the band")
@@ -253,8 +273,7 @@ def test_a_second_tap_on_a_signal_tunes(show, full):
 @pytest.mark.parametrize("way", ["mouse", "finger"])
 def test_a_swipe_on_the_scope_moves_it_and_never_tunes(show, full, way):
     hand = show(full, way)
-    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
-    hand.press(re.compile("^A, "))
+    on_its_channel(hand, full)
     hand.press("Scope")
     expect(hand.key("Strongest")).to_be_enabled()
     hand.press("Strongest")

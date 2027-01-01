@@ -104,7 +104,7 @@ class LiveRadio(ferrite.Pretend):
     def __init__(self, folder, name=RADIO):
         super().__init__(driver())
         self.zones, self.channels = {**ferrite.ZONES, **MORE_ZONES}, {**ferrite.CHANNELS, **MORE_CHANNELS}
-        self.at = {0: 0, 1: 11}
+        self.at, self.vfo = {0: 0, 1: 11}, {}
         self.cable, port = pty.openpty()
         tty.setraw(port)
         folder.mkdir(exist_ok=True)
@@ -118,10 +118,15 @@ class LiveRadio(ferrite.Pretend):
     def answer(self, kind, payload):
         if kind == 0x35 and payload[1] == 1:
             self.at[payload[0]] = struct.unpack("<H", payload[2:])[0]
+            self.vfo.pop(payload[0], None)
+        if kind == 0x16 and len(payload) == 6:
+            self.vfo[payload[0]] = struct.unpack("<I", payload[2:])[0]
         return super().answer(kind, payload)
 
     def now(self, count):
         def one(number, signal):
+            if number in self.vfo:
+                return ferrite.slot(None, self.vfo[number], signal)
             zone, frequency, name = self.channels[self.at[number]]
             head = struct.pack("<BHHIBBh", 1 | 4 * (signal is not None), self.at[number], 0xFFFF if zone is None else zone, frequency, 1, 0, -32768 if signal is None else signal)
             return head + ferrite.name(name)
