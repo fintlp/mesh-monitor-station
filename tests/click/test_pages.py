@@ -187,6 +187,37 @@ def test_the_squelch(show, full, way, size):
 
 
 @every_way
+def test_the_scope(show, full, way, size):
+    hand = show(full, way, size)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.press(re.compile("^A, "))
+    hand.press("Scope")
+    hand.sees("Tap a signal")
+    hand.sees("1.5 MHz wide")
+    assert full.radio.sweep[1:] == (1250, 120)
+    tune = hand.page.locator("#main").get_by_role("button", name="Tune A", exact=True)
+    expect(tune).to_be_disabled()
+    hand.press("Wider")
+    hand.sees("3 MHz wide")
+    hand.press("Lower")
+    full.wait(lambda: full.radio.sweep[0] < 14500000, "another part of the band")
+    hand.press("Higher")
+    hand.press("Narrower")
+    hand.sees("1.5 MHz wide")
+    expect(hand.key("Strongest")).to_be_enabled()  # with the first sweep of this width
+    hand.press("Strongest")
+    hand.sees("145.650 MHz")
+    hand.sees("−72 dBm")
+    hand.press(tune)
+    hand.sees("Last minute")
+    full.wait(lambda: full.radio.sweep is None, "the end of the scope")
+    hand.press("Scope")
+    full.wait(lambda: full.radio.sweep, "the scope")
+    hand.press("Back")
+    full.wait(lambda: full.radio.sweep is None, "the end of the scope")
+
+
+@every_way
 def test_the_map(show, full, way, size):
     hand = show(full, way, size)
     hand.press("Map")

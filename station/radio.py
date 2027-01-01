@@ -323,8 +323,8 @@ class Desk:
             self.rest(True, now)
 
     def holding(self):
-        """The driver holds a key of the radio, for the page about the squelch."""
-        return bool(getattr(self.driver, "hold", None))
+        """The driver holds a key of the radio, for the page about the squelch, or its band scope is open."""
+        return bool(getattr(self.driver, "hold", None) or getattr(self.driver, "band", None))
 
     def recognise(self, now):
         """Another radio on this cable: nothing is tuned and stored until somebody says that this is right."""
@@ -356,8 +356,10 @@ class Desk:
             self.leaving = None
             if on:
                 self.home_all()
-                if self.holding():
+                if getattr(self.driver, "hold", None):
                     self.driver.leave_squelch(now)
+                if getattr(self.driver, "band", None):
+                    self.driver.leave_scope(now)
             if on and (self.holding() or any(plan.back is not None for plan in self.follows.values())) and self.driver and self.driver.state == "ready":
                 self.leaving = now + GO_S  # first back to where the receiver was: the transmit key works again afterwards
                 self.say("The receiver goes back to where it was first. One moment.", now)
@@ -402,6 +404,9 @@ class Desk:
             return
         if do == "squelch":
             self.squelch(can, receiver, asked, now)
+            return
+        if do == "scope":
+            self.scope(can.get("scope"), asked, now)
             return
         if not isinstance(do, str) or not can.get(do):
             return
@@ -461,6 +466,22 @@ class Desk:
             self.say("The radio follows a satellite. The squelch has to wait.", now)
         elif not (one["off"] or one["scans"]) and (level is None or whole(level, 0, can["squelch"] - 1)):
             self.driver.hold_squelch(receiver, level, now)
+
+    def scope(self, can, asked, now):
+        """The page with the band scope says every 2 seconds that it is open. `centre` and `step`, both in Hz, are there when somebody has tapped."""
+        centre, step = asked.get("centre"), asked.get("step")
+        if not can or not isinstance(asked.get("on"), bool):
+            return
+        if not asked["on"]:
+            self.driver.leave_scope(now)
+        elif self.follows:
+            self.say("The radio follows a satellite. The scope has to wait.", now)
+        elif self.leaving is not None:
+            return
+        elif centre is None and step is None:
+            self.driver.hold_scope(None, now)
+        elif step in can["steps"] and whole(step, 1, 10 ** 6) and any(whole(centre, *reach) for reach in can["frequency"]):
+            self.driver.hold_scope((centre, step), now)
 
     def rest(self, on, now):
         if on != self.resting and self.driver:
@@ -570,7 +591,7 @@ class Desk:
         plan = next((plan for plan in self.follows.values() if plan.back is None), None)
         found = {"state": "resting" if self.resting else self.state, "tune": self.may_tune, "can": {**can, "follow": self.may_tune and bool(can.get("frequency"))}, "heard": self.activity.view(now),
                  "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None, "messages": None, "pages": None, "map": None,
-                 "pictures": self.album.view(), "receiving": False, "acars": None, "uses": None, "squelch": None, "page": None, "opening": False, "sound": None,
+                 "pictures": self.album.view(), "receiving": False, "acars": None, "uses": None, "squelch": None, "scope": None, "page": None, "opening": False, "sound": None,
                  "follows": {"receiver": plan.receiver, "name": plan.name, "until": plan.until} if plan else None}
         if self.resting and self.astray:
             names = " and ".join(chr(65 + number) for number in sorted(self.astray))
@@ -596,6 +617,8 @@ class Desk:
             found["uses"] = self.driver.uses
         if self.may_tune and can.get("squelch"):
             found["squelch"] = self.driver.squelch and {**self.driver.squelch, "why": plain(self.driver.squelch["why"], 100)}
+        if self.may_tune and can.get("scope"):
+            found["scope"] = self.driver.scope and {**self.driver.scope, "why": plain(self.driver.scope["why"], 100)}
         found["sound"] = self.sound_view()
         if can.get("opens"):
             found["page"], found["opening"] = self.driver.page, bool(self.driver.way)

@@ -13,7 +13,7 @@
   let store = { ageS: null, data: null };
   let where = null; // what the radio says about its GPS, only while that page is open
   let looked = 0;
-  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "mode", "use", "sure", "pin", "squelch", "how", "sound", "dry"
+  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "mode", "use", "sure", "pin", "squelch", "how", "sound", "dry", "scope"
   let station = null; // the APRS station that somebody has opened, by its name
   let post = false; // the page Messages of the station shows what this radio has read
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
@@ -30,6 +30,12 @@
   let askedUses = 0;
   let loud = null; // the volume that somebody has just tapped, until the station tells it
   let aim = null; // the level that somebody has just tapped, until the radio has it
+  let scoping = false; // the page with the band scope is open: the radio measures, and hears nothing else meanwhile
+  let scopeTold = 0;
+  let sight = null; // the middle and the step that somebody has just tapped, until the radio has them
+  let goal = null; // the last ones
+  let marked = null; // the frequency that somebody has tapped in the picture
+  let falls = []; // the sweeps that this page has seen, the newest first. They are kept nowhere else
   const number = (/\/addons\/radio-(\d)\//.exec((document.currentScript && document.currentScript.src) || "") || [])[1];
   const called = ({ data }) => String((data && data.name) || (number ? `Radio ${number}` : "Radio")); // the owner has chosen it at the installation
   let picture = null; // the one that is shown, or null for the newest
@@ -80,7 +86,7 @@
     }
   }
 
-  const go = (next) => () => { view = next; typed = ""; noPin(); keepSquelch(); paint(true); };
+  const go = (next) => () => { view = next; typed = ""; noPin(); keepSquelch(); keepScope(); paint(true); };
 
   /** Opens a zone in the list of channels. The page shows at once that the tap has arrived, and says it again until the station has done it. */
   function openZone(zone) {
@@ -117,6 +123,32 @@
       ask({ do: "squelch", receiver: holding, on: false });
       [holding, aim] = [null, null];
     }
+  }
+
+  /** While the page with the band scope is open, the radio is told every 2 seconds. A few seconds after this stops, it is a receiver again. */
+  function keepScope(open = view === "scope" && !post) {
+    if (!open) {
+      if (scoping) ask({ do: "scope", receiver, on: false });
+      [scoping, sight] = [false, null];
+      return;
+    }
+    const now = store.data && store.data.scope;
+    scoping = true;
+    if (sight && now && ((now.centre === sight.centre && now.step === sight.step) || Date.now() - sight.at > (now.why ? 1500 : 6000))) sight = null;
+    if (!now && !sight && goal) sight = { ...goal, at: Date.now() }; // the radio was away for a moment
+    if (Date.now() - scopeTold > (sight ? 900 : 1900)) {
+      scopeTold = Date.now();
+      ask({ do: "scope", receiver, on: true, ...(sight ? { centre: sight.centre, step: sight.step } : {}) }); // a tap that got lost is said again
+    }
+  }
+
+  /** Another part of the band, or another width. Between its bands, the radio cannot measure, so the middle goes to the nearest end. */
+  function aimScope(centre, step) {
+    const reaches = store.data.can.scope.frequency;
+    const inside = reaches.find(([lowest, highest]) => centre >= lowest && centre <= highest);
+    const ends = reaches.flat().sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre));
+    goal = { centre: inside ? centre : ends[0], step };
+    [sight, scopeTold] = [{ ...goal, at: Date.now() }, 0];
   }
 
   function noPin() {
@@ -335,18 +367,152 @@
     const small = (name, action, off = locked) => styled(key(name, action, "word", off), { height: upright() ? "50px" : can.pictures ? "40px" : "48px", padding: "0", fontSize: "16px" }); // six rows have to fit
     const step = s.channel === null ? "Step" : "Channel";
     const ends = [can.off ? small(s.off ? "Switch on" : "Switch off", wish({ do: "off", on: !s.off }), locked || s.scans) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : ""].filter(Boolean);
+    const pair = [can.channel ? small("Channels", () => { // a receiver that is tuned by frequency has no zone, so the list opens where it was, or at the first one
+      const { zones, zone } = store.data;
+      openZone(s.zone ?? (zone !== null && zones.some(([number]) => number === zone) ? zone : zones.length ? zones[0][0] : null));
+      go("channels")();
+    }) : "", can.frequency ? small("Frequency", go("type")) : ""].filter(Boolean);
     return box({ display: "grid", gridTemplateColumns: "1fr 1fr", gap: can.pictures ? "6px 8px" : "8px", alignContent: "start", padding: "2px" },
       can.step ? small(`▲ ${step}`, wish({ do: "step", by: 1 })) : "", can.zone ? small(s.channel === null ? "Band ▸" : "Zone ▸", wish({ do: "zone", by: 1 })) : "",
       can.step ? small(`▼ ${step}`, wish({ do: "step", by: -1 })) : "", can.zone ? small(s.channel === null ? "◂ Band" : "◂ Zone", wish({ do: "zone", by: -1 })) : "",
       can.scan ? small(s.scans ? "Stop" : "Scan", wish({ do: "scan", on: !s.scans }), locked || s.off) : "", can.mute ? small(s.muted ? "Sound" : "Mute", wish({ do: "mute", on: !s.muted }), !may || s.sends || s.off) : "",
-      can.channel ? small("Channels", () => { // a receiver that is tuned by frequency has no zone, so the list opens where it was, or at the first one
-        const { zones, zone } = store.data;
-        openZone(s.zone ?? (zone !== null && zones.some(([number]) => number === zone) ? zone : zones.length ? zones[0][0] : null));
-        go("channels")();
-      }) : "", can.frequency ? small("Frequency", go("type")) : "",
+      ...(!can.scope || !may ? pair : [box({ gridColumn: "1 / -1", display: "grid", gridTemplateColumns: "minmax(0, 8fr) minmax(0, 9fr) minmax(0, 6fr)", gap: "8px" }, ...pair, small("Scope", openScope(s), false))]),
       ...(can.dry && may ? [box({ gridColumn: "1 / -1", display: "grid", gridTemplateColumns: ends.length > 1 ? "minmax(0, 5fr) minmax(0, 4fr) minmax(0, 4fr)" : "1fr 1fr", gap: "8px" }, ...ends, dryKey(small("Dry TX", go("dry"), false)))] : ends),
       can.pictures ? styled(small(store.data.receiving ? "Picture coming" : fresh() ? "New picture" : "Pictures", go("pictures"), false), can.gps ? {} : { gridColumn: "1 / -1" }) : "",
       can.gps ? styled(small("GPS", () => { where = null; go("gps")(); lookUp().then(() => paint()); }, false), can.pictures ? {} : { gridColumn: "1 / -1" }) : "");
+  }
+
+  const LOWEST_DBM = -130; // the bars of the scope go from here
+  const HIGHEST_DBM = -50; // to here
+  const FALLS = 90; // so many sweeps at most
+  const wide = (hertz) => (hertz >= 1e6 ? `${hertz / 1e6} MHz` : `${hertz / 1e3} kHz`);
+  const level = (dbm) => `${dbm} dBm`.replace("-", "−");
+
+  function openScope(s) {
+    return () => {
+      const { steps } = store.data.can.scope;
+      [marked, falls] = [null, []];
+      aimScope(s.frequency || 145000000, broadcast(s) ? steps[steps.length - 1] : steps[1]);
+      store.data.scope = null;
+      go("scope")();
+    };
+  }
+
+  const sweepPicture = document.createElement("canvas");
+  Object.assign(sweepPicture.style, { display: "block", position: "absolute", inset: "0", width: "100%", height: "100%", touchAction: "manipulation", cursor: "crosshair" });
+  sweepPicture.setAttribute("role", "img");
+  sweepPicture.addEventListener("click", (event) => {
+    const now = store.data && store.data.scope;
+    if (!now || !now.bars) return;
+    const { left, width } = sweepPicture.getBoundingClientRect();
+    const bar = Math.min(now.bars - 1, Math.max(0, Math.floor((event.clientX - left) / width * now.bars)));
+    marked = now.centre + (bar - now.bars / 2) * now.step;
+    paint(true);
+  });
+
+  const colourOf = (name) => { // as the page shows it, day or night
+    const probe = styled(document.createElement("i"), { color: name, display: "none" });
+    root.append(probe);
+    const parts = (getComputedStyle(probe).color.match(/[\d.]+/g) || [0, 0, 0]).slice(0, 3).map(Number);
+    probe.remove();
+    return parts;
+  };
+
+  /** Above, the last sweep as bars. Below, the ones before it, a line for each, with the newest at the top. What is no stronger than the noise has the colour of the page. */
+  function drawScope() {
+    const now = store.data && store.data.scope;
+    const [width, height] = [sweepPicture.clientWidth, sweepPicture.clientHeight];
+    if (!sweepPicture.isConnected || !width || !height) return;
+    const sharp = window.devicePixelRatio || 1;
+    [sweepPicture.width, sweepPicture.height] = [Math.round(width * sharp), Math.round(height * sharp)];
+    const pen = sweepPicture.getContext("2d");
+    pen.scale(sharp, sharp);
+    pen.font = `13px ${getComputedStyle(root.parentElement).fontFamily}`;
+    const [empty, green, ink, faint, quiet] = ["var(--panel)", GREEN, "var(--ink)", "var(--line)", "var(--muted)"].map(colourOf);
+    const rgb = (parts) => `rgb(${parts.map(Math.round).join(" ")})`;
+    const mix = (a, b, share) => a.map((value, i) => value + (b[i] - value) * share);
+    const share = (dbm) => Math.min(1, Math.max(0, (dbm - LOWEST_DBM) / (HIGHEST_DBM - LOWEST_DBM)));
+    const tint = (dbm, noise) => { const at = Math.min(1, Math.max(0, (dbm - noise) / (HIGHEST_DBM - noise))); return rgb(at < 0.5 ? mix(empty, green, at / 0.5) : mix(green, ink, (at - 0.5) / 0.5)); };
+    const scale = 20; // the frequencies, between the two pictures
+    const top = Math.round((height - scale) * 0.5);
+    const below = top + scale;
+    pen.fillStyle = rgb(empty);
+    pen.fillRect(0, 0, width, top);
+    pen.fillRect(0, below, width, height - below);
+    if (!now || !now.bars) return;
+    const each = width / now.bars;
+    const y = (dbm) => top - share(dbm) * (top - 4);
+    pen.textBaseline = "middle";
+    pen.fillStyle = rgb(faint);
+    for (let dbm = -110; dbm < HIGHEST_DBM; dbm += 20) pen.fillRect(0, Math.round(y(dbm)), width, 1);
+    pen.fillStyle = rgb(green);
+    now.levels.forEach((dbm, i) => { if (isNumber(dbm)) pen.fillRect(i * each, y(dbm), Math.max(1, each - (each > 4 ? 1 : 0)), top - y(dbm)); });
+    pen.fillStyle = rgb(quiet);
+    for (let dbm = -110; dbm < HIGHEST_DBM; dbm += 20) pen.fillText(String(dbm).replace("-", "−"), 4, y(dbm) - 8);
+    const line = Math.max(2, (height - below) / FALLS);
+    falls.forEach((one, row) => {
+      const shift = (one.centre - now.centre) / now.step; // what was measured before somebody moved it stays at its own frequency
+      if (below + row * line < height) one.levels.forEach((dbm, i) => { if (isNumber(dbm)) { pen.fillStyle = tint(dbm, one.noise); pen.fillRect((i + shift) * each, below + row * line, each + 0.5, line + 0.5); } });
+    });
+    const at = (frequency) => ((frequency - now.centre) / now.step + now.bars / 2 + 0.5) * each;
+    pen.fillStyle = rgb(ink);
+    for (const [place, x, align] of [[0, 2, "left"], [0.25, width / 4, "center"], [0.5, width / 2, "center"], [0.75, width * 0.75, "center"], [1, width - 2, "right"]]) {
+      if (width < 520 && place % 0.5) continue;
+      pen.textAlign = align;
+      pen.fillText(mhz(now.centre + Math.round((place - 0.5) * now.bars) * now.step), x, top + scale / 2 + 1);
+    }
+    if (marked !== null) {
+      const x = Math.round(at(marked));
+      const dbm = now.levels[Math.round((marked - now.centre) / now.step + now.bars / 2)];
+      pen.fillStyle = rgb(ink); // an arrow onto it, so that the signal itself stays in sight
+      pen.fillRect(x - 1, 0, 2, Math.max(0, (isNumber(dbm) ? y(dbm) : top) - 7));
+      pen.beginPath();
+      const tip = Math.max(8, (isNumber(dbm) ? y(dbm) : top) - 1);
+      pen.moveTo(x - 6, tip - 8);
+      pen.lineTo(x + 6, tip - 8);
+      pen.lineTo(x, tip);
+      pen.fill();
+    }
+  }
+
+  /** How strong everything is around one frequency. It only receives. */
+  function scope() {
+    const s = chosen();
+    const { can, tune: may, scope: now, message } = store.data;
+    const back = key("Back", go("receiver"), "small");
+    if (!may || !can.scope) return [title("Scope", back), tools.el("p", "text", "This radio sends no scope to the station.")];
+    const { steps, bars } = can.scope;
+    const { centre, step } = sight || (now && now.centre !== null ? now : goal || { centre: s.frequency, step: steps[1] });
+    if (now && now.levels.length && (!falls.length || falls[0].count !== now.count)) {
+      if (falls.length && falls[0].step !== now.step) falls = [];
+      falls = [now, ...falls].slice(0, FALLS);
+    }
+    if (marked !== null && Math.abs(marked - centre) > step * bars / 2) marked = null;
+    const ready = Boolean(now && now.levels.length);
+    const strongest = ready ? now.levels.reduce((best, dbm, i) => (isNumber(dbm) && (best < 0 || dbm > now.levels[best]) ? i : best), -1) : -1;
+    const bar = ready && marked !== null ? Math.round((marked - now.centre) / now.step + now.bars / 2) : -1;
+    const at = steps.indexOf(step);
+    const aimed = (middle, next) => () => { aimScope(middle, next); keepScope(); paint(true); };
+    const small = (name, action, off = false, className = "word", spoken = "") => {
+      const button = styled(key(name, action, className, off), { height: "48px", padding: "0", fontSize: "16px", minWidth: "0" });
+      if (spoken) button.setAttribute("aria-label", spoken);
+      return button;
+    };
+    const keys = box({ display: "grid", gridTemplateColumns: `repeat(${upright() ? 3 : 6}, minmax(0, 1fr))`, gap: "8px", padding: "2px", marginTop: "8px", flex: "none" },
+      small("◂ Lower", aimed(centre - step * bars / 2, step), false, "word", "Lower"), small("Higher ▸", aimed(centre + step * bars / 2, step), false, "word", "Higher"), small("Strongest", () => { marked = now.centre + (strongest - now.bars / 2) * now.step; paint(true); }, strongest < 0 || sight !== null), // not out of the picture from before the last tap
+     
+      small("Narrower", aimed(marked ?? centre, steps[at - 1]), at < 1), small("Wider", aimed(centre, steps[at + 1]), at < 0 || at > steps.length - 2),
+      small(`Tune ${s.label}`, () => { scoping = false; ask({ do: "frequency", receiver, frequency: marked }); go("receiver")(); }, marked === null || Boolean(s.locked) || s.sends || s.scans, "word main")); // the station ends the scope by itself before it tunes
+    const words = now && now.why ? [tools.el("span", "warn", now.why)] : message ? [tools.el("span", "warn", message)] : !ready ? [tools.el("span", "", "One moment.")]
+      : isNumber(now.listens) ? [tools.el("span", "", `The radio listens to ${mhz(now.listens)} MHz.`)]
+        : marked !== null ? [tools.el("strong", "", `${mhz(marked)} MHz`), tools.el("span", "", isNumber(now.levels[bar]) ? level(now.levels[bar]) : "")] : [tools.el("span", "", "Tap a signal.")];
+    sweepPicture.setAttribute("aria-label", ready ? `Band scope around ${mhz(now.centre)} MHz` : "Band scope");
+    requestAnimationFrame(drawScope); // now it is on the page
+    return [title("Scope", now && now.why ? key("Try again", aimed(centre, step), "small") : "", back),
+      box({ display: "flex", flexWrap: upright() ? "wrap" : "nowrap", justifyContent: "space-between", alignItems: "baseline", gap: "2px 16px", fontSize: "18px", lineHeight: "1.4", marginTop: "6px", flex: "none" }, box({ display: "flex", gap: "12px", ...(upright() ? { flex: "1 0 100%" } : { minWidth: "0" }) }, ...words),
+        box({ ...MUTED, flex: "none" }, [ready && isNumber(now.noise) ? `Noise ${level(now.noise)}` : "", `${wide(step * bars)} wide`].filter(Boolean).join(", "))),
+      box({ position: "relative", flex: "1", minHeight: "120px", marginTop: "4px" }, sweepPicture), keys,
+      tools.el("p", "note", "While this page is open, the radio only measures. You hear nothing, and APRS pauses.")];
   }
 
   /** It is dark while the radio holds its transmitter at zero, so nobody wonders why nobody answers. */
@@ -891,7 +1057,7 @@
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && store.data.state === "swapped" ? styled(key("It belongs here", () => ask({ do: "keep" }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
-      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how, paging, pagerType, sound, dry }[view]();
+      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how, paging, pagerType, sound, dry, scope }[view]();
     const shown = pageName();
     (tools.steady || ((change) => change()))(() => root.replaceChildren(...nodes.filter(Boolean))); // an older station has no `steady`
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;
@@ -900,6 +1066,7 @@
 
   setInterval(async () => {
     keepSquelch(root.isConnected && view === "squelch" && !post);
+    keepScope(root.isConnected && view === "scope" && !post);
     if (!root.isConnected) { view = "receiver"; noPin(); return; }
     keepZone();
     keepUses();
