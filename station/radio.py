@@ -43,6 +43,7 @@ CHOSEN_S = 5
 TRIAL = ETC / "experimental.json"  # what somebody has switched on under Extended functionality. Without this file, nothing
 ROUGH_KM = 5  # how far off a place from a locator can be
 SHOWN = 256  # channels of one zone
+SIGNS = 200  # channels in the picture of the band scope
 KEPT = 400  # times that somebody was heard
 KEEP_S = 24 * 3600
 SHORTEST_S = 0.3
@@ -326,8 +327,8 @@ class Desk:
             self.rest(True, now)
 
     def holding(self):
-        """The driver holds a key of the radio, for the page about the squelch."""
-        return bool(getattr(self.driver, "hold", None))
+        """The driver holds a key of the radio, for the page about the squelch, or its band scope is open."""
+        return bool(getattr(self.driver, "hold", None) or getattr(self.driver, "band", None))
 
     def recognise(self, now):
         """Another radio on this cable: nothing is tuned and stored until somebody says that this is right."""
@@ -359,8 +360,10 @@ class Desk:
             self.leaving = None
             if on:
                 self.home_all()
-                if self.holding():
+                if getattr(self.driver, "hold", None):
                     self.driver.leave_squelch(now)
+                if getattr(self.driver, "band", None):
+                    self.driver.leave_scope(now)
             if on and (self.holding() or any(plan.back is not None for plan in self.follows.values())) and self.driver and self.driver.state == "ready":
                 self.leaving = now + GO_S  # first back to where the receiver was: the transmit key works again afterwards
                 self.say("The receiver goes back to where it was first. One moment.", now)
@@ -410,7 +413,13 @@ class Desk:
         if do == "squelch":
             self.squelch(can, receiver, asked, now)
             return
+        if do == "scope":
+            self.scope(can.get("scope"), asked, now)
+            return
         if not isinstance(do, str) or not can.get(do):
+            return
+        if do == "channel" and whole(asked.get("channel"), 0, 65535) and asked["channel"] not in self.driver.channels:
+            self.say("The radio has no such channel." if self.driver.complete else "The channels are still being read. Try again in a moment.", now)
             return
         value = {"step": asked.get("by"), "zone": asked.get("by"), "scan": on, "mute": on, "off": on, "channel": asked.get("channel"), "frequency": asked.get("frequency"), "mode": asked.get("mode")}.get(do)
         reaches = can.get("frequency", [])
@@ -468,6 +477,32 @@ class Desk:
             self.say("The radio follows a satellite. The squelch has to wait.", now)
         elif not (one["off"] or one["scans"]) and (level is None or whole(level, 0, can["squelch"] - 1)):
             self.driver.hold_squelch(receiver, level, now)
+
+    def scope(self, can, asked, now):
+        """The page with the band scope says every 2 seconds that it is open. `centre` and `step`, both in Hz, are there when somebody has tapped."""
+        centre, step = asked.get("centre"), asked.get("step")
+        if not can or not isinstance(asked.get("on"), bool):
+            return
+        if not asked["on"]:
+            self.driver.leave_scope(now)
+        elif self.follows:
+            self.say("The radio follows a satellite. The scope has to wait.", now)
+        elif self.leaving is not None:
+            return
+        elif centre is None and step is None:
+            self.driver.hold_scope(None, now)
+        elif step in can["steps"] and whole(step, 1, 10 ** 6) and any(whole(centre, *reach) for reach in can["frequency"]):
+            self.driver.hold_scope((centre, step), now)
+
+    def signs(self, scope):
+        """The channels in the picture of the band scope, by their frequency. Of two with the same one, the first counts."""
+        if not scope.get("bars") or scope.get("centre") is None:
+            return []
+        half, found = scope["step"] * scope["bars"] / 2, {}
+        for _, (_, frequency, name) in sorted(self.driver.channels.items()):
+            if abs(frequency - scope["centre"]) <= half and (name := plain(name, 16)):
+                found.setdefault(frequency, name)
+        return [list(one) for one in sorted(found.items())[:SIGNS]]
 
     def rest(self, on, now):
         if on != self.resting and self.driver:
@@ -590,7 +625,8 @@ class Desk:
         plan = next((plan for plan in self.follows.values() if plan.back is None), None)
         found = {"state": "resting" if self.resting else self.state, "tune": self.may_tune, "can": {**can, "follow": self.may_tune and bool(can.get("frequency"))}, "heard": self.activity.view(now),
                  "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None, "messages": None, "pages": None, "map": None,
-                 "pictures": self.album.view(), "receiving": False, "acars": None, "uses": None, "squelch": None, "page": None, "opening": False, "sound": None, "caller": None, "display": None, "warning": "",
+                 "pictures": self.album.view(), "receiving": False, "acars": None, "uses": None, "squelch": None, "scope": None, "page": None, "opening": False, "sound": None,
+                 "caller": None, "display": None, "warning": "",
                  "follows": {"receiver": plan.receiver, "name": plan.name, "until": plan.until} if plan else None}
         if self.resting and self.astray:
             names = " and ".join(chr(65 + number) for number in sorted(self.astray))
@@ -616,6 +652,8 @@ class Desk:
             found["uses"] = self.driver.uses
         if self.may_tune and can.get("squelch"):
             found["squelch"] = self.driver.squelch and {**self.driver.squelch, "why": plain(self.driver.squelch["why"], 100)}
+        if self.may_tune and can.get("scope"):
+            found["scope"] = self.driver.scope and {**self.driver.scope, "why": plain(self.driver.scope["why"], 100), "names": self.signs(self.driver.scope)}
         found["sound"] = self.sound_view()
         if can.get("opens"):
             found["page"], found["opening"] = self.driver.page, bool(self.driver.way)
@@ -624,7 +662,8 @@ class Desk:
         found["caller"], found["warning"] = self.caller_view(now), plain(getattr(self.driver, "warning", ""), 120)
         message = self.driver.message or (self.note[0] if now < self.note[1] else "")
         along = getattr(self.driver, "on_air", lambda number, now: None)
-        return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16), "radio": self.driver.radio, "complete": self.driver.complete, "message": plain(message, 100),
+        return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16), "radio": {**self.driver.radio, "saves": getattr(self.driver, "saves", False)},
+                "complete": self.driver.complete, "message": plain(message, 100),
                 "receiving": "pictures" in self.driver.can and self.driver.receiving(now),
                 "receivers": [{**one, "number": number, "name": plain(one["name"], 16), "zoneName": plain(zones.get(one["zone"], ""), 16),
                                "minute": self.minute.view(number), "air": (air := along(number, now)) and {**air, "text": plain(air["text"], 64)}} for number, one in sorted(self.driver.receivers.items())],
