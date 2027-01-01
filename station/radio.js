@@ -398,7 +398,7 @@
     const { can, tune: may } = store.data;
     const locked = !may || Boolean(s.locked) || s.sends;
     const wish = (what) => () => ask({ receiver, ...what });
-    const small = (name, action, off = locked) => styled(key(name, action, "word", off), { height: upright() ? "50px" : can.pictures ? "40px" : "48px", padding: "0", fontSize: "16px" }); // six rows have to fit
+    const small = (name, action, off = locked) => styled(key(name, action, "word", off), { height: upright() ? (document.querySelector("#bar.many") ? "44px" : "50px") : can.pictures ? "40px" : "48px", padding: "0", fontSize: "16px" }); // six rows have to fit, also below two lines of names
     const step = s.channel === null ? "Step" : "Channel";
     const ends = [can.off ? small(s.off ? "Switch on" : "Switch off", wish({ do: "off", on: !s.off }), locked || s.scans) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : ""].filter(Boolean);
     const pair = [can.channel ? small("Channels", () => { // a receiver that is tuned by frequency has no zone, so the list opens where it was, or at the first one
@@ -1341,6 +1341,18 @@
           box({ flex: "1", minWidth: "0", lineHeight: "1.25" }, box({ fontSize: "21px", fontWeight: "600", ...cut }, mhz(s.frequency)), box({ ...MUTED, fontSize: "14px", ...cut }, label(s))),
           box({ width: "11px", height: "11px", flex: "none", borderRadius: "50%", boxSizing: "border-box", background: live ? color : "transparent", border: `2px solid ${color}` }));
       }), air ? tools.row("APRS heard 24 h", tools.value(air.stations.length)) : null];
+    },
+    /** The same on a small card: one line for each receiver. */
+    small({ data }, helpers) {
+      tools = helpers;
+      return ((data && data.receivers) || []).map((s) => {
+        const live = hears(s) || s.sends;
+        const color = s.sends ? "var(--warn)" : live ? GREEN : "var(--muted)";
+        return box({ display: "flex", alignItems: "baseline", gap: "9px", height: "31px", lineHeight: "31px", borderBottom: "1px solid var(--line)", whiteSpace: "nowrap", opacity: s.off ? ".55" : "1" },
+          styled(tools.el("span", "", s.label), { fontSize: "16px", fontWeight: "600" }), styled(tools.el("span", "", mhz(s.frequency)), { fontSize: "18px", fontWeight: "500" }),
+          box({ ...MUTED, fontSize: "14px", flex: "1", minWidth: "0", ...cut }, label(s)),
+          box({ width: "11px", height: "11px", flex: "none", alignSelf: "center", borderRadius: "50%", boxSizing: "border-box", background: live ? color : "transparent", border: `2px solid ${color}` }));
+      });
     },
     messages(found, helpers) {
       [tools, store, post] = [helpers, found, true];

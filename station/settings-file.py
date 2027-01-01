@@ -69,7 +69,8 @@ def collect(a):
         "enterAgain": to_enter(a),
         "switchOnAgain": switched_on(a),
         "display": {"look": show["look"], "turned": (a.ETC / "display-turned").exists(), "firstPage": show["first"], "latestMessageOnOverview": "message" in show["overview"],
-                    "hideMenuOnMessages": show.get("quiet") is True, "onlyChannel": channel(show.get("channel") or ""), "chineseKeys": show.get("chinese") is True, "brightness": light},
+                    "hideMenuOnMessages": show.get("quiet") is True, "onlyChannel": channel(show.get("channel") or ""), "chineseKeys": show.get("chinese") is True,
+                    "largeCardsOnOverview": show.get("large") is True, "brightness": light},
         "time": {**({"zone": zone} if a.ZONES.fullmatch(zone) else {}), "server": a.time_server()},
         "nodes": nodes,
         "radios": {number: {"name": one["name"], "usbDevice": one["device"], "mayTune": one["tune"], "besideTheStation": one["here"]} for number, one in a.radios().items()},
@@ -252,14 +253,14 @@ def check(a, raw):
         raise a.Problem(f"At most {a.MOST_SOURCES} nodes, radios and sticks at one station.")
 
     # ---- what the display shows
-    display = part(told.get("display", {}), "display", ("look", "turned", "firstPage", "latestMessageOnOverview", "hideMenuOnMessages", "onlyChannel", "chineseKeys", "brightness"))
+    display = part(told.get("display", {}), "display", ("look", "turned", "firstPage", "latestMessageOnOverview", "hideMenuOnMessages", "onlyChannel", "chineseKeys", "largeCardsOnOverview", "brightness"))
     if "look" in display:
         show["look"] = one_of(display["look"], "display, look", ("auto", "bright", "dark"))
     if "firstPage" in display:
         show["first"] = one_of(display["firstPage"], "display, firstPage", ("numbers", "messages", "map"))
     if "latestMessageOnOverview" in display:
         show["overview"] = [p for p in show["overview"] if p != "message"] + ["message"] * yes_no(display["latestMessageOnOverview"], "display, latestMessageOnOverview")
-    for name, inside in (("hideMenuOnMessages", "quiet"), ("chineseKeys", "chinese")):
+    for name, inside in (("hideMenuOnMessages", "quiet"), ("chineseKeys", "chinese"), ("largeCardsOnOverview", "large")):
         if name in display:
             show[inside] = yes_no(display[name], f"display, {name}")
     channels = plan["files"].get("ticker.json", a.ticker_choice())

@@ -82,7 +82,7 @@ By day the display is bright, at night dark, or always one of them if you like t
 - **Map and list of stations:** who is around, how far away, how strong and when last heard. Behind it lies a street map if you want one, or a satellite picture through OpenClaw.
 - **What happened:** what was gone and is back, what is still open, and which stations are new, also after a restart.
 - **[Tools](docs/USING.md#tools):** trace the route to a station, see who hears you, and find the best place for an antenna.
-- **[Several nodes and radios](docs/USING.md#several-nodes-and-radios):** for example one node in the house and one on the hill, each with its own name and history.
+- **[Several nodes and radios](docs/USING.md#several-nodes-and-radios):** for example one node in the house and one on the hill, each with its own name and history. Up to six of them fit on [one overview](docs/USING.md#many-nodes-and-radios).
 - **[An amateur radio](#a-radio-beside-the-meshes):** see and tune its receivers, with APRS, pager, SSTV and ACARS. You add it on the display.
 - **[Add-ons](docs/ADDONS.md):** the passes of amateur radio satellites, and, in beta, the pager messages of DAPNET with an RTL-SDR stick. You can also make a page of your own.
 - **[Ask it with an AI app](docs/AI-APPS.md), experimental:** an app on a computer at home, for example with a local model, can read how your nodes are. It can only read, and it is off at first.

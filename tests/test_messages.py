@@ -177,13 +177,15 @@ def test_the_settings_of_the_display(admin, server, monkeypatch):
     admin.show_set(mesh="meshcore", part="day", on=False)
     admin.show_set(quiet=True)
     admin.show_set(chinese=True)
+    admin.show_set(large=True)
     assert server.show() == {"first": "messages", "overview": ["day", "hour", "noise", "channel", "airtime", "message"], "channel": FAMILY, "map": False, "stations": False, "gps": False, "quiet": True,
-                             "look": "auto", "chinese": True, "numbers": {"meshtastic": ["day", "hour", "noise", "channel", "airtime", "battery"], "meshcore": ["hour", "noise", "channel", "airtime"]}}
+                             "look": "auto", "chinese": True, "large": True,
+                             "numbers": {"meshtastic": ["day", "hour", "noise", "channel", "airtime", "battery"], "meshcore": ["hour", "noise", "channel", "airtime"]}}
     assert admin.show() == server.show()
     admin.show_set(part="message", on=False)
     assert "message" not in server.show()["overview"] and server.show()["numbers"]["meshcore"] == ["hour", "noise", "channel", "airtime"]
     for bad in ({"first": "x"}, {"part": "x", "on": True}, {"part": "day", "mesh": "meshcore"}, {"part": "day", "on": True}, {"part": "day", "on": True, "mesh": "x"},
-                {"part": ["day"], "on": True}, {"channel": 5}, {"quiet": "yes"}, {"chinese": "yes"}, {"look": "pink"}, {"look": True}, {"look": ["dark"]}):
+                {"part": ["day"], "on": True}, {"channel": 5}, {"quiet": "yes"}, {"chinese": "yes"}, {"large": "yes"}, {"look": "pink"}, {"look": True}, {"look": ["dark"]}):
         with pytest.raises(admin.Problem):
             admin.show_set(**bad)
     for look in ("bright", "dark", "auto"):
@@ -192,7 +194,7 @@ def test_the_settings_of_the_display(admin, server, monkeypatch):
     (admin.ETC / "show.json").write_text(json.dumps({**admin.show(), "look": "pink"}))
     assert admin.show()["look"] == server.show()["look"] == "auto"
     (admin.ETC / "show.json").write_text(json.dumps({"first": "messages", "overview": ["noise", "message"], "channel": ""}))  # from before the switch, with one list for both meshes
-    assert server.show()["quiet"] is False and admin.show()["numbers"] == server.show()["numbers"] == {"meshtastic": ["noise"], "meshcore": ["noise"]}
+    assert server.show()["quiet"] is server.show()["large"] is False and admin.show()["numbers"] == server.show()["numbers"] == {"meshtastic": ["noise"], "meshcore": ["noise"]}
     admin.unbind()
     assert admin.ticker_choice()["meshtastic"] == [] and not (admin.TICKER / "gateway-meshtastic.json").exists()
     (admin.ETC / "show.json").write_text("[]")
