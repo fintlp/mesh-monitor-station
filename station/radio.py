@@ -55,6 +55,7 @@ SAME_HZ = 100  # closer than this is the same frequency
 ARRIVE_S = 3  # so long the state of the radio can still be the old one
 TRY_S = 5  # until a step that did not work is sent again
 BETWEEN_S = 1.5  # between two requests, because a driver keeps only the newest
+PEEK_S = 6  # the page with the band scope says every 2 seconds that it is open
 BACK_S = 300  # how long it tries to go back
 GO_S = 14  # how long letting go waits for that: time for three tries
 NOTE_S = 30
@@ -145,6 +146,10 @@ class Minute:
 class Follow:
     """One receiver goes along with a satellite: a list of times and frequencies, and the way back."""
 
+    modes = FOLLOW_MODES
+    left = "Somebody has tuned the radio, so it does not follow the satellite any more."
+    waits = "The radio follows a satellite. {} has to wait."
+
     def __init__(self, receiver, name, steps, until, last=None):
         self.receiver, self.name, self.steps, self.until = receiver, name, steps, until  # steps on the clock of `now`
         self.before = last.before if last else None  # where the receiver was, from the first step on
@@ -160,6 +165,24 @@ class Follow:
 
     def over(self, now):
         return now >= self.steps[-1][0]
+
+
+class Peek(Follow):
+    """One receiver hears a signal that somebody has tapped in the band scope, as long as that page is open. Then it goes back."""
+
+    modes = None  # any
+    left = "Somebody has tuned the radio, so it stays there."
+    waits = "The receiver goes back to where it was first. Try again in a moment."
+
+    def __init__(self, receiver, now):
+        super().__init__(receiver, "", [], 0)
+        self.frequency, self.open = None, now + PEEK_S  # no frequency while the scope measures
+
+    def target(self, now):
+        return self.before if self.back is not None else ("frequency", self.frequency) if self.frequency else None
+
+    def over(self, now):
+        return now >= self.open
 
 
 def stands(one, place):
@@ -460,7 +483,7 @@ class Desk:
         if not isinstance(page, str) or page not in can.get("opens", []) or page == "ACARS" and not self.acars:
             return
         if self.follows:
-            self.say("The radio follows a satellite. That page has to wait.", now)
+            self.wait("That page", now)
         else:
             self.driver.open(page, receiver, now)
 
@@ -472,25 +495,54 @@ class Desk:
         if not asked["on"]:
             self.driver.leave_squelch(now)
         elif self.follows:
-            self.say("The radio follows a satellite. The squelch has to wait.", now)
+            self.wait("The squelch", now)
         elif not (one["off"] or one["scans"]) and (level is None or whole(level, 0, can["squelch"] - 1)):
             self.driver.hold_squelch(receiver, level, now)
 
+    def wait(self, what, now):
+        self.say(next(iter(self.follows.values())).waits.format(what), now)
+
     def scope(self, can, asked, now):
-        """The page with the band scope says every 2 seconds that it is open. `centre` and `step`, both in Hz, are there when somebody has tapped."""
-        centre, step = asked.get("centre"), asked.get("step")
+        """The page with the band scope says every 2 seconds that it is open. When somebody has tapped, there are `centre` and `step`, both in Hz, to measure,
+        or `hear`, a frequency. To hear it, the scope ends, because the radio cannot do both, and the receiver is tuned until the scope goes on or the page closes."""
+        centre, step, hear, receiver = asked.get("centre"), asked.get("step"), asked.get("hear"), asked["receiver"]
         if not can or not isinstance(asked.get("on"), bool):
             return
+        peek = next((plan for plan in self.follows.values() if isinstance(plan, Peek)), None)
         if not asked["on"]:
             self.driver.leave_scope(now)
-        elif self.follows:
-            self.say("The radio follows a satellite. The scope has to wait.", now)
+            if peek:
+                self.home_all()
+        elif self.follows and not peek:
+            self.wait("The scope", now)
         elif self.leaving is not None:
             return
-        elif centre is None and step is None:
-            self.driver.hold_scope(None, now)
-        elif step in can["steps"] and whole(step, 1, 10 ** 6) and any(whole(centre, *reach) for reach in can["frequency"]):
-            self.driver.hold_scope((centre, step), now)
+        elif peek and peek.receiver != receiver:
+            self.home_all()
+            self.wait("", now)
+        else:
+            if peek:
+                peek.open, peek.back = now + PEEK_S, None
+            if hear is not None:
+                self.peek(peek, receiver, hear, now)
+            elif centre is None and step is None:
+                self.driver.hold_scope(None, now)
+            elif step in can["steps"] and whole(step, 1, 10 ** 6) and any(whole(centre, *reach) for reach in can["frequency"]):
+                if peek:
+                    peek.frequency = None
+                self.driver.hold_scope((centre, step), now)
+
+    def peek(self, peek, receiver, hear, now):
+        if not any(whole(hear, *reach) for reach in self.driver.can.get("frequency") or []):
+            return
+        if why := self.busy(self.driver.receivers[receiver]):
+            self.say(why, now)
+            return
+        if not peek:
+            peek = self.follows[receiver] = Peek(receiver, now)
+        if peek.frequency != hear:
+            peek.frequency, self.note = hear, ("", now)
+        self.driver.leave_scope(now)  # also when the receiver is there already
 
     def signs(self, scope):
         """The channels in the picture of the band scope, by their frequency. Of two with the same one, the first counts."""
@@ -575,11 +627,13 @@ class Desk:
             return
         if plan.before is None:
             plan.before = plan.seen = ("frequency", one["frequency"]) if one["channel"] is None else ("channel", one["channel"])
+        if plan.back is not None and plan.asked not in (None, target) and now - plan.sent < ARRIVE_S:
+            return  # the last step can still be on its way, although the receiver has not moved yet
         if stands(one, target):
             plan.seen = target
             if plan.back is not None:
                 del self.follows[plan.receiver]
-            elif one["mode"] not in FOLLOW_MODES:  # only now it is sure: a radio can change the mode with the band
+            elif plan.modes and one["mode"] not in plan.modes:  # only now it is sure: a radio can change the mode with the band
                 plan.back = math.inf
                 self.say("The receiver is not on FM there. Set FM on the radio for this band first.", now)
             return
@@ -587,7 +641,7 @@ class Desk:
             return
         if not stands(one, plan.seen) and not stands(one, plan.asked):
             del self.follows[plan.receiver]
-            self.say("Somebody has tuned the radio, so it does not follow the satellite any more.", now)
+            self.say(plan.left, now)
             return
         if now >= self.free and (plan.asked != target or now - plan.sent >= TRY_S):
             plan.asked, plan.sent, self.free = target, now, now + BETWEEN_S
@@ -620,15 +674,17 @@ class Desk:
 
     def view(self, now):
         can = self.driver.can if self.driver else self.module.CAN
-        plan = next((plan for plan in self.follows.values() if plan.back is None), None)
+        plan = next((plan for plan in self.follows.values() if plan.back is None and not isinstance(plan, Peek)), None)
+        peek = next((plan for plan in self.follows.values() if plan.back is None and isinstance(plan, Peek) and plan.frequency), None)
         found = {"state": "resting" if self.resting else self.state, "tune": self.may_tune, "can": {**can, "follow": self.may_tune and bool(can.get("frequency"))}, "heard": self.activity.view(now),
                  "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None, "messages": None, "pages": None, "map": None,
                  "pictures": self.album.view(), "receiving": False, "acars": None, "uses": None, "squelch": None, "scope": None, "page": None, "opening": False, "sound": None,
                  "caller": None, "display": None, "warning": "",
+                 "hears": {"receiver": peek.receiver, "frequency": peek.frequency} if peek else None,
                  "follows": {"receiver": plan.receiver, "name": plan.name, "until": plan.until} if plan else None}
         if self.resting and self.astray:
             names = " and ".join(chr(65 + number) for number in sorted(self.astray))
-            return {**found, "message": f"Look at the radio before you send: {names} may still be on the frequency of the satellite."}
+            return {**found, "message": f"Look at the radio before you send: {names} may still be on another frequency."}
         if self.resting or not self.driver:
             return found
         if self.swapped and self.driver.state == "ready":
