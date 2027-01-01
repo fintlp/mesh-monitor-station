@@ -53,8 +53,8 @@ This page lists what the station can do. The way to each page on the display is 
 | Choice of the mesh at the top of every page, home symbol | on, with two meshes | [Design rules](DESIGN.md#finding-your-way) | - |
 | Both meshes on one map, All goes through them | on, with two maps | [The map](OPENCLAW.md#the-map) | `test_map` |
 | Signal in words: strong, good or weak next to the dB value, for stations heard directly | on, when the node tells its radio settings | [README](../README.md) | `test_panel` |
-| Page Traffic, Kinds: what fills the channel, packets of 24 hours by kind | on. Through OpenClaw it needs a later version of the plugins | [README](../README.md) | `test_direct`, `test_gateway` |
-| Weather from the mesh: temperature, humidity and air pressure from sensors, 24 hours. Only Meshtastic | on when a sensor sends it. Through OpenClaw with the list of stations, and a later version of the plugin | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations`, `test_direct` |
+| Page Traffic, Kinds: what fills the channel, packets of 24 hours by kind | on. Through OpenClaw it needs version 2026.12.16 of the plugins or later | [README](../README.md) | `test_direct`, `test_gateway` |
+| Weather from the mesh: temperature, humidity and air pressure from sensors, 24 hours. Only Meshtastic | on when a sensor sends it. Through OpenClaw with the list of stations, and version 2026.12.16 of the plugin or later | [The list of stations](OPENCLAW.md#the-list-of-stations) | `test_stations`, `test_direct` |
 | The map says when a mesh is missing because nothing was heard | on, with the map | [The map](OPENCLAW.md#the-map) | - |
 | Page Map: stations with distance and direction | off. Through OpenClaw two locks | [The map](OPENCLAW.md#the-map) | `test_map` |
 | The map for a node that the station reads itself | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_map`, `test_direct` |
@@ -62,7 +62,7 @@ This page lists what the station can do. The way to each page on the display is 
 | Street map for a node that the station reads itself, and This is my place for a node without a position | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_streets` |
 | Middle of the map by name: a town from a list on the station, then a street, or the locator. No address service. Not through OpenClaw | with the map, a tap each time | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_towns` |
 | Page GPS of a node: position, locator, height, and with Meshtastic satellites, speed and direction from the last position that it sent | with a node that the station reads itself | [Security design](SECURITY-DESIGN.md) | `test_direct`, `test_server` |
-| Page GPS of a node through OpenClaw: the same, exact to about 10 m. It needs version 1.6.0 of the skill, and for satellites, speed and direction a later version of the plugins | off, two locks | [The GPS of your nodes](OPENCLAW.md#the-gps-of-your-nodes) | `test_gps` |
+| Page GPS of a node through OpenClaw: the same, exact to about 10 m. It needs version 1.6.0 of the skill, and for satellites, speed and direction a later version of the plugins than 2026.12.16 | off, two locks | [The GPS of your nodes](OPENCLAW.md#the-gps-of-your-nodes) | `test_gps` |
 | Street map for a station with only an amateur radio, and a note when it has moved | off | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_towns`, `test_radio` |
 | Street map behind the stations | off | [Street map](OPENCLAW.md#a-street-map-behind-it) | `test_streets` |
 | Satellite picture behind the stations. Only through OpenClaw | off | [Satellite picture](OPENCLAW.md#a-satellite-picture) | `test_satellite` |
@@ -71,7 +71,7 @@ This page lists what the station can do. The way to each page on the display is 
 | Page Tools: trace route, who is around me, signal finder. Not through OpenClaw. 1 request in 35 seconds and 10 in an hour, the PIN each time if you want | the signal finder listens. Sending is off | [Tools](USING.md#tools) | `test_tools` |
 | History of 24 hours and 30 days | on. Through OpenClaw only with the station history of the plugin | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_direct`, `test_gateway` |
 | Page What happened: a node or the WiFi gone and back, low power, heat, restart, another version of the station, new stations. 30 days, at most 200 entries, also after a restart | on. New stations through OpenClaw with the list of stations | [What happened](DESIGN.md#what-happened) | `test_events`, `test_panel` |
-| Radio warnings, on the page What happened. Only through OpenClaw, needs a later version of the plugins | off in the plugins | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_gateway` |
+| Radio warnings, on the page What happened. Only through OpenClaw, needs version 2026.12.16 of the plugins or later | off in the plugins | [History and warnings](OPENCLAW.md#history-and-warnings) | `test_gateway` |
 | Low power and Too hot for the Raspberry Pi | on | [What you need](../README.md#what-you-need) | `test_health` |
 | Envelope with the number of new messages, at the top of every page with a status light | on, with messages | [Design rules](DESIGN.md#finding-your-way) | - |
 | Status light and clock on every screen | on | [Design rules](DESIGN.md#the-idea) | - |
