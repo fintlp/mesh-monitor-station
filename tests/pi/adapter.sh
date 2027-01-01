@@ -37,11 +37,12 @@ for name, old, new in (("radio-link.py", r"(?s)def about\(name\):.*?\n\n\n", 'de
     assert times == (1 if name.endswith("py") else 2), name
     file.write_text(text)
 END
-  printf '[device]\nmanaged=1\n' > /etc/NetworkManager/conf.d/90-all.conf
+  # Raspberry Pi OS has this from netplan, and it overrules a rule of udev that asks NetworkManager to leave an adapter alone.
+  printf '[device-ethernet]\nmatch-device=type:ethernet\nmanaged=1\n' > /etc/NetworkManager/conf.d/90-all.conf
   printf '[connection]\nid=wired\ntype=ethernet\n[ipv4]\nmethod=auto\n[ipv6]\nmethod=auto\n' > /etc/NetworkManager/system-connections/wired.nmconnection
   chmod 600 /etc/NetworkManager/system-connections/wired.nmconnection
   # Where /sys is only to read, as in a container, NetworkManager takes it that there is no udev, and does not wait for it as on a real computer.
-  mount -o remount,rw /sys
+  bash /root/station/tests/pi/writable.sh
   systemctl restart NetworkManager
 
   echo "== Without the lock, this computer takes the radio as a network, although a rule asks it not to"
@@ -88,7 +89,7 @@ DefaultDependencies=no
 Before=systemd-udevd.service mesh-station-radio-room.service NetworkManager.service
 [Service]
 Type=forking
-ExecStart=/bin/sh -c 'mount -o remount,rw /sys; ip monitor link address route > /var/tmp/seen & sleep 0.5; python3 -I /root/station/tests/pi/far.py > /var/tmp/far 2>&1 & until [ -e /sys/class/net/rfusb0 ]; do sleep 0.1; done'
+ExecStart=/bin/sh -c 'bash /root/station/tests/pi/writable.sh; ip monitor link address route > /var/tmp/seen & sleep 0.5; python3 -I /root/station/tests/pi/far.py > /var/tmp/far 2>&1 & until [ -e /sys/class/net/rfusb0 ]; do sleep 0.1; done'
 [Install]
 WantedBy=sysinit.target
 END
