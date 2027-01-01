@@ -111,7 +111,8 @@ class LiveRadio(ferrite.Pretend):
         folder.mkdir(exist_ok=True)
         (folder / name).symlink_to(os.ttyname(port))
         self.port = port  # held open, or the cable counts as pulled whenever the program is not there
-        self.on, self.sounding = True, True
+        self.on, self.sounding, self.version = True, True, b"v0.9.21"
+        self.settings += bytes(2)  # two more than 0.9.18 has
         self.thread = threading.Thread(target=self.live, daemon=True)
         self.thread.start()
 
@@ -134,13 +135,26 @@ class LiveRadio(ferrite.Pretend):
             c = ferrite.slot(None, 10050000, flags=32)
         return {"radio": ferrite.radio(self.active, flags=16 * pager | 2 * self.dry), 0: one(0, -90 + count % 7 * 6), 1: one(1, None if count % 9 else -100), 2: c}
 
+    def band(self, count):
+        """Noise, a repeater that is always there, and somebody who talks now and then."""
+        centre, step, bars = self.sweep
+        levels = [-121 + (i * 7 + count * 5) % 6 for i in range(bars)]
+        for frequency, strength, width in ((14572500, -72, 600), (14550000, -95 if count // 12 % 2 else -121, 500), (14480000, -104 if count % 9 < 3 else -121, 500), (14502500, -88, 500)):
+            for i in range(bars):
+                away = abs(centre + (i - bars // 2) * step - frequency)
+                levels[i] = max(levels[i], round(strength - 30 * max(0, away - width / 2) / width))
+        return levels
+
     def live(self):
-        count, last = 0, 0
+        count, last, swept = 0, 0, 0
         while self.on:
             if select.select([self.cable], [], [], 0.05)[0]:
                 os.write(self.cable, self.feed(os.read(self.cable, 4096)))
             if self.listened and self.sounding:
                 os.write(self.cable, b"".join(self.sound(0) for _ in range(3)))
+            if self.sweep and time.monotonic() - swept > 0.3:
+                swept = time.monotonic()
+                os.write(self.cable, self.swept(self.band(round(swept * 3))))
             if self.heard and time.monotonic() - last > 0.25:
                 count, last = count + 1, time.monotonic()
                 os.write(self.cable, self.tell(self.now(count)))

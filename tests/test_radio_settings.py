@@ -98,6 +98,13 @@ def test_a_radio_that_keeps_something_else_is_noticed(keeper, talk, radio):
         keeper.back(keeper.Link(talk, radio.port, FIRST), FIRST, lambda n: True)
 
 
+def test_a_file_goes_back_only_to_settings_of_the_same_length(keeper, talk, radio):
+    radio.version = b"v0.9.21"
+    with pytest.raises(keeper.Trouble, match="another version"):
+        keeper.back(keeper.Link(talk, radio.port, FIRST), FIRST, lambda n: True)
+    assert radio.written == 0
+
+
 def test_another_firmware_is_left_alone(keeper, talk, radio, tmp_path):
     radio.version = b"v0.9.19"
     with pytest.raises(keeper.Trouble, match=r"0\.9\.19"):
@@ -128,7 +135,7 @@ def test_only_these_requests_leave(keeper, talk):
 
 @pytest.mark.parametrize("at, word", [(304, "APRS"), (418, "Tracker"), (375, "KISS"), (376, "")])
 def test_the_question_names_what_can_transmit(keeper, talk, monkeypatch, capsys, at, word):
-    whole = bytes(int(i == at) for i in range(talk.SETTINGS_LONG))
+    whole = bytes(int(i == at) for i in range(LONG))
     monkeypatch.setattr("builtins.input", lambda _: "yes")
     assert keeper.really(3, keeper.transmits(talk, whole)) is True
     said = capsys.readouterr().out

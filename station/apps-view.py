@@ -3,6 +3,9 @@
 A model reads every sign, also those that nobody sees on a display. So this cleaning is stricter than plain.py, and
 everything here is put together field by field: what is not named here never leaves. Never in it: direct messages, node ids,
 keys, the PIN, positions, distances, directions, pictures and what an add-on receives.
+
+The rule (docs/ARCHITECTURE.md): what came over the radio may be shown, counted or start a fixed alert, but it never decides
+what an agent does. Names and texts of strangers leave only in `heard`, `texts` and the `names` of an event, and only with the second switch.
 """
 import json
 import os
@@ -21,6 +24,8 @@ EMOJI = re.compile("[\u2190-\u2bff\u3030\u303d\u3297\u3299\U0001f000-\U0001faff\
 BLANK = "\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0"
 INDIC = re.compile("[\u0600-\u07ff\u0900-\u0dff]")  # Persian and Indian languages write with joiners inside a word
 MARKS = 2  # accents on one letter
+WORD = re.compile(r"[A-Za-z][A-Za-z_-]{0,19}")
+TIME = re.compile(r"[0-9T:.+Z-]{4,30}")
 
 
 def clean(text, limit):
@@ -49,6 +54,11 @@ def clean(text, limit):
     return whole.rstrip(" \u200c" + JOINER)
 
 
+def word(value, form=WORD):
+    """A kind or a time: one word of a program. A sentence does not fit in, so nobody can say something here."""
+    return value if isinstance(value, str) and form.fullmatch(value) else None
+
+
 def number(value, low=-1e9, high=1e10):
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high else None
 
@@ -73,7 +83,7 @@ def rows(told, key):
     """History: time, noise, stations heard, channel busy."""
     found = told.get(key) if isinstance(told, dict) else None
     names = ("time", "noiseDbm", "stationsHeard", "channelPercent")
-    return [{name: clean(value, 30) if name == "time" else number(value) for name, value in zip(names, row, strict=False)} for row in (found if isinstance(found, list) else [])[-31:] if isinstance(row, list)]
+    return [{name: word(value, TIME) if name == "time" else number(value) for name, value in zip(names, row, strict=False)} for row in (found if isinstance(found, list) else [])[-31:] if isinstance(row, list)]
 
 
 def node(network, trouble):
@@ -86,10 +96,10 @@ def node(network, trouble):
         state=(trouble if trouble in TROUBLES else "no connection to the node") if trouble else "ok", numbersAgeSeconds=age,
         stationsHeardLastHour=number(network.get("heard1h"), 0), stationsHeardLastDay=number(network.get("heard24h"), 0), noiseDbm=number(network.get("noiseDbm"), -200, 50),
         channelBusyPercent=number(network.get("channelPercent"), 0, 100), ownAirtimePercent=number(network.get("ownPercent", network.get("botPercent")), 0, 100), battery=battery(network.get("battery")),
-        packetsLastDay={clean(kind, 20): number(count, 0) for kind, count in counts.items()} if isinstance(counts, dict) else None,
+        packetsLastDay={kind: number(count, 0) for kind, count in counts.items() if word(kind)} if isinstance(counts, dict) else None,
         model=clean(about.get("model"), 40), firmware=clean(about.get("firmware"), 40), role=clean(about.get("role"), 20), uptimeSeconds=number(about.get("uptimeS"), 0),
         # The words of a warning can hold the name of a station, so only its kind goes out.
-        openWarnings=[known(kind=clean(w.get("kind"), 20), since=clean(w.get("since"), 30), about="a watched station" if w.get("node") else "the own node", limitDbm=number(w.get("limit")))
+        openWarnings=[known(kind=word(w.get("kind")), since=word(w.get("since"), TIME), about="a watched station" if w.get("node") else "the own node", limitDbm=number(w.get("limit")))
                       for w in warnings[:10] if isinstance(w, dict)],
         lastDay=rows(network.get("history"), "hours"), lastMonth=rows(network.get("history"), "days"))
 
@@ -98,7 +108,7 @@ def event(one, names, strangers):
     text = one["text"] if one["kind"] == "version" or one["text"] in EVENT_TEXTS else ""
     if one["kind"] == "lost" and not text:
         text = "no connection to the node"
-    return known(what=KINDS.get(one["kind"], clean(one["kind"], 20)), node=names.get(one["mesh"]), detail=clean(text, 40), times=one["times"], since=moment(one["since"]), until=moment(one["until"]),
+    return known(what=KINDS.get(one["kind"], word(one["kind"])), node=names.get(one["mesh"]), detail=clean(text, 40), times=one["times"], since=moment(one["since"]), until=moment(one["until"]),
                  stillGoingOn=one["open"] or None, names=[clean(name, 40) for name in one["names"]] if strangers else None)
 
 

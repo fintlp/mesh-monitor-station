@@ -110,17 +110,18 @@ For the Radtel RT-950 Pro with the Ferrite firmware on its programming cable. Al
 | Tune: a channel, a zone or a frequency. Mode FM, NFM, AM or NAM | on, without the PIN | [The page Radio](../addons/radio/README.md) | `test_radio`, `click/test_pages` |
 | Listen: what the receivers hear, on a headphone or a speaker of the station. Nothing is recorded. In trial | off, a tap each time, without the PIN | [Listen](../addons/radio/README.md#listen) | `test_radio_sound`, `click/test_pages` |
 | A radio of the MD-UV380 family with RadioFoundry, to look and listen: channel, mode, signal, callers, its display, and its sound when it is a network adapter on USB. In trial | off, added with the script | [RadioFoundry](../addons/radio/README.md#radiofoundry) | `test_radio_rfoundry`, `test_radio_rfoundry_net` |
-| Squelch of each receiver, with the noise floor while that page is open. Firmware 0.9.18 only | on, without the PIN | [The page Radio](../addons/radio/README.md) | `test_radio`, `click/test_pages` |
+| Squelch of each receiver, with the noise floor while that page is open. Firmware 0.9.18 or 0.9.21 | on, without the PIN | [The page Radio](../addons/radio/README.md) | `test_radio`, `click/test_pages` |
+| Band scope: how strong everything around a frequency is, as bars and as a waterfall. The radio hears nothing else meanwhile. Firmware 0.9.21. In trial | on, a tap each time, without the PIN | [Scope](../addons/radio/README.md#scope) | `test_radio`, `click/test_pages` |
 | Dry TX: the radio holds its transmitter at zero, for tests. On from here, off only on the radio | off, a tap each time, without the PIN | [The page Radio](../addons/radio/README.md) | `test_radio`, `click/test_pages` |
 | Broadcast stations: stereo, signal-to-noise ratio, and the text that the station sends along (RDS) | on | [The page Radio](../addons/radio/README.md) | `test_radio`, `click/test_pages` |
 | APRS from the sound of a radio with RadioFoundry that is a network adapter, while it stands on a frequency of APRS. The station only listens. In trial | on, with such a radio | [APRS with this radio](../addons/radio/README.md#aprs-with-this-radio) | `test_radio_afsk` |
 | Set a radio with RadioFoundry to 144.800 MHz for APRS. The station first keeps it from sending, until it is switched off and on. In trial | your choice, with **Show and tune** | [Set it to APRS](../addons/radio/README.md#set-it-to-aprs-from-the-station) | `test_radio_rfoundry` |
-| Use of receiver C: a channel, APRS or a pager, and the frequency of the pager, one of the two of DAPNET or another one in the 70 cm band of the radio amateurs. With APRS, the radio sends the beacons and receipts that are set on it, so the page asks first and wants the PIN. Firmware 0.9.18 only | your choice | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_radio_settings` |
+| Use of receiver C: a channel, APRS or a pager, and the frequency of the pager, one of the two of DAPNET or another one in the 70 cm band of the radio amateurs. With APRS, the radio sends the beacons and receipts that are set on it, so the page asks first and wants the PIN. Firmware 0.9.18 or 0.9.21 | your choice | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_radio_settings` |
 | APRS: the stations with distance and direction, also on the map, and the messages to read | on, on the map once the radio stands beside the station | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_layers` |
 | Pager: the messages of DAPNET and others in the 70 cm band of the radio amateurs, that the radio decodes. Pages on any other frequency are not shown | on | [The page Radio](../addons/radio/README.md) | `test_radio` |
 | Pictures by SSTV: the last 20, until somebody deletes them | on | [The page Radio](../addons/radio/README.md) | `test_radio` |
 | ACARS, the messages between aircraft and their airlines. In memory only | off, with a note about risk and the law before it goes on | [ACARS](../addons/radio/README.md#acars) | `test_radio`, `test_tools`, `click/test_pages` |
-| Open the pages GPS, ACARS and SSTV on the radio, and leave them. Firmware 0.9.18 only | on, a tap each time | [The page Radio](../addons/radio/README.md) | `test_radio`, `click/test_pages` |
+| Open the pages GPS, ACARS and SSTV on the radio, and leave them. Firmware 0.9.18 or 0.9.21 | on, a tap each time | [The page Radio](../addons/radio/README.md) | `test_radio`, `click/test_pages` |
 | Page GPS: position, locator, fix and satellites, and while the radio shows its own GPS pages accuracy, height, speed, direction and the sky with the signal of each satellite | on | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_server` |
 | Middle of the map shows live whether the radio answers, whether its GPS has a fix, and the position | with the map | [The map](OPENCLAW.md#a-node-that-the-station-reads-itself) | `test_radio`, `test_server` |
 | Tune one receiver along with a satellite while it passes. Needs an add-on that knows the passes | a tap each time | [The page Radio](../addons/radio/README.md) | `test_satellites_radio` |
@@ -155,7 +156,7 @@ Experimental. For apps on a computer in the home network that can add an MCP ser
 | Read the state of the station and its nodes, and what has happened **(next)** | off | [AI apps](AI-APPS.md) | `test_apps`, `click/test_pages` |
 | A key for each app, shown once, removed with a tap **(next)** | - | [Two steps](AI-APPS.md#two-steps) | `test_apps`, `click/test_pages` |
 | Encryption with a free DuckDNS name and a certificate of Let's Encrypt, renewed by the station, after a look if the router allows it **(next)** | off | [Encryption](AI-APPS.md#encryption) | `test_apps`, `click/test_pages` |
-| Names of stations and messages of the channels for the apps **(next)** | off, with a note about strangers before it goes on | [Names and texts from the air](AI-APPS.md#names-and-texts-from-the-air) | `test_apps`, `click/test_pages` |
+| Names of stations and messages of the channels for the apps **(next)** | off, with a note about strangers before it goes on | [Names and texts from the air](AI-APPS.md#names-and-texts-from-the-air) | `test_apps`, `test_radio_content`, `click/test_pages` |
 
 ## Settings on the display
 
@@ -226,6 +227,7 @@ On the Raspberry Pi, as `sudo mesh-station-admin` and the command.
 - Send anything on the air by itself, repeat a message, or send through OpenClaw. Only a person at the display can send: on a channel that is switched on for it, a direct message, or a request of the page Tools. One choice lets an amateur radio send by itself: receiver C for APRS, after a question and the PIN.
 - Change a setting of a node over the network.
 - Let an AI app send, change something or read direct messages.
+- Let a name, a text or a picture from the air start an agent, a command or a message: [the rule](ARCHITECTURE.md#what-came-over-the-radio).
 - Show direct messages from OpenClaw, send one that others can read, or show node ids, keys or the coordinates of other stations.
 - Give OpenClaw a way back: the station has no login on that computer.
 - Load anything from the internet except updates, firmware, and, when somebody with the PIN asks for it, the street map and a certificate for AI apps.

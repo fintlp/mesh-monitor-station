@@ -130,6 +130,9 @@ class Hands:
         expect(self.page.locator("#main")).not_to_contain_text("This page does not work")
         self.fits()
 
+    def gone(self, text):
+        expect(self.page.locator("#main")).not_to_contain_text(text)
+
     def fits(self):
         out = self.page.evaluate(STICKS_OUT)
         assert out == [], f"does not fit on the display: {out}"
