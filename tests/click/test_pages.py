@@ -282,6 +282,42 @@ def test_a_swipe_on_the_scope_moves_it_and_never_tunes(show, full, way):
     assert full.radio.sweep, "still the scope"
 
 
+SLOW = """() => {
+  const real = window.fetch;
+  window.slow = 0;
+  window.fetch = async (...all) => {
+    const answer = await real(...all);
+    if (!all[1] || !all[1].method || all[1].method === "GET") await new Promise((go) => setTimeout(go, window.slow));
+    return answer;
+  };
+}"""
+
+
+def test_quick_taps_on_the_scope_all_count(show, full):
+    """The page still has the numbers from before the first tap when the second one comes. Lower and then Higher is the same place again."""
+    hand = show(full)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.press(re.compile("^A, "))
+    hand.press("Scope")
+    picture = hand.page.get_by_role("img", name=re.compile("^Band scope around"))
+    picture.wait_for()
+    full.wait(lambda: full.radio.sweep, "the scope")
+    start = full.radio.sweep
+    hand.page.evaluate(SLOW)
+    hand.page.evaluate("window.slow = 1000")
+    hand.press("Lower")
+    full.wait(lambda: full.radio.sweep[0] < start[0], "a lower part of the band")
+    hand.press("Higher")
+    hand.page.evaluate("window.slow = 0")
+    full.wait(lambda: full.radio.sweep == start, "the first part again")
+    hand.page.wait_for_timeout(2500)
+    assert full.radio.sweep == start, "and it stays there"
+    hand.pull(picture, 100)  # twice, and the radio has not even begun with the first
+    hand.pull(picture, 100)
+    width = picture.bounding_box()["width"]
+    full.wait(lambda: abs((start[0] - full.radio.sweep[0]) / start[1] - 200 / width * start[2]) <= 3, "both swipes")
+
+
 @every_way
 def test_the_low_power_mode(show, full, way, size):
     hand = show(full, way, size)
