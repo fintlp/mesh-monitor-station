@@ -110,7 +110,7 @@ class LiveRadio(ferrite.Pretend):
         folder.mkdir(exist_ok=True)
         (folder / name).symlink_to(os.ttyname(port))
         self.port = port  # held open, or the cable counts as pulled whenever the program is not there
-        self.on, self.sounding, self.version = True, True, b"v0.9.21"
+        self.on, self.sounding, self.percent, self.version = True, True, 84, b"v0.9.21"
         self.settings += bytes(2)  # two more than 0.9.18 has
         self.thread = threading.Thread(target=self.live, daemon=True)
         self.thread.start()
@@ -137,7 +137,7 @@ class LiveRadio(ferrite.Pretend):
             c = ferrite.slot(None, 14550000)
         if self.mode == "fm":
             c = ferrite.slot(None, 10050000, flags=32)
-        return {"radio": ferrite.radio(self.active, flags=16 * pager | 2 * self.dry), 0: one(0, -90 + count % 7 * 6), 1: one(1, None if count % 9 else -100), 2: c}
+        return {"radio": ferrite.radio(self.active, percent=self.percent, flags=16 * pager | 2 * self.dry), 0: one(0, -90 + count % 7 * 6), 1: one(1, None if count % 9 else -100), 2: c}
 
     def band(self, count):
         """Noise, a repeater that is always there, and somebody who talks now and then."""

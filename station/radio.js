@@ -372,7 +372,7 @@
   /** Why something did not work, or cannot work now. */
   function hurdle(s) {
     const { message, tune: may, radio } = store.data;
-    return message || (!may ? "Tuning is switched off." : s.locked && !s.use ? s.locked : s.sends || radio.sends ? "The radio is transmitting." : radio.low && !radio.saves ? `Battery of the radio ${radio.percent} %, low` : "");
+    return message || (!may ? "Tuning is switched off." : s.locked && !s.use ? s.locked : s.sends || radio.sends ? "The radio is transmitting." : "");
   }
 
   /** The radio saves its battery and does much less. Without this, it would look as if nobody was there. */
@@ -380,6 +380,12 @@
     const { radio } = store.data;
     const active = receivers().find((s) => s.number === radio.active);
     return radio.saves ? `Low Power Mode${isNumber(radio.percent) ? ` at ${radio.percent} %` : ""}: only ${active ? active.label : "one receiver"} receives, in short bursts.` : "";
+  }
+
+  /** What stays on the page as long as it is so: that mode, or before it comes, that the battery needs the charger. */
+  function notice() {
+    const { weak, percent, saver: level } = store.data.radio;
+    return saver() || (!weak ? "" : `Radio battery ${isNumber(percent) ? `${percent} %` : "low"}. Charge it${level && percent >= level ? `: below ${level} %, Low Power Mode leaves only one receiver on.` : "."}`);
   }
 
   function page() {
@@ -885,7 +891,7 @@
 
   function single(s) {
     const why = hurdle(s);
-    const calls = store.data.heard.filter((c) => c.receiver === s.number).slice(0, upright() && store.data.can.pictures ? 1 : saver() ? 2 : 3); // six rows of keys leave room for one
+    const calls = store.data.heard.filter((c) => c.receiver === s.number).slice(0, upright() && store.data.can.pictures ? 1 : notice() ? 2 : 3); // six rows of keys leave room for one
     const plan = store.data.follows;
     const time = plan && new Date(plan.until * 1000).toTimeString().slice(0, 5);
     const where = plan && plan.receiver === s.number ? `Follows ${plan.name} until ${time}` : s.channel === null ? "Tuned by frequency" : `Channel ${s.channel + 1}${s.zoneName ? `, ${s.zoneName}` : ""}`;
@@ -894,7 +900,7 @@
       box({ flex: "1", minWidth: "0", ...cut }, said(c.name || mhz(c.frequency))), box({ width: "56px" }, isNumber(c.signal) ? strength(c.signal) : "–"), box({ width: "54px" }, long(c.lastS)), box({ width: "88px", textAlign: "right", color: "var(--muted)" }, c.on ? "now" : ago(c.ageS)))),
       calls.length ? "" : box({ ...MUTED, borderTop: "1px solid var(--line)", paddingTop: "6px" }, "Nobody heard yet"));
     Object.assign(heard.style, { marginTop: "9px", cursor: "pointer" });
-    const notice = saver() ? styled(tools.el("div", "warn", saver()), { fontSize: "16px", marginTop: "9px" }) : "";
+    const warning = notice() ? styled(tools.el("div", "warn", notice()), { fontSize: "16px", marginTop: "9px" }) : "";
     heard.addEventListener("click", go("log"));
     return [line(), box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "minmax(0, 1fr) 262px", gap: "12px 24px", alignContent: "start", flex: "1", minHeight: "0", marginTop: "10px" },
       box({ minWidth: "0" },
@@ -904,7 +910,7 @@
           signal ? styled(tools.el("span", "", `${s.signal} dBm`.replace("-", "−")), { ...MUTED, flex: "none" }) : ""),
         ...(broadcast(s) ? [] : [meter(s),
           box({ display: "flex", justifyContent: "space-between", fontSize: "14px", color: "var(--muted)", margin: "4px 0 3px" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now")),
-          minute(s, 34)]), notice, notice && upright() ? "" : heard), // no room for both above the keys
+          minute(s, 34)]), warning, warning && upright() ? "" : heard), // no room for both above the keys
       keys(s))];
   }
 
@@ -1013,7 +1019,7 @@
         box({ flex: "1", minWidth: "0", visibility: upright() ? "hidden" : "visible" }, minute(s, 28), box({ display: "flex", justifyContent: "space-between", fontSize: "13px", color: "var(--muted)" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now"))),
         purpose(s, "word", { height: "50px", padding: "0", width: narrow, fontSize: "16px" }), threshold(s, "word", { height: "50px", padding: "0", width: upright() ? "82px" : "104px", fontSize: upright() ? "15px" : "16px" }), extra, can.mute && !(may && can.squelch) ? small(s.muted ? "Sound" : "Mute", () => ask({ do: "mute", receiver, on: !s.muted }), !may || s.sends) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : ""),
       lines.length ? many(lines) : tools.el("p", "hint", empty),
-      tools.el("p", "note", why || saver() ? tools.el("span", "warn", why || saver()) : count)];
+      tools.el("p", "note", why || notice() ? tools.el("span", "warn", why || notice()) : count)];
   }
 
   const letters = () => store.data.messages || [];
@@ -1318,6 +1324,8 @@
     layers,
     /** For the light at the top. Letting go is what somebody wanted, so it is no fault. */
     fault: ({ ageS, data }) => (!data || !isNumber(ageS) || ageS > OLD_S ? "no data" : { unplugged: "not connected", failed: "no access", silent: "no answer", other: "wrong version", swapped: "another radio", "usb-other": "another device", "usb-twins": "which USB device?" }[data.state] || ""),
+    /** For the same light, while the radio still works: its battery needs the charger. */
+    warning: ({ data }) => (!data || !data.radio || !data.radio.weak ? "" : data.radio.saves ? "Low Power Mode" : isNumber(data.radio.percent) ? `battery ${data.radio.percent} %` : "battery low"),
     source: "radio", // it hears something itself, so it stands at the top, beside the meshes
     news: ({ data }) => ((data && data.messages) || []).filter((one) => one.incoming && one.state === "new").length,
     reset() { noPin(); [view, receiver, typed, opened, behind, kind] = ["receiver", null, "", "", false, "All"]; },

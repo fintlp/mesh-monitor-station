@@ -1282,6 +1282,82 @@ def test_in_the_low_power_mode_no_key_is_pressed(table):
     assert "Low Power Mode" in table.view["message"] and set(table.pretend.keys) <= {SIDE1_UP}
 
 
+# Its battery, before that
+
+def battery(table, *levels, every=130, flags=0):
+    """The radio tells one level after the other."""
+    for percent in levels:
+        table.tell({"radio": radio(percent=percent, flags=flags)})
+        table.run(every)
+    return table.view["radio"]["weak"]
+
+
+def test_the_battery_warns_before_the_low_power_mode(table):
+    """The mode begins below 20 %. The warning comes 10 points earlier, with the level that stands in the radio."""
+    assert battery(table, 84, 31) is False
+    assert battery(table, 30) is True and table.view["radio"]["saver"] == 20 and table.view["radio"]["saves"] is False
+    assert battery(table, 20, 19) is True
+
+
+@pytest.mark.parametrize(("mode", "level", "last", "first", "told"), [
+    (2, 10, 21, 20, 10), (2, 20, 31, 30, 20), (2, 30, 41, 40, 30), (2, 40, 51, 50, 40),  # Auto
+    (0, 40, 31, 30, None), (1, 40, 31, 30, None),  # off, and on by hand: no level counts
+    (2, 35, 31, 30, None), (9, 20, 31, 30, None)])  # nothing that the radio can have
+def test_the_warning_follows_the_menu_of_the_radio(table, mode, level, last, first, told):
+    table.pretend.settings = settings(saver=(mode, level))
+    assert battery(table, last) is False
+    assert battery(table, first) is True and table.view["radio"]["saver"] == told
+
+
+def test_a_level_changed_on_the_radio_counts_after_a_while(table):
+    assert battery(table, 35) is False
+    table.pretend.settings = settings(saver=(2, 40))
+    table.run(310)
+    assert table.view["radio"]["weak"] is True and table.view["radio"]["saver"] == 40
+
+
+def test_a_full_battery_asks_for_nothing(table):
+    asked = lambda: table.pretend.heard.count((0x10, struct.pack("<BHHB", 1, 0, 304, 115)))  # noqa: E731
+    battery(table, 84, every=700)
+    assert asked() == 0
+    battery(table, 27, every=700)
+    assert 2 <= asked() <= 4
+
+
+def test_an_unknown_firmware_is_warned_of_without_a_level(program, talk):
+    table = Table(program, talk, connect=False)
+    table.pretend.version = b"v0.9.99"
+    table.run(3)
+    assert battery(table, 31) is False and battery(table, 30) is True and table.view["radio"]["saver"] is None
+    assert not [one for one in table.pretend.heard if one[0] == 0x10 and one[1][0] == 1]
+
+
+def test_the_warning_goes_while_it_is_charged(table):
+    assert battery(table, 26, 25) is True
+    assert battery(table, 26) is False
+    assert battery(table, 26, every=1500) is False, "the next point can take 20 minutes"
+    assert battery(table, 27, 28) is False
+    assert battery(table, 27) is True, "off the charger again"
+
+
+def test_charging_counts_in_the_low_power_mode_too(table):
+    table.pretend.saves = True
+    assert battery(table, 16, 15, 14) is True, "a charger that gives too little"
+    assert battery(table, 15) is False and table.view["radio"]["saves"] is True
+
+
+def test_the_first_look_after_it_was_switched_on_is_no_charging(table):
+    """For 15 seconds its level climbs from one that is too low."""
+    assert battery(table, 18, 19, 21, 23, 24, 25, every=3) is True
+    assert battery(table, 25, every=200) is True
+    assert battery(table, 28) is True, "switched off and on again: a jump"
+
+
+def test_its_own_warning_counts_at_any_level(table):
+    assert battery(table, 45, flags=8) is True
+    assert battery(table, 45) is False
+
+
 # A request for a list can arrive broken
 
 @pytest.mark.parametrize("times", [1, 3])
