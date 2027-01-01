@@ -33,6 +33,9 @@
 - The README shows the new pictures of the station, its stand and the nodes, and new pictures of the pages.
 - The texts are up to date: the page Radio for the RT-950 Pro and the add-on Satellites are in use, and the add-on Pager with the RTL-SDR stick is in beta.
 - The skill `mesh-station-connect` 1.5.1 is up to date: it explains all pages of the station, says where to switch them on, and what you need if you have no station yet.
+- **Danger zone, the radio preset of a node:** for a Meshtastic node on the USB cable, the display can now change the preset, for example from Long fast to Medium fast. **Settings**, **Mesh setup**, the node, **Danger zone**. It asks for the PIN each time, says who you lose, and tells you afterwards what the node itself says, with a key for the way back. Tried with pretend nodes only. [What to think of before](docs/USING.md#danger-zone-the-radio-preset).
+- **Security:** until now, the settings of the display never changed a node. Now they can change this one value, only over the USB cable. Over the network and through OpenClaw nothing changes.
+- The page Node shows the preset in a line of its own.
 
 ## 2026.12.10
 

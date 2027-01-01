@@ -223,6 +223,7 @@ class Ticker:
         self.private = Private(mesh, folder, choice.with_name("private.json"))
         self.outbox = Outbox(self, folder, choice.with_name("reply.json"))
         self.tools = Tools(mesh, folder, choice.with_name("tools.json"))
+        self.preset = Preset(mesh, folder, choice.with_name("preset.json"))
 
     def offer(self, channels):
         """(number, name, public) of each channel. The id holds all three: a channel that changes is no longer the one you switched on."""
@@ -533,6 +534,67 @@ class Tools:
 # near: only the direct way, for the signal finder.
 Request = collections.namedtuple("Request", "letter tool key near")
 
+class Preset:
+    """The radio preset of a Meshtastic node on the USB cable, the only setting of a node that this program changes.
+    The order is in a file that only root can write: admin.py puts it there after it has checked the PIN. The letter only says that it is there.
+    Whether it has worked is never guessed: the program connects again and reads what the node says then."""
+
+    CHOICES = ("LONG_FAST", "MEDIUM_SLOW", "MEDIUM_FAST", "SHORT_SLOW", "SHORT_FAST")  # all 250 kHz wide, which every usual region allows
+    FROM = (*CHOICES, "LONG_SLOW", "VERY_LONG_SLOW", "LONG_MODERATE", "SHORT_TURBO", "LONG_TURBO")  # others belong to regions with rules of their own
+    FRESH_S = 60  # so long an accepted order waits for the new connection
+    CLOSE_S = 3  # firmware 2.7 restarts 7 seconds after the change, 2.8 does not. The connection ends before that
+    REST_S = 30  # and the next one waits until then, so that nobody asks a starting node for everything
+
+    def __init__(self, mesh, folder, orders):
+        self.mesh, self.orders, self.file = mesh, orders, folder and folder / f"preset-{mesh}.json"
+        self.now, self.trouble, self.read, self.since, self.taken, self.rest, self.next = "", "", 0, None, None, 0, None
+
+    def offer(self, now, trouble):
+        """After each connection over USB: the name of the preset, and why it can not be changed here, or nothing."""
+        self.now, self.trouble, self.read = now, trouble, time.time()
+        self.save()
+
+    def accept(self, order):
+        """The reader connects again before it changes something: what it has read may be hours old, and somebody may have changed the node since."""
+        self.next = (order, time.time() + self.FRESH_S)
+
+    def accepted(self):
+        (order, until), self.next = self.next or (None, 0), None
+        return order if time.time() < until else None
+
+    def order(self):
+        try:
+            order = json.loads(self.orders.read_text())[self.mesh]
+            return order if isinstance(order["id"], str) and isinstance(order["to"], str) and number(order["at"]) else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def count(self, heard):
+        """How many stations were heard since the last change."""
+        order = self.order()
+        since = heard.count(min(24 * HOUR, max(0, time.time() - order["at"]))) if order and self.read > order["at"] else None
+        if since != self.since:
+            self.since = since
+            self.save()
+
+    def check(self, letter):
+        order = self.order()
+        if not self.now or not order or order["id"] != letter["preset"] or order["id"] == self.taken or not 0 <= time.time() - order["at"] <= 20:
+            raise Refused("Not changed. The order is not valid.")
+        if self.trouble:
+            raise Refused(f"Not changed. {self.trouble}")
+        if order["to"] not in self.CHOICES or order["to"] == self.now:
+            raise Refused("Not changed. The node can not take this preset, or has it already.")
+        self.taken = order["id"]
+        return Change(letter["id"], order["to"])
+
+    def save(self):
+        if self.file:
+            write(self.file, json.dumps({"now": self.now, "trouble": self.trouble, "read": self.read, "since": self.since}))
+
+
+Change = collections.namedtuple("Change", "letter to")
+
 # channel: its number, or None for a direct message. to: the direct message that is answered, or somebody from the list. answers: the number of the message.
 Reply = collections.namedtuple("Reply", "letter text channel answers to")
 
@@ -620,6 +682,8 @@ class Outbox:
         except (OSError, ValueError, KeyError, TypeError, AttributeError):  # also: no folder
             return None
         try:
+            if "preset" in letter:
+                return self.ticker.preset.check(letter)
             if "tool" in letter:
                 request = self.ticker.tools.check(letter)
                 self.quiet()
@@ -778,6 +842,32 @@ def channels_meshtastic(link):
             yield channel.index, plain(channel.settings.name) or standard, len(channel.settings.psk) <= 1  # one byte stands for a well-known key
 
 
+def preset_meshtastic(link):
+    """The preset of the node, and why this program does not change it, or nothing. Each reason would leave the node alone on the air, or the change would not work."""
+    from meshtastic.protobuf import config_pb2
+
+    config, kinds = link.localNode.localConfig, config_pb2.Config.LoRaConfig
+    lora = config.lora
+    now = kinds.ModemPreset.Name(lora.modem_preset) if lora.modem_preset in kinds.ModemPreset.values() else ""
+    names = {"".join(w.capitalize() for w in one.split("_")).casefold() for one in kinds.ModemPreset.keys()}
+    typed = next((plain(c.settings.name) for c in link.localNode.channels or [] if c.role == c.Role.PRIMARY and len(c.settings.psk) <= 1 and plain(c.settings.name).casefold() in names), "")
+    if lora.region == 0:
+        trouble = "The node has no region yet. Set it in the app first."
+    elif not lora.use_preset:
+        trouble = "The node has radio values of its own instead of a preset."
+    elif now not in Preset.FROM:
+        trouble = "The node has a preset that this station does not know, or one for a special region."
+    elif config.security.is_managed:
+        trouble = "The node is locked (managed) and takes changes only from its administrator."
+    elif lora.override_frequency or lora.channel_num and lora.region != kinds.RegionCode.EU_868:  # there, all these presets have the same single slot
+        trouble = "The node has a fixed frequency or slot, which may be wrong for another preset. Change both in the app."
+    elif typed:  # its name goes into each packet, so on the other preset nobody would understand it
+        trouble = f"The public channel has the name {typed} typed in, so it would not follow the preset. Change both in the app."
+    else:
+        trouble = ""
+    return now or "?", trouble
+
+
 MESHTASTIC_BYTES = 200  # a packet has room for 233, but not on every firmware and with every extra
 MESHCORE_BYTES = 160  # on a channel the name of the node and ": " are part of it, and the node cuts the rest without a word
 
@@ -785,7 +875,7 @@ MESHCORE_BYTES = 160  # on a channel the name of the node and ": " are part of i
 def read_meshtastic(host, port, heard, publish, stopped, ticker):
     from pubsub import pub
 
-    from meshtastic.protobuf import mesh_pb2, portnums_pb2
+    from meshtastic.protobuf import admin_pb2, config_pb2, mesh_pb2, portnums_pb2
     from meshtastic.tcp_interface import TCPInterface
 
     class OneConnection(TCPInterface):
@@ -799,7 +889,7 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
         link = SerialInterface(host, timeout=60)
     else:
         link = OneConnection(host, portNumber=port, timeout=60)
-    traffic, positions = Load(), collections.deque(maxlen=1)
+    traffic, positions, again = Load(), collections.deque(maxlen=1), []  # again: when to connect once more, to see if a change has worked
 
     def on_text(packet, interface):
         decoded, sender = packet.get("decoded", {}), packet.get("fromId")
@@ -875,11 +965,24 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
             ticker.tools.sent(request, packet, 30 if request.tool == "around" else 60)
         ticker.outbox.tell(request.letter, True)
 
+    def change(to):
+        """Sends all radio values back as the node has told them, with another preset. A copy, so that the display shows the old one until the node says otherwise."""
+        message = admin_pb2.AdminMessage()
+        message.set_config.lora.CopyFrom(link.localNode.localConfig.lora)
+        message.set_config.lora.modem_preset = config_pb2.Config.LoRaConfig.ModemPreset.Value(to)
+        link.localNode._sendAdmin(message)
+        again.append(time.time() + ticker.preset.CLOSE_S)
+        ticker.preset.rest = time.time() + ticker.preset.REST_S
+
     def send_reply():
         ticker.private.tick()
         ticker.tools.tick()
-        reply = ticker.outbox.take()
-        if isinstance(reply, Request):
+        reply = None if again else ticker.outbox.take()  # after a change of the preset, nothing goes out before the node has told its settings again
+        if isinstance(reply, Change):
+            ticker.preset.accept(reply)
+            ticker.outbox.tell(reply.letter, True)
+            again.append(0)
+        elif isinstance(reply, Request):
             ask(reply)
         elif reply:
             with ticker.lock, ticker.private.lock:  # so that the answer of the node does not come before the message is noted
@@ -896,6 +999,13 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
 
     try:
         ticker.offer(channels_meshtastic(link))
+        if port is None:  # the cable, so the node is here and stays reachable with every preset
+            now, trouble = preset_meshtastic(link)
+            order = ticker.preset.accepted()
+            if order and not trouble and now != order.to:
+                change(order.to)
+            else:
+                ticker.preset.offer(now, trouble)
         ticker.outbox.offer((link.getMyNodeInfo() or {}).get("user", {}).get("longName"), MESHTASTIC_BYTES, MESHTASTIC_BYTES)
         pub.subscribe(on_text, "meshtastic.receive.text")
         pub.subscribe(on_routing, "meshtastic.receive.routing")
@@ -907,6 +1017,7 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
             for station, node in list(link.nodes.items()):
                 if node.get("num") != own.get("num") and not node.get("viaMqtt"):
                     heard.add(station, node.get("lastHeard"), node.get("user", {}).get("longName"), node.get("snr"), node.get("hopsAway"))
+            ticker.preset.count(heard)
             nodes = list(link.nodes.values())
             heard.everybody = everybody_meshtastic(nodes, own.get("num"))
             heard.home = around.place(own.get("position", {}).get("latitude"), own.get("position", {}).get("longitude"))
@@ -934,6 +1045,8 @@ def read_meshtastic(host, port, heard, publish, stopped, ticker):
                 if stopped() or link._wantExit or not link._rxThread.is_alive():
                     break
                 send_reply()
+                if again and time.time() > again[0]:
+                    return
                 time.sleep(1)
     finally:
         for listener, topic in ((on_text, ".text"), (on_routing, ".routing"), (on_packet, "")):
@@ -1444,6 +1557,8 @@ class Station:
         ticker = Ticker(mesh, self.memory, self.choice)
         failures = 0
         while True:
+            if (rest := ticker.preset.rest - time.time()) > 0:  # the node may be starting again after a change
+                sleep(rest)
             if self.used_by_gateway(mesh):
                 self.save(mesh, {"link": {"connected": False}, "error": "OpenClaw uses this mesh"})
                 self.around.drop(mesh)

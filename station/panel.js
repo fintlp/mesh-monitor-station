@@ -1176,13 +1176,13 @@
     const n = network.node;
     const line = (label, content, unit) => (content === undefined || content === null || content === "" ? null : row(label, value(content, unit)));
     const running = isNumber(n.uptimeS) ? duration(n.uptimeS + (network.ageS || 0)) : null;
-    const settingsOfRadio = [n.region, n.preset, isNumber(n.spreadingFactor) ? `SF${n.spreadingFactor}` : null].filter(Boolean).join(", ");
+    const settingsOfRadio = [n.region, isNumber(n.spreadingFactor) ? `SF${n.spreadingFactor}` : null].filter(Boolean).join(", ");
     const rows = network.history && network.history.hours ? hourly(network) : [];
     const battery = network.battery && !network.battery.usb && rows.some((r) => isNumber(r[5]));
     return el("div", "list gap", el("div", "cols",
       el("section", "", line("Name", n.name), line("Model", n.model), line("Role", n.role), line("Firmware", n.firmware), line("Running", running),
         line("Memory used", n.memoryPercent, "%"), line("Queue", n.queue), row("Battery", batteryValue(network))),
-      el("section", "", line("Radio", settingsOfRadio), line("Frequency", n.frequencyMhz, "MHz"), line("Slot", n.slot), line("Bandwidth", n.bandwidthKhz, "kHz"),
+      el("section", "", line("Preset", n.preset), line("Radio", settingsOfRadio), line("Frequency", n.frequencyMhz, "MHz"), line("Slot", n.slot), line("Bandwidth", n.bandwidthKhz, "kHz"),
         line("Coding rate", isNumber(n.codingRate) ? `4/${n.codingRate}` : null), line("Power", n.powerDbm, "dBm"), line("Hop limit", n.hopLimit),
         line("Last signal", n.lastRssi, isNumber(n.lastSnr) ? ["dBm,", n.lastSnr, "dB", strength(n.lastSnr, network)].join(" ").trim() : "dBm"))),
       battery ? el("div", "cols charts", el("div", "", el("div", "k", `Battery, ${isNumber(network.battery.volts) ? "V" : "%"}, 24 h`), chart(rows, 5, "line", { span: "hours", limits: isNumber(network.battery.volts) ? [3, 4.4] : [0, 100] }))) : null);
@@ -1687,6 +1687,7 @@
       way("direct", "Network", "WiFi or cable, monitoring only", () => { Object.assign(s, { view: "address", mesh, host: source.host, port: String(source.port), field: "host", message: "" }); draw(); }),
       way("usb", "USB cable", "plugged in here", () => openUsb(mesh)),
       s.adding || s.guide || source.mode === "off" ? null : way("name", "Name", said(meshName(mesh)), () => { Object.assign(s, { message: "", ...naming(source.name || "") }); draw(); }),
+      s.adding || s.guide || !presetOf(s) ? null : way("danger", "Danger zone", "changes the node itself", () => { Object.assign(s, { view: "danger", message: "" }); draw(); }),
       s.adding ? null : first ? way("off", "No node", `do not show ${MESHES[mesh]}`, () => setSource(mesh, "off"))
         : way("remove", "Remove", "with its history", confirmFirst(`Remove ${meshName(mesh)} from this station? The numbers of its last 90 days are deleted. The node itself is not changed.`, "source-remove", { mesh }, "mesh")));
   }
@@ -1815,6 +1816,71 @@
       Object.entries(info.radios || {}).map(([number, one]) => wideKey(s, said(radioName(number, one)), `RT-950 Pro, USB, ${one.tune ? "shows and tunes" : "only shows"}`, open({ view: "radio", radio: number }))),
       sources().filter((one) => one.one && one.kind !== "radio").map((one) => el("div", "item", said(one.label), el("span", "when", "add-on, set up with its installer"))),
       el("p", "text", "Read a node through OpenClaw when one of its plugins uses it. That works with one node of each mesh. Use the network or a USB cable for nodes that nothing else uses."))];
+  }
+
+  /* The danger zone: what changes the node itself. Only for a node on the USB cable, because that way stays open whatever the radio does. */
+
+  const presetOf = (s) => (s.info.presets || {})[s.mesh];
+  /** LONG_FAST as the page Node says it. */
+  const presetName = (name) => (name.charAt(0) + name.slice(1).toLowerCase()).replaceAll("_", " ");
+  const PRESET_WORDS = { LONG_FAST: "widest range", SHORT_FAST: "shortest range" };
+
+  function dangerScreen(s, back) {
+    const { now, trouble } = presetOf(s);
+    return [head("Danger zone", back("source")), el("div", "list", el("p", "text warn", "What you change here changes the node itself, not only this station."),
+      trouble ? null : wideKey(s, "Radio preset", `now ${presetName(now)}`, () => { Object.assign(s, { view: "preset", message: "" }); draw(); }),
+      trouble ? el("p", "text", `The radio preset cannot be changed here. ${trouble}`) : null)];
+  }
+
+  function presetScreen(s, back) {
+    const { now, choices, change } = presetOf(s);
+    const seconds = (name) => airtime({ id: "meshtastic", node: { preset: presetName(name) } }, "", "x".repeat(40), false).toFixed(2);
+    const line = (name) => wideKey(s, presetName(name), [name === now ? "now" : "", PRESET_WORDS[name], `${seconds(name)} s on the air`].filter(Boolean).join(", "),
+      () => { if (name !== now) { Object.assign(s, { view: "preset-pin", message: "", preset: { to: name, pin: "", waiting: false, message: "" } }); draw(); } }, name === now ? "main" : "");
+    return [head("Radio preset", back("danger")), el("div", "list", el("p", "text", "Only nodes with the same preset hear each other. The time is for a message of 40 letters."), choices.map(line),
+      change && change.state !== "waiting" ? wideKey(s, "Last change", `from ${presetName(change.from)} to ${presetName(change.to)}`, () => { Object.assign(s, { view: "preset-result", message: "" }); draw(); reloadInfo(); }) : null)];
+  }
+
+  function presetPinScreen(s) {
+    const p = s.preset;
+    const from = presetName(presetOf(s).now);
+    const about = el("div", "", el("p", "question near", "Change ", said(meshName(s.mesh)), ` from ${from} to ${presetName(p.to)}?`),
+      el("p", "text warn", `It loses everybody who stays on ${from}, also your own nodes.`),
+      (store.health || {}).power === "low" ? el("p", "text warn", "This computer has too little voltage now. The node restarts, and may not start again.") : el("p", "text", "The node may restart. Leave the cable in."));
+    return [head("Danger zone", key("Cancel", () => { if (!p.waiting) { Object.assign(s, { view: "preset", message: "" }); draw(); } }, "small")),
+      pinPad(p, about, el("p", "message", p.waiting ? "Working…" : p.message), "OK", () => changePreset(s))];
+  }
+
+  async function changePreset(s) {
+    const p = s.preset;
+    if (p.waiting || !p.pin) return;
+    Object.assign(p, { waiting: true, message: "" });
+    const answer = await ask("preset-set", { mesh: s.mesh, to: p.to, pin: p.pin });
+    if (answer.left) return;
+    Object.assign(p, { waiting: false, pin: "", message: answer.message || "" });
+    s.message = "";
+    if (answer.ok) {
+      await reloadInfo();
+      if (settings !== s) return;
+      if (s.view === "preset-pin") s.view = "preset-result";
+    }
+    draw();
+  }
+
+  function presetResultScreen(s) {
+    const { change, trouble } = presetOf(s);
+    const [name, from, to] = [said(meshName(s.mesh)), presetName(change.from), presetName(change.to)];
+    const sentence = { waiting: ["Waiting for ", name, ". Leave the cable in."], done: [name, ` is on ${to}. The node has confirmed it.`], same: [name, ` is not on ${to}. The node says ${presetName(presetOf(s).now)}.`],
+      gone: [name, " has not come back."] }[change.state];
+    const amountOf = (count) => (isNumber(count) ? `${count} station${count === 1 ? "" : "s"}` : "–");
+    const ok = key("OK", () => { Object.assign(s, { view: "preset", message: "" }); draw(); }, "word main");
+    const again = key(`Back to ${from}`, () => { Object.assign(s, { view: "preset-pin", message: "", preset: { to: change.from, pin: "", waiting: false, message: "" } }); draw(); }, "word");
+    const mayGoBack = change.state === "done" && !trouble && presetOf(s).choices.includes(change.from);
+    return [head("Radio preset", null), el("p", `question near${change.state === "gone" || change.state === "same" ? " warn" : ""}`, ...sentence),
+      change.state === "done" ? el("div", "", row("Heard since then", amountOf(change.since)), row("Heard in the hour before", amountOf(change.before)), el("p", "text", "It can take hours until all have been heard.")) : null,
+      change.state === "waiting" ? el("p", "text", "It can take three minutes.") : null,
+      change.state === "gone" ? el("p", "text", "Unplug the node and plug it in again. If it does not start, give it a charger of its own.") : null,
+      el("div", "choices gap", mayGoBack ? again : null, change.state === "gone" ? key("Look again", reloadInfo, "word") : null, ok)];
   }
 
   /** One more node: first its mesh, then the ways to read it, then its name. Or an amateur radio. */
@@ -3015,7 +3081,8 @@
       "Some cables have no serial number of their own. The list then names the socket. Leave such a cable in it, or choose it again after you have moved it.",
       "The page GPS of such a node shows its position, locator and height, with Meshtastic also satellites, speed and direction. Everybody at the display can see it.",
       "A node serves one connection at a time. Close the app on your phone, or both push each other off.",
-      "Meshtastic with the colour screen, for example on a T-Deck, refuses the network. USB works, but the screen and the station share the messages, so some are missing on the screen."]],
+      "Meshtastic with the colour screen, for example on a T-Deck, refuses the network. USB works, but the screen and the station share the messages, so some are missing on the screen.",
+      "Danger zone, for a Meshtastic node on the USB cable: gives the node another radio preset. It then hears only nodes with the same preset, so change the ones that are hard to reach first."]],
     ["Several nodes of one network", [
       "Settings, Mesh setup, Add. Choose Meshtastic or MeshCore, then network or USB, then a name, for example the place where the node stands.",
       "Each node has its own entry at the top, and its own history, channels and warnings. Tap a node in Mesh setup to give it another name, or to remove one that you have added. Removing deletes its history, too.",
@@ -3183,6 +3250,10 @@
     if (s.view === "guide") return guideScreen(s, message);
     if (s.view === "mesh") return meshScreen(s, back, message);
     if (s.view === "add") return addScreen(s, back, message);
+    if (s.view === "danger") return dangerScreen(s, back);
+    if (s.view === "preset") return presetScreen(s, back);
+    if (s.view === "preset-pin") return presetPinScreen(s);
+    if (s.view === "preset-result") return presetResultScreen(s);
     if (s.view === "radio-cable") return radioCableScreen(s, back, message);
     if (s.view === "radio-may") return radioMayScreen(s, back, message);
     if (s.view === "radio") return radioScreen(s, back, message);
@@ -3306,7 +3377,7 @@
   // Follow a running job or a waiting code. A station update restarts this page, so a lost answer is normal.
   setInterval(() => {
     if (current !== "settings" || settings.waiting || !settings.info) return;
-    const following = settings.view === "menu" ? settings.info.job && settings.info.job.busy
+    const following = settings.view === "preset-result" ? presetOf(settings).change.state === "waiting" : settings.view === "menu" ? settings.info.job && settings.info.job.busy
       : /^apps(-more|-name)?$/.test(settings.view) ? settings.info.apps.name && !settings.info.apps.name.encrypted
       : settings.view === "bind" && settings.info.binding && settings.info.binding.waitingS > 0;
     if (following) reloadInfo();

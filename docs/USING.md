@@ -8,6 +8,7 @@ What the pages of the display can do, and what to switch on for them. How to bui
 | read and write messages | [Messages on the display](#messages-on-the-display), [Reply](#reply-from-the-display), [Direct messages](#direct-messages), [New message](#new-message), [Write Chinese](#write-chinese) |
 | have a notice board for the family | [A notice board at home](#a-notice-board-at-home) |
 | check your mesh | [Tools](#tools) |
+| change the radio preset of a node | [Danger zone](#danger-zone-the-radio-preset) |
 | keep it up to date | [Updates](#updates) |
 | be ready for a broken memory card | [Save and load the settings](#save-and-load-the-settings) |
 
@@ -30,6 +31,7 @@ You choose per network, on the display under **Mesh setup**. What must be switch
 | [Reply on a channel](#reply-from-the-display) | no: the station has no way to send through OpenClaw, on purpose | yes, off at first | yes, off at first |
 | [Direct messages](#direct-messages), also [written first](#new-message) | no: they never leave the gateway | yes, off at first | yes, off at first |
 | [Tools](#tools) | no: the station has no way to send through OpenClaw, on purpose | yes, sending off at first | yes, sending off at first |
+| [Change the radio preset](#danger-zone-the-radio-preset) | no: the station has no way to send through OpenClaw, on purpose | no: the node could get lost, and only the cable is sure to reach it afterwards | Meshtastic only, with the PIN each time |
 | [An amateur radio](../addons/radio/README.md) | no: OpenClaw does not read this radio | no: the station reads the radio through its programming cable | yes, with a radio of its own |
 | [Pages of the radio amateurs with an RTL-SDR stick](../addons/sdr/README.md), an add-on in beta | yes | yes | yes |
 | [Passes of amateur radio satellites](../addons/satellites/README.md), an add-on | yes | yes | yes |
@@ -144,6 +146,25 @@ Trace route, Who is around me and the button of the signal finder send on the ai
 - **"Unknown"** is a radio that does not tell its name or that your node does not know. With MeshCore two repeaters can look the same in a route. Then you see both names.
 - **No answer** does not prove that a station is off. One packet lost on the way is enough.
 - The signal finder stays open for 15 minutes without a touch.
+
+## Danger zone: the radio preset
+
+All nodes of a Meshtastic network need the same radio preset to hear each other. The page Node shows the one of your node. If your region moves to another one, you can change a node at the display: **Settings**, **Mesh setup**, the node, **Danger zone**, **Radio preset**. This works only for a Meshtastic node on the USB cable of the station.
+
+![The five presets, with the time that a message needs](images/radio-preset.png)
+
+A faster preset needs less time on the air for each message, and reaches less far. The list has the five presets that are common in most regions.
+
+![Before the change, the display says who is lost and asks for the PIN](images/radio-preset-pin.png)
+
+- **You lose everybody who stays on the old preset,** also your own other nodes. Change those that are hard to reach first.
+- **The node may restart.** Some versions of the firmware do, others change it at once. The station lets go of the node for half a minute and then asks what it is set to. Only when the node itself reports the new preset does the display say so.
+- **A node that does not come back** within three minutes gets a page of its own with what to do. A restart needs more current for a moment, so a weak power supply can be the reason.
+- **The way back** is a key on the last page, and it asks for the PIN again.
+- **Channels stay switched on.** A first channel without a name is called after the preset, for example LongFast, so it gets another name. What you had switched on for it under Channels and Replies goes along.
+- **Sometimes the station does not change it** and says why: the node has no region, radio values of its own, a fixed frequency or slot, is locked by an administrator, or its public channel has the name of a preset typed in. Then use the app.
+
+Tried with pretend nodes only so far.
 
 ## A notice board at home
 
