@@ -38,6 +38,7 @@ class Link:
 
     def __init__(self, driver, port, back=b""):
         self.driver, self.port, self.number, self.frames = driver, port, 0, driver.Frames()
+        self.version = None  # which one the radio has, once it has answered
         self.writes = [struct.pack("<BHHH", driver.SETTINGS, 0, at, len(back)) + back[at:at + driver.PART] for at in range(0, len(back), driver.PART)]
 
     def allowed(self, kind, payload):
@@ -61,24 +62,24 @@ class Link:
         for _ in range(4):
             status, payload = self.ask(*self.driver.hello())
             if status == self.driver.OK:
-                version = self.driver.read_hello(payload)["firmware"].lstrip("v")
-                if version != self.driver.SETTINGS_OF:
-                    raise Trouble(f"The radio has version {version}. This program knows the settings of {self.driver.SETTINGS_OF} only.")
+                self.version = self.driver.read_hello(payload)["firmware"].lstrip("v")
+                if self.version not in self.driver.SETTINGS_OF:
+                    raise Trouble(f"The radio has version {self.version}. This program knows the settings of {' and '.join(self.driver.SETTINGS_OF)} only.")
                 return
         raise Trouble("The radio does not answer. Is it switched on, and is the cable in?")
 
     def read(self):
-        d, whole = self.driver, b""
+        d, whole, long = self.driver, b"", self.driver.SETTINGS_OF[self.version]
         for request in d.SETTINGS_PARTS:
             for _ in range(5):
                 status, payload = self.ask(d.READ, request)
                 if status == d.OK:
                     break
                 time.sleep(0.5)
-            if status != d.OK or payload[:2] != struct.pack("<H", d.SETTINGS_LONG):
+            if status != d.OK or payload[:2] != struct.pack("<H", long):
                 raise Trouble("The radio did not give its settings.")
             whole += payload[2:]
-        if len(whole) != d.SETTINGS_LONG:
+        if len(whole) != long:
             raise Trouble("The settings of the radio are not as long as expected.")
         return whole
 
@@ -102,7 +103,7 @@ def keep(link, folder):
     os.chmod(folder, 0o700)
     file = folder / f"settings-{time.strftime('%Y%m%d-%H%M%S')}.json"
     with open(os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
-        json.dump({"version": link.driver.SETTINGS_OF, "settings": whole.hex(), "sha256": digest(whole)}, out)
+        json.dump({"version": link.version, "settings": whole.hex(), "sha256": digest(whole)}, out)
         out.flush()
         os.fsync(out.fileno())
     if stored(link.driver, file) != whole:
@@ -114,7 +115,7 @@ def stored(driver, file):
     try:
         told = json.loads(Path(file).read_text())
         whole = bytes.fromhex(told["settings"])
-        if told["version"] != driver.SETTINGS_OF or len(whole) != driver.SETTINGS_LONG or told["sha256"] != digest(whole):
+        if len(whole) != driver.SETTINGS_OF.get(told["version"], 0) or told["sha256"] != digest(whole):
             raise ValueError
     except (OSError, ValueError, KeyError, TypeError):
         raise Trouble("This file does not hold the settings of the radio, or it is damaged.") from None
@@ -124,6 +125,8 @@ def stored(driver, file):
 def back(link, whole, sure):
     """How many bytes were different before. None if somebody has said no."""
     link.hello()
+    if len(whole) != link.driver.SETTINGS_OF[link.version]:
+        raise Trouble(f"The file comes from another version of the firmware. The radio has {link.version} now, and its settings are longer or shorter.")
     now = link.read()
     different = sum(a != b for a, b in zip(now, whole, strict=True))
     if different and not sure(different):

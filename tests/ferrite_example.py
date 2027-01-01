@@ -219,6 +219,7 @@ class Pretend:
         self.mode, self.hint = "off", ""  # what else the first page does, and what stands there in place of `"OK" "Quick"`
         self.unit = bytes(range(1, 13))  # the number of its processor. None: a firmware that does not tell it
         self.dry = False  # Dry TX
+        self.version, self.sweep, self.no_scope, self.sweeps = b"v0.9.18", None, b"", 0  # `sweep`: middle, step and bars of the band scope while it is open. `no_scope`: why not
         self.saves = False  # its Low Power Mode: only the active receiver works
         self.broken = []  # the lists for which the next request arrives broken, each once
         self.abilities, self.speed, self.next_speed, self.listened, self.blocks = 6, 115200, None, False, 0  # 2 of the abilities is sound
@@ -236,6 +237,16 @@ class Pretend:
         """One block of sound, 16 ms long, or only the word that nobody is heard."""
         self.blocks += 1
         return self.pack(0x57, 0, struct.pack("<HBB", self.blocks % 65536, 255 if receiver is None else receiver, 0 if receiver is None else flags) + (b"" if receiver is None else bytes([code]) * 192))
+
+    def scope_head(self, listens=0):
+        """What it is doing. Closed, it still tells what was last."""
+        return struct.pack("<BIHBBI", 0 if not self.sweep else 9 | 2 * bool(listens), *(self.sweep or (14550000, 2500, 60)), 100, listens)
+
+    def swept(self, levels, part=223):
+        """One sweep, in as many events as it takes."""
+        self.sweeps = (self.sweeps + 1) % 256
+        return b"".join(self.pack(0x51, 0, b"\x0a" + self.scope_head() + bytes([self.sweeps, 1, at]) + bytes(level + 160 if level is not None else 0 for level in levels[at:at + part]))
+                        for at in range(0, len(levels), part))
 
     def feed(self, data):
         self.wire += data
@@ -261,8 +272,8 @@ class Pretend:
             self.broken.remove(payload[0])
             return 1, b""
         if kind == 0x01:
-            self.listened = False  # a new session
-            return 0, bytes([self.protocol, 240, self.open, 7]) + b"v0.9.18" + bytes([1, self.abilities]) + bytes(9)
+            self.listened, self.sweep = False, None  # a new session
+            return 0, bytes([self.protocol, 240, self.open, 7]) + self.version + bytes([1, self.abilities]) + bytes(9)
         if kind == 0x20:
             self.next_speed = struct.unpack("<I", payload)[0]
             return 0, b""
@@ -270,7 +281,7 @@ class Pretend:
             self.listened = payload == b"\1"
             return 0, struct.pack("<HH", 12000, 192) if self.listened else b""
         if kind == 0x02 and self.unit:
-            return 0, b"\x07v0.9.18" + struct.pack("<HBBHB", 4, 2, 0, 300, 1) + b"\x06N0CALL" + b"\x07" + self.unit + bytes(2)
+            return 0, b"\x07" + self.version + struct.pack("<HBBHB", 4, 2, 0, 300, 1) + b"\x06N0CALL" + b"\x07" + self.unit + bytes(2)
         if kind == 0x33:
             if payload == b"\x02" and self.squelch_page:
                 return 0, b"\x00" + self.status.replace("scr=Home", "scr=Squelch").encode()
@@ -307,6 +318,11 @@ class Pretend:
             return 0, b""
         if kind == 0x10 and self.fix:
             return 0, struct.pack("<HBBBBiiH", 14, 1, 1, self.fix[0], 0, *(round(degrees * 1e7) for degrees in PLACE), self.fix[1])
+        if kind == 0x3C and self.version != b"v0.9.18":
+            if payload and payload[0] and self.no_scope:
+                return 9, self.no_scope
+            self.sweep = None if payload == b"\0" else struct.unpack("<IHB", payload[1:]) if payload else self.sweep
+            return 0, self.scope_head()
         if kind == 0x31:  # an installed firmware takes one line only
             self.dry = self.dry or payload == b"set 0 8 8 5 On"
             return (0, b"\x000 8 8 5 Dry TX: On\n") if payload == b"set 0 8 8 5 On" else (9, b"Line commands: not in this build.")

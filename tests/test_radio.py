@@ -75,6 +75,11 @@ def table(program, talk):
     return Table(program, talk)
 
 
+def sweep(centre, step=12_500, bars=120):
+    """The request that begins the band scope."""
+    return struct.pack("<BIHB", 1, centre // 10, step // 10, bars)
+
+
 # It never transmits
 
 @pytest.mark.parametrize("path", DRIVERS, ids=lambda path: path.stem)
@@ -94,7 +99,7 @@ def test_only_the_list_leaves_the_program(program, path):
 
 
 def test_ferrite_can_not_be_asked_to_transmit(program, talk):
-    assert set(talk.ALLOWED) == {0x01, 0x02, 0x10, 0x11, 0x16, 0x17, 0x20, 0x30, 0x31, 0x32, 0x33, 0x35, 0x37, 0x39, 0x40, 0x50, 0x52, 0x53, 0x56, 0x61}
+    assert set(talk.ALLOWED) == {0x01, 0x02, 0x10, 0x11, 0x16, 0x17, 0x20, 0x30, 0x31, 0x32, 0x33, 0x35, 0x37, 0x39, 0x3C, 0x40, 0x50, 0x52, 0x53, 0x56, 0x61}
     assert not set(talk.ALLOWED) & {REBOOT, BEACON, FRAME, MSG_SEND, BAUD, MSG_DELETE, MSG_READ}
     sent = []
     desk = program.Desk(talk, sent.append)
@@ -113,6 +118,9 @@ def test_ferrite_can_not_be_asked_to_transmit(program, talk):
         (0x57, bytes(196)),
         *((CMD, line) for line in (b"", b"set 0 8 8 5 Off", b"set 0 8 8 5 on", b"set 0 8 8 5 On ", b" set 0 8 8 5 On", b"set 0 8 8 5 On\x00",
                                  b"set 0 8 8 5 On\nhelp", b"set 0 8 8 5", b"set 0 8 8 4 On", b"get 0 8 8 5", b"xb start", b"txtest", b"help")),
+        *((talk.SCOPE, one) for one in (b"\1", b"\2", bytes(2), sweep(145_500_000, 10_000), sweep(17_000_000), sweep(700_000_000), sweep(1_000_000_000), sweep(145_500_000, bars=240),
+                                        b"\0" + sweep(145_500_000)[1:],
+                                        b"\2" + sweep(145_500_000)[1:], sweep(145_500_000)[:-1], sweep(145_500_000) + b"\x64", sweep(145_500_000) + b"\x64" + whole)),
         (talk.PHONE_POS, bytes(15)), (talk.PHONE_POS, bytes(14) + b"\x01"), (talk.PHONE_POS, bytes(13)), (talk.PHONE_POS, struct.pack("<iihHH", 900_000_001, 0, 0, 0, 0)),  # byte 15 puts it on air
         (talk.ACARS, b"\x00"), (talk.ACARS, bytes(2)), (talk.ACARS, bytes(4)), (talk.ACARS, bytes([16, 0, 0])), (talk.ACARS, struct.pack("<BH", 0, 1760)), (talk.SUBSCRIBE, bytes([64, 3, 0])),
         (talk.LOG_READ, b""), (talk.LOG_READ, bytes(6)), (talk.LOG_READ, bytes([255, 255, 255, 255, 1])),
@@ -373,7 +381,7 @@ def test_the_aprs_messages(table):
     table.pretend.messages = [message(1, 0, i, f"N0CALL-{i}", "x" * 60) for i in range(80)]
     table.run(60)
     assert [m["name"] for m in table.view["messages"]] == [f"N0CALL-{i}" for i in range(50)]
-    assert {kind for kind, _ in table.pretend.heard} <= {0x01, 0x02, 0x10, 0x16, 0x17, 0x33, 0x50, 0x52, 0x53, 0x61}  # it reads, and marks nothing as read
+    assert {kind for kind, _ in table.pretend.heard} <= {0x01, 0x02, 0x10, 0x16, 0x17, 0x33, 0x3C, 0x50, 0x52, 0x53, 0x61}  # it reads, and marks nothing as read
 
 
 def test_strange_aprs_messages(table):
@@ -979,10 +987,181 @@ def test_every_driver_offers_what_the_page_needs(program, path):
     assert set(program.DRIVERS) == {p.stem.removeprefix("radio-") for p in DRIVERS}
     driver = load(path.relative_to(ROOT), path.stem)
     assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}")
-    assert set(driver.CAN) <= {"mode", "step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures", "gps", "screen", "acars", "use", "squelch", "opens", "listen", "dry"}
+    assert set(driver.CAN) <= {"mode", "step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures", "gps", "screen", "acars", "use", "squelch", "opens", "listen", "dry", "scope"}
     one = driver.Driver(lambda *_: 0, lambda *_: None)
     assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "messages", "pages",
                                              "place", "places", "rough", "unit", "stand", "turn", "feed", "do"))
+
+
+# The band scope
+
+@pytest.fixture
+def scope_table(program, talk):
+    """A radio with 0.9.21, where the scope came and the settings are two bytes longer."""
+    table = Table(program, talk, connect=False)
+    table.pretend.version = b"v0.9.21"
+    table.pretend.settings += bytes(2)
+    table.run(3)
+    table.tell({"radio": radio(), A: slot(0), B: slot(11), C: slot(30)})
+    return table
+
+
+def at_scope(table, *aim, seconds=2):
+    """The page is open. It says so every 2 seconds."""
+    for i in range(seconds // 2):
+        table.wish(do="scope", receiver=A, on=True, **(dict(zip(("centre", "step"), aim, strict=True)) if aim and not i else {}))
+        table.run(1)
+    return table.view["scope"]
+
+
+def scopes(table):
+    return [payload for kind, payload in table.pretend.heard if kind == 0x3C]
+
+
+def falls(table, levels, **how):
+    table.radio.feed(table.pretend.swept(levels, **how), table.now)
+    return table.view["scope"]
+
+
+def test_the_scope_shows_how_strong_everything_is(scope_table):
+    assert scope_table.view["can"]["scope"] == {"steps": [5000, 12500, 25000, 50000], "bars": 120, "frequency": [[18_000_000, 630_000_000], [756_000_000, 999_999_990]]}
+    assert scope_table.view["scope"] is None and scopes(scope_table) == [b""]
+    now = at_scope(scope_table, 145_500_000, 12_500, seconds=6)
+    assert (now["centre"], now["step"], now["bars"], now["levels"], now["why"]) == (145_500_000, 12_500, 120, [], "")
+    assert scopes(scope_table) == [b"", sweep(145_500_000)], "once, however long the page is open"
+    now = falls(scope_table, [None] + [-120] * 100 + [-61] * 19)
+    assert (now["levels"][:2], now["levels"][-1], now["noise"], now["count"]) == ([None, -120], -61, -120, 1)
+    assert falls(scope_table, [-121] * 120)["count"] == 2
+    at_scope(scope_table, 434_000_000, 50_000)
+    assert scopes(scope_table)[-1] == sweep(434_000_000, 50_000) and scope_table.view["scope"]["levels"] == []
+    scope_table.wish(do="scope", receiver=A, on=False)
+    assert scope_table.view["scope"] is None and scopes(scope_table)[-1] == b"\0" and scope_table.pretend.sweep is None
+
+
+def test_the_scope_names_the_channels_in_the_picture(scope_table):
+    scope_table.radio.driver.channels.update({900: (1, 145_600_000, "Again"), 901: (1, 145_612_500, ""), 902: (1, 145_650_000, "A\x07<b>B")})
+    now = at_scope(scope_table, 145_500_000, 12_500, seconds=6)
+    names = dict(now["names"])
+    assert list(names) == sorted(names) and names.keys() >= {145_500_000, 145_600_000, 145_650_000, 145_725_000} and 145_612_500 not in names
+    assert (names[145_500_000], names[145_600_000], names[145_725_000]) == ("Calling 2 m", "Hilltop", "Lakeside"), "of two on one frequency, the first"
+    assert "\x07" not in names[145_650_000]
+    assert at_scope(scope_table, 120_000_000, 5_000, seconds=6)["names"] == []
+    scope_table.radio.driver.channels = {i: (1, 145_000_000 + i * 5_000, f"C{i}") for i in range(300)}
+    assert len(at_scope(scope_table, 145_500_000, 50_000, seconds=6)["names"]) == 200
+
+
+def test_an_older_firmware_has_no_scope(table):
+    assert "scope" not in table.view["can"] and {"use", "squelch", "opens"} <= set(table.view["can"])
+    table.wish(do="scope", receiver=A, on=True, centre=145_500_000, step=12_500)
+    assert table.view["scope"] is None and scopes(table) == [b""]
+
+
+def test_a_scope_that_is_only_shown_cannot_be_opened(program, talk):
+    table = Table(program, talk, tune=False, connect=False)
+    table.pretend.version = b"v0.9.21"
+    table.run(3)
+    table.tell({"radio": radio(), A: slot(0)})
+    table.wish(do="scope", receiver=A, on=True, centre=145_500_000, step=12_500)
+    assert table.view["scope"] is None and scopes(table) == [b""]
+
+
+@pytest.mark.parametrize("aim", [{"centre": 17_000_000, "step": 12_500}, {"centre": 145_500_000, "step": 10_000}, {"centre": "145500000", "step": 12_500}, {"centre": 145_500_000}, {"step": 12_500},
+                                 {"centre": 145_500_000, "step": True}, {"centre": 145_500_000, "step": [12_500]}, {"centre": 145_500_000.0, "step": 12_500}, {"centre": 700_000_000, "step": 12_500}])
+def test_a_strange_wish_opens_no_scope(scope_table, aim):
+    scope_table.wish(do="scope", receiver=A, on=True, **aim)
+    assert scope_table.view["scope"] is None and scopes(scope_table) == [b""]
+
+
+def test_the_scope_ends_when_the_page_says_nothing_more(scope_table):
+    at_scope(scope_table, 145_500_000, 12_500)
+    scope_table.run(7)
+    assert scope_table.view["scope"] is None and scopes(scope_table)[-1] == b"\0"
+    scope_table.wish(do="scope", receiver=A, on=True)
+    assert scopes(scope_table)[-1] == b"\0", "only a tap with a frequency begins it"
+
+
+def test_the_radio_says_why_it_has_no_scope(scope_table):
+    scope_table.pretend.no_scope = b"a scan is running: stop the scan first"
+    now = at_scope(scope_table, 145_500_000, 12_500, seconds=6)
+    assert now["why"] == "The radio says: a scan is running: stop the scan first" and now["levels"] == []
+    assert len(scopes(scope_table)) == 2, "not again by itself"
+    scope_table.pretend.no_scope = b"Low Power Mode: no scope (PWR-24.4)"
+    assert at_scope(scope_table, 145_500_000, 12_500)["why"] == "The radio says: Low Power Mode: no scope", "without the number of its manual"
+    scope_table.pretend.no_scope = b""
+    assert at_scope(scope_table, 145_500_000, 12_500)["why"] == "", "but with the next tap"
+
+
+def test_somebody_ends_or_turns_the_scope_on_the_radio(scope_table):
+    at_scope(scope_table, 145_500_000, 12_500)
+    scope_table.pretend.sweep = (14_560_000, 1250, 120)
+    assert falls(scope_table, [-120] * 120)["centre"] == 145_600_000
+    assert at_scope(scope_table, seconds=4)["centre"] == 145_600_000 and len(scopes(scope_table)) == 2, "the radio is not turned back"
+    scope_table.pretend.sweep = None
+    scope_table.radio.feed(scope_table.pretend.pack(0x51, 0, b"\x0a" + scope_table.pretend.scope_head()), scope_table.now)
+    assert at_scope(scope_table, seconds=4)["why"] == "The scope was closed on the radio." and len(scopes(scope_table)) == 2
+    scope_table.wish(do="scope", receiver=A, on=False)
+    assert scope_table.view["scope"] is None and len(scopes(scope_table)) == 2, "there is nothing to end"
+
+
+def test_a_wide_sweep_comes_in_two_parts(scope_table):
+    at_scope(scope_table, 145_500_000, 12_500)
+    scope_table.pretend.sweep = (14_550_000, 1250, 240)
+    levels = [-120 + i % 40 for i in range(240)]
+    assert falls(scope_table, levels)["levels"] == levels
+    first, second = (part + b"\0" for part in scope_table.pretend.swept([-90] * 240).split(b"\0")[:2])
+    for part in (second, first):  # one that got lost makes no picture
+        scope_table.radio.feed(part, scope_table.now)
+    assert scope_table.view["scope"]["levels"] == levels
+
+
+@pytest.mark.parametrize("wish, then", [({"do": "frequency", "frequency": 145_650_000}, 0x16), ({"do": "channel", "channel": 11}, 0x35), ({"do": "dry", "on": True}, 0x31), ({"do": "open", "page": "GPS"}, 0x30),
+                                        ({"do": "squelch", "on": True}, 0x30)], ids=["frequency", "channel", "dry", "open", "squelch"])
+def test_first_the_scope_ends(scope_table, wish, then):
+    at_scope(scope_table, 145_500_000, 12_500)
+    before = len(scope_table.pretend.heard)
+    scope_table.wish(receiver=A, **wish)
+    scope_table.run(1)
+    after = [kind for kind, _ in scope_table.pretend.heard[before:]]
+    assert scopes(scope_table)[-1] == b"\0" and after.index(0x3C) < after.index(then) and scope_table.view["scope"] is None
+
+
+def test_let_go_ends_the_scope_first(scope_table):
+    at_scope(scope_table, 145_500_000, 12_500)
+    scope_table.wish(do="rest", on=True)
+    assert scopes(scope_table)[-1] == b"\0" and scope_table.view["state"] == "resting"
+
+
+def test_no_new_speed_while_the_scope_is_open(scope_table):
+    """A new speed begins the conversation again, and that would close it."""
+    at_scope(scope_table, 145_500_000, 12_500)
+    scope_table.radio.driver.listen(True)
+    scope_table.run(2)
+    assert 0x20 not in {kind for kind, _ in scope_table.pretend.heard}
+
+
+@pytest.mark.parametrize("data", [b"", b"\x09", bytes(12), struct.pack("<BIHBBI", 9, 14_550_000, 1250, 120, 100, 0) + b"\1", struct.pack("<BIHBBI", 9, 14_550_000, 1250, 120, 100, 0) + b"\1\1\0" + bytes(121),
+                                  struct.pack("<BIHBBI", 9, 14_550_000, 1250, 120, 100, 0) + b"\1\2\0" + bytes(60)])
+def test_half_a_sweep_is_no_sweep(scope_table, data):
+    at_scope(scope_table, 145_500_000, 12_500)
+    scope_table.radio.feed(scope_table.pretend.pack(0x51, 0, b"\x0a" + data), scope_table.now)
+    assert scope_table.view["scope"]["levels"] == []
+
+
+def test_the_settings_of_the_newer_firmware(scope_table):
+    """Two bytes more, and they come back as they were."""
+    scope_table.pretend.settings = scope_table.pretend.settings[:-2] + b"\x05\x01"
+    scope_table.wish(do="uses", receiver=C)
+    assert used(scope_table, "Pager") and len(scope_table.pretend.settings) == 484 and scope_table.pretend.settings[-2:] == b"\x05\x01" and scope_table.pretend.settings[376] == 1
+
+
+def test_tracker_is_switched_off_only_on_the_radio(scope_table):
+    """From 0.9.20 on, its switch also keeps how the beacons were before. Only the radio itself gives them back."""
+    whole = bytearray(scope_table.pretend.settings)
+    whole[304], whole[418] = 0, 3
+    scope_table.pretend.settings = bytes(whole)
+    scope_table.wish(do="uses", receiver=C)
+    assert scope_table.view["uses"]["now"] == "Tracker"
+    assert used(scope_table, "Channel") == [] and scope_table.view["message"].startswith("Switch Tracker off on the radio first.") and scope_table.pretend.settings == bytes(whole)
 
 
 # Its Low Power Mode

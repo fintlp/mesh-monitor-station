@@ -18,6 +18,7 @@ BAUD = 115200
 HELLO, INFO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT, HEARD, MSGS, LOG_READ, PHONE_POS, DATA_READ = 0x01, 0x02, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51, 0x52, 0x53, 0x40, 0x37, 0x61
 READ, WRITE, MORE, ACARS, KEY, LINE = 0x10, 0x11, 0x32, 0x39, 0x30, 0x31
 SPEED, SOUND_ON, SOUND_DATA = 0x20, 0x56, 0x57
+SCOPE = 0x3C
 PROTOCOL = 1
 UNIT = 12
 OK, UNKNOWN, WRONG, BUSY, INVALID = 0, 2, 3, 7, 9
@@ -77,16 +78,16 @@ PICTURE_LONGEST_S = 180
 PIECE = 232  # bytes of one answer, the most that the radio gives
 DAY_WITH_PICTURES = struct.pack("<HB", 24 * 60, 1)  # no older than this, in minutes, and with the symbol of each station
 # What receiver C is used for stands in the settings of the radio, and only the whole record of them can be written. Where the
-# four switches are in it was found by trying, so this counts for one version of the firmware only.
+# four switches are in it was found by trying, so this counts only for the versions of the firmware that stand here, each with the length of its record.
 SETTINGS, APRS_SETTINGS = 1, 5
-SETTINGS_OF, SETTINGS_LONG, PART = "0.9.18", 482, 200
+SETTINGS_OF, PART = {"0.9.18": 482, "0.9.21": 484}, 200
 APRS_ON, KISS_ON, PAGER_ON, TRACKER_ON = SWITCHES = 304, 375, 376, 418
 PAGER_AT = 377
 PAGER_BYTES = range(PAGER_AT, PAGER_AT + 4)
 USES = {"Channel": None, "APRS": APRS_ON, "Pager": PAGER_ON}  # Tracker and KISS transmit always, or for an app, so they are not offered
 USES_NOW = struct.pack("<BHHB", SETTINGS, 0, APRS_ON, TRACKER_ON + 1 - APRS_ON)
 APRS_SENDS = struct.pack("<BHHB", APRS_SETTINGS, 0, 0, 73)  # up to the switch of the automatic reply
-SETTINGS_PARTS = [struct.pack("<BHHB", SETTINGS, 0, at, PART) for at in range(0, SETTINGS_LONG, PART)]
+SETTINGS_PARTS = [struct.pack("<BHHB", SETTINGS, 0, at, PART) for at in range(0, 482, PART)]  # the same three for each of these versions
 EVERY = (1, 2, 5, 10, 15, 20, 30, 60)  # minutes between two beacons
 CHANGING = bytearray()  # the settings that the radio has just told, only while they are written back
 # The level of the squelch is in nothing that the link can read or write. The radio shows and changes it only while its key SIDE1 is
@@ -112,6 +113,13 @@ NO_SOUND_MOST = 2
 # switch it on: no build of it lets a computer switch it off. It is off again when the radio is switched off.
 DRY_ON = b"set 0 8 8 5 On"
 DRY_S = 5  # until the radio has to say that it is on
+# The band scope: the radio measures one frequency after the other and tells how strong each is. It only receives, but meanwhile it
+# hears nothing else. It closes by itself when the station stops it, or says nothing for 10 seconds.
+SCOPE_ON, SCOPE_OFF, SCOPE_NOW = 1, b"\0", b""
+SCOPE_BARS, SCOPE_STEPS = 120, (500, 1250, 2500, 5000)  # so many frequencies for one sweep, and the steps between them
+SCOPE_REACH = (LOWEST, 630_000_00), (756_000_00, HIGHEST)  # where the middle may be
+NO_SWEEP = {"centre": None, "step": None, "bars": None, "levels": [], "noise": None, "count": 0, "listens": None, "why": ""}
+SCOPE_HEAD, SCOPE_EVENT, SCOPE_RUNS, SCOPE_LISTENS, SCOPE_ZERO = 13, 10, 1, 2, 160  # SCOPE_ZERO: a level is told as dBm + 160
 COUNTERS = {"audio", "decode", "restart"}  # what the radio counts, on every page once it has been on for a while: sound for a computer, packets, and starts after a fault
 HOME_LINES = {"", "screen", "state", *COUNTERS, "bar", "card", "aprs_card", "aprs_sq", "bcast", "hints", "toast"}  # what its first page may show. With the quick menu over it, SIDE1 would switch the GPS
 
@@ -142,6 +150,7 @@ CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wid
        "use": {"receiver": 2, "as": list(USES), "asks": ["APRS"], "pager": [[438_025_000, "DAPNET in Austria"], [439_987_500, "DAPNET in most other countries"]],
                "pagerFrom": [[lowest * STEP, highest * STEP] for lowest, highest in OUR_PAGES]},
        "squelch": LEVELS, "opens": [*WAYS, "Home"], "listen": SOUND_RATE, "dry": "Menu 0 8 8 5",
+       "scope": {"steps": [step * STEP for step in SCOPE_STEPS], "bars": SCOPE_BARS, "frequency": [[lowest * STEP, highest * STEP] for lowest, highest in SCOPE_REACH]},
        "step": True, "zone": True, "channel": True, "scan": True, "mute": True, "off": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
        "pictures": "On the radio, open SSTV with Menu 0 3 7, on a receiver that is tuned to the pictures.",
        "acars": "On the radio, open ACARS with Menu 0 3 8. While it is open, the receivers A, B and C pause, and APRS, too.",
@@ -159,6 +168,8 @@ CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wid
 # KEY can press every key, the transmit key, too. Only SIDE1 down and up get through, the knob only while SIDE1 is held, and the few keys
 # of PRESSES, each only on its own page. See `key`.
 # SPEED takes two speeds of the cable, and SOUND_ON begins or ends listening. The way back, sound into the transmitter, does not exist in this protocol.
+# SCOPE begins and ends the band scope, which only receives. Only the widths of SCOPE_STEPS, without the two words that would make the radio
+# stay on one frequency, or measure it longer.
 # LINE is a command in words, and some builds of the firmware take many of them, with ones that transmit. Only DRY_ON gets through, byte for byte.
 # Left out on purpose: every other KEY, every other LINE, BEACON, MSG_SEND, FRAME, every other WRITE (DATA_WRITE, too), and subscribing to anything
 # but the state: one bit there would hand the APRS transmitter to the station.
@@ -168,10 +179,10 @@ def ours(frequency):
 
 def written_back(p):
     """One part of the settings. All of them, except the four switches and the frequency of the pager, have to be what the radio itself has just told."""
-    if len(p) < 7 or len(CHANGING) != SETTINGS_LONG:
+    if len(p) < 7 or len(CHANGING) not in SETTINGS_OF.values() or CHANGING[TRACKER_ON] > 1:
         return False
     what, index, at, whole = struct.unpack("<BHHH", p[:7])
-    if (what, index, whole) != (SETTINGS, 0, SETTINGS_LONG) or at % PART or p[7:] == b"" or len(p) - 7 != min(PART, SETTINGS_LONG - at):
+    if (what, index, whole) != (SETTINGS, 0, len(CHANGING)) or at % PART or p[7:] == b"" or len(p) - 7 != min(PART, len(CHANGING) - at):
         return False
     new = {at + i: byte for i, byte in enumerate(p[7:])}
     pager = bytes(new.get(i, CHANGING[i]) for i in PAGER_BYTES)
@@ -179,6 +190,13 @@ def written_back(p):
         return False
     return (all(byte == CHANGING[i] for i, byte in new.items() if i not in SWITCHES and i not in PAGER_BYTES) and new.get(KISS_ON, 0) == new.get(TRACKER_ON, 0) == 0
             and (new.get(APRS_ON, 0), new.get(PAGER_ON, 0)) in ((0, 0), (0, 1), (1, 0)))
+
+
+def sweep(p):
+    if len(p) != 8:
+        return p in (SCOPE_NOW, SCOPE_OFF)
+    on, centre, step, bars = struct.unpack("<BIHB", p)
+    return on == SCOPE_ON and step in SCOPE_STEPS and bars == SCOPE_BARS and any(lowest <= centre <= highest for lowest, highest in SCOPE_REACH)
 
 
 def key(p):
@@ -207,6 +225,7 @@ ALLOWED = {
     # A mode goes only together with TO_VFO and the frequency. Alone, the radio would store it in the channel for good.
     KEY: key,
     LINE: lambda p: p == DRY_ON,
+    SCOPE: sweep,
     SLOT: lambda p: (len(p) == 1 and p[0] < 3) or (len(p) == 2 and p[0] < 3 and p[1] == MAKE_ACTIVE) or len(p) in (6, 7) and p[0] < 3 and LOWEST <= int.from_bytes(p[2:6], "little") <= HIGHEST and (
         p[1] == TO_VFO | FREQUENCY if len(p) == 6 else p[1] == TO_VFO | FREQUENCY | MODE and p[6] in (0, 1, 2, 7)),
     TUNE: lambda p: (len(p) == 4 and p[0] < 3 and p[1] == BY_CHANNEL) or (len(p) == 3 and p[0] < 3 and (
@@ -277,11 +296,27 @@ def hello(name=b"station"):
     return HELLO, bytes([PROTOCOL]) + bytes(8) + name
 
 
-def read_uses(payload):
-    """What C is used for now, and the frequency of the pager. None if this is not the record that this program knows."""
+def read_scope(payload):
+    """What the scope is doing, and its levels if they are there. A sweep with many bars comes in two parts."""
+    flags, centre, step, bars, _, listens = struct.unpack("<BIHBBI", payload[:SCOPE_HEAD])
+    head = {"runs": bool(flags & SCOPE_RUNS), "centre": centre * STEP, "step": step * STEP, "bars": bars, "listens": listens * STEP if flags & SCOPE_LISTENS else None}
+    rest = payload[SCOPE_HEAD:]
+    if not rest:
+        return head, None
+    count, together, first = rest[:3]
+    levels = [level - SCOPE_ZERO if level else None for level in rest[3:]]
+    if together != 1 or not levels or first + len(levels) > bars:
+        raise ValueError
+    return head, (count, first, levels)
+
+
+def read_uses(payload, whole):
+    """What C is used for now, and the frequency of the pager. None if this is not the record that this program knows. `whole`: how long that is.
+
+    From 0.9.20 on, Tracker keeps in its switch how the beacons were before, so there it can be more than 1."""
     length, part = struct.unpack("<H", payload[:2])[0], payload[2:]
     on = [part[i - APRS_ON] for i in SWITCHES] if len(part) == TRACKER_ON + 1 - APRS_ON else []
-    if length != SETTINGS_LONG or not on or max(on) > 1:
+    if length != whole or not on or max(on[:3]) > 1 or on[3] > 1 and whole == SETTINGS_OF["0.9.18"]:
         return None
     pager = struct.unpack_from("<I", part, PAGER_AT - APRS_ON)[0]
     return {"now": next((name for name, switch in zip(("KISS", "Pager", "APRS", "Tracker"), (on[1], on[2], on[0], on[3]), strict=True) if switch), "Channel"),
@@ -752,6 +787,7 @@ class Driver:
         self.uses, self.changing = None, False  # what C is used for, once somebody has asked
         self.dry_until = None  # by then, the radio has to say that Dry TX is on
         self.squelch, self.hold, self.after, self.barred = None, None, None, False  # for the page about the squelch, while it is open
+        self.scope, self.band, self.long = None, None, None  # the same for the band scope, and how long the settings of this version are
         self.saves = False  # the radio is in its Low Power Mode
         self.page, self.way, self.moved = None, None, None  # the page that can be left from here, the way to one, and the receivers before and since
         self.listens, self.sounds, self.fast, self.shift = False, False, False, None  # wanted, on, the speed of the cable, and a change of it
@@ -809,12 +845,14 @@ class Driver:
             self.look_level(now)
         elif self.way and now >= self.way["next"]:
             self.look_page(now)
+        elif self.band and not self.band["ends"] and now > self.band["until"]:
+            self.leave_scope(now)
         elif self.later and now >= self.later[0][0]:
             self.request(*self.later.popleft()[1], now)
         elif self.queue:
             request, then = self.queue.popleft()
             self.request(request, then, now)
-        elif not (self.hold or self.way or self.changing) and self.sound(now):  # a new speed begins the conversation again, so nothing else may be open
+        elif not (self.hold or self.way or self.changing or self.band) and self.sound(now):  # a new speed begins the conversation again, so nothing else may be open
             pass
         elif now - self.read >= HEARD_S:
             self.read = now
@@ -1074,6 +1112,8 @@ class Driver:
                 elif kind == EVENT:
                     if self.state == "ready" and payload[0] == 6:
                         self.news(*read_parts(payload[1:]), now)
+                    elif self.band and payload[0] == SCOPE_EVENT:
+                        self.swept(*read_scope(payload[1:]))
                 elif self.waiting and kind == self.waiting["kind"] | 0x80 and number == self.waiting["number"]:
                     then, self.waiting = self.waiting["then"], None
                     if then:
@@ -1112,13 +1152,20 @@ class Driver:
             self.state = "other"
         elif about["open"]:
             self.state, self.about = "ready", about["firmware"]
-            self.can = {name: what for name, what in CAN.items() if name not in ("use", "squelch", "opens") or self.about.lstrip("v") == SETTINGS_OF}
+            self.long = SETTINGS_OF.get(self.about.lstrip("v"))
+            self.can = {name: what for name, what in CAN.items() if name != "scope" and (self.long or name not in ("use", "squelch", "opens"))}
             if not about["sound"]:
                 del self.can["listen"]
             self.queue.append(((INFO, b""), self.known))
+            self.queue.append(((SCOPE, SCOPE_NOW), self.has_scope))
             self.queue.append((many(ZONES, 0), self.listed(ZONES, 0)))
             self.queue.append((many(CHANNELS, 0), self.listed(CHANNELS, 0)))
             self.queue.append((many(PLACES, 0), self.listed(PLACES, 0)))
+
+    def has_scope(self, status, _payload, _now):
+        """A firmware before 0.9.19 does not know this request."""
+        if status == OK:
+            self.can = {**self.can, "scope": CAN["scope"]}
 
     def known(self, status, payload, _now):
         if status == OK:
@@ -1195,6 +1242,9 @@ class Driver:
         if self.hold and wish != "mute":  # first let go of SIDE1
             self.finish_first(lambda later: self.do(wish, receiver, value, later), now)
             return
+        if self.band:
+            self.leave_scope(now, lambda later: self.do(wish, receiver, value, later))
+            return
         request = {"channel": lambda: to_channel(receiver, value), "frequency": lambda: tuned(receiver, value),
                    "mode": lambda: heard_as(receiver, self.receivers[receiver]["frequency"], value),
                    "step": lambda: turned(receiver, BY_STEP, value), "zone": lambda: turned(receiver, BY_ZONE, value),
@@ -1222,6 +1272,8 @@ class Driver:
             self.say("The radio is busy. Try again.", now)
         elif self.hold:
             self.finish_first(self.dry_on, now)
+        elif self.band:
+            self.leave_scope(now, self.dry_on)
         elif self.radio.get("sends"):
             self.say("The radio is transmitting. Try again afterwards.", now)
         elif not self.radio.get("dry") and not self.dry_until:
@@ -1236,7 +1288,7 @@ class Driver:
     def look_uses(self):
         """For the page that asks what C is used for. Nothing changes."""
         def switches(status, payload, _now):
-            self.uses = read_uses(payload) if status == OK else None
+            self.uses = read_uses(payload, self.long) if status == OK else None
             if self.uses:
                 self.queue.appendleft(((READ, APRS_SENDS), sends))
 
@@ -1252,6 +1304,9 @@ class Driver:
             return
         if self.hold:
             self.finish_first(lambda later: self.use(name, later, pager), now)
+            return
+        if self.band:
+            self.leave_scope(now, lambda later: self.use(name, later, pager))
             return
         shown = self.uses
         if not shown or "sends" not in shown:
@@ -1278,10 +1333,12 @@ class Driver:
         """The settings as they are right now, so that nothing that somebody has just changed on the radio is lost."""
         def then(status, payload, now):
             whole = before + payload[2:]
-            if status != OK or payload[:2] != struct.pack("<H", SETTINGS_LONG) or len(whole) != min(len(before) + PART, SETTINGS_LONG):
+            if status != OK or payload[:2] != struct.pack("<H", self.long) or len(whole) != min(len(before) + PART, self.long):
                 self.unchanged("The radio is busy. Try again." if status == BUSY else "The settings of the radio are not as expected, so nothing was changed.", now)
-            elif len(whole) < SETTINGS_LONG:
+            elif len(whole) < self.long:
                 self.queue.appendleft(((READ, SETTINGS_PARTS[len(whole) // PART]), self.gathered(name, pager, whole)))
+            elif whole[TRACKER_ON] > 1 and self.long != SETTINGS_OF["0.9.18"]:
+                self.unchanged("Switch Tracker off on the radio first. Only there it gives its beacons back.", now)
             elif max(whole[i] for i in SWITCHES) > 1:
                 self.unchanged("The settings of the radio are not as expected, so nothing was changed.", now)
             else:
@@ -1298,20 +1355,20 @@ class Driver:
         def then(status, payload, now):
             if status != OK:
                 self.unchanged("The radio is busy. Try again." if status == BUSY else payload.decode("ascii", "ignore") if status == INVALID and payload else "The radio has refused this.", now)
-            elif at + PART < SETTINGS_LONG:
+            elif at + PART < self.long:
                 self.write(meant, new, at + PART)
             else:
                 CHANGING.clear()
                 self.queue.appendleft(((READ, SETTINGS_PARTS[0]), self.compared(meant, new, b"")))
-        self.queue.appendleft(((WRITE, struct.pack("<BHHH", SETTINGS, 0, at, SETTINGS_LONG) + new[at:at + PART]), then))
+        self.queue.appendleft(((WRITE, struct.pack("<BHHH", SETTINGS, 0, at, self.long) + new[at:at + PART]), then))
 
     def compared(self, meant, new, before):
         """Reads all of it back. Each byte has to be the one that was sent. `meant` are those that this was about."""
         def then(status, payload, now):
             whole = before + payload[2:]
-            if status != OK or payload[:2] != struct.pack("<H", SETTINGS_LONG) or len(whole) != min(len(before) + PART, SETTINGS_LONG):
+            if status != OK or payload[:2] != struct.pack("<H", self.long) or len(whole) != min(len(before) + PART, self.long):
                 self.unchanged("The radio does not say what it has kept. Look at its settings.", now)
-            elif len(whole) < SETTINGS_LONG:
+            elif len(whole) < self.long:
                 self.queue.appendleft(((READ, SETTINGS_PARTS[len(whole) // PART]), self.compared(meant, new, whole)))
             elif any(whole[i] != new[i] for i in meant):
                 self.unchanged("The radio has not taken this. Look what C is used for now.", now)
@@ -1329,6 +1386,8 @@ class Driver:
                 self.hold["until"] = now + PAGE_S
                 if level is not None and self.squelch and self.squelch["level"] is not None:
                     self.hold.update(want=level, sure=True, next=min(self.hold["next"], now + SETTLE_S))
+        elif self.band:
+            self.leave_scope(now, lambda later: self.hold_squelch(receiver, level, later))
         elif self.saves:
             self.squelch = {"receiver": receiver, "level": None, "why": SAVER}
         elif not self.changing and not self.barred and not self.way:
@@ -1345,6 +1404,8 @@ class Driver:
             self.say(SAVER, now)
         elif self.hold:
             self.finish_first(lambda later: self.open(goal, receiver, later), now)
+        elif self.band:
+            self.leave_scope(now, lambda later: self.open(goal, receiver, later))
         else:
             self.message = ""
             self.way = {"goal": goal, "receiver": receiver, "until": now + WAY_S, "next": math.inf, "asked": now, "from": None, "due": None, "late": now, "been": set()}
@@ -1599,6 +1660,86 @@ class Driver:
         HELD.clear()
         if over or self.squelch and self.squelch["level"] is not None:
             self.squelch = None
+        if then:
+            then(now)
+
+    def hold_scope(self, aim, now):
+        """The page with the band scope is open, and says so every 2 seconds. With an aim, the middle and the step in Hz, somebody has tapped one.
+
+        Without, the scope stays where it is, because somebody can also turn it at the radio."""
+        if self.band and self.band["ends"]:
+            return
+        if self.band:
+            self.band["until"] = now + PAGE_S
+        if aim is None or self.band and self.band["runs"] and self.band["aim"] == aim:
+            return
+        if self.way or self.changing:
+            self.scope = {**NO_SWEEP, "why": OPENING}
+        elif self.hold:
+            self.finish_first(lambda later: self.hold_scope(aim, later), now)
+        else:
+            self.message, self.scope = "", {**NO_SWEEP}
+            band = self.band = {"aim": aim, "until": now + PAGE_S, "runs": True, "ends": False, "then": None, "part": None}
+            self.drop_sweeps()
+            self.queue.appendleft(((SCOPE, struct.pack("<BIHB", SCOPE_ON, aim[0] // STEP, aim[1] // STEP, SCOPE_BARS)), self.sweeping(band)))
+
+    def drop_sweeps(self):
+        self.queue = collections.deque(entry for entry in self.queue if entry[0][0] != SCOPE)
+
+    def sweeping(self, band):
+        def then(status, payload, _now):
+            if self.band is not band or band["ends"]:  # somebody has tapped again meanwhile
+                return
+            if status == OK:
+                self.swept(read_scope(payload)[0], None)
+            else:  # it says why, for example that it transmits, or that a scan is running
+                said = re.sub(r" \([A-Z]+-[0-9.]+\)$", "", payload.decode("ascii", "ignore"))  # without the number of a paragraph in its manual
+                self.no_sweep("The radio is busy. Try again." if status == BUSY else f"The radio says: {said}" if status == INVALID and said else "The radio has refused this.")
+        return then
+
+    def swept(self, head, part):
+        """One sweep, or only a word that something has changed. It counts when all of it is here."""
+        if self.band["ends"] or not self.band["runs"]:
+            return
+        if not head["runs"]:
+            self.no_sweep("The scope was closed on the radio.")
+            return
+        same = all(self.scope[key] == head[key] for key in ("centre", "step", "bars"))
+        self.scope = {**(self.scope if same else NO_SWEEP), **{key: head[key] for key in ("centre", "step", "bars", "listens")}}
+        if not part:
+            return
+        count, first, levels = part
+        before = self.band["part"]
+        whole = levels if first == 0 else before[1] + levels if before and before[0] == (count, head["centre"], head["step"]) and len(before[1]) == first else None
+        self.band["part"] = whole and ((count, head["centre"], head["step"]), whole)
+        if whole and len(whole) == head["bars"]:
+            heard = sorted(level for level in whole if level is not None)
+            self.scope.update(levels=whole, noise=heard[len(heard) // 2] if heard else None, count=self.scope["count"] + 1)
+
+    def no_sweep(self, why):
+        """Not again by itself. Whoever taps the key for it tries again."""
+        self.band["runs"] = False
+        self.scope = {**NO_SWEEP, "why": why}
+
+    def leave_scope(self, now, then=None):
+        """Back to the receivers, and only afterwards something else."""
+        if not self.band:
+            self.scope = None
+            if then:
+                then(now)
+            return
+        self.band["then"] = then or self.band["then"]
+        if self.band["ends"]:
+            return
+        self.band["ends"], self.scope = True, None
+        self.drop_sweeps()
+        if self.band["runs"]:
+            self.queue.appendleft(((SCOPE, SCOPE_OFF), self.unswept))
+        else:
+            self.unswept(OK, b"", now)
+
+    def unswept(self, _status, _payload, now):
+        then, self.band = self.band["then"], None
         if then:
             then(now)
 
