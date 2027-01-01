@@ -94,8 +94,8 @@ def test_only_the_list_leaves_the_program(program, path):
 
 
 def test_ferrite_can_not_be_asked_to_transmit(program, talk):
-    assert set(talk.ALLOWED) == {0x01, 0x02, 0x10, 0x11, 0x16, 0x17, 0x20, 0x30, 0x32, 0x33, 0x35, 0x37, 0x39, 0x40, 0x50, 0x52, 0x53, 0x56, 0x61}
-    assert not set(talk.ALLOWED) & {CMD, REBOOT, BEACON, FRAME, MSG_SEND, BAUD, MSG_DELETE, MSG_READ}
+    assert set(talk.ALLOWED) == {0x01, 0x02, 0x10, 0x11, 0x16, 0x17, 0x20, 0x30, 0x31, 0x32, 0x33, 0x35, 0x37, 0x39, 0x40, 0x50, 0x52, 0x53, 0x56, 0x61}
+    assert not set(talk.ALLOWED) & {REBOOT, BEACON, FRAME, MSG_SEND, BAUD, MSG_DELETE, MSG_READ}
     sent = []
     desk = program.Desk(talk, sent.append)
     whole = struct.pack("<I", 14550000)
@@ -111,6 +111,8 @@ def test_ferrite_can_not_be_asked_to_transmit(program, talk):
         (talk.INFO, b"\x00"),
         (talk.SPEED, struct.pack("<I", 921600)), (talk.SPEED, b""), (talk.SPEED, struct.pack("<I", 230400) + b"\x00"), (talk.SOUND_ON, b"\x02"), (talk.SOUND_ON, b""), (talk.SOUND_ON, b"\x01\x00"),
         (0x57, bytes(196)),
+        *((CMD, line) for line in (b"", b"set 0 8 8 5 Off", b"set 0 8 8 5 on", b"set 0 8 8 5 On ", b" set 0 8 8 5 On", b"set 0 8 8 5 On\x00",
+                                 b"set 0 8 8 5 On\nhelp", b"set 0 8 8 5", b"set 0 8 8 4 On", b"get 0 8 8 5", b"xb start", b"txtest", b"help")),
         (talk.PHONE_POS, bytes(15)), (talk.PHONE_POS, bytes(14) + b"\x01"), (talk.PHONE_POS, bytes(13)), (talk.PHONE_POS, struct.pack("<iihHH", 900_000_001, 0, 0, 0, 0)),  # byte 15 puts it on air
         (talk.ACARS, b"\x00"), (talk.ACARS, bytes(2)), (talk.ACARS, bytes(4)), (talk.ACARS, bytes([16, 0, 0])), (talk.ACARS, struct.pack("<BH", 0, 1760)), (talk.SUBSCRIBE, bytes([64, 3, 0])),
         (talk.LOG_READ, b""), (talk.LOG_READ, bytes(6)), (talk.LOG_READ, bytes([255, 255, 255, 255, 1])),
@@ -977,7 +979,7 @@ def test_every_driver_offers_what_the_page_needs(program, path):
     assert set(program.DRIVERS) == {p.stem.removeprefix("radio-") for p in DRIVERS}
     driver = load(path.relative_to(ROOT), path.stem)
     assert driver.NAME and driver.ALLOWED and hasattr(termios, f"B{driver.BAUD}")
-    assert set(driver.CAN) <= {"mode", "step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures", "gps", "screen", "acars", "use", "squelch", "opens", "listen"}
+    assert set(driver.CAN) <= {"mode", "step", "zone", "channel", "scan", "mute", "off", "frequency", "rest", "help", "pictures", "gps", "screen", "acars", "use", "squelch", "opens", "listen", "dry"}
     one = driver.Driver(lambda *_: 0, lambda *_: None)
     assert all(hasattr(one, name) for name in ("can", "state", "about", "message", "radio", "receivers", "zones", "channels", "complete", "stations", "messages", "pages",
                                              "place", "places", "rough", "unit", "stand", "turn", "feed", "do"))
@@ -1724,6 +1726,60 @@ def test_whether_the_transmitter_is_held_at_zero(table):
     for flags, dry, sends in ((0, False, False), (2, True, False), (3, True, True), (1, False, True), (4 | 8 | 16, False, False)):
         table.tell({"radio": radio(flags=flags)})
         assert table.view["radio"]["dry"] is dry and table.view["radio"]["sends"] is sends
+
+
+def lines(table):
+    return [payload for kind, payload in table.pretend.heard if kind == CMD]
+
+
+def test_dry_tx_goes_on(table):
+    table.run(120)
+    assert lines(table) == [] and table.view["radio"]["dry"] is False, "never by itself"
+    for on in (False, None, 1, "On"):
+        table.wish(do="dry", receiver=A, on=on)
+    assert lines(table) == [], "there is no wish to switch it off"
+    table.wish(do="dry", receiver=A, on=True)
+    assert lines(table) == [b"set 0 8 8 5 On"] and table.pretend.dry and table.pretend.keys == []
+    assert table.view["radio"]["dry"] is False, "only the state of the radio says that it is on"
+    table.tell({"radio": radio(flags=2)})
+    table.run(10)
+    assert table.view["radio"]["dry"] is True and table.view["message"] == ""
+    table.wish(do="dry", receiver=A, on=True)
+    assert len(lines(table)) == 1, "it is on already"
+    table.tell({"radio": radio()})  # somebody has switched it off on the radio
+    table.run(120)
+    assert len(lines(table)) == 1 and table.view["radio"]["dry"] is False and table.view["message"] == "", "the station does not switch it on again"
+
+
+def test_dry_tx_that_does_not_go_on(table):
+    table.wish(do="dry", receiver=A, on=True)
+    table.run(5)
+    assert "does not say that Dry TX is on" in table.view["message"]
+    answer = table.pretend.answer
+    for status, words in ((7, "busy"), (9, "Menu 0 8 8 5"), (2, "Menu 0 8 8 5")):  # BUSY, a firmware with other lines, one that does not know the request
+        table.pretend.answer = lambda kind, payload, status=status: (status, b"Line commands: not in this build.") if kind == CMD else answer(kind, payload)
+        table.wish(do="dry", receiver=A, on=True)
+        assert words in table.view["message"]
+        table.run(8)
+        assert table.view["message"] == ""
+
+
+def test_dry_tx_waits_for_the_radio(table, program, talk):
+    table.tell({"radio": radio(sends=True)})
+    table.wish(do="dry", receiver=A, on=True)
+    assert lines(table) == [] and "transmitting" in table.view["message"]
+    only = Table(program, talk, tune=False)
+    only.wish(do="dry", receiver=A, on=True)
+    assert lines(only) == [], "with Only show, the station changes nothing"
+
+
+def test_dry_tx_lets_go_of_the_squelch_first(table):
+    table.wish(do="squelch", receiver=A, on=True)
+    table.run(1)
+    assert table.pretend.held
+    table.wish(do="dry", receiver=A, on=True)
+    table.run(2)
+    assert not table.pretend.held and lines(table) == [b"set 0 8 8 5 On"]
 
 
 def test_the_receiver_for_the_pictures(table):

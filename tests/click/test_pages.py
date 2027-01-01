@@ -77,6 +77,21 @@ def test_the_pages_of_the_radio(show, full, way, size):
     hand.sees("Heard 24 h")
 
 
+@pytest.mark.parametrize("size", ["lying", "upright"])
+@pytest.mark.parametrize("way", ["mouse", "finger", "keyboard"])
+def test_dry_tx(show, stations, way, size):
+    hand = show(stations(f"dry-{way}-{size}"), way, size)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.press("Dry TX")
+    hand.sees("The station cannot do that")
+    hand.press("Switch it on")
+    hand.sees("nobody hears you")
+    expect(hand.page.get_by_role("button", name="Switch it on")).to_have_count(0)  # and no key to switch it off
+    hand.press("Back")
+    hand.press("Dry TX, on")
+    hand.sees("It is on.")
+
+
 @every_way
 def test_what_a_receiver_is_used_for(show, full, way, size):
     hand = show(full, way, size)

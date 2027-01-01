@@ -218,6 +218,7 @@ class Pretend:
         self.along = '"Do not say" stereo=0'  # what the line about a broadcast station says
         self.mode, self.hint = "off", ""  # what else the first page does, and what stands there in place of `"OK" "Quick"`
         self.unit = bytes(range(1, 13))  # the number of its processor. None: a firmware that does not tell it
+        self.dry = False  # Dry TX
         self.abilities, self.speed, self.next_speed, self.listened, self.blocks = 6, 115200, None, False, 0  # 2 of the abilities is sound
         self.status, self.tuned, self.silent, self.open, self.protocol = "st scr=Home act=A keyed=- remote=0 xb=0", (0, b""), False, 1, 1
 
@@ -295,6 +296,9 @@ class Pretend:
             return 0, b""
         if kind == 0x10 and self.fix:
             return 0, struct.pack("<HBBBBiiH", 14, 1, 1, self.fix[0], 0, *(round(degrees * 1e7) for degrees in PLACE), self.fix[1])
+        if kind == 0x31:  # an installed firmware takes one line only
+            self.dry = self.dry or payload == b"set 0 8 8 5 On"
+            return (0, b"\x000 8 8 5 Dry TX: On\n") if payload == b"set 0 8 8 5 On" else (9, b"Line commands: not in this build.")
         if kind == 0x50:
             return 0, payload[:1] + b"\x01"
         if kind == 0x16 and len(payload) == 1:
