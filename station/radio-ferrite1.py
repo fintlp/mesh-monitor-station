@@ -16,7 +16,7 @@ NAME = "Ferrite, link protocol 1"
 BAUD = 115200
 
 HELLO, INFO, READ_MANY, SLOT, STATUS, TUNE, SUBSCRIBE, EVENT, HEARD, MSGS, LOG_READ, PHONE_POS, DATA_READ = 0x01, 0x02, 0x17, 0x16, 0x33, 0x35, 0x50, 0x51, 0x52, 0x53, 0x40, 0x37, 0x61
-READ, WRITE, MORE, ACARS, KEY = 0x10, 0x11, 0x32, 0x39, 0x30
+READ, WRITE, MORE, ACARS, KEY, LINE = 0x10, 0x11, 0x32, 0x39, 0x30, 0x31
 SPEED, SOUND_ON, SOUND_DATA = 0x20, 0x56, 0x57
 PROTOCOL = 1
 UNIT = 12
@@ -107,6 +107,10 @@ HAS_SOUND = 2  # in what the radio says about itself at the beginning
 CHANGE_S = 0.05  # the radio changes its speed after its answer has left
 NO_SOUND_S = 3  # it says at least once a second that it is still there
 NO_SOUND_MOST = 2
+# Dry TX holds the drive of the transmitter at 0. This is the only line in words that an installed firmware takes, and it can only
+# switch it on: no build of it lets a computer switch it off. It is off again when the radio is switched off.
+DRY_ON = b"set 0 8 8 5 On"
+DRY_S = 5  # until the radio has to say that it is on
 COUNTERS = {"audio", "decode", "restart"}  # what the radio counts, on every page once it has been on for a while: sound for a computer, packets, and starts after a fault
 HOME_LINES = {"", "screen", "state", *COUNTERS, "bar", "card", "aprs_card", "aprs_sq", "bcast", "hints", "toast"}  # what its first page may show. With the quick menu over it, SIDE1 would switch the GPS
 
@@ -131,7 +135,8 @@ WAY_S, REACT_S, FRESH_S = 15, 3, 1  # for a whole way, until a key has done some
 CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wide"], ["NAM", "narrow, for the airband"]],
        "use": {"receiver": 2, "as": list(USES), "asks": ["APRS"], "pager": [[438_025_000, "DAPNET in Austria"], [439_987_500, "DAPNET in most other countries"]],
                "pagerFrom": [[lowest * STEP, highest * STEP] for lowest, highest in OUR_PAGES]},
-       "squelch": LEVELS, "opens": [*WAYS, "Home"], "listen": SOUND_RATE, "step": True, "zone": True, "channel": True, "scan": True, "mute": True, "off": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
+       "squelch": LEVELS, "opens": [*WAYS, "Home"], "listen": SOUND_RATE, "dry": "Menu 0 8 8 5",
+       "step": True, "zone": True, "channel": True, "scan": True, "mute": True, "off": True, "frequency": [[LOWEST * STEP, HIGHEST * STEP]],
        "pictures": "On the radio, open SSTV with Menu 0 3 7, on a receiver that is tuned to the pictures.",
        "acars": "On the radio, open ACARS with Menu 0 3 8. While it is open, the receivers A, B and C pause, and APRS, too.",
        "screen": ["Height, speed, direction: Menu 0 6 2", "Satellites: Menu 0 6 2, then right arrow"],
@@ -148,7 +153,8 @@ CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wid
 # KEY can press every key, the transmit key, too. Only SIDE1 down and up get through, the knob only while SIDE1 is held, and the few keys
 # of PRESSES, each only on its own page. See `key`.
 # SPEED takes two speeds of the cable, and SOUND_ON begins or ends listening. The way back, sound into the transmitter, does not exist in this protocol.
-# Left out on purpose: every other KEY, CMD, BEACON, MSG_SEND, FRAME, every other WRITE (DATA_WRITE, too), and subscribing to anything
+# LINE is a command in words, and some builds of the firmware take many of them, with ones that transmit. Only DRY_ON gets through, byte for byte.
+# Left out on purpose: every other KEY, every other LINE, BEACON, MSG_SEND, FRAME, every other WRITE (DATA_WRITE, too), and subscribing to anything
 # but the state: one bit there would hand the APRS transmitter to the station.
 def ours(frequency):
     return any(lowest <= frequency <= highest for lowest, highest in OUR_PAGES)
@@ -194,6 +200,7 @@ ALLOWED = {
     SUBSCRIBE: lambda p: len(p) == 3 and p[0] == WATCH_STATE and p[2] in (0, 1),
     # A mode goes only together with TO_VFO and the frequency. Alone, the radio would store it in the channel for good.
     KEY: key,
+    LINE: lambda p: p == DRY_ON,
     SLOT: lambda p: (len(p) == 1 and p[0] < 3) or (len(p) == 2 and p[0] < 3 and p[1] == MAKE_ACTIVE) or len(p) in (6, 7) and p[0] < 3 and LOWEST <= int.from_bytes(p[2:6], "little") <= HIGHEST and (
         p[1] == TO_VFO | FREQUENCY if len(p) == 6 else p[1] == TO_VFO | FREQUENCY | MODE and p[6] in (0, 1, 2, 7)),
     TUNE: lambda p: (len(p) == 4 and p[0] < 3 and p[1] == BY_CHANNEL) or (len(p) == 3 and p[0] < 3 and (
@@ -732,6 +739,7 @@ class Driver:
         self.asked = self.stayed = self.said = self.read = -math.inf
         self.message, self.unit = "", None
         self.uses, self.changing = None, False  # what C is used for, once somebody has asked
+        self.dry_until = None  # by then, the radio has to say that Dry TX is on
         self.squelch, self.hold, self.after, self.barred = None, None, None, False  # for the page about the squelch, while it is open
         self.page, self.way, self.moved = None, None, None  # the page that can be left from here, the way to one, and the receivers before and since
         self.listens, self.sounds, self.fast, self.shift = False, False, False, None  # wanted, on, the speed of the cable, and a change of it
@@ -748,6 +756,10 @@ class Driver:
     def turn(self, now):
         if self.message and now - self.said > SAID_S:
             self.message = ""
+        if self.dry_until and (self.radio.get("dry") or now > self.dry_until):
+            self.dry_until = None
+            if not self.radio.get("dry"):
+                self.say("The radio does not say that Dry TX is on. Look at it.", now)
         if self.waiting:
             if now < self.waiting["until"]:
                 return
@@ -1176,6 +1188,23 @@ class Driver:
             else:
                 then_do()
         return then
+
+    def dry_on(self, now):
+        """Switches Dry TX on. The way back is only on the radio. Whether it is on, the page learns from the state of the radio and not from the answer."""
+        if self.way or self.changing:
+            self.say("The radio is busy. Try again.", now)
+        elif self.hold:
+            self.finish_first(self.dry_on, now)
+        elif self.radio.get("sends"):
+            self.say("The radio is transmitting. Try again afterwards.", now)
+        elif not self.radio.get("dry") and not self.dry_until:
+            self.message, self.dry_until = "", now + DRY_S
+            self.queue.append(((LINE, DRY_ON), self.dried))
+
+    def dried(self, status, _payload, now):
+        if status != OK:
+            self.dry_until = None
+            self.say("The radio is busy. Try again." if status == BUSY else f"This firmware does not take that from here. On the radio: {CAN['dry']}.", now)
 
     def look_uses(self):
         """For the page that asks what C is used for. Nothing changes."""

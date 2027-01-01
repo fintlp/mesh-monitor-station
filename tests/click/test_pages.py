@@ -77,6 +77,41 @@ def test_the_pages_of_the_radio(show, full, way, size):
     hand.sees("Heard 24 h")
 
 
+@pytest.mark.parametrize("size", ["lying", "upright"])
+@pytest.mark.parametrize("way", ["mouse", "finger", "keyboard"])
+def test_dry_tx(show, stations, way, size):
+    hand = show(stations(f"dry-{way}-{size}"), way, size)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.press("Dry TX")
+    hand.sees("The station cannot do that")
+    hand.press("Switch it on")
+    hand.sees("nobody hears you")
+    expect(hand.page.get_by_role("button", name="Switch it on")).to_have_count(0)  # and no key to switch it off
+    hand.press("Back")
+    hand.press("Dry TX, on")
+    hand.sees("It is on.")
+
+
+KEEP_PLACES = """() => {
+  const places = window.places = [], main = document.querySelector("#main");
+  new MutationObserver(() => {
+    const key = [...main.querySelectorAll("button")].find((one) => one.textContent === "Let go");
+    if (key) places.push(Math.round(key.getBoundingClientRect().x));
+  }).observe(main, { childList: true, subtree: true });
+}"""
+
+
+@pytest.mark.parametrize("size", ["lying", "upright"])
+def test_the_radio_page_has_its_keys_in_place_at_once(show, stations, size):
+    """An upright display got the wide page for a moment, and a quick tap on a key met the calls."""
+    hand = show(stations(f"place-{size}"), "mouse", size)
+    hand.page.evaluate(KEEP_PLACES)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.page.wait_for_timeout(1500)
+    places = hand.page.evaluate("() => window.places")
+    assert len(places) > 1 and len(set(places)) == 1, places
+
+
 @every_way
 def test_what_a_receiver_is_used_for(show, full, way, size):
     hand = show(full, way, size)
