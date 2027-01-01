@@ -282,6 +282,78 @@ def test_a_swipe_on_the_scope_moves_it_and_never_tunes(show, full, way):
     assert full.radio.sweep, "still the scope"
 
 
+SLOW = """() => {
+  const real = window.fetch;
+  let last = null; // the last whole sweep
+  window.slow = 0;
+  window.fetch = async (...all) => {
+    const answer = await real(...all);
+    if (!all[1] || !all[1].method || all[1].method === "GET") await new Promise((go) => setTimeout(go, window.slow));
+    if (!/json/.test(answer.headers.get("content-type") || "")) return answer;
+    const text = await answer.text();
+    const nothing = { centre: null, step: null, bars: null, levels: [], noise: null };
+    const told = JSON.parse(text, (key, value) => {
+      if (key !== "scope" || !value || !value.levels) return value;
+      if (value.bars) last = value;
+      return window.blank ? { ...value, ...nothing } : window.middle && last ? { ...last, centre: window.middle } : value;
+    });
+    return new Response(JSON.stringify(told), { headers: answer.headers });
+  };
+}"""
+
+
+def test_quick_taps_on_the_scope_all_count(show, full):
+    """The page still has the numbers from before the first tap when the second one comes. Lower and then Higher is the same place again."""
+    hand = show(full)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.press(re.compile("^A, "))
+    hand.press("Scope")
+    picture = hand.page.get_by_role("img", name=re.compile("^Band scope around"))
+    picture.wait_for()
+    full.wait(lambda: full.radio.sweep and full.radio.sweep[0] == 14560000, "the scope around receiver A")  # and no more where another test left it
+    start = full.radio.sweep
+    hand.page.evaluate(SLOW)
+    hand.page.evaluate("window.slow = 1000")
+    hand.press("Lower")
+    full.wait(lambda: full.radio.sweep[0] < start[0], "a lower part of the band")
+    hand.press("Higher")
+    hand.page.evaluate("window.slow = 0")
+    full.wait(lambda: full.radio.sweep == start, "the first part again")
+    hand.page.wait_for_timeout(2500)
+    assert full.radio.sweep == start, "and it stays there"
+    picture = hand.page.get_by_role("img", name=re.compile("^Band scope"))
+    hand.page.evaluate("window.blank = true")  # the radio is on its way, and has no sweep yet
+    hand.page.wait_for_timeout(1500)
+    hand.pull(picture, 100)
+    hand.pull(picture, 100)
+    width = picture.bounding_box()["width"]
+    full.wait(lambda: abs((start[0] - full.radio.sweep[0]) / start[1] - 200 / width * start[2]) <= 3, "both swipes")
+
+
+def test_the_scope_waits_for_the_last_tap(show, full):
+    """Lower and then Higher, and the lower part comes late. Narrower in that moment is still about the last place."""
+    hand = show(full)
+    hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+    hand.press(re.compile("^A, "))
+    hand.press("Scope")
+    hand.page.get_by_role("img", name=re.compile("^Band scope around")).wait_for()
+    full.wait(lambda: full.radio.sweep and full.radio.sweep[0] == 14560000, "the scope around receiver A")  # and no more where another test left it
+    start = full.radio.sweep
+    hand.page.evaluate(SLOW)
+    hand.page.evaluate("(middle) => { window.middle = middle; }", start[0] * 10)  # what the page is told for now
+    hand.press("Lower")
+    full.wait(lambda: full.radio.sweep[0] < start[0], "a lower part of the band")
+    lower = full.radio.sweep[0] * 10  # the radio counts in 10 Hz
+    hand.press("Higher")
+    hand.page.wait_for_timeout(1500)
+    hand.page.evaluate("(middle) => { window.middle = middle; }", lower)
+    hand.page.get_by_role("img", name=re.compile(f"^Band scope around {lower / 1e6:.3f}")).wait_for()
+    hand.press("Narrower")
+    hand.page.evaluate("window.middle = 0")
+    full.wait(lambda: full.radio.sweep[1] < start[1], "a narrower part")
+    assert full.radio.sweep[0] == start[0], "around the last place"
+
+
 @every_way
 def test_the_low_power_mode(show, full, way, size):
     hand = show(full, way, size)
@@ -297,6 +369,24 @@ def test_the_low_power_mode(show, full, way, size):
     finally:
         full.radio.saves = False
     expect(hand.page.locator("#main")).not_to_contain_text("Low Power Mode", timeout=15000)
+
+
+@every_way
+def test_the_battery_of_the_radio(show, full, way, size):
+    """Everywhere at the top, and on its page with the reason. It goes as soon as the battery is charged."""
+    hand = show(full, way, size)
+    full.radio.percent = 27
+    try:
+        expect(hand.page.locator("body")).to_contain_text("Radio: battery 27 %", timeout=15000)
+        hand.press(hand.page.locator("#bar").get_by_role("button", name="Radio"))
+        for receiver in "AC":
+            hand.press(re.compile(f"^{receiver}, "))
+            hand.sees("Radio battery 27 %. Charge it: below 20 %, Low Power Mode leaves only one receiver on.")
+            assert hand.page.evaluate(STICKS_OUT) == []
+            assert hand.page.evaluate("() => [...document.querySelectorAll('#main .note')].every((one) => one.scrollWidth <= one.clientWidth)"), "not cut off"
+    finally:
+        full.radio.percent = 84
+    expect(hand.page.locator("body")).not_to_contain_text("attery", timeout=15000)
 
 
 @every_way

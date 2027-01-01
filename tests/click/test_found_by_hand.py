@@ -241,7 +241,7 @@ def test_a_slow_answer_to_one_page_holds_no_tap_on_another(show, stations):
 def test_what_to_show_fits_without_a_mesh(show, only_radio, high):
     """It was a few pixels too long, so keys for up and down came for nothing. 427 is a wide window on a computer."""
     hand = show(only_radio)
-    hand.page.set_viewport_size({"width": 800, "height": high})
+    hand.resize(800, high)
     hand.press("Settings")
     hand.enter(PIN)
     hand.press("OK")
@@ -257,7 +257,7 @@ def test_the_keys_beside_a_short_list_cover_nothing(show, stations, monkeypatch,
     """A large message with a key for the answer left so little room that the key for down covered the count, and later the bar."""
     monkeypatch.setitem(MESSAGES, "meshtastic", [(60, 1, "Sam", words), *MESSAGES["meshtastic"][1:]])
     hand = show(stations("short-list", meshes=(), direct=("meshtastic",), radio=0))
-    hand.page.set_viewport_size({"width": size[0], "height": size[1]})
+    hand.resize(size[0], size[1])
     hand.press(re.compile("^Messages"))
     hand.sees("Reply to Sam")
     rail = hand.page.locator("#rail")

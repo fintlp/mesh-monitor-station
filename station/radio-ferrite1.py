@@ -144,6 +144,12 @@ WAY_S, REACT_S, FRESH_S = 15, 3, 1  # for a whole way, until a key has done some
 # quiet there. The words about what it is doing call them off, and then the name of its first page tells for sure.
 SAVER_HOME = re.compile(r'screen LowPower ')
 SAVER = "The radio is in its Low Power Mode. SIDE1 and SIDE2, held for a second, end it."
+# It goes into it by itself below a level that the owner can choose, if Menu 0 7 7 is on Auto. Both stand right behind the switch of APRS.
+SAVER_MODE, SAVER_LEVEL, SAVER_AUTO, SAVER_LEVELS = 306, 307, 2, (10, 20, 30, 40)
+SAVER_S = 300  # how often that is read, and only while the battery is low enough for it to matter
+WEAK, AHEAD = 30, 10  # percent: weak from here on, or so far ahead of the level
+# The radio does not tell that it is charged. But what it shows goes up only then, by one percent and at most every two minutes. Faster is its first look after it was switched on.
+RISE_LEAST_S = 60
 
 # What the page may offer with this radio.
 CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wide"], ["NAM", "narrow, for the airband"]],
@@ -321,6 +327,15 @@ def read_uses(payload, whole):
     pager = struct.unpack_from("<I", part, PAGER_AT - APRS_ON)[0]
     return {"now": next((name for name, switch in zip(("KISS", "Pager", "APRS", "Tracker"), (on[1], on[2], on[0], on[3]), strict=True) if switch), "Channel"),
             "pager": pager * STEP if LOWEST <= pager <= HIGHEST else None}
+
+
+def read_saver(payload, whole):
+    """Below which percent of the battery the radio goes into its Low Power Mode by itself. 0 if it does not, or if this is not the record that this program knows."""
+    length, part = struct.unpack("<H", payload[:2])[0], payload[2:]
+    if length != whole or len(part) != TRACKER_ON + 1 - APRS_ON or part[SAVER_MODE - APRS_ON] != SAVER_AUTO:
+        return 0
+    level = part[SAVER_LEVEL - APRS_ON]
+    return level if level in SAVER_LEVELS else 0
 
 
 def read_sends(payload):
@@ -789,6 +804,8 @@ class Driver:
         self.squelch, self.hold, self.after, self.barred = None, None, None, False  # for the page about the squelch, while it is open
         self.scope, self.band, self.long = None, None, None  # the same for the band scope, and how long the settings of this version are
         self.saves = False  # the radio is in its Low Power Mode
+        self.saver, self.saver_read = None, -math.inf  # below which percent it goes into it: 0 if it does not, or if nobody knows. None: not read yet
+        self.battery, self.moved_at, self.charges = None, -math.inf, False  # its percent, when that changed, and whether it is being charged
         self.page, self.way, self.moved = None, None, None  # the page that can be left from here, the way to one, and the receivers before and since
         self.listens, self.sounds, self.fast, self.shift = False, False, False, None  # wanted, on, the speed of the cable, and a change of it
         self.hears, self.sounded, self.quiet = None, -math.inf, 0  # the receiver that is heard, when the last word about sound came, and how often none came
@@ -870,6 +887,9 @@ class Driver:
         elif self.home and self.radio and not self.fixed and now - self.placed >= PLACE_S:
             self.placed = now
             self.request(is_at(self.home), None, now)
+        elif self.long and self.battery is not None and self.battery <= max(SAVER_LEVELS) + AHEAD and now - self.saver_read >= SAVER_S and not (self.hold or self.way or self.changing):
+            self.saver_read = now
+            self.request((READ, USES_NOW), self.saver_told, now)
         elif self.radio and now - self.looked_up >= GPS_S:
             self.looked_up = now
             self.request((READ, GPS_RECORD), self.located, now)
@@ -1007,6 +1027,24 @@ class Driver:
         if shows == "Gps":
             self.queue.append(((STATUS, SCREEN_DRAWN), self.shown(self.drawn, b"")))
 
+    def saver_told(self, status, payload, now):
+        if status == BUSY:
+            self.saver_read = now - SAVER_S + BUSY_S
+        else:
+            self.saver = read_saver(payload, self.long) if status == OK and len(payload) > 2 else 0
+
+    def charged(self, percent, now):
+        """Finds out from its percent whether the battery is being charged: the last step was one up."""
+        if percent is not None and percent != self.battery:
+            self.charges = self.battery is not None and percent == self.battery + 1 and now - self.moved_at >= RISE_LEAST_S
+            self.battery, self.moved_at = percent, now
+
+    def weak(self):
+        """The battery should be charged soon, and nobody does it yet."""
+        if self.charges or self.battery is None or self.long and self.saver is None:
+            return False
+        return self.radio.get("low", False) or self.battery <= (self.saver + AHEAD if self.saver else WEAK)
+
     def saving(self, text, _now):
         self.saves = bool(SAVER_HOME.match(text))
 
@@ -1122,6 +1160,7 @@ class Driver:
     def news(self, radio, slots, now):
         if radio:
             self.radio, place, state, used = radio
+            self.charged(self.radio["percent"], now)
             self.fixed = state == GPS[FIX]
             self.told = state, used, place
             self.know()

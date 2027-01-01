@@ -198,6 +198,10 @@ class Driver:
     def do(self, wish, receiver, value, now):
         """It cannot be tuned from here, so there is nothing to do."""
 
+    def weak(self):
+        """The radio says by itself that its battery is low."""
+        return self.radio["low"]
+
     def watch(self, now):
         """Somebody looks at the page with the display."""
         self.watched = now

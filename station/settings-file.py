@@ -244,6 +244,8 @@ def check(a, raw):
             used[cable] = "radio"
             plan["radios"].append({"device": cable, "name": name, "tune": yes_no(radio.get("mayTune", False), f"{where}, mayTune"),
                                    "here": yes_no(radio.get("besideTheStation", False), f"{where}, besideTheStation"), "driver": radio.get("driver", RADIO_DRIVERS[0])})
+    tuned = {one["device"] for one in known_radios.values() if one["tune"]}
+    plan["tunes"] = sum(one["tune"] and one["device"] not in tuned for one in plan["radios"])  # the question before names them
     for one in known_radios.values():
         if used.get(one["device"], "radio") != "radio":
             raise a.Problem("A radio of this station uses the USB device of a node in this file. Remove the radio first.")
@@ -509,7 +511,7 @@ def found(a):
                 raw = content(folder / name)
                 try:
                     plan = check(a, raw)
-                    files.append({"name": name, "mark": hashlib.sha256(raw).hexdigest(), "gone": len(plan["gone"]), **plan["about"], **plan["count"]})
+                    files.append({"name": name, "mark": hashlib.sha256(raw).hexdigest(), "gone": len(plan["gone"]), "tunes": plan["tunes"], **plan["about"], **plan["count"]})
                 except a.Problem as error:
                     files.append({"name": name, "fault": str(error)})
         except OSError as error:

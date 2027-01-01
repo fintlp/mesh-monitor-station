@@ -1,0 +1,6 @@
+# The login of the gateway, see sshd.conf. It comes every minute, only with its key, and runs one command. Without this file it
+# would be a session of its own for systemd each time, with sixteen more lines in the system log.
+auth     required pam_deny.so
+account  required pam_nologin.so
+account  required pam_unix.so
+session  required pam_permit.so
