@@ -136,7 +136,10 @@
     }
     const now = store.data && store.data.scope;
     scoping = true;
-    if (sight && now && ((now.centre === sight.centre && now.step === sight.step) || Date.now() - sight.at > (now.why ? 1500 : 6000))) sight = null;
+    const age = sight ? Date.now() - sight.at : 0;
+    const there = Boolean(sight && now && now.centre === sight.centre && now.step === sight.step);
+    if (sight && now && !there) sight.old = false;
+    if (sight && now && ((there && age > (sight.old ? 3000 : 900)) || age > (now.why ? 1500 : 6000))) sight = null; // what the page has at first can be from before the tap
     if (!now && !sight && goal) sight = { ...goal, at: Date.now() }; // the radio was away for a moment
     if (Date.now() - scopeTold > (sight ? 900 : 1900)) {
       scopeTold = Date.now();
@@ -150,7 +153,9 @@
     const inside = reaches.find(([lowest, highest]) => centre >= lowest && centre <= highest);
     const ends = reaches.flat().sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre));
     goal = { centre: inside ? centre : ends[0], step };
-    [sight, scopeTold] = [{ ...goal, at: Date.now() }, 0];
+    const now = store.data.scope;
+    const old = Boolean(sight && now && now.centre === goal.centre && now.step === goal.step); // back again before the radio has shown the last place: these numbers are no answer
+    [sight, scopeTold] = [{ ...goal, at: Date.now(), old }, 0];
   }
 
   function noPin() {
@@ -422,6 +427,12 @@
     };
   }
 
+  /** What the picture is drawn from. While the radio is on its way to another part of the band, that is the last sweep, so a second swipe has something to hold. */
+  const pictured = () => {
+    const now = store.data && store.data.scope;
+    return now && !now.bars && !now.why && falls.length ? falls[0] : now;
+  };
+
   const sweepPicture = document.createElement("canvas");
   Object.assign(sweepPicture.style, { display: "block", position: "absolute", inset: "0", width: "100%", height: "100%", touchAction: "none", cursor: "crosshair" });
   sweepPicture.setAttribute("role", "img");
@@ -451,7 +462,7 @@
     sweepPicture.setPointerCapture(event.pointerId);
   });
   sweepPicture.addEventListener("pointermove", (event) => {
-    const now = store.data && store.data.scope;
+    const now = pictured();
     if (!fingers.has(event.pointerId) || !now || !now.bars) return;
     const before = spot();
     const [x, y] = fingers.get(event.pointerId);
@@ -469,7 +480,7 @@
   for (const end of ["pointerup", "pointercancel"]) sweepPicture.addEventListener(end, (event) => {
     fingers.delete(event.pointerId);
     if (fingers.size || !slide) return;
-    const now = store.data && store.data.scope;
+    const now = pictured();
     const to = slide;
     slide = null;
     if (!now || now.centre === null || end === "pointercancel") return void paint(true);
@@ -480,7 +491,7 @@
     paint(true);
   });
   sweepPicture.addEventListener("click", (event) => {
-    const now = store.data && store.data.scope;
+    const now = pictured();
     if (swiped || !now || !now.bars || !falls.length) return;
     const [seen, width, x] = [sightOf(now), sweepPicture.clientWidth, event.offsetX];
     const far = (frequency) => Math.abs(pixel(seen, now, width, frequency) - x);
@@ -495,7 +506,7 @@
   /** The frequency of a bar, or of the known channel in it, because a wide bar is not exact. */
   function frequencyOf(now, bar) { // `now` is a sweep
     const middle = now.centre + (bar - now.bars / 2) * now.step;
-    const known = ((store.data.scope || now).names || []).filter(([frequency]) => barOf(now, frequency) === bar).sort((a, b) => Math.abs(a[0] - middle) - Math.abs(b[0] - middle));
+    const known = ((pictured() || now).names || []).filter(([frequency]) => barOf(now, frequency) === bar).sort((a, b) => Math.abs(a[0] - middle) - Math.abs(b[0] - middle));
     return known.length ? known[0][0] : middle;
   }
 
@@ -526,7 +537,7 @@
 
   /** Above, the last sweep as bars. Below, the ones before it, a line for each, with the newest at the top. */
   function drawScope() {
-    const now = store.data && store.data.scope;
+    const now = pictured();
     const [width, height] = [sweepPicture.clientWidth, sweepPicture.clientHeight];
     if (!sweepPicture.isConnected || !width || !height) return;
     const sharp = window.devicePixelRatio || 1;
