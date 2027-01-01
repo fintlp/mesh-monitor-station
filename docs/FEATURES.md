@@ -37,6 +37,7 @@ This page lists what the station can do. The way to each page on the display is 
 | Feature | Default | More | Tests |
 | --- | --- | --- | --- |
 | Overview of both networks: stations, noise, channel load, airtime | on | [README](../README.md) | `test_server`, `test_direct` |
+| Four to six nodes and radios on one overview: small cards all at once, or large ones three at a time. Each has its own light at the top, and a swipe goes to the next **(next)** | on with four or more, large cards off | [Many nodes and radios](USING.md#many-nodes-and-radios) | `test_panel`, `click/test_many` |
 | Live page of a mesh: numbers and messages, or the latest stations | on | [README](../README.md) | `test_server` |
 | Messages of the channels you choose, from a node that the station reads directly | off, a switch per channel | [Three ways](USING.md#three-ways-to-get-the-numbers) | `test_ticker` |
 | Messages through OpenClaw | off, two locks | [Messages of a channel](OPENCLAW.md#messages-of-a-channel) | `test_messages` |

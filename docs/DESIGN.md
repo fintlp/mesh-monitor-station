@@ -24,7 +24,7 @@ Three questions, and each has one place on the display:
 - **A page in the bar answers one question.** Is everything fine? Home. What was said? Messages. Who is around me? Map. What went wrong? What happened. At most these four and the cog. Flash, or the page of an add-on that is no source, like Satellites, may join them while there is something to do. Then look at the bar upright, too. With two add-ons or more, the bar has two lines there.
 - **The bar at the bottom never names a source.** Meshtastic, MeshCore and a radio are sources of the same answers, not places. They are at the top, and the choice there stays when the page changes. What receives something itself is a source. It has a name of its own, so there can be two of a kind.
 - **A page answers for the chosen source.** With a radio, Messages shows its APRS messages and pages, and Map shows what it has heard. What happened is about the whole station.
-- **Only what is set up is at the top.** A source that is switched off is not there. One with a fault stays, with an orange dot.
+- **Only what is set up is at the top.** A source that is switched off is not there. One with a fault stays, with an orange dot, or with a red light when there are four and more.
 - **Both meshes together at first,** on every page.
 - **New messages have an envelope** at the top right, with their number. It counts all meshes, says never who wrote or what, and is there only while something is new. A tap opens Messages, which says it itself.
 - **The signs for cable and WiFi** open the page Connection. Most of the time somebody only wants to know if the station is online, so it asks for no PIN and changes nothing. Its key Change leads to the settings, and those ask for the PIN. Like every page it takes the whole display. Nothing ever floats above a page with a way of its own to close it.
@@ -35,6 +35,12 @@ Three questions, and each has one place on the display:
 ![A long list, with the keys beside it. All names are invented](images/long-list.png)
 
 - **Nothing to choose, nothing to see.** With one source there is no line at the top. If that is a mesh, Back leads from its pages to the overview. If it is a radio, its page is the first page. A page without content is not in the bar.
+- **Four sources and more:** three cards side by side are not enough then, so the overview has small cards for all, or three large ones at a time, as somebody has chosen. Each name at the top has a light of its own: green is fine, orange needs somebody soon, red gives no data. They take the place of the light for everything and of the envelope. That light comes back for what none of them says, such as No WiFi. Up to three sources, nothing of this is there.
+- **A swipe is a second way, never the only one.** It goes to the next source, in the order of the line at the top, or to the next large cards, and a key does the same. Where a finger already moves something, such as the map or the band scope, it keeps doing that.
+- **Words stand still.** Several warnings do not take turns, and long names do not run. A card says the worst one and how many more there are, and a tap leads to all of them.
+
+![The overview of six sources. All names and values are invented](images/overview-small-cards.png)
+
 - **After two minutes without a touch** the display is as it was at first: the first page, all sources, the settings locked. Only the signal finder stays for 15 minutes, because somebody is at the antenna meanwhile.
 
 ![The envelope at the top right: two new messages](images/new-mail.png)
@@ -44,7 +50,7 @@ Three questions, and each has one place on the display:
 What the display can show, and the way to it:
 
 ```
-home                    all sources side by side, one mesh with more numbers, or the page of the only radio
+home                    all sources side by side, from four on as small or large cards, one mesh with more numbers, or the page of the only radio
   a mesh                its pages, from its card or the line at the top
     Live                numbers, and the messages of this mesh or the latest stations, the newest on top
     Radio               noise and stations heard, 24 hours or 30 days
