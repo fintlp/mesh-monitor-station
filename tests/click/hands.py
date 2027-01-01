@@ -113,10 +113,18 @@ class Hands:
     def walk_to(self, target):
         for _ in range(MOST_TABS):
             self.page.keyboard.press("Tab")
-            if target.evaluate("(node) => node === document.activeElement"):
+            if self.holds_focus(target):
                 self.page.wait_for_timeout(HOLD_MS)  # new numbers come in, and the key must keep the focus
                 return self.page.keyboard.press("Enter")
         raise AssertionError(f"{MOST_TABS} times Tab did not lead to {target}")
+
+    def holds_focus(self, target):
+        """The page may be drawn again between finding the key and asking it. The old key is no longer on the page then and knows nothing, so this looks again, or Tab would go past the new one."""
+        for _ in range(20):
+            found = target.evaluate("(node) => node.isConnected ? node === document.activeElement : null")
+            if found is not None:
+                return found
+        raise AssertionError(f"{target} does not stay on the page")
 
     def pull(self, target, across):
         """Holds something and moves it sideways, like a list that is wider than the display."""
