@@ -180,7 +180,7 @@ def test_no_page_shows_broken_words(show, stations, kind):
         walk.go()
     print(f"{len(walk.pressed)} keys on {len(walk.ways)} pages: {', '.join(sorted(set(walk.seen)))}")
     what = {"radio": 1, "direct": (), **KINDS[kind]}
-    of_radio = {"Display of the radio"} if what.get("foundry") else RADIO if what["radio"] else set()
+    of_radio = {"Display of the radio", "APRS"} if what.get("foundry") else RADIO if what["radio"] else set()
     assert EVERYWHERE | of_radio | (NODE if what["direct"] else set()) <= set(walk.seen)
     assert page.evaluate(BROKEN) == []
     assert walk.cropped == {}

@@ -408,6 +408,10 @@ class Desk:
             if can.get("dry") and on is True:  # there is no way to switch it off from here
                 self.driver.dry_on(now)
             return
+        if do == "on-aprs":
+            if can.get("onAprs") and on is True:  # to this one frequency, and there is no way back from here
+                self.driver.aprs_on(now)
+            return
         if do == "open":
             self.open(can, receiver, asked.get("page"), now)
             return

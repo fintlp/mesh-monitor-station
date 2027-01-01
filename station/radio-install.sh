@@ -29,7 +29,7 @@ MOST=3
 # Each radio has a program of its own. Another one needs some 15 MB, and the display must not run out of memory.
 FREE_MB=150
 USB=/opt/mesh-station/current/usb.py
-# Ferrite on the Radtel RT-950 Pro, and RadioFoundry on the MD-UV380 family. That one only shows.
+# Ferrite on the Radtel RT-950 Pro, and RadioFoundry on the MD-UV380 family. That one shows, and can only be set to APRS.
 DRIVERS=(ferrite1 rfoundry1)
 
 if [ "$(id -u)" -ne 0 ]; then
