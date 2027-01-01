@@ -393,6 +393,10 @@ class Desk:
             if (uses := can.get("use")) and receiver == uses["receiver"]:
                 self.use(uses, do, asked, now)
             return
+        if do == "dry":
+            if can.get("dry") and on is True:  # there is no way to switch it off from here
+                self.driver.dry_on(now)
+            return
         if do == "open":
             self.open(can, receiver, asked.get("page"), now)
             return
