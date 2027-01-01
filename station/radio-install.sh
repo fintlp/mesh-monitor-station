@@ -20,6 +20,8 @@ PLACE=/opt/mesh-station/addons/radio
 ETC=/etc/mesh-station
 UNITS=/etc/systemd/system
 RULES=/etc/udev/rules.d/91-mesh-station-radio.rules
+ROOM=$UNITS/mesh-station-radio-room.service
+LINK=$UNITS/mesh-station-radio-link.service
 # In here is the address of each radio with the RadioFoundry firmware. radio-link.py makes the way to one of them only.
 RADIO_ADDRESSES=12.0.0.0/8  # privacy-guard: allow
 # With the two meshes, that is as much as has room at the top of the display.
@@ -87,6 +89,7 @@ put_in_place() {
   for name in radio radio-aprs radio-pictures radio-settings radio-sound radio-net radio-link "${DRIVERS[@]/#/radio-}" plain usb; do
     install -m 644 "$HERE/$name.py" "$PLACE/"
   done
+  guard
   for n in $(installed); do
     places "$n"
     install -d -m 755 "$ETC/addons" "$PAGE"
@@ -103,37 +106,58 @@ put_in_place() {
       sed -e "s#/radio\.py\$#& $n#" -e "s#=mesh-station-radio\$#&-$n#" "$HERE/radio.service" > "$UNITS/$UNIT"
       chmod 644 "$UNITS/$UNIT"
     fi
-    # A radio that can be a network adapter on USB: its program may speak to it, in a network of its own in which there is nothing else.
-    # That network ends with the program, so the adapter is handed over at each start.
+    # A radio that can be a network adapter on USB: its program lives in the closed room for it, and may speak to the radio there.
     if grep -q "\"driver\": \"rfoundry1\"" "$SETTINGS"; then
-      sed -i -e "s/^RestrictAddressFamilies=AF_UNIX\$/& AF_INET/" -e "/^PrivateNetwork=yes\$/a IPAddressDeny=any\nIPAddressAllow=$RADIO_ADDRESSES" \
-        -e "/^ExecStart=/a ExecStartPost=-+/usr/bin/systemctl --no-block start mesh-station-radio-link.service" "$UNITS/$UNIT"
+      sed -i -e "s/^RestrictAddressFamilies=AF_UNIX\$/& AF_INET/" -e "s#^PrivateNetwork=yes\$#NetworkNamespacePath=/run/netns/mesh-station-radio-$n\nIPAddressDeny=any\nIPAddressAllow=$RADIO_ADDRESSES#" \
+        -e "s/^After=.*/& mesh-station-radio-room.service\nRequires=mesh-station-radio-room.service/" "$UNITS/$UNIT"
     fi
     systemctl daemon-reload
     systemctl enable "$UNIT"
     systemctl restart "$UNIT"
   done
-  link
 }
 
-# Only with such a radio, this computer hands its adapter to the program. Without one, nothing of it is there.
-link() {
+# Only with such a radio, this computer keeps its adapter away from everything else, see radio-link.py. This comes before the programs.
+# It goes with the last one, but not while the radio still is an adapter: everything could use it then.
+guard() {
   local n wanted=""
   for n in $(installed); do
     places "$n"
     if grep -q "\"driver\": \"rfoundry1\"" "$SETTINGS"; then wanted="yes"; fi
   done
   if [ -n "$wanted" ]; then
-    install -m 644 "$HERE/radio-link.service" "$UNITS/mesh-station-radio-link.service"
-    install -m 644 "$HERE/radio-link.rules" "$RULES"
+    install -m 644 "$HERE/radio-room.service" "$ROOM"
+    install -m 644 "$HERE/radio-link.service" "$LINK"
     systemctl daemon-reload
+    systemctl enable "${ROOM##*/}" "${LINK##*/}"
+    systemctl start "${ROOM##*/}"
+    install -m 644 "$HERE/radio-link.rules" "$RULES"
     udevadm control --reload || true
     # It can be plugged in already.
-    systemctl start --no-block mesh-station-radio-link.service
-  elif [ -e "$RULES" ] || [ -e "$UNITS/mesh-station-radio-link.service" ]; then
-    rm -f "$RULES" "$UNITS/mesh-station-radio-link.service"
-    systemctl daemon-reload
+    systemctl restart "${LINK##*/}" || true
+  elif [ -e "$RULES" ] || [ -e "$LINK" ] || [ -e "$ROOM" ]; then
+    if ! python3 -I "$PLACE/radio-link.py" empty; then
+      echo "A radio still is a network adapter here, so the lock around it stays. It is switched off for everything here. Switch this radio off, and the lock goes with the next update of the station, or with: sudo bash $HERE/radio-install.sh refresh"
+      return
+    fi
+    rm -f "$RULES"
     udevadm control --reload || true
+    systemctl disable --now "${LINK##*/}" "${ROOM##*/}" 2> /dev/null || true
+    rm -f "$LINK" "$ROOM"
+    systemctl daemon-reload
+    for n in $(seq 0 "$MOST"); do ip netns delete "mesh-station-radio-$n" 2> /dev/null || true; done
+  fi
+}
+
+# After the last radio nothing stays, except for the lock as long as it is needed.
+# The middle of the map that somebody has chosen stays, in radio-place.json, too. It is not of a radio.
+tidy() {
+  guard
+  if [ -n "$(installed)" ]; then return; fi
+  if [ -e "$RULES" ]; then
+    find "$PLACE" -mindepth 1 ! -name radio-link.py -delete
+  else
+    rm -rf "$PLACE"
   fi
 }
 
@@ -141,6 +165,8 @@ if [ "${1:-}" = "refresh" ]; then
   if [ -n "$(installed)" ]; then
     put_in_place
     restart_display
+  else
+    tidy
   fi
   exit 0
 fi
@@ -157,11 +183,8 @@ if [ "${1:-}" = "remove" ]; then
     rm -f "$PAGE/addon.js" "$PAGE/addon.json" "$PAGE/ask" "$PAGE/pictures"
   fi
   rm -rf "$ALBUM"
-  if [ -z "$(installed)" ]; then
-    rm -rf "$PLACE"  # the middle of the map that somebody has chosen stays, in radio-place.json, too. It is not of this radio
-  fi
   systemctl daemon-reload
-  link
+  tidy
   restart_display
   echo "The page of this radio is gone."
   exit 0

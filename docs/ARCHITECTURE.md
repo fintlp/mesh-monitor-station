@@ -81,7 +81,8 @@ The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 | --- | --- |
 | `mesh-station-server`, `-direct`, `-kiosk` | always |
 | `mesh-station-radio`, and `mesh-station-radio-2` and `-3` for more radios, only after a [radio](../addons/radio/README.md) was added | always |
-| `mesh-station-radio-link`, only after a radio with RadioFoundry was added. As root, it gives the radio as a network adapter to its program | when it is plugged in, and when the program starts |
+| `mesh-station-radio-room`, only after a radio with RadioFoundry was added. As root, it makes the closed networks for radios that are network adapters | once at the start of the computer, before it looks for devices |
+| `mesh-station-radio-link`, only after a radio with RadioFoundry was added. As root, it connects such an adapter with the program of the radio | when it is plugged in, after udev has put it into its closed network |
 | `mesh-station-sdr`, only with the [add-on Pager](../addons/sdr/README.md) | always |
 | `mesh-station-satellites`, only with the [add-on Satellites](../addons/satellites/README.md) | always |
 | `mesh-station-apps`, only while [AI apps](AI-APPS.md) are switched on | always |

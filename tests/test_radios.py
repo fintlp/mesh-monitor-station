@@ -33,7 +33,7 @@ def pi(tmp_path):
         script = script.replace(place, f"{top}{place}")
     (top / "meminfo").write_text("MemAvailable:  400000 kB\n")
     file.write_text(script.replace("/proc/meminfo", str(top / "meminfo")))
-    for name, does in (("id", "echo 0"), ("systemctl", f'echo "$*" >> {top}/calls'), ("udevadm", f'echo "udevadm $*" >> {top}/calls')):
+    for name, does in (("id", "echo 0"), ("systemctl", f'echo "$*" >> {top}/calls'), ("udevadm", f'echo "udevadm $*" >> {top}/calls'), ("ip", f'echo "ip $*" >> {top}/calls')):
         (top / "bin" / name).write_text(f"#!/bin/sh\n{does}\n")
         (top / "bin" / name).chmod(0o755)
 
@@ -277,6 +277,30 @@ def test_another_version_of_the_station_brings_its_radio_along(admin, tmp_path):
     (release / "radio-install.sh").write_text("")
     admin.renew_radios("v2026.12.99")
     assert admin.commands == [("bash", str(release / "radio-install.sh"), "refresh", "quiet")]
+
+
+def test_an_update_looks_after_a_lock_that_outlasted_its_radio(admin, tmp_path, monkeypatch):
+    release = admin.OPT / "releases/v2026.12.99"
+    release.mkdir(parents=True)
+    (release / "radio-install.sh").write_text("")
+    monkeypatch.setattr(admin, "RADIO_RULES", tmp_path / "rules")
+    assert admin.renew_radios("v2026.12.99") is True and admin.commands == []
+    (tmp_path / "rules").write_text("")
+    assert admin.renew_radios("v2026.12.99") is True and admin.commands == [("bash", str(release / "radio-install.sh"), "refresh", "quiet")]
+
+
+def test_the_display_says_that_a_removed_radio_is_still_an_adapter(pi, desk, tmp_path):
+    pi.bench.plug("ttyUSB0", "1.2")
+    pi.install(pi.bench.name("1.2"), "driver", "rfoundry1")
+    device = tmp_path / "device"
+    (device / "if").mkdir(parents=True)
+    for file, what in (("idVendor", "1fc9"), ("idProduct", "0096"), ("serial", "0123456789")):
+        (device / file).write_text(what)
+    (tmp_path / "net/usb0").mkdir(parents=True)
+    (tmp_path / "net/usb0/device").symlink_to(device / "if")
+    pi.bench.env["MESH_STATION_NET"] = str(tmp_path / "net")
+    told = desk.ask("radio-remove", radio=1)
+    assert told["code"] == 0 and "Switch it off now" in told["message"] and not (pi.etc / "radio.json").exists()
 
 
 def test_a_radio_that_was_not_renewed_is_told(admin, monkeypatch):

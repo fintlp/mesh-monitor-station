@@ -79,7 +79,7 @@ That stays until the radio is removed. **Earlier version** goes back to a statio
 
 On USB, this radio is either a serial port or a network adapter, and it hands out its sound only as a network adapter. The station takes both, and everything else on the page is the same.
 
-**In trial:** with a real radio, the sound over USB was heard on a computer, on the web page of the radio itself. The station has played it from the network code of the firmware, running on a computer, not yet from a real radio.
+**In trial:** with a real radio, the sound over USB was heard on a computer, on the web page of the radio itself. On a station, state and display of a real radio work this way. Its sound was played there only from the network code of the firmware, running on a computer.
 
 1. Add the radio while it is a serial port, as above.
 2. On the radio: **Settings**, **Connections**, **USB network at start**. Then switch it off and on.
@@ -89,11 +89,13 @@ On USB, this radio is either a serial port or a network adapter, and it hands ou
 - You hear it while the squelch is open, FM and DMR. DMR sound over USB is not tried yet.
 - One program can listen at a time. While the web page of the radio is open somewhere with its sound, the station says so.
 - After a new DMR number, or another **USB link address** than **By DMR ID**, the station does not find the radio any more. Leave the setting on **By DMR ID**, and pull the cable once after a new number.
+- To remove the radio, switch it off first. If you remove it while it is a network adapter, its page goes, and the lock described below stays until the next update of the station without the radio.
 - To go back, switch **USB network at start** off again. Without sound, the serial port is all that the station needs.
 
 **Why the station locks this adapter away.** As a network adapter, the radio passes packets for most addresses on over the air, on a DMR channel, and a program at the address that it hands out may press its transmit key. So the adapter never becomes a network of the station:
 
-- NetworkManager leaves it alone, and `radio-link.py` puts it into a network of its own, together with the program of the radio and nothing else. The browser, OpenClaw and all other programs cannot reach it.
+- As soon as it is plugged in, before any other program hears of it, `radio-link.py` puts it into a closed network in which only the program of the radio lives. The browser, OpenClaw and all other programs cannot reach it. If that ever fails, the adapter is switched off.
+- This network is there before the station looks for devices, and it stays while the program of the radio starts again. A radio that nobody has added goes into another closed one, and stays off.
 - In there, one address can be reached, and it is the radio itself. It is made from the DMR number in the radio, and `radio-link.py` asks the radio for it. There is no way to any other address, and no IPv6.
 - The station does not take the address that the radio hands out. From any other one, the radio itself refuses keys, the transmit key and tuning, and sends nothing on. The station looks at this before it listens: if the radio would take keys, it hangs up.
 - The list of requests holds eight addresses of the radio to read, the word for sound on, and the two answers that keep a connection alive or end it. The words for keys, the knob, tuning and a new firmware are not in it.

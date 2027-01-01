@@ -1,12 +1,14 @@
 """RadioFoundry as a network adapter on USB: the same reading, the sound, and that nothing but the radio is within reach."""
 import contextlib
 import json
-import os
 import re
+import shutil
 import socket
 import struct
+import subprocess
 import sys
 import threading
+from pathlib import Path
 
 import pytest
 from conftest import ROOT, load
@@ -354,73 +356,153 @@ def adapter(folder, name, kind="0096", serial=SERIAL):
 
 @pytest.fixture
 def link(tmp_path, monkeypatch):
+    """The helper on a pretend computer: `where` is the room of each adapter, and run() does what ip would do."""
     module = load("station/radio-link.py", "radio_link")
-    monkeypatch.setattr(module, "ETC", tmp_path)
-    monkeypatch.setattr(module, "NET", tmp_path / "net")
-    module.said = []
+    for name, place in (("ETC", tmp_path), ("NET", tmp_path / "net"), ("ROOMS", tmp_path / "rooms")):
+        monkeypatch.setattr(module, name, place)
+    module.said, module.where, module.ways, module.closed, module.told = [], {}, set(), [], RADIO
 
     def run(*words):
-        module.said.append(" ".join(words))
-        return RADIO if words[-1] == "ask" else str(os.getpid())
+        line = " ".join(words)
+        module.said.append(line)
+        if words[:3] == ("ip", "netns", "add"):
+            (tmp_path / "rooms" / words[3]).touch()
+        elif words[:4] == ("ip", "link", "set", "dev") and words[5] == "netns":
+            if any(line.split()[6].endswith(room) for room in module.closed):
+                raise subprocess.CalledProcessError(2, words)
+            (tmp_path / "net" / words[4]).rename(tmp_path / "gone")
+            shutil.rmtree(tmp_path / "gone")
+            module.where[words[8]] = Path(words[6]).name
+        elif words[0] == "nsenter":
+            room = Path(words[1].partition("=")[2]).name
+            if words[2:4] == ("cat", "/proc/net/dev"):
+                return "\n".join(["Inter-|", " face |", "    lo: 0 0", *(f"{name}: 0 0" for name, place in module.where.items() if place == room)])
+            if words[-1] == "ask":
+                return module.told
+            if "show" in words:
+                return f"{RADIO} scope link" if room in module.ways else ""
+            if "route" in words:
+                module.ways.add(room)
+        return ""
     monkeypatch.setattr(module, "run", run)
-    monkeypatch.setattr(module, "network", lambda pid: f"net:[{pid}]")
     (tmp_path / "net/lo").mkdir(parents=True)
+    (tmp_path / "rooms").mkdir()
     (tmp_path / "radio.json").write_text(json.dumps({"driver": "ferrite1", "device": f"usb-Example_{SERIAL}-if00"}))
     (tmp_path / "radio-2.json").write_text(json.dumps({"driver": "rfoundry1", "device": f"usb-Example_{SERIAL}-if00"}))
+    assert module.rooms() == 0 and module.rooms() == 0
+    assert module.said == [f"ip netns add {SERVICE}-{number}" for number in range(4)], "a room that is there stays as it is"
+    module.said.clear()
     return module
 
 
-def test_only_the_radio_with_this_number_and_only_its_program(link, tmp_path):
+def test_it_goes_into_its_room_first_and_then_gets_its_address(link, tmp_path):
     adapter(tmp_path, "usb0")
     adapter(tmp_path, "usb1", kind="0094")
+    room = tmp_path / "rooms" / f"{SERVICE}-2"
+    assert link.caught("usb0") == link.caught("usb1") == link.caught("lo") == link.caught("gone") == 0
+    assert link.said == [f"ip link set dev usb0 netns {room} name radio0", f"systemctl --no-block restart {SERVICE}-link.service"], "nothing comes before the move"
+    link.said.clear()
     assert link.main() == 0
-    pid = os.getpid()
-    inside = f"nsenter --net=/proc/{pid}/ns/net"
-    assert link.said == ["systemctl show --property MainPID --value mesh-station-radio-2.service", "ip link set dev usb0 down", f"ip link set dev usb0 netns {pid} name radio0",
-                         f"{inside} sh -c if [ -d /proc/sys/net/ipv6 ]; then echo 1 > /proc/sys/net/ipv6/conf/radio0/disable_ipv6; fi", f"{inside} ip address add 192.0.2.1/32 dev radio0",
-                         f"{inside} ip link set dev radio0 multicast off up", f"{inside} {sys.executable} -I {link.__file__} ask",
-                         f"{inside} ip route add {RADIO}/32 dev radio0 src 192.0.2.1"]
+    inside = f"nsenter --net={room}"
+    assert [line for line in link.said if "cat" not in line and "show" not in line] == [
+        f"{inside} sh -c if [ -d /proc/sys/net/ipv6 ]; then echo 1 > /proc/sys/net/ipv6/conf/radio0/disable_ipv6; fi", f"{inside} ip address replace 192.0.2.1/32 dev radio0",
+        f"{inside} ip link set dev radio0 multicast off up", f"{inside} {sys.executable} -I {link.__file__} ask",
+        f"{inside} ip route replace {RADIO}/32 dev radio0 src 192.0.2.1"]
+    link.said.clear()
+    assert link.main() == 0 and not any("set" in line or "ask" in line for line in link.said), "a radio that is connected is left alone"
+
+
+def test_an_adapter_that_was_there_before_is_caught_too(link, tmp_path):
+    adapter(tmp_path, "usb0")
+    assert link.main() == 0 and link.where == {"radio0": f"{SERVICE}-2"} and link.ways == {f"{SERVICE}-2"}
 
 
 @pytest.mark.parametrize("serial", ["ffffffffffffffffffffffff", "", "0123", "usb-Example_", "../x"])
-def test_an_unknown_radio_stays_off(link, tmp_path, serial):
+def test_an_unknown_radio_goes_into_the_closed_room(link, tmp_path, serial):
     adapter(tmp_path, "usb0", serial=serial)
-    assert link.main() == 0 and link.said == []
+    assert link.main() == 0 and list(link.where.values()) == [f"{SERVICE}-0"]
+    assert link.ways == set() and not any(" up" in line for line in link.said)
 
 
-def test_a_program_without_a_room_of_its_own_gets_nothing(link, tmp_path, monkeypatch):
+def test_if_its_room_is_shut_it_goes_into_the_closed_one(link, tmp_path):
     adapter(tmp_path, "usb0")
-    monkeypatch.setattr(link, "WAIT_S", 0.01)
-    monkeypatch.setattr(link.time, "sleep", lambda seconds: None)
-    monkeypatch.setattr(link, "network", lambda pid: "net:[1]")
-    assert link.main() == 1 and all(line.startswith("systemctl show") for line in link.said)
+    link.closed = [f"{SERVICE}-2"]
+    assert link.catch("usb0") == 0 and list(link.where.values()) == [f"{SERVICE}-0"]
+    assert [line.split()[6] for line in link.said] == [str(tmp_path / f"rooms/{SERVICE}-2"), f"/proc/1/root{tmp_path}/rooms/{SERVICE}-2", str(tmp_path / f"rooms/{SERVICE}-0")]
+
+
+def test_if_all_rooms_are_shut_there_is_no_adapter(link, tmp_path, capsys):
+    adapter(tmp_path, "usb0")
+    link.closed = [f"{SERVICE}-2", f"{SERVICE}-0"]
+    driver = tmp_path / "devices/usb0/if/driver"
+    assert link.caught("usb0") == 1 and "still is" not in capsys.readouterr().err
+    driver.mkdir()
+    assert link.caught("usb0") == 1 and (driver / "unbind").read_text() == "if"
+    assert "no network adapter now" in capsys.readouterr().err
+
+
+def test_the_lock_is_needed_as_long_as_there_is_such_an_adapter(link, tmp_path):
+    assert link.empty() == 0
+    adapter(tmp_path, "usb0")
+    assert link.empty() == 1, "not in a room yet"
+    assert link.main() == 0
+    (tmp_path / "radio-2.json").unlink()
+    link.said.clear()
+    assert link.empty() == 1 and f"nsenter --net={tmp_path}/rooms/{SERVICE}-2 ip link set dev radio0 down" in link.said
+    link.where.clear()
+    assert link.empty() == 0
 
 
 def test_what_the_installer_adds_for_such_a_radio_only(pi):  # noqa: F811
-    rules, unit = pi.top / "etc/udev/rules.d/91-mesh-station-radio.rules", pi.units / f"{SERVICE}-link.service"
+    rules, units = pi.top / "etc/udev/rules.d/91-mesh-station-radio.rules", [pi.units / f"{SERVICE}-{name}.service" for name in ("room", "link")]
+    calls = pi.top / "calls"
     for tty, place in (("ttyUSB0", "1.2"), ("ttyUSB1", "1.4")):
         pi.bench.plug(tty, place)
     assert pi.install(pi.bench.name("1.2"))[0] == 0
     plain = (pi.units / f"{SERVICE}.service").read_text()
-    assert not rules.exists() and not unit.exists() and "udevadm" not in (pi.top / "calls").read_text() and "AF_INET" not in plain
+    assert not rules.exists() and not any(unit.exists() for unit in units) and "udevadm" not in calls.read_text() and "AF_INET" not in plain
+    calls.unlink()
     assert pi.install(pi.bench.name("1.4"), "number", "2", "driver", "rfoundry1")[0] == 0
     other = (pi.units / f"{SERVICE}-2.service").read_text().splitlines()
-    assert rules.exists() and unit.exists() and (pi.units / f"{SERVICE}.service").read_text() == plain
-    at = other.index("PrivateNetwork=yes")
-    assert f"ExecStartPost=-+/usr/bin/systemctl --no-block start {SERVICE}-link.service" in other
+    assert rules.exists() and all(unit.exists() for unit in units) and (pi.units / f"{SERVICE}.service").read_text() == plain
+    at = other.index(f"NetworkNamespacePath=/run/netns/{SERVICE}-2")
     assert other[at + 1:at + 4] == ["IPAddressDeny=any", "IPAddressAllow=12.0.0.0/8", "RestrictAddressFamilies=AF_UNIX AF_INET"]  # privacy-guard: allow
-    assert f"start --no-block {SERVICE}-link.service" in (pi.top / "calls").read_text()
+    assert "PrivateNetwork=yes" not in other and f"Requires={SERVICE}-room.service" in other
+    assert [line for line in other if line.startswith("After=") and f"{SERVICE}-room.service" in line]
+    said = calls.read_text().splitlines()
+    order = [said.index(line) for line in (f"start {SERVICE}-room.service", "udevadm control --reload", f"restart {SERVICE}-link.service", f"restart {SERVICE}-2.service")]
+    assert order == sorted(order), "the lock comes before the programs"
     assert pi.install("remove", "2")[0] == 0
-    assert not rules.exists() and not unit.exists() and (pi.units / f"{SERVICE}.service").exists()
+    assert not rules.exists() and not any(unit.exists() for unit in units) and (pi.units / f"{SERVICE}.service").exists()
+
+
+@pytest.mark.parametrize("both", [True, False])
+def test_the_lock_stays_as_long_as_the_radio_is_an_adapter(pi, tmp_path, both):  # noqa: F811
+    rules, program = pi.top / "etc/udev/rules.d/91-mesh-station-radio.rules", pi.top / "opt/mesh-station/addons/radio"
+    for tty, place in (("ttyUSB0", "1.2"), ("ttyUSB1", "1.4")):
+        pi.bench.plug(tty, place)
+    if both:
+        assert pi.install(pi.bench.name("1.2"))[0] == 0
+    assert pi.install(pi.bench.name("1.4"), "number", "2", "driver", "rfoundry1")[0] == 0
+    adapter(tmp_path, "usb0")
+    pi.bench.env["MESH_STATION_NET"] = str(tmp_path / "net")
+    code, said = pi.install("remove", "2")
+    assert code == 0 and "the lock around it stays" in said and not (pi.etc / "radio-2.json").exists() and not (pi.units / f"{SERVICE}-2.service").exists()
+    assert rules.exists() and (pi.units / f"{SERVICE}-room.service").exists() and (program / "radio-link.py").exists() and (program / "radio.py").exists() is both
+    assert pi.install("refresh")[0] == 0 and rules.exists()
+    shutil.rmtree(tmp_path / "net/usb0")
+    assert pi.install("refresh")[0] == 0 and not rules.exists() and not (pi.units / f"{SERVICE}-room.service").exists() and program.exists() is both
 
 
 def test_the_rule_and_the_helper():
     rule = [line for line in (ROOT / "station/radio-link.rules").read_text().splitlines() if not line.startswith("#")]
-    assert len(rule) == 1
-    for part in ('ATTRS{idVendor}=="1fc9"', 'ATTRS{idProduct}=="0096"', 'ENV{NM_UNMANAGED}="1"', f'ENV{{SYSTEMD_WANTS}}+="{SERVICE}-link.service"'):
-        assert part in rule[0]
+    radio = 'SUBSYSTEM=="net", ACTION!="remove", ATTRS{idVendor}=="1fc9", ATTRS{idProduct}=="0096", '
+    # Two lines: if the program fails, udev leaves out the rest of its line.
+    assert rule == [radio + 'ENV{NM_UNMANAGED}="1"', radio + 'PROGRAM=="/usr/bin/python3 -I -S /opt/mesh-station/addons/radio/radio-link.py catch %k"']
     source = (ROOT / "station/radio-link.py").read_text()
     assert "shell=True" not in source and source.count("subprocess.run(") == 1
+    room = (ROOT / "station/radio-room.service").read_text()
+    assert "Before=systemd-udevd.service" in room and "DefaultDependencies=no" in room and "RemainAfterExit=yes" in room and "WantedBy=sysinit.target" in room
 
 
 # The radio tells its address
@@ -457,11 +539,10 @@ def test_only_the_address_of_the_radio_is_taken():
 
 
 @pytest.mark.parametrize("told", ["", "12.0.39", "12.0.39.21\n12.0.39.22", "192.0.2.7", "default"])  # privacy-guard: allow
-def test_without_its_address_there_is_no_way(link, tmp_path, monkeypatch, told):
+def test_without_its_address_there_is_no_way(link, tmp_path, told):
     adapter(tmp_path, "usb0")
-    before = link.run
-    monkeypatch.setattr(link, "run", lambda *words: before(*words) and told if words[-1] == "ask" else before(*words))
-    assert link.main() == 1 and not any("route add" in line for line in link.said)
+    link.told = told
+    assert link.main() == 1 and link.ways == set() and link.where == {"radio0": f"{SERVICE}-2"}
 
 
 def test_the_mode_is_whole_from_the_first_moment(table):

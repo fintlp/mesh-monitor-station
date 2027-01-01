@@ -87,6 +87,7 @@ SOURCE = ("fintlp/mesh-monitor-station", "station")
 SIGNERS = Path(__file__).resolve().with_name("release-signers")
 MESHES = ("meshtastic", "meshcore")
 MOST_RADIOS = 3  # as in radio-install.sh
+RADIO_RULES = Path("/etc/udev/rules.d/91-mesh-station-radio.rules")  # the lock around a radio that is a network adapter. It can outlast the radio
 MOST_SOURCES = 6  # nodes, radios and sticks together
 FREE_MB = 150  # of memory, for one more node
 OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message")  # what a card on the overview can show
@@ -918,6 +919,7 @@ def radio_script(*words):
     print(done.stdout, end="")  # the system log
     if done.returncode:
         raise Problem(([line.strip() for line in done.stdout.splitlines() if line.strip()] or ["The installer stopped"])[-1][:160])
+    return done.stdout
 
 
 def radio_add_job(number, device, *words):
@@ -929,7 +931,8 @@ def radio_add_job(number, device, *words):
 
 def radio_remove_job(number):
     step("Removing the radio")
-    radio_script("remove", number)
+    if "the lock around it stays" in radio_script("remove", number):
+        return "The radio is gone from this station. Switch it off now: it is still a network adapter, locked away"
     return "The radio is gone from this station"
 
 
@@ -1759,7 +1762,7 @@ def restart_station():
 def renew_radios(version):
     """The radios get the program of the version that runs. A version without one leaves them as they are. The meshes go on in any case. False when it did not work."""
     script = OPT / "releases" / version / "radio-install.sh"
-    if script.is_file() and radio_settings():
+    if script.is_file() and (radio_settings() or RADIO_RULES.exists()):
         try:
             run("bash", str(script), "refresh", "quiet", timeout=5 * 60)
         except (Problem, subprocess.TimeoutExpired) as error:
