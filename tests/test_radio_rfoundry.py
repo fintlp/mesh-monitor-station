@@ -258,7 +258,7 @@ def test_a_warning_about_the_wrong_firmware(table):
 def test_scanning_and_a_low_battery(table):
     table.pretend.features.update(scan="zone", battery="low", battery_pct=9)
     view = table.run(4)
-    assert view["receivers"][0]["scans"] and view["radio"]["low"] and view["radio"]["percent"] == 9
+    assert view["receivers"][0]["scans"] and view["radio"]["weak"] and view["radio"]["percent"] == 9  # with that, the page says to charge it
 
 
 def test_text_from_the_radio_is_cleaned(table):

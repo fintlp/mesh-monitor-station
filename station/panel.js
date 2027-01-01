@@ -119,7 +119,8 @@
   function receiving() {
     return [...addons.values()].filter((one) => one.page.fault && one.seen).map((one) => {
       try {
-        return { label: nameOf(one), fault: String(one.page.fault(one.store) || "").slice(0, 24) };
+        const [fault, warning] = ["fault", "warning"].map((what) => String((one.page[what] && one.page[what](one.store)) || "").slice(0, 24));
+        return { label: nameOf(one), fault, warning };
       } catch (error) {
         console.error(error);
         return { label: nameOf(one), fault: "no data" };
@@ -145,6 +146,8 @@
     if (offline()) return [dead ? "bad" : "some", offline()]; // the cause, not what follows from it
     if (dead) return ["bad", others.length === 1 && count === 1 ? faults[0] : "No data"];
     if (faults.length > 0) return ["some", faults[0]];
+    const soon = others.find((one) => one.warning);
+    if (soon) return ["some", `${soon.label}: ${soon.warning}`];
     const warnings = seen.reduce((sum, n) => sum + openWarnings(n).length, 0);
     return warnings ? ["some", warnings === 1 ? "1 warning" : `${warnings} warnings`] : ["ok", seen.every((n) => n.link) ? "All OK" : "Data OK"];
   }
@@ -299,7 +302,7 @@
     return el("div", "meshes", tab("", "Overview"), sources().map(({ id, label, network: n, one }) => {
       if (one) {
         const count = id === mesh ? 0 : Number(tell(one, "news", 0)) || 0;
-        return tab(id, label, count ? el("em", "", String(count)) : null, id !== mesh && one.seen && tell(one, "fault", "") ? el("i", "") : null);
+        return tab(id, label, count ? el("em", "", String(count)) : null, id !== mesh && one.seen && (tell(one, "fault", "") || tell(one, "warning", "")) ? el("i", "") : null);
       }
       const news = inView(n.id) ? 0 : unreadIn(n.id);
       const wrong = !inView(n.id) && (trouble(n) || openWarnings(n).length > 0);
@@ -557,7 +560,7 @@
 
   /** A radio beside the meshes: its name, how it is, and what it says about itself. */
   function sourceCard({ id, label, one }) {
-    const fault = one.seen ? tell(one, "fault", "") : "";
+    const fault = one.seen ? tell(one, "fault", "") || tell(one, "warning", "") : "";
     const card = el("section", "card", head([label, el("i", "more", "›")], fault ? el("span", "state off", fault[0].toUpperCase() + fault.slice(1)) : el("span", "state", "Link OK")), tell(one, "card", null));
     card.setAttribute("role", "button");
     card.addEventListener("click", () => openMesh(id));
@@ -2958,11 +2961,12 @@
     const line = (file) => {
       if (file.fault) return el("div", "item open", said(file.name), el("div", "", said(file.fault)));
       const day = file.saved || file.name;
-      const radio = file.radios ? " The station opens the cable of the radio, and some cables then press its transmit key. Look at the radio, and pull the cable if its transmit light comes on." : "";
+      const radio = file.radios ? " The station opens the cable of the radio, and some cables then press its transmit key. Pull the cable if the transmit light comes on." : "";
       const gone = file.gone ? ` ${file.gone === 1 ? "One node" : `${file.gone} nodes`} of this station ${file.gone === 1 ? "is" : "are"} not in the file and will be removed with the history.` : "";
+      const tunes = file.tunes ? ` Everybody at the display can then tune ${file.tunes === 1 ? "one more radio" : `${file.tunes} more radios`}.` : "";
       return wideKey(s, said(day), [file.nodes ? amount(file.nodes, "node") : "", file.radios ? amount(file.radios, "radio") : "", file.station].filter(Boolean).join(", "),
         confirmFirst(`Load the settings of ${day}? They take the place of the settings of this station.`, "settings-load", { file: file.name, mark: file.mark }, s.guide ? "guide" : "saved",
-          `Replies, direct messages and requests on the air are off afterwards.${gone}${radio}`));
+          `Replies, direct messages and requests on the air are off afterwards.${tunes}${gone}${radio}`));
     };
     return [head("Saved settings", el("div", "buttons", key("Again", () => { if (!s.waiting) findSettings(); }, "small"), back(home("saved")))),
       s.waiting ? el("p", "question", "Looking at the USB stick.") : message, s.files ? el("div", "list", s.files.map(line)) : null];
@@ -3264,7 +3268,7 @@
     }
     if (s.view === "off") return [head("Shutting down", null), el("p", "question", UNPLUG)];
     if (s.view === "confirm") {
-      return [head("Settings", null), el("p", "question", s.question), s.detail ? el("p", "text", s.detail) : null, el("div", `choices${s.detail ? " gap" : ""}`, key("Cancel", () => { s.view = s.after; draw(); }, "word"), key("Yes", () => runJob(s.action, s.extra, s.after), "word main"))];
+      return [head("Settings", null), el("p", s.detail.length > 200 ? "question near" : "question", s.question), s.detail ? el("p", "text", s.detail) : null, el("div", `choices${s.detail ? " gap" : ""}`, key("Cancel", () => { s.view = s.after; draw(); }, "word"), key("Yes", () => runJob(s.action, s.extra, s.after), "word main"))];
     }
     const info = s.info || {};
     const job = info.job;

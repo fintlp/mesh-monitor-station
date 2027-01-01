@@ -144,7 +144,10 @@
     }
     const now = store.data && store.data.scope;
     scoping = true;
-    if (sight && now && ((now.centre === sight.centre && now.step === sight.step) || Date.now() - sight.at > (now.why ? 1500 : 6000))) sight = null;
+    const age = sight ? Date.now() - sight.at : 0;
+    const there = Boolean(sight && now && now.centre === sight.centre && now.step === sight.step);
+    if (sight && now && !there) sight.old = false;
+    if (sight && now && ((there && age > (sight.old ? 3000 : 900)) || age > (now.why ? 1500 : 6000))) sight = null; // what the page has at first can be from before the tap
     if (!now && !sight && goal) sight = { ...goal, at: Date.now() }; // the radio was away for a moment
     if (Date.now() - scopeTold > (sight ? 900 : 1900)) {
       scopeTold = Date.now();
@@ -158,7 +161,9 @@
     const inside = reaches.find(([lowest, highest]) => centre >= lowest && centre <= highest);
     const ends = reaches.flat().sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre));
     goal = { centre: inside ? centre : ends[0], step };
-    [sight, scopeTold] = [{ ...goal, at: Date.now() }, 0];
+    const now = store.data.scope;
+    const old = Boolean(sight && now && now.centre === goal.centre && now.step === goal.step); // back again before the radio has shown the last place: these numbers are no answer
+    [sight, scopeTold] = [{ ...goal, at: Date.now(), old }, 0];
   }
 
   function noPin() {
@@ -362,7 +367,7 @@
   /** Why something did not work, or cannot work now. */
   function hurdle(s) {
     const { message, tune: may, radio } = store.data;
-    return message || (!may && ["step", "channel", "frequency"].some((name) => store.data.can[name]) ? "Tuning is switched off." : s.locked && !s.use ? s.locked : s.sends || radio.sends ? "The radio is transmitting." : radio.low && !radio.saves ? `Battery of the radio ${radio.percent} %, low` : "");
+    return message || (!may && ["step", "channel", "frequency"].some((name) => store.data.can[name]) ? "Tuning is switched off." : s.locked && !s.use ? s.locked : s.sends || radio.sends ? "The radio is transmitting." : "");
   }
 
   /** The radio saves its battery and does much less. Without this, it would look as if nobody was there. */
@@ -370,6 +375,12 @@
     const { radio } = store.data;
     const active = receivers().find((s) => s.number === radio.active);
     return radio.saves ? `Low Power Mode${isNumber(radio.percent) ? ` at ${radio.percent} %` : ""}: only ${active ? active.label : "one receiver"} receives, in short bursts.` : "";
+  }
+
+  /** What stays on the page as long as it is so: that mode, or before it comes, that the battery needs the charger. */
+  function notice() {
+    const { weak, percent, saver: level } = store.data.radio;
+    return saver() || (!weak ? "" : `Radio battery ${isNumber(percent) ? `${percent} %` : "low"}. Charge it${level && percent >= level ? `: below ${level} %, Low Power Mode leaves only one receiver on.` : "."}`);
   }
 
   function page() {
@@ -425,6 +436,12 @@
     };
   }
 
+  /** What the picture is drawn from. While the radio is on its way to another part of the band, that is the last sweep, so a second swipe has something to hold. */
+  const pictured = () => {
+    const now = store.data && store.data.scope;
+    return now && !now.bars && !now.why && falls.length ? falls[0] : now;
+  };
+
   const sweepPicture = document.createElement("canvas");
   Object.assign(sweepPicture.style, { display: "block", position: "absolute", inset: "0", width: "100%", height: "100%", touchAction: "none", cursor: "crosshair" });
   sweepPicture.setAttribute("role", "img");
@@ -454,7 +471,7 @@
     sweepPicture.setPointerCapture(event.pointerId);
   });
   sweepPicture.addEventListener("pointermove", (event) => {
-    const now = store.data && store.data.scope;
+    const now = pictured();
     if (!fingers.has(event.pointerId) || !now || !now.bars) return;
     const before = spot();
     const [x, y] = fingers.get(event.pointerId);
@@ -472,7 +489,7 @@
   for (const end of ["pointerup", "pointercancel"]) sweepPicture.addEventListener(end, (event) => {
     fingers.delete(event.pointerId);
     if (fingers.size || !slide) return;
-    const now = store.data && store.data.scope;
+    const now = pictured();
     const to = slide;
     slide = null;
     if (!now || now.centre === null || end === "pointercancel") return void paint(true);
@@ -483,7 +500,7 @@
     paint(true);
   });
   sweepPicture.addEventListener("click", (event) => {
-    const now = store.data && store.data.scope;
+    const now = pictured();
     if (swiped || !now || !now.bars || !falls.length) return;
     const [seen, width, x] = [sightOf(now), sweepPicture.clientWidth, event.offsetX];
     const far = (frequency) => Math.abs(pixel(seen, now, width, frequency) - x);
@@ -498,7 +515,7 @@
   /** The frequency of a bar, or of the known channel in it, because a wide bar is not exact. */
   function frequencyOf(now, bar) { // `now` is a sweep
     const middle = now.centre + (bar - now.bars / 2) * now.step;
-    const known = ((store.data.scope || now).names || []).filter(([frequency]) => barOf(now, frequency) === bar).sort((a, b) => Math.abs(a[0] - middle) - Math.abs(b[0] - middle));
+    const known = ((pictured() || now).names || []).filter(([frequency]) => barOf(now, frequency) === bar).sort((a, b) => Math.abs(a[0] - middle) - Math.abs(b[0] - middle));
     return known.length ? known[0][0] : middle;
   }
 
@@ -529,7 +546,7 @@
 
   /** Above, the last sweep as bars. Below, the ones before it, a line for each, with the newest at the top. */
   function drawScope() {
-    const now = store.data && store.data.scope;
+    const now = pictured();
     const [width, height] = [sweepPicture.clientWidth, sweepPicture.clientHeight];
     if (!sweepPicture.isConnected || !width || !height) return;
     const sharp = window.devicePixelRatio || 1;
@@ -883,7 +900,7 @@
 
   function single(s) {
     const why = hurdle(s);
-    const calls = store.data.heard.filter((c) => c.receiver === s.number).slice(0, saver() || store.data.caller ? 2 : 3);
+    const calls = store.data.heard.filter((c) => c.receiver === s.number).slice(0, notice() || store.data.caller ? 2 : 3);
     const plan = store.data.follows;
     const time = plan && new Date(plan.until * 1000).toTimeString().slice(0, 5);
     const where = plan && plan.receiver === s.number ? `Follows ${plan.name} until ${time}` : s.channel === null ? "Tuned by frequency" : `Channel ${s.channel + 1}${s.zoneName ? `, ${s.zoneName}` : ""}`;
@@ -892,7 +909,7 @@
       box({ flex: "1", minWidth: "0", ...cut }, said(c.name || mhz(c.frequency))), box({ width: "56px" }, isNumber(c.signal) ? strength(c.signal) : "–"), box({ width: "54px" }, long(c.lastS)), box({ width: "88px", textAlign: "right", color: "var(--muted)" }, c.on ? "now" : ago(c.ageS)))),
       calls.length ? "" : box({ ...MUTED, borderTop: "1px solid var(--line)", paddingTop: "6px" }, "Nobody heard yet"));
     Object.assign(heard.style, { marginTop: "9px", cursor: "pointer" });
-    const notice = saver() ? styled(tools.el("div", "warn", saver()), { fontSize: "16px", marginTop: "9px" }) : "";
+    const warning = notice() ? styled(tools.el("div", "warn", notice()), { fontSize: "16px", marginTop: "9px" }) : "";
     heard.addEventListener("click", go("log"));
     return [line(), box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "minmax(0, 1fr) 262px", gap: "12px 24px", alignContent: "start", flex: "1", minHeight: "0", marginTop: "10px" },
       box({ minWidth: "0" },
@@ -902,7 +919,7 @@
           signal ? styled(tools.el("span", "", `${s.signal} dBm`.replace("-", "−")), { ...MUTED, flex: "none" }) : ""),
         ...(broadcast(s) ? [] : [meter(s),
           box({ display: "flex", justifyContent: "space-between", fontSize: "14px", color: "var(--muted)", margin: "4px 0 3px" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now")),
-          minute(s, 34)]), notice, caller(), notice && upright() ? "" : heard), // no room for both above the keys
+          minute(s, 34)]), warning, caller(), warning && upright() ? "" : heard), // no room for both above the keys
       keys(s))];
   }
 
@@ -1011,7 +1028,7 @@
         box({ flex: "1", minWidth: "0", visibility: upright() ? "hidden" : "visible" }, minute(s, 28), box({ display: "flex", justifyContent: "space-between", fontSize: "13px", color: "var(--muted)" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now"))),
         purpose(s, "word", { height: "50px", padding: "0", width: narrow, fontSize: "16px" }), threshold(s, "word", { height: "50px", padding: "0", width: upright() ? "82px" : "104px", fontSize: upright() ? "15px" : "16px" }), extra, can.mute && !(may && can.squelch) ? small(s.muted ? "Sound" : "Mute", () => ask({ do: "mute", receiver, on: !s.muted }), !may || s.sends) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : ""),
       lines.length ? many(lines) : tools.el("p", "hint", empty),
-      tools.el("p", "note", why || saver() ? tools.el("span", "warn", why || saver()) : count)];
+      tools.el("p", "note", why || notice() ? tools.el("span", "warn", why || notice()) : count)];
   }
 
   const letters = () => store.data.messages || [];
@@ -1318,6 +1335,8 @@
     layers,
     /** For the light at the top. Letting go is what somebody wanted, so it is no fault. */
     fault: ({ ageS, data }) => (!data || !isNumber(ageS) || ageS > OLD_S ? "no data" : { unplugged: "not connected", failed: "no access", silent: "no answer", other: "wrong version", swapped: "another radio", "usb-other": "another device", "usb-twins": "which USB device?" }[data.state] || ""),
+    /** For the same light, while the radio still works: its battery needs the charger. */
+    warning: ({ data }) => (!data || !data.radio || !data.radio.weak ? "" : data.radio.saves ? "Low Power Mode" : isNumber(data.radio.percent) ? `battery ${data.radio.percent} %` : "battery low"),
     source: "radio", // it hears something itself, so it stands at the top, beside the meshes
     news: ({ data }) => ((data && data.messages) || []).filter((one) => one.incoming && one.state === "new").length,
     reset() { noPin(); [view, receiver, typed, opened, behind, kind] = ["receiver", null, "", "", false, "All"]; },

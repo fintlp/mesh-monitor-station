@@ -34,6 +34,19 @@ check "the station answers with the key" asks "$key"
 check "a wrong key gets nothing" wrong_key
 check "the program runs as a user of its own" own_user
 
+echo "== The system log"
+check "it has more room" sh -c 'systemd-analyze cat-config systemd/journald.conf | grep "^RuntimeMaxUse" | tail -n 1 | grep -qx "RuntimeMaxUse=48M"'
+check "its service runs" systemctl is-active systemd-journald.service
+deliver
+cat /tmp/log
+check "the delivery arrives" grep -q "not panel data" /tmp/delivered
+check "it is in the log" grep -q "Accepted publickey for mesh-station" /tmp/log
+check "with few lines" sh -c '[ "$(wc -l < /tmp/log)" -le 5 ]'
+deliver wrong-key
+cat /tmp/log
+check "a failed login is in it" grep -q "authenticating user mesh-station" /tmp/log
+rm /etc/mesh-station/authorized_keys
+
 echo "== Second installation"
 settings > /tmp/before
 ANY_ARCH=yes bash install.sh
