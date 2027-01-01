@@ -59,6 +59,34 @@ Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serv
 
 The details and the limits are in [SECURITY-DESIGN.md](SECURITY-DESIGN.md).
 
+## What came over the radio
+
+**The rule: what came over the radio may be shown, counted or start a fixed alert, but it never decides what an agent does.**
+
+Anybody with a radio can send a name, a text or a picture, and can write in it an order to an AI. Cleaning takes out hidden characters, but it cannot tell an order from a normal sentence. So the station does not try to find bad texts. It limits where a text can go:
+
+- **Shown:** as plain text or as a picture, to people at the display.
+- **Counted:** as a number or a time. The number tells nothing of the words.
+- **A fixed alert:** the owner has set before what starts it, and the program has the words of the alert. A name or a text from the air is not in it. Today this is one thing: the display gets brighter for a new message, when the owner has switched that on.
+- **An AI app:** gets numbers and events. Names of stations and messages of channels leave only after a second switch, in fields of their own, and each answer with them says that strangers wrote them. This is the one place where such words can reach a model, and the station cannot know what else that app may do. So an app that reads them should have no other tools: [Names and texts from the air](AI-APPS.md#names-and-texts-from-the-air).
+
+Nothing of this starts an agent, a command, a message or a change of a setting.
+
+| What | Read by | At the display | Counted or fixed alert | AI apps |
+| --- | --- | --- | --- | --- |
+| Names of stations on a mesh | `station/direct.py`, `skills/mesh-station-connect/mesh-station.py` | yes | number of stations, new stations | only with the second switch |
+| Messages on channels of a mesh | `station/direct.py`, `skills/mesh-station-connect/mesh-station.py` | channels that are switched on | number of packets, a brighter display | only with the second switch |
+| Direct messages | `station/direct.py` | when switched on | a brighter display | never |
+| Positions, and answers to the page Tools | `station/direct.py`, `skills/mesh-station-connect/mesh-station.py` | distance and direction | number of packets | never |
+| APRS stations and messages | `station/radio.py`, `station/radio-aprs.py`, `station/radio-ferrite1.py` | yes | - | never |
+| Pager messages | `station/radio.py`, `station/radio-ferrite1.py`, `addons/sdr/sdr.py` | yes | - | never |
+| ACARS | `station/radio.py`, `station/radio-aprs.py`, `station/radio-ferrite1.py` | when switched on | - | never |
+| SSTV pictures | `station/radio.py`, `station/radio-pictures.py`, `station/radio-ferrite1.py` | yes | - | never |
+| RDS, the text of a radio station | `station/radio.py`, `station/radio-ferrite1.py` | yes | - | never |
+| Orbits of satellites, from the internet | `addons/satellites/satellites.py` | passes | - | never |
+
+`tests/test_radio_content.py` sends an order to an AI on each of these ways and looks where it comes out. Whoever adds a new source adds its line here and its marker there. Without them, a test fails for each new program that hears something. A source that wants an alert, for example for a call sign, takes the word from the list of the owner, and tells only that word, the time and the frequency, never what else was heard.
+
 ## Where things are
 
 | Place | What | Stays after a restart |
