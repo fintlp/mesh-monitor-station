@@ -153,7 +153,7 @@ Experimental. For apps on a computer in the home network that can add an MCP ser
 | Read the state of the station and its nodes, and what has happened **(next)** | off | [AI apps](AI-APPS.md) | `test_apps`, `click/test_pages` |
 | A key for each app, shown once, removed with a tap **(next)** | - | [Two steps](AI-APPS.md#two-steps) | `test_apps`, `click/test_pages` |
 | Encryption with a free DuckDNS name and a certificate of Let's Encrypt, renewed by the station, after a look if the router allows it **(next)** | off | [Encryption](AI-APPS.md#encryption) | `test_apps`, `click/test_pages` |
-| Names of stations and messages of the channels for the apps **(next)** | off, with a note about strangers before it goes on | [Names and texts from the air](AI-APPS.md#names-and-texts-from-the-air) | `test_apps`, `click/test_pages` |
+| Names of stations and messages of the channels for the apps **(next)** | off, with a note about strangers before it goes on | [Names and texts from the air](AI-APPS.md#names-and-texts-from-the-air) | `test_apps`, `test_radio_content`, `click/test_pages` |
 
 ## Settings on the display
 
@@ -224,6 +224,7 @@ On the Raspberry Pi, as `sudo mesh-station-admin` and the command.
 - Send anything on the air by itself, repeat a message, or send through OpenClaw. Only a person at the display can send: on a channel that is switched on for it, a direct message, or a request of the page Tools. One choice lets an amateur radio send by itself: receiver C for APRS, after a question and the PIN.
 - Change a setting of a node over the network.
 - Let an AI app send, change something or read direct messages.
+- Let a name, a text or a picture from the air start an agent, a command or a message: [the rule](ARCHITECTURE.md#what-came-over-the-radio).
 - Show direct messages from OpenClaw, send one that others can read, or show node ids, keys or the coordinates of other stations.
 - Give OpenClaw a way back: the station has no login on that computer.
 - Load anything from the internet except updates, firmware, and, when somebody with the PIN asks for it, the street map and a certificate for AI apps.

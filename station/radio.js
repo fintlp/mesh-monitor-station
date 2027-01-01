@@ -230,7 +230,8 @@
   // With a broadcast station, the radio tells neither a call nor a signal as with the others, so its scale and the last minute stay away.
   const broadcast = (s) => s.use === "Broadcast" && !s.off;
   const hears = (s) => s.open || Boolean(broadcast(s) && s.air && s.air.ratio);
-  const word = (s) => (s.off ? "off" : s.sends ? "sends" : s.scans ? "scanning" : s.open ? "receives" : s.muted ? "muted" : hears(s) ? "receives" : broadcast(s) && !s.air ? "not known" : "quiet");
+  const rests = (s) => Boolean(store.data.radio.saves) && s.number !== store.data.radio.active && !s.off; // in the Low Power Mode of the radio, only the active one works
+  const word = (s) => (s.off || rests(s) ? "off" : s.sends ? "sends" : s.scans ? "scanning" : s.open ? "receives" : s.muted ? "muted" : hears(s) ? "receives" : broadcast(s) && !s.air ? "not known" : "quiet");
 
   const GREEN = "var(--fine, var(--accent))";
   const MUTED = { fontSize: "15px", color: "var(--muted)" };
@@ -264,14 +265,14 @@
     const air = flying() ? store.data.acars : null;
     const ear = store.data.sound ? listener() : "";
     return box({ display: "grid", gridTemplateColumns: `repeat(${receivers().length}, minmax(0, 1fr))${ear ? upright() ? " 46px" : " 58px" : ""}`, gap: "8px", flex: "none", padding: "2px" }, ...receivers().map((s) => {
-      const [plane, rests] = [air && s === last(), air && s !== last()];
+      const [plane, pauses] = [air && s === last(), (air && s !== last()) || rests(s)];
       const here = s.number === receiver;
       const button = styled(key("", () => { [receiver, behind] = [s.number, false]; go("receiver")(); }, here ? "on" : ""),
-        { height: "58px", padding: upright() ? "0 8px" : "0 12px", display: "flex", alignItems: "center", gap: upright() ? "6px" : "10px", textAlign: "left", minWidth: "0", opacity: s.off || rests ? ".55" : "1" });
+        { height: "58px", padding: upright() ? "0 8px" : "0 12px", display: "flex", alignItems: "center", gap: upright() ? "6px" : "10px", textAlign: "left", minWidth: "0", opacity: s.off || pauses ? ".55" : "1" });
       if (here) Object.assign(button.style, { background: "var(--ink)", color: "var(--bg)" });
       const live = !air && (hears(s) || s.sends);
-      const [at, name] = plane ? [mhz(air.frequency), "ACARS"] : [mhz(s.frequency), rests ? "pauses" : label(s)];
-      button.setAttribute("aria-label", `${s.label}, ${at}, ${plane ? "ACARS" : rests ? "pauses" : word(s)}`);
+      const [at, name] = plane ? [mhz(air.frequency), "ACARS"] : [mhz(s.frequency), pauses ? "pauses" : label(s)];
+      button.setAttribute("aria-label", `${s.label}, ${at}, ${plane ? "ACARS" : pauses ? "pauses" : word(s)}`);
       button.append(styled(tools.el("span", "", s.label), { fontSize: "24px", fontWeight: "600" }),
         box({ flex: "1", minWidth: "0", lineHeight: "1.25" }, box({ fontSize: upright() ? "16px" : "19px", fontWeight: "600", ...cut }, at), box({ fontSize: "14px", fontWeight: "400", opacity: ".8", ...cut }, name)),
         ...(air ? [] : [upright() || broadcast(s) ? "" : styled(minute(s, 28, 3, "currentColor"), { width: ear ? "48px" : "74px", flex: "none" }),
@@ -353,7 +354,14 @@
   /** Why something did not work, or cannot work now. */
   function hurdle(s) {
     const { message, tune: may, radio } = store.data;
-    return message || (!may ? "Tuning is switched off." : s.locked && !s.use ? s.locked : s.sends || radio.sends ? "The radio is transmitting." : radio.low ? `Battery of the radio ${radio.percent} %, low` : "");
+    return message || (!may ? "Tuning is switched off." : s.locked && !s.use ? s.locked : s.sends || radio.sends ? "The radio is transmitting." : radio.low && !radio.saves ? `Battery of the radio ${radio.percent} %, low` : "");
+  }
+
+  /** The radio saves its battery and does much less. Without this, it would look as if nobody was there. */
+  function saver() {
+    const { radio } = store.data;
+    const active = receivers().find((s) => s.number === radio.active);
+    return radio.saves ? `Low Power Mode${isNumber(radio.percent) ? ` at ${radio.percent} %` : ""}: only ${active ? active.label : "one receiver"} receives, in short bursts.` : "";
   }
 
   function page() {
@@ -830,7 +838,7 @@
 
   function single(s) {
     const why = hurdle(s);
-    const calls = store.data.heard.filter((c) => c.receiver === s.number).slice(0, 3);
+    const calls = store.data.heard.filter((c) => c.receiver === s.number).slice(0, saver() ? 2 : 3);
     const plan = store.data.follows;
     const time = plan && new Date(plan.until * 1000).toTimeString().slice(0, 5);
     const where = plan && plan.receiver === s.number ? `Follows ${plan.name} until ${time}` : s.channel === null ? "Tuned by frequency" : `Channel ${s.channel + 1}${s.zoneName ? `, ${s.zoneName}` : ""}`;
@@ -839,6 +847,7 @@
       box({ flex: "1", minWidth: "0", ...cut }, said(c.name || mhz(c.frequency))), box({ width: "56px" }, isNumber(c.signal) ? strength(c.signal) : "–"), box({ width: "54px" }, long(c.lastS)), box({ width: "88px", textAlign: "right", color: "var(--muted)" }, c.on ? "now" : ago(c.ageS)))),
       calls.length ? "" : box({ ...MUTED, borderTop: "1px solid var(--line)", paddingTop: "6px" }, "Nobody heard yet"));
     Object.assign(heard.style, { marginTop: "9px", cursor: "pointer" });
+    const notice = saver() ? styled(tools.el("div", "warn", saver()), { fontSize: "16px", marginTop: "9px" }) : "";
     heard.addEventListener("click", go("log"));
     return [line(), box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "minmax(0, 1fr) 262px", gap: "12px 24px", alignContent: "start", flex: "1", minHeight: "0", marginTop: "10px" },
       box({ minWidth: "0" },
@@ -848,7 +857,7 @@
           signal ? styled(tools.el("span", "", `${s.signal} dBm`.replace("-", "−")), { ...MUTED, flex: "none" }) : ""),
         ...(broadcast(s) ? [] : [meter(s),
           box({ display: "flex", justifyContent: "space-between", fontSize: "14px", color: "var(--muted)", margin: "4px 0 3px" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now")),
-          minute(s, 34)]), heard),
+          minute(s, 34)]), notice, notice && upright() ? "" : heard), // no room for both above the keys
       keys(s))];
   }
 
@@ -957,7 +966,7 @@
         box({ flex: "1", minWidth: "0", visibility: upright() ? "hidden" : "visible" }, minute(s, 28), box({ display: "flex", justifyContent: "space-between", fontSize: "13px", color: "var(--muted)" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now"))),
         purpose(s, "word", { height: "50px", padding: "0", width: narrow, fontSize: "16px" }), threshold(s, "word", { height: "50px", padding: "0", width: upright() ? "82px" : "104px", fontSize: upright() ? "15px" : "16px" }), extra, can.mute && !(may && can.squelch) ? small(s.muted ? "Sound" : "Mute", () => ask({ do: "mute", receiver, on: !s.muted }), !may || s.sends) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : ""),
       lines.length ? many(lines) : tools.el("p", "hint", empty),
-      tools.el("p", "note", why ? tools.el("span", "warn", why) : count)];
+      tools.el("p", "note", why || saver() ? tools.el("span", "warn", why || saver()) : count)];
   }
 
   const letters = () => store.data.messages || [];

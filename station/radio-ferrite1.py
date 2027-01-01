@@ -21,7 +21,7 @@ SPEED, SOUND_ON, SOUND_DATA = 0x20, 0x56, 0x57
 SCOPE = 0x3C
 PROTOCOL = 1
 UNIT = 12
-OK, BUSY, INVALID = 0, 7, 9
+OK, UNKNOWN, WRONG, BUSY, INVALID = 0, 2, 3, 7, 9
 NONE16, NONE32 = 0xFFFF, 0x7FFFFFFF
 CHANNELS, ZONES, PLACES = 2, 3, 7  # PLACES: where a channel stands, if the owner has stored that
 MODES = {0: "FM", 1: "NFM", 2: "AM", 6: "WFM", 7: "NAM"}
@@ -38,6 +38,7 @@ STAY_S = 4  # the radio forgets a listener after 10 seconds
 LISTS = {ZONES: 512, CHANNELS: 4000, PLACES: 4000}
 SAID_S = 8
 BUSY_S = 1  # until a busy radio is asked again for its lists
+LIST_TRIES = 10  # so often a part of a list is asked for that did not come as expected
 HEARD_S = 20  # how often the list of the APRS stations is read
 HEARD_MOST = 100  # the radio keeps 50
 MESSAGES_MOST = 50  # the newest ones
@@ -138,6 +139,11 @@ WAYS["Sky"] = {**WAYS["GPS"], "GPS": (RIGHT, "Sky")}
 SHOWS = []  # the page that the radio has just told, only while one key for it goes out
 OPENING = "The radio is just opening a page. Try again."
 WAY_S, REACT_S, FRESH_S = 15, 3, 1  # for a whole way, until a key has done something, and so old may be what the radio has told
+
+# In its Low Power Mode, only the active receiver works, and only in short bursts. The state of the radio does not say so: the others just look
+# quiet there. The words about what it is doing call them off, and then the name of its first page tells for sure.
+SAVER_HOME = re.compile(r'screen LowPower ')
+SAVER = "The radio is in its Low Power Mode. SIDE1 and SIDE2, held for a second, end it."
 
 # What the page may offer with this radio.
 CAN = {"mode": [["FM", "wide, 25 kHz"], ["NFM", "narrow, 12.5 kHz"], ["AM", "wide"], ["NAM", "narrow, for the airband"]],
@@ -446,6 +452,11 @@ def read_hello(payload):
     length = payload[3]
     more = payload[5 + length:6 + length]
     return {"protocol": payload[0], "open": payload[2] == 1, "firmware": text(payload[4:4 + length]), "sound": bool(more and more[0] & HAS_SOUND)}
+
+
+def rests(words):
+    """The receivers that the radio calls off in its words about what it is doing."""
+    return {number for number, letter in enumerate("ABC") if words.get(letter, "").split("/")[0] == "off"}
 
 
 def read_status(payload):
@@ -777,6 +788,7 @@ class Driver:
         self.dry_until = None  # by then, the radio has to say that Dry TX is on
         self.squelch, self.hold, self.after, self.barred = None, None, None, False  # for the page about the squelch, while it is open
         self.scope, self.band, self.long = None, None, None  # the same for the band scope, and how long the settings of this version are
+        self.saves = False  # the radio is in its Low Power Mode
         self.page, self.way, self.moved = None, None, None  # the page that can be left from here, the way to one, and the receivers before and since
         self.listens, self.sounds, self.fast, self.shift = False, False, False, None  # wanted, on, the speed of the cable, and a change of it
         self.hears, self.sounded, self.quiet = None, -math.inf, 0  # the receiver that is heard, when the last word about sound came, and how often none came
@@ -982,12 +994,21 @@ class Driver:
             self.looked_up = math.inf  # an older firmware does not know this
 
     def peek(self, status, payload, _now):
-        shows = read_status(payload).get("scr") if status == OK else None
+        words = read_status(payload) if status == OK else {}
+        shows = words.get("scr")
+        if shows == "Home":
+            if any(number in self.receivers and not self.receivers[number]["off"] for number in rests(words)):
+                self.queue.append(((STATUS, SCREEN_WORDS), self.shown(self.saving, b"")))
+            else:
+                self.saves = False
         if status == OK and not self.way:
             self.page = {"Gps": self.page if self.page in ("GPS", "Sky") else "GPS", "Acars": "ACARS", "Sstv": "SSTV"}.get(shows)
             self.moved = self.page and self.moved
         if shows == "Gps":
             self.queue.append(((STATUS, SCREEN_DRAWN), self.shown(self.drawn, b"")))
+
+    def saving(self, text, _now):
+        self.saves = bool(SAVER_HOME.match(text))
 
     def comes_along(self, raw, now):
         found = read_broadcast(raw)
@@ -1150,14 +1171,20 @@ class Driver:
         if status == OK:
             self.unit = read_unit(payload)
 
-    def listed(self, what, first):
+    def listed(self, what, first, tries=1):
         found, most = {CHANNELS: self.channels, ZONES: self.zones, PLACES: self.places}[what], LISTS[what]
 
         def then(status, payload, now):
-            if status == BUSY:  # nothing has come, so the list is not at its end
-                self.later.append((now + BUSY_S, (many(what, first), self.listed(what, first))))
-                return
-            following, records = read_list(what, payload) if status == OK else (NONE16, [])
+            following, records = NONE16, []  # an older firmware does not know this list
+            if first or status not in (UNKNOWN, WRONG):
+                try:
+                    if status != OK:
+                        raise ValueError
+                    following, records = read_list(what, payload)
+                except (ValueError, struct.error):  # busy, or something was lost on the way. That is not the end of the list
+                    if status == BUSY or tries < LIST_TRIES:
+                        self.later.append((now + BUSY_S, (many(what, first), self.listed(what, first, tries + (status != BUSY)))))
+                    return
             for number, *rest in records:
                 if number < most:
                     found[number] = rest if what == CHANNELS else rest[0]
@@ -1361,6 +1388,8 @@ class Driver:
                     self.hold.update(want=level, sure=True, next=min(self.hold["next"], now + SETTLE_S))
         elif self.band:
             self.leave_scope(now, lambda later: self.hold_squelch(receiver, level, later))
+        elif self.saves:
+            self.squelch = {"receiver": receiver, "level": None, "why": SAVER}
         elif not self.changing and not self.barred and not self.way:
             self.hold = {"receiver": receiver, "until": now + PAGE_S, "next": math.inf, "want": None, "last": None, "opening": True, "sure": True, "own": None, "over": False,
                          "letting": False, "down": None, "turned": False, "steps": 0, "waits": 0, "before": self.radio.get("active")}
@@ -1371,6 +1400,8 @@ class Driver:
         """Opens a page on the radio, or goes back to its first one. SSTV listens to the active receiver, so `receiver` becomes that."""
         if self.way or self.changing:
             self.say(OPENING, now)
+        elif self.saves:
+            self.say(SAVER, now)
         elif self.hold:
             self.finish_first(lambda later: self.open(goal, receiver, later), now)
         elif self.band:
@@ -1506,6 +1537,10 @@ class Driver:
             channel = self.receivers.get(self.hold["receiver"], {}).get("channel")
             if not bare_home(text):
                 state = read_page(text)[1]
+                if SAVER_HOME.match(text):
+                    self.saves = True
+                    self.broken(SAVER, now)
+                    return
                 over = named({line.split(" ", 1)[0] for line in text.splitlines()} - HOME_LINES or {state.get("mode", "")})
                 self.broken(f"The radio shows something over its first page ({over}). Look at it, then go back and try again.", now)
             elif channel is None:

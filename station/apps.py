@@ -143,7 +143,10 @@ def look():
 
 
 def tools(view):
-    return [*TOOLS, *(MORE if view and view["strangers"] else [])]
+    """With the second switch, an event also has the names of new stations, so that tool says whose words they are, too."""
+    if not (view and view["strangers"]):
+        return TOOLS
+    return [*({**one, "description": f"{one['description']} {STRANGERS}"} if one["name"] == "station_events" else one for one in TOOLS), *MORE]
 
 
 def checked(asked, schema):
@@ -174,7 +177,7 @@ def answer(name, asked, view):
             nodes = [{key: value for key, value in node.items() if key not in ("lastDay", "lastMonth")} for node in nodes]
         return {"now": now(view), **view["status"], "nodes": nodes}
     if name == "station_events":
-        return {"now": now(view), "events": view["events"][:limit], "all": len(view["events"])}
+        return {"now": now(view), **({"note": STRANGERS} if view["strangers"] else {}), "events": view["events"][:limit], "all": len(view["events"])}
     which = asked.get("node")
     if which is not None and which not in [node.get("name") for node in view["status"].get("nodes", [])]:
         raise ValueError("There is no node with this name. station_status lists them.")
