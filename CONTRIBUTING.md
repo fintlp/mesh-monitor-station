@@ -8,6 +8,10 @@ This repository is public. Use placeholders in code, tests, docs, pull requests 
 
 A node reaches the station through OpenClaw, over the network or over USB. A feature works in all three ways. If one way cannot do it, the table [Three ways to get the numbers](docs/USING.md#three-ways-to-get-the-numbers) says "no" or "not yet", and why. Every pull request that adds a feature updates this table. A test checks that each "no" has a reason. It cannot notice a feature that nobody has entered.
 
+## What came over the radio
+
+It may be shown, counted or start a fixed alert, but it never decides what an agent does. A pull request that adds a source, or a new way out of the station, adds its line to [the table](docs/ARCHITECTURE.md#what-came-over-the-radio) and a marker to `tests/test_radio_content.py`. An alert has fixed words and a word from the list of the owner, and nothing else that was heard. No text, name or picture from the air may start an agent, a command or a message.
+
 ## Release
 
 For the maintainer. A station installs only signed releases.
