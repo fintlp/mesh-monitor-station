@@ -135,7 +135,7 @@ def test_an_update_renews_the_radios_that_are_there(pi):
     (pi.top / "calls").unlink()
     assert pi.install("refresh", "quiet")[0] == 0
     assert (pi.stored(), pi.stored("-2")) == before and all(page.read_text() == (ADDON / "radio.js").read_text() for page in pages)
-    parts = ("aprs", "pictures", "settings", "sound", "net", "link", "ferrite1", "rfoundry1")
+    parts = ("aprs", "pictures", "settings", "sound", "afsk", "net", "link", "ferrite1", "rfoundry1")
     assert sorted(file.name for file in place.iterdir()) == sorted(["radio.py", "plain.py", "usb.py", *(f"radio-{name}.py" for name in parts)])
     assert (pi.top / "var/lib" / SERVICE / "unit.json").exists(), "nobody has said that this is another radio"
     calls = (pi.top / "calls").read_text().splitlines()

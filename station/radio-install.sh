@@ -86,7 +86,7 @@ put_in_place() {
   local n name
   install -d -m 755 /opt/mesh-station/addons "$PLACE"
   rm -rf "$PLACE/drivers" "$PLACE/aprs.py" "$PLACE/pictures.py" "$PLACE/settings.py"  # what an earlier version of this script has put there
-  for name in radio radio-aprs radio-pictures radio-settings radio-sound radio-net radio-link "${DRIVERS[@]/#/radio-}" plain usb; do
+  for name in radio radio-aprs radio-pictures radio-settings radio-sound radio-afsk radio-net radio-link "${DRIVERS[@]/#/radio-}" plain usb; do
     install -m 644 "$HERE/$name.py" "$PLACE/"
   done
   guard
