@@ -4,7 +4,7 @@ This page shows the receivers of an amateur radio on the display of the Mesh Mon
 
 ![The page of receiver A. All names are invented](../../docs/images/radio.png)
 
-**State:** in use with a real RT-950 Pro on a Raspberry Pi 3. Since 2026.12.10 its files come with the station, and nothing of it runs until you add a radio. Dry TX is new, and tried only with the simulator of the Ferrite firmware.
+**State:** in use with a real RT-950 Pro on a Raspberry Pi 3. Since 2026.12.10 its files come with the station, and nothing of it runs until you add a radio.
 
 ## What it does
 
