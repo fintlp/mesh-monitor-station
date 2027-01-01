@@ -172,6 +172,22 @@ If the display gets darker at night, a new message can make it bright for half a
 - **Every week**, in the night to Sunday, the station looks for both kinds of updates. Each kind has a switch **Install automatically**. When it is on, the station installs what it finds, with a restart if the system needs one. When it is off, a note at the top of the display tells you. At first it is on for system updates and off for station updates.
 - On a node, nothing is ever installed by itself.
 
+## The system log
+
+When something fails, the system log of the Raspberry Pi often says why. Over SSH, `journalctl` shows it, for example the last evening: `sudo journalctl --since yesterday`. Each delivery of OpenClaw is in it as a login of `mesh-station`, and so is every login that was refused.
+
+It is in memory only, so nothing wears out the memory card, and a restart empties it. It takes 48 MB at most, and then the oldest lines go first. `journalctl --list-boots` shows how far back it reaches.
+
+To look for a fault that ends in a restart, keep it on the card for a while, with a limit, too:
+
+```bash
+printf '[Journal]\nStorage=persistent\nSystemMaxUse=200M\n' | sudo tee /etc/systemd/journald.conf.d/95-on-the-card.conf
+sudo systemctl restart systemd-journald
+sudo journalctl --flush
+```
+
+To undo it, delete this file and restart the Raspberry Pi. What is already on the card stays in `/var/log/journal` until you delete it.
+
 ## Save and load the settings
 
 A memory card can break. With a file of your settings, a new one is soon as the old one was: cog wheel, PIN, **Save and load**.

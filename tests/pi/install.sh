@@ -39,10 +39,11 @@ check "it has more room" sh -c 'systemd-analyze cat-config systemd/journald.conf
 check "its service runs" systemctl is-active systemd-journald.service
 deliver
 cat /tmp/log
-check "a login of the gateway is in it" grep -q "Accepted publickey for mesh-station" /tmp/log
-check "with few lines" sh -c '[ "$(wc -l < /tmp/log)" -le 25 ]'
-check "and without a set of services for it" sh -c '! grep -q "user@" /tmp/log'
+check "the delivery arrives" grep -q "not panel data" /tmp/delivered
+check "it is in the log" grep -q "Accepted publickey for mesh-station" /tmp/log
+check "with few lines" sh -c '[ "$(wc -l < /tmp/log)" -le 5 ]'
 deliver wrong-key
+cat /tmp/log
 check "a failed login is in it" grep -q "authenticating user mesh-station" /tmp/log
 rm /etc/mesh-station/authorized_keys
 

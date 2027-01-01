@@ -63,9 +63,6 @@ chmod 644 $etc/binding.json
 setup earlier
 for mesh in meshtastic meshcore; do check "$mesh through OpenClaw" pin "\"action\": \"source-set\", \"mesh\": \"$mesh\", \"mode\": \"gateway\""; done
 seen gateway
-echo "== A delivery with the earlier version"
-deliver
-cat /tmp/log
 remember
 cat $etc/sources.json; echo
 setup station

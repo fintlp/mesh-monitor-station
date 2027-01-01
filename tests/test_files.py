@@ -41,7 +41,8 @@ def test_sshd_accepts_the_settings(tmp_path):
     key = tmp_path / "key"
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
     config = tmp_path / "sshd_config"
-    config.write_text(f"HostKey {key}\nInclude {ROOT}/system/sshd.conf\nPasswordAuthentication yes\n")
+    # Debian 13 knows PAMServiceName (OpenSSH 9.8 or newer), this computer may not.
+    config.write_text(f"IgnoreUnknown PAMServiceName\nHostKey {key}\nInclude {ROOT}/system/sshd.conf\nPasswordAuthentication yes\n")
     sshd = shutil.which("sshd") or "/usr/sbin/sshd"
 
     def settings(user):
@@ -53,6 +54,7 @@ def test_sshd_accepts_the_settings(tmp_path):
     assert "disableforwarding yes" in bound
     assert "authenticationmethods publickey" in bound
     assert "server.py" not in settings("someone")
+    assert "pamservicename mesh-station-gateway" not in settings("someone")
 
 
 def test_the_station_shows_its_own_licence():
