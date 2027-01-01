@@ -94,6 +94,8 @@ ExecStart=/bin/sh -c 'bash /root/station/tests/pi/writable.sh; ip monitor link a
 WantedBy=sysinit.target
 END
   systemctl enable --quiet test-cable.service
+  # Nobody gives this computer an address on its own cable, and a start would wait a minute for that.
+  systemctl mask --quiet NetworkManager-wait-online.service
   finish
   exit 0
 fi
