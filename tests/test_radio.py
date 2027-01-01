@@ -985,6 +985,96 @@ def test_every_driver_offers_what_the_page_needs(program, path):
                                              "place", "places", "rough", "unit", "stand", "turn", "feed", "do"))
 
 
+# Its Low Power Mode
+
+def test_the_low_power_mode_is_shown(table):
+    """B and C look only quiet in the state of the radio, although they are off."""
+    table.run(6)
+    assert table.view["radio"]["saves"] is False
+    table.pretend.saves = True
+    table.run(6)
+    assert table.view["radio"]["saves"] is True and not table.view["receivers"][1]["off"]
+    table.pretend.saves = False
+    table.run(6)
+    assert table.view["radio"]["saves"] is False
+
+
+def test_a_receiver_that_is_off_is_no_low_power_mode(table):
+    table.tell({"radio": radio(), B: slot(11, flags=128)})
+    table.pretend.status = "st scr=Home act=A keyed=- remote=0 A=-/0 B=off/0 C=-/0 xb=0"
+    table.run(6)
+    assert table.view["radio"]["saves"] is False
+
+
+def test_in_the_low_power_mode_no_key_is_pressed(table):
+    table.pretend.saves = True
+    found = at_squelch(table)  # before the station knows it
+    assert found["level"] is None and "Low Power Mode" in found["why"] and table.view["radio"]["saves"] is True and set(table.pretend.keys) <= {SIDE1_UP}
+    table.wish(do="squelch", receiver=A, on=False)
+    assert "Low Power Mode" in at_squelch(table)["why"]
+    table.wish(do="squelch", receiver=A, on=False)
+    table.wish(do="open", receiver=A, page="GPS")
+    assert "Low Power Mode" in table.view["message"] and set(table.pretend.keys) <= {SIDE1_UP}
+
+
+# A request for a list can arrive broken
+
+@pytest.mark.parametrize("times", [1, 3])
+@pytest.mark.parametrize("what", [2, 3, 7])
+def test_a_broken_request_is_not_the_end_of_a_list(program, talk, what, times):
+    table, right = Table(program, talk, connect=False), Table(program, talk)
+    table.pretend.broken = [what] * times
+    table.run(3 + times)
+    found, expected = table.radio.driver, right.radio.driver
+    assert found.complete and found.channels and found.channels == expected.channels and found.zones == expected.zones and found.places == expected.places
+
+
+@pytest.mark.parametrize("status", [1, 2, 3, 8])
+def test_a_list_is_not_cut_off_in_the_middle(program, talk, status):
+    """Whatever the radio says to one request in the middle, the rest is asked for again."""
+    table, right = Table(program, talk, connect=False), Table(program, talk)
+    answer, seen = table.pretend.answer, []
+
+    def other(kind, payload):
+        if kind == 0x17 and payload[1:3] != bytes(2) and payload[0] not in seen:
+            seen.append(payload[0])
+            return status, b""
+        return answer(kind, payload)
+    table.pretend.answer = other
+    table.run(6)
+    found, expected = table.radio.driver, right.radio.driver
+    assert seen and found.complete and found.channels == expected.channels and found.zones == expected.zones
+
+
+def test_a_channel_that_is_not_there_is_named(program, talk):
+    table = Table(program, talk)
+    assert table.wish(do="channel", receiver=A, channel=3999) == [] and table.view["message"] == "The radio has no such channel."
+    table.radio.driver.complete = False
+    assert table.wish(do="channel", receiver=A, channel=3998) == [] and "still being read" in table.view["message"]
+
+
+def test_half_an_answer_is_not_the_end_of_a_list(program, talk):
+    table, right = Table(program, talk, connect=False), Table(program, talk)
+    answer, cut = table.pretend.answer, [True]
+
+    def half(kind, payload):
+        status, back = answer(kind, payload)
+        if kind == 0x17 and payload[0] == 2 and cut:
+            cut.pop()
+            return status, back[:-3]
+        return status, back
+    table.pretend.answer = half
+    table.run(4)
+    assert table.radio.driver.complete and table.radio.driver.channels == right.radio.driver.channels
+
+
+def test_a_list_that_never_comes_is_not_asked_for_ever(program, talk):
+    table = Table(program, talk, connect=False)
+    table.pretend.broken = [2] * 100
+    table.run(40)
+    assert 90 - 1 <= len(table.pretend.broken) <= 90 + 1 and not table.radio.driver.complete and table.view["state"] == "ready"
+
+
 # Strange bytes
 
 def test_text_from_the_radio_is_cleaned(table):

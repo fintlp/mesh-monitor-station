@@ -219,6 +219,8 @@ class Pretend:
         self.mode, self.hint = "off", ""  # what else the first page does, and what stands there in place of `"OK" "Quick"`
         self.unit = bytes(range(1, 13))  # the number of its processor. None: a firmware that does not tell it
         self.dry = False  # Dry TX
+        self.saves = False  # its Low Power Mode: only the active receiver works
+        self.broken = []  # the lists for which the next request arrives broken, each once
         self.abilities, self.speed, self.next_speed, self.listened, self.blocks = 6, 115200, None, False, 0  # 2 of the abilities is sound
         self.status, self.tuned, self.silent, self.open, self.protocol = "st scr=Home act=A keyed=- remote=0 xb=0", (0, b""), False, 1, 1
 
@@ -255,6 +257,9 @@ class Pretend:
             self.level[self.active] = level
 
     def answer(self, kind, payload):
+        if kind == 0x17 and payload[0] in self.broken:
+            self.broken.remove(payload[0])
+            return 1, b""
         if kind == 0x01:
             self.listened = False  # a new session
             return 0, bytes([self.protocol, 240, self.open, 7]) + b"v0.9.18" + bytes([1, self.abilities]) + bytes(9)
@@ -269,6 +274,12 @@ class Pretend:
         if kind == 0x33:
             if payload == b"\x02" and self.squelch_page:
                 return 0, b"\x00" + self.status.replace("scr=Home", "scr=Squelch").encode()
+            if self.saves and not self.screen:
+                if payload == b"\x02":
+                    rest = " ".join(f"{letter}={'RX/11' if n == self.active else 'off/2'}" for n, letter in enumerate("ABC"))
+                    return 0, b"\x00" + f"{self.status.replace(' xb=0', '')} {rest} xb=0".encode()
+                self.rest = f'screen LowPower "Home" title=""\nstate frame=1 locked=0 active={"ABC"[self.active]} keyed=- mode=off\ntoast "Low Power Mode" "hold SIDE1+2: off"\n'.encode()
+                return 0, b"\x00" + self.rest
             if payload == b"\x02":
                 return 0, b"\x00" + self.status.replace("scr=Home", f"scr={PAGES[self.screen or 'Home'][0]}").encode()
             text = {"GPS": screen_position(), "Sky": NO_SKY if self.no_sky else screen_sky()}.get(self.screen) or screen_other(
