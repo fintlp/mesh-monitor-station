@@ -1050,6 +1050,92 @@ def test_the_scope_names_the_channels_in_the_picture(scope_table):
     assert len(at_scope(scope_table, 145_500_000, 50_000, seconds=6)["names"]) == 200
 
 
+@pytest.fixture
+def ear(scope_table):
+    return Pass(scope_table)
+
+
+def page(table, ear, seconds, **asked):
+    """The page with the scope says every 2 seconds that it is open. What the radio was told to tune, and whether a scope runs at the end."""
+    tuned = []
+    for i in range(seconds // 2):
+        table.radio.wish({"do": "scope", "receiver": A, "on": True, **(asked if not i else {})}, table.now)
+        tuned += ear.run(2)
+    return tuned, table.pretend.sweep is not None
+
+
+def test_a_signal_is_heard_while_the_scope_pauses(scope_table, ear):
+    assert page(scope_table, ear, 4, centre=145_500_000, step=12_500) == ([], True)
+    assert page(scope_table, ear, 20, hear=145_725_000) == ([(A, 145_725_000)], False), "the scope ends first, and the receiver is tuned once"
+    assert scope_table.view["hears"] == {"receiver": A, "frequency": 145_725_000} and scope_table.view["scope"] is None and scope_table.view["follows"] is None
+    assert page(scope_table, ear, 6, hear=145_600_000) == ([(A, 145_600_000)], False), "another one"
+    assert page(scope_table, ear, 20, centre=145_500_000, step=12_500) == ([], True), "the receiver waits where it is while the scope measures"
+    assert scope_table.view["hears"] is None
+    assert page(scope_table, ear, 4, hear=145_600_000) == ([], False), "it is there already, and the scope ends all the same"
+    assert page(scope_table, ear, 4, centre=145_500_000, step=12_500) == ([], True)
+    scope_table.wish(do="scope", receiver=A, on=False)
+    ear.run(5)
+    assert scope_table.radio.follows == {} and scope_table.view["receivers"][0]["channel"] == 0 and scope_table.pretend.sweep is None
+
+
+def test_the_receiver_goes_back_when_the_page_says_nothing_more(scope_table, ear):
+    page(scope_table, ear, 4, centre=145_500_000, step=12_500)
+    page(scope_table, ear, 6, hear=145_725_000)
+    assert ear.run(15) == [(A, 0)] and scope_table.radio.follows == {} and scope_table.view["hears"] is None
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_quick_taps_never_leave_the_receiver_behind(scope_table, ear, seed):
+    """In any order and at any speed, also before the radio has told of the last step."""
+    dice, taps = random.Random(seed), ({"centre": 145_500_000, "step": 12_500}, {"hear": 145_725_000}, {"hear": 145_600_000}, {"on": False}, {})
+
+    def go(seconds):
+        for _ in range(int(seconds * 10)):
+            scope_table.run(0.1)
+            if dice.random() < 0.4:
+                scope_table.tell({"radio": radio(), **ear.at})
+    for _ in range(dice.randrange(2, 9)):
+        scope_table.radio.wish({"do": "scope", "receiver": A, "on": True, **dice.choice(taps)}, scope_table.now)
+        go(dice.choice([0.1, 0.3, 1, 2, 4]))
+    go(30)
+    assert scope_table.view["receivers"][0]["channel"] == 0 and scope_table.radio.follows == {} and scope_table.pretend.sweep is None and scope_table.view["message"] == ""
+
+
+def test_let_go_waits_until_the_receiver_is_back(scope_table, ear):
+    page(scope_table, ear, 6, hear=145_725_000)
+    scope_table.radio.wish({"do": "rest", "on": True}, scope_table.now)
+    assert ear.run(8) == [(A, 0)] and scope_table.view["state"] == "resting" and scope_table.view["message"] == ""
+
+
+def test_whoever_tunes_keeps_the_receiver(scope_table, ear):
+    page(scope_table, ear, 6, hear=145_725_000)
+    scope_table.radio.wish({"do": "frequency", "receiver": A, "frequency": 145_725_000}, scope_table.now)
+    ear.run(1)
+    scope_table.radio.wish({"do": "scope", "receiver": A, "on": False}, scope_table.now)
+    assert ear.run(15) == [] and scope_table.view["receivers"][0]["frequency"] == 145_725_000, "Tune A: no way back"
+    page(scope_table, ear, 6, hear=145_600_000)
+    ear.at[A] = slot(None, 14_550_000)  # somebody turns the radio itself
+    assert page(scope_table, ear, 10) == ([], False) and scope_table.view["hears"] is None and "stays there" in scope_table.view["message"]
+
+
+@pytest.mark.parametrize("hear", ["145500000", True, 145_500_000.0, 10 ** 10, [145_500_000], 0, -1])
+def test_a_strange_wish_tunes_nothing(scope_table, ear, hear):
+    assert page(scope_table, ear, 4, hear=hear) == ([], False) and scope_table.radio.follows == {}
+
+
+def test_a_receiver_that_scans_is_not_tuned_by_the_scope(scope_table, ear):
+    ear.at[A] = slot(0, flags=2)
+    ear.run(1)
+    assert scope_table.view["receivers"][0]["scans"]
+    assert page(scope_table, ear, 4, hear=145_725_000) == ([], False) and "scan" in scope_table.view["message"]
+
+
+def test_a_satellite_comes_first(scope_table, ear):
+    ear.ask(STEPS)
+    page(scope_table, ear, 4, hear=145_725_000)
+    assert list(scope_table.radio.follows) == [B] and "satellite" in scope_table.view["message"] and scope_table.view["hears"] is None
+
+
 def test_an_older_firmware_has_no_scope(table):
     assert "scope" not in table.view["can"] and {"use", "squelch", "opens"} <= set(table.view["can"])
     table.wish(do="scope", receiver=A, on=True, centre=145_500_000, step=12_500)
