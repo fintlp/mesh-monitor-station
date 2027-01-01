@@ -13,6 +13,20 @@ settings() { find /etc/mesh-station /etc/sudoers.d /etc/ssh/sshd_config.d /etc/s
 # The way of the page: the user of the station asks the root helper through sudo.
 ask() { echo "$1" | runuser -u mesh-station -- sudo -n /usr/local/sbin/mesh-station-admin request | tee /dev/stderr | grep -q '"ok": true'; }
 
+# One delivery of the gateway, and what the system log says about it. systemd takes ten seconds to tidy up after a login.
+deliver() {
+  rm -f /tmp/key /tmp/key.pub
+  ssh-keygen -q -t ed25519 -N "" -f /tmp/key
+  [ -n "${1:-}" ] || install -m 644 <(echo "restrict $(cat /tmp/key.pub)") /etc/mesh-station/authorized_keys
+  journalctl --sync
+  journalctl --lines 0 --show-cursor | sed -n 's/^-- cursor: //p' > /tmp/cursor
+  echo '{}' | ssh -i /tmp/key -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null mesh-station@127.0.0.1 receive > /tmp/delivered 2>&1 || true
+  sleep 15
+  journalctl --sync
+  journalctl --after-cursor "$(cat /tmp/cursor)" --output short-monotonic --no-pager > /tmp/log
+  echo "  $(wc -l < /tmp/log) lines in the system log, $(journalctl --after-cursor "$(cat /tmp/cursor)" --output export --no-pager | wc -c) bytes"
+}
+
 look() {
   for unit in mesh-station-server.service mesh-station-direct.service mesh-station-kiosk.service mesh-station-firewall.service mesh-station-update.timer mesh-station-brightness.timer ssh.service; do
     check "$unit runs" systemctl is-active "$unit"

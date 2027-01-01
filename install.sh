@@ -157,6 +157,15 @@ udevadm trigger --action=change --subsystem-match=input --settle || true
 install -m 644 "$HERE/system/sysctl.conf" /etc/sysctl.d/90-mesh-station.conf
 /usr/lib/systemd/systemd-sysctl /etc/sysctl.d/90-mesh-station.conf || true
 
+# A longer system log, and fewer lines in it. The gateway logs in every minute, and each time systemd started a whole set of user services
+# for that, which nothing here uses, and stopped it again. Without them, the login itself is still logged, and every failed one.
+install -d -m 755 /etc/systemd/journald.conf.d
+if ! cmp -s "$HERE/system/journald.conf" /etc/systemd/journald.conf.d/90-mesh-station.conf; then
+  install -m 644 "$HERE/system/journald.conf" /etc/systemd/journald.conf.d/90-mesh-station.conf
+  systemctl restart systemd-journald.service || true  # what is in the log stays there
+fi
+systemctl mask "user@$(id -u mesh-station).service"
+
 SSH_PORTS="$(sshd -T | awk '$1 == "port" { print $2 }' | sort -un | paste -sd, -)"
 sed "s/SSH_PORTS/${SSH_PORTS:-22}/" "$HERE/system/firewall.nft" > /etc/mesh-station/firewall.nft
 chmod 644 /etc/mesh-station/firewall.nft
@@ -176,7 +185,7 @@ if [ -n "$FIRST_TIMER" ]; then systemctl enable --now mesh-station-update.timer;
 
 # For the security check: what this script put in place.
 sha256sum /etc/sudoers.d/mesh-station /etc/ssh/sshd_config.d/mesh-station.conf /etc/pam.d/mesh-station-kiosk \
-  /etc/chromium/policies/managed/mesh-station.json /etc/sysctl.d/90-mesh-station.conf /etc/udev/rules.d/90-mesh-station.rules /etc/mesh-station/firewall.nft \
+  /etc/chromium/policies/managed/mesh-station.json /etc/sysctl.d/90-mesh-station.conf /etc/systemd/journald.conf.d/90-mesh-station.conf /etc/udev/rules.d/90-mesh-station.rules /etc/mesh-station/firewall.nft \
   /etc/apt/apt.conf.d/20auto-upgrades /usr/local/sbin/mesh-station-admin \
   /etc/systemd/system/mesh-station-{server,direct,apps,certificate,kiosk,firewall,update,brightness,starting}.service /etc/systemd/system/mesh-station-update.timer /etc/systemd/system/mesh-station-certificate.timer /etc/systemd/system/mesh-station-brightness.timer \
   > /etc/mesh-station/installed
