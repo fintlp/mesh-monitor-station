@@ -660,7 +660,8 @@ class Desk:
         found["caller"], found["warning"] = self.caller_view(now), plain(getattr(self.driver, "warning", ""), 120)
         message = self.driver.message or (self.note[0] if now < self.note[1] else "")
         along = getattr(self.driver, "on_air", lambda number, now: None)
-        return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16), "radio": {**self.driver.radio, "saves": getattr(self.driver, "saves", False)},
+        return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16),
+                "radio": {**self.driver.radio, "saves": getattr(self.driver, "saves", False), "weak": getattr(self.driver, "weak", bool)(), "saver": getattr(self.driver, "saver", None) or None},
                 "complete": self.driver.complete, "message": plain(message, 100),
                 "receiving": "pictures" in self.driver.can and self.driver.receiving(now),
                 "receivers": [{**one, "number": number, "name": plain(one["name"], 16), "zoneName": plain(zones.get(one["zone"], ""), 16),

@@ -172,6 +172,22 @@ If the display gets darker at night, a new message can make it bright for half a
 - **Every week**, in the night to Sunday, the station looks for both kinds of updates. Each kind has a switch **Install automatically**. When it is on, the station installs what it finds, with a restart if the system needs one. When it is off, a note at the top of the display tells you. At first it is on for system updates and off for station updates.
 - On a node, nothing is ever installed by itself.
 
+## The system log
+
+When something fails, the system log of the Raspberry Pi often says why. Over SSH, `journalctl` shows it, for example the last evening: `sudo journalctl --since yesterday`. Each delivery of OpenClaw is in it as a login of `mesh-station`, and so is every login that was refused.
+
+It is in memory only, so nothing wears out the memory card, and a restart empties it. It takes 48 MB at most, and then the oldest lines go first. `journalctl --list-boots` shows how far back it reaches.
+
+To look for a fault that ends in a restart, keep it on the card for a while, with a limit, too:
+
+```bash
+printf '[Journal]\nStorage=persistent\nSystemMaxUse=200M\n' | sudo tee /etc/systemd/journald.conf.d/95-on-the-card.conf
+sudo systemctl restart systemd-journald
+sudo journalctl --flush
+```
+
+To undo it, delete this file and restart the Raspberry Pi. What is already on the card stays in `/var/log/journal` until you delete it.
+
 ## Save and load the settings
 
 A memory card can break. With a file of your settings, a new one is soon as the old one was: cog wheel, PIN, **Save and load**.
@@ -206,9 +222,9 @@ The file is text, and you can read it in any text editor. A part of it:
 
 - **In it:** nodes with their names and addresses, channels to show, what each page shows, radios, the middle of the map, brightness, time zone, updates, quick answers.
 - **Not in it:** the PIN, WiFi passwords, the pairing with OpenClaw, the keys of AI apps, the DuckDNS name and its token, a fixed address of the station, add-ons, messages, history, and the street map itself. `enterAgain` names those that the station had.
-- **After loading, nothing sends:** replies, direct messages and requests on the air are off, also if they were on before. **Save and load** lists what was on, so that you can switch it on again.
+- **After loading, the station sends nothing into the mesh:** replies, direct messages and requests on the air are off, also if they were on before. **Save and load** lists what was on, so that you can switch it on again.
 - **AI apps** stay as they are on the station that loads the file.
-- **USB devices** are found by their name. A radio that is not plugged in is not added, and the list says so. A radio that is already there and is not in the file stays.
+- **USB devices** are found by their name. A radio that is not plugged in is not added, and the list says so. A radio that is already there and is not in the file stays. If the file allows everybody at the display to tune a radio that could only show before, or that is new, the question before says so. Loading does not change what is set on the radio itself: one with receiver C on APRS goes on sending its beacons and receipts.
 - **The file can tell where you live**, by the middle of the map and the names. Keep the stick in a safe place.
 
 You can change the file yourself. The station checks all of it first. If something is wrong, it says what, and changes nothing. A part that you leave out stays as it is on the station. If there are `nodes`, they take the place of all nodes of the station. A node that you have added and that is not in the file goes, with its history. The question before says so.

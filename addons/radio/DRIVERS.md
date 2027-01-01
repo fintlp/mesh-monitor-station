@@ -26,7 +26,8 @@ A `Driver` has:
 - `do(wish, receiver, value, now)`: one tap, already checked against `CAN`.
 - `state`: `silent`, `ready`, `other` (a version that it does not know) or `lost` (begin again).
 - `receivers`: a number for each, with `label`, `frequency` in Hz, `mode`, `name`, `channel`, `zone`, `signal` in dBm or None, `open`, `scans`, `muted`, `off`, `sends`, `use` (what else it is used for, for example APRS) and `locked` (why it cannot be tuned) and `tone` (text, or empty). `radio.py` adds the last minute of the signal.
-- `saves`, if the radio has a mode to save its battery in which only the active receiver works: true while it is in it.
+- `saves`, if the radio has a mode to save its battery in which only the active receiver works: true while it is in it. `saver`: below which percent it goes into it by itself, or 0.
+- `weak()`, if the radio tells the level of its battery: true when it should be charged soon and is not being charged yet. The display then warns on every page.
 - `zones`, `channels`, `complete`, `about` (the firmware), `message` (why something did not work), `radio` (`active`, `sends`, `dry`, `percent`, `low`). `dry` says that the radio holds its transmitter at zero, for tests.
 
 - `stations`: the APRS stations of the last day, or None if the radio has no such list. Each has `name`, `symbol` (the two signs of APRS, or empty), `at` (when it was heard, on the clock of `now`), `times`, `place` (latitude and longitude in degrees, or None), `speed` in km/h or None, `course` in degrees or None, `height` in m or None, `path` (the ones that passed it on carry a star) and `text`. `radio-aprs.py` cleans them for the page.
