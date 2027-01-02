@@ -17,6 +17,7 @@ import asyncio
 import base64
 import collections
 import contextlib
+import functools
 import hashlib
 import importlib.util
 import json
@@ -29,7 +30,6 @@ import statistics
 import struct
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import zlib
@@ -62,6 +62,7 @@ nodes = part("nodes")
 NOT_THIS = {"other": "another device is in its USB socket", "twins": "two USB devices have this name. Choose the right one in the settings"}
 around = part("around")
 towns = part("towns")
+write = functools.partial(part("writer").write, mark=".direct-")
 
 
 def iso(when):
@@ -692,18 +693,6 @@ class History:
             "hours": [[iso(row[0]), row[1], row[2], *row[4:]] for row in self.rows if row[0] > now - 24 * HOUR],
             "days": [[day, middle(rows, 1), middle(rows, 3), middle(rows, 4, 1), middle(rows, 5), middle(rows, 6, 2)] for day, rows in days.items()],
         }
-
-
-def write(path, text):
-    handle, temp = tempfile.mkstemp(dir=path.parent, prefix=".direct-")
-    try:
-        with os.fdopen(handle, "w") as out:
-            out.write(text)
-        os.replace(temp, path)
-    except BaseException:  # on a full card nothing half done stays behind
-        with contextlib.suppress(OSError):
-            os.unlink(temp)
-        raise
 
 
 # ---- one reader per firmware ------------------------------------------------

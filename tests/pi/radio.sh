@@ -8,21 +8,8 @@ first=usb-Example_Radio_100001-if00-port0
 second=usb-Example_Radio_100002-if00-port0
 
 setup() { echo "== Installing $1"; (cd "/root/$1" && ANY_ARCH=yes bash install.sh) > /tmp/setup 2>&1 || { tail -n 40 /tmp/setup; exit 1; }; answers; }
-pin() { ask "{\"pin\": \"123456\", $1}"; }
 refuses() { ! pin "$1"; }
-version() { basename "$(readlink -f /opt/mesh-station/current)"; }
 end() { if [ "$1" != 1 ]; then echo "-$1"; fi; }
-
-# A job goes on in a service of its own, and the page asks for its end.
-job() {
-  pin "$1" || return 1
-  for _ in $(seq 60); do
-    python3 -c 'import json; done = json.load(open("/var/lib/mesh-station-admin/job.json")); print(done); raise SystemExit(0 if done.get("busy") is False else 1)' 2> /dev/null > /tmp/job && break
-    sleep 1
-  done
-  cat /tmp/job
-  grep -q "'ok': True" /tmp/job
-}
 
 runs() {
   local what="mesh-station-radio$(end "$1")"

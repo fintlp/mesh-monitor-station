@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# For install.sh and update.sh, inside the simulated computer: how to look at the station, and what is right.
+# For the other scripts here, inside the simulated computer: how to look at the station, and what is right.
 set -euo pipefail
 problems=0
 
@@ -12,6 +12,20 @@ quiet() { [ "$(systemctl show --property NRestarts --value "$1")" = 0 ]; }
 settings() { find /etc/mesh-station /etc/sudoers.d /etc/ssh/sshd_config.d /etc/systemd/system -type f -print0 | sort -z | xargs -0 sha256sum; }
 # The way of the page: the user of the station asks the root helper through sudo.
 ask() { echo "$1" | runuser -u mesh-station -- sudo -n /usr/local/sbin/mesh-station-admin request | tee /dev/stderr | grep -q '"ok": true'; }
+
+pin() { ask "{\"pin\": \"123456\", $1}"; }
+version() { basename "$(readlink -f /opt/mesh-station/current)"; }
+
+# A job goes on in a service of its own, and the page asks for its end.
+job() {
+  pin "$1" || return 1
+  for _ in $(seq 900); do
+    python3 -c 'import json; done = json.load(open("/var/lib/mesh-station-admin/job.json")); print(done); raise SystemExit(0 if done.get("busy") is False else 1)' 2> /dev/null > /tmp/job && break
+    sleep 1
+  done
+  cat /tmp/job
+  grep -q "'ok': True" /tmp/job
+}
 
 # One delivery of the gateway, and what the system log says about it. systemd takes ten seconds to tidy up after a login that is a session.
 deliver() {

@@ -13,6 +13,7 @@ panel data and do nothing else.
 import argparse
 import base64
 import contextlib
+import functools
 import importlib.util
 import json
 import math
@@ -24,7 +25,6 @@ import stat
 import struct
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import urllib.parse
@@ -274,6 +274,7 @@ def part(name):
 plain, tidy, Events = part("plain").plain, part("plain").tidy, part("events").Events
 nodes = part("nodes")
 apps = part("apps-view")
+write = functools.partial(part("writer").write, mark=".panel-")
 
 
 def heard(off=()):
@@ -657,13 +658,6 @@ def clock():
     return {"synced": SYNCED.exists(), "zone": zone or "UTC"}
 
 
-def write(path, raw):
-    handle, temp = tempfile.mkstemp(dir=path.parent, prefix=".panel-")
-    with os.fdopen(handle, "wb") as out:
-        out.write(raw)
-    os.replace(temp, path)
-
-
 def receive_messages(told, choose=False):
     """Texts from the channels that the owner allowed on the gateway. In memory only (/run), never on the card.
     choose: the owner lets this station pick, so all channels are listed, and the answer is the numbers of those that are switched on here."""
@@ -866,7 +860,10 @@ def tell_apps(events, data_file):
         lists = {n["id"]: told for n in listed.values() if (told := (everybody(n["id"]) if n.get("direct") else sent).get(n["id"]))}
         messages = heard(off)[1]
     computer = {"network": network, "power": health["power"], "degrees": health["degrees"], "tooHot": health["hot"] or None}
-    apps.write(file, apps.view(found, wrong, events.view(listed), lists, messages, computer, version(), SYNCED.exists(), allowed["strangers"], time.time()))
+    told = apps.view(found, wrong, events.view(listed), lists, messages, computer, version(), SYNCED.exists(), allowed["strangers"], time.time())
+    write(file, json.dumps(told, ensure_ascii=False), 0o644)  # apps.py has a user of its own, so everybody on this computer may read this file
+    if apps.allowed(ETC) != allowed:  # a switch went off meanwhile, and admin.py may have deleted the file before this one was there
+        file.unlink(missing_ok=True)
 
 
 def remember(events, data_file):
@@ -879,6 +876,8 @@ def remember(events, data_file):
             tell_apps(events, data_file)
         except Exception as error:
             print(f"apps: {type(error).__name__}", file=sys.stderr, flush=True)
+            with contextlib.suppress(OSError):  # the old one may hold what a switch has taken away since
+                (APPS / "view.json").unlink(missing_ok=True)
         time.sleep(10)
 
 
