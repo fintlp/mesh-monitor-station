@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "description": "Looks for faults in the JavaScript of this repository. Only for pull requests, nothing of it goes onto a station.",
+  "scripts": {
+    "lint": "cd ../.. && eslint --config scripts/lint/eslint.config.mjs --max-warnings 0 ."
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0"
+  }
+}

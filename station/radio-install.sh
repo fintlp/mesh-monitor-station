@@ -61,6 +61,14 @@ if [ "$#" -gt 0 ] && [ "${!#}" = "quiet" ]; then
   set -- "${@:1:$#-1}"
 fi
 
+# A file goes beside the old one and onto the card first, and then takes its place, as in install.sh of the station.
+put() {
+  rm -f "$2.new"  # from a run that was cut off
+  install -m 644 "$1" "$2.new"
+  sync "$2.new"
+  mv -fT "$2.new" "$2"
+}
+
 restart_display() {
   if [ -z "$QUIET" ]; then systemctl restart mesh-station-kiosk.service; fi
 }
@@ -87,29 +95,29 @@ put_in_place() {
   install -d -m 755 /opt/mesh-station/addons "$PLACE"
   rm -rf "$PLACE/drivers" "$PLACE/aprs.py" "$PLACE/pictures.py" "$PLACE/settings.py"  # what an earlier version of this script has put there
   for name in radio radio-aprs radio-pictures radio-settings radio-sound radio-net radio-link "${DRIVERS[@]/#/radio-}" plain usb; do
-    install -m 644 "$HERE/$name.py" "$PLACE/"
+    put "$HERE/$name.py" "$PLACE/$name.py"
   done
   guard
   for n in $(installed); do
     places "$n"
     install -d -m 755 "$ETC/addons" "$PAGE"
-    install -m 644 "$HERE/radio.js" "$PAGE/addon.js"
+    put "$HERE/radio.js" "$PAGE/addon.js"
     ln -sfn "$RUN/radio.json" "$PAGE/addon.json"
     # This link is the only way from the page to the program. Without it, the station takes no wish.
     ln -sfn "$RUN" "$PAGE/ask"
     # The pictures that the radio has received by SSTV. An older station does not hand them to the page.
     ln -sfn "$ALBUM" "$PAGE/pictures"
     if [ "$n" = 1 ]; then
-      install -m 644 "$HERE/radio.service" "$UNITS/$UNIT"
+      put "$HERE/radio.service" "$UNITS/$UNIT"
     else
       # The same service with the number at the end of its folders, and for the program.
-      sed -e "s#/radio\.py\$#& $n#" -e "s#=mesh-station-radio\$#&-$n#" "$HERE/radio.service" > "$UNITS/$UNIT"
-      chmod 644 "$UNITS/$UNIT"
+      sed -e "s#/radio\.py\$#& $n#" -e "s#=mesh-station-radio\$#&-$n#" "$HERE/radio.service" | put /dev/stdin "$UNITS/$UNIT"
     fi
     # A radio that can be a network adapter on USB: its program lives in the closed room for it, and may speak to the radio there.
     if grep -q "\"driver\": \"rfoundry1\"" "$SETTINGS"; then
       sed -i -e "s/^RestrictAddressFamilies=AF_UNIX\$/& AF_INET/" -e "s#^PrivateNetwork=yes\$#NetworkNamespacePath=/run/netns/mesh-station-radio-$n\nIPAddressDeny=any\nIPAddressAllow=$RADIO_ADDRESSES#" \
         -e "s/^After=.*/& mesh-station-radio-room.service\nRequires=mesh-station-radio-room.service/" "$UNITS/$UNIT"
+      sync "$UNITS/$UNIT"
     fi
     systemctl daemon-reload
     systemctl enable "$UNIT"
@@ -126,12 +134,12 @@ guard() {
     if grep -q "\"driver\": \"rfoundry1\"" "$SETTINGS"; then wanted="yes"; fi
   done
   if [ -n "$wanted" ]; then
-    install -m 644 "$HERE/radio-room.service" "$ROOM"
-    install -m 644 "$HERE/radio-link.service" "$LINK"
+    put "$HERE/radio-room.service" "$ROOM"
+    put "$HERE/radio-link.service" "$LINK"
     systemctl daemon-reload
     systemctl enable "${ROOM##*/}" "${LINK##*/}"
     systemctl start "${ROOM##*/}"
-    install -m 644 "$HERE/radio-link.rules" "$RULES"
+    put "$HERE/radio-link.rules" "$RULES"
     udevadm control --reload || true
     # It can be plugged in already.
     systemctl restart "${LINK##*/}" || true

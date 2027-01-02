@@ -6,10 +6,12 @@ import pty
 import random
 import select
 import struct
+import subprocess
+import sys
 import termios
 
 import pytest
-from conftest import load
+from conftest import ROOT, load
 from rfoundry_example import PALETTE, Pretend, answer, call, pack, picture
 
 BLOCKED = {0x06: "a key", 0x07: "the transmit key", 0x0A: "tuning, tone burst, settings", 0x0C: "the memory", 0x0D: "a restart", 0x0E: "messages on the air", 0x0F: "storage", 0x11: "APRS", 0x1C: "the codeplug",
@@ -301,3 +303,25 @@ def test_answers_in_pieces_and_after_rubbish(talk):
     for byte in raw:
         found += frames.feed(bytes([byte]))
     assert found == [(0x82, 7, b"\0proto=1\n")]
+
+
+def test_a_stop_does_not_wait(tmp_path):
+    """This radio has nothing to bring back, so an update does not wait for it."""
+    top = {name: tmp_path / name for name in ("etc", "run", "state", "by-id")}
+    for folder in top.values():
+        folder.mkdir()
+    name = "usb-Example_Radio_ABC123456-if00"
+    cable, port = pty.openpty()
+    (top["by-id"] / name).symlink_to(os.ttyname(port))
+    (top["etc"] / "radio.json").write_text(json.dumps({"device": name, "driver": "rfoundry1", "tune": False, "locator": "", "here": False, "name": ""}))
+    places = {"MESH_STATION_ETC": "etc", "RUNTIME_DIRECTORY": "run", "STATE_DIRECTORY": "state", "MESH_STATION_SERIAL": "by-id", "MESH_STATION_SOUND": "etc"}
+    one = subprocess.Popen([sys.executable, "-I", str(ROOT / "station/radio.py")], env={**os.environ, **{key: str(top[value]) for key, value in places.items()}})
+    try:
+        assert select.select([cable], [], [], 20)[0], "it has not asked the radio anything"
+        one.terminate()
+        assert one.wait(3) == 0
+    finally:
+        one.kill()
+        one.wait()
+        os.close(cable)
+        os.close(port)

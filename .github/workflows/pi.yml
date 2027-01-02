@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [install, update, radio, adapter]
+        what: [install, update, radio, adapter, signed]
     runs-on: ubuntu-24.04-arm  # the kind of processor of a Raspberry Pi
     timeout-minutes: 30
     steps:
