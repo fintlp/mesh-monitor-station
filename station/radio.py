@@ -85,6 +85,7 @@ usb = part("usb")
 aprs = part("radio-aprs")
 pictures = part("radio-pictures")
 sound = part("radio-sound")
+afsk = part("radio-afsk")
 net = part("radio-net")
 
 
@@ -248,6 +249,7 @@ class Desk:
         self.album, self.tried = album or pictures.Album(None), set()
         self.acars = False
         self.speaker, self.pace = speaker, pace or (lambda speed: None)
+        self.ear = afsk.Ear()  # for a driver that gets the sound but no list of the APRS stations
         self.listens, self.again, self.resumed, self.looked = False, False, -math.inf, -math.inf  # off at every start, and nothing remembers it
         self.since = -math.inf  # when the radio began to answer
         self.raised = {}  # where the squelch may be one step higher, until somebody has looked: a receiver, or a channel with its level from before
@@ -270,6 +272,8 @@ class Desk:
         self.hear_air()
         if "listen" in self.module.CAN:
             self.driver.play, self.driver.pace = self.speaker.feed if self.speaker else lambda sound: None, self.pace
+        if "aprs" in self.module.CAN:
+            self.driver.ear = self.ear
         self.driver.wants = lambda key: not self.swapped and bool(self.album.folder) and key not in self.tried and not self.album.has(key)
 
     def experiment(self, acars):
@@ -1014,7 +1018,7 @@ def main():
             time.sleep(0.2)
             continue
         if isinstance(port, net.Wire):
-            if desk.listens:
+            if getattr(desk.driver, "sounds", False):  # it comes in many small pieces, and one look at several of them is enough
                 time.sleep(GATHER_S)
             for piece in port.read(0.05):
                 desk.feed(piece, time.monotonic())

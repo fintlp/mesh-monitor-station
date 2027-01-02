@@ -79,7 +79,7 @@ Nothing of this starts an agent, a command, a message or a change of a setting.
 | Messages on channels of a mesh | `station/direct.py`, `skills/mesh-station-connect/mesh-station.py` | channels that are switched on | number of packets, a brighter display | only with the second switch |
 | Direct messages | `station/direct.py` | when switched on | a brighter display | never |
 | Positions, and answers to the page Tools | `station/direct.py`, `skills/mesh-station-connect/mesh-station.py` | distance and direction | number of packets | never |
-| APRS stations and messages | `station/radio.py`, `station/radio-aprs.py`, `station/radio-ferrite1.py` | yes | - | never |
+| APRS stations and messages | `station/radio.py`, `station/radio-aprs.py`, `station/radio-afsk.py`, `station/radio-ferrite1.py` | yes | - | never |
 | Pager messages | `station/radio.py`, `station/radio-ferrite1.py`, `addons/sdr/sdr.py` | yes | - | never |
 | ACARS | `station/radio.py`, `station/radio-aprs.py`, `station/radio-ferrite1.py` | when switched on | - | never |
 | SSTV pictures | `station/radio.py`, `station/radio-pictures.py`, `station/radio-ferrite1.py` | yes | - | never |

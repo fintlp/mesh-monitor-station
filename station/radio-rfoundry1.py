@@ -366,6 +366,8 @@ STREAM_S = 3  # until the sound must be open
 SILENT_S = 12  # the radio says something every 5 seconds
 QUIET_S = 0.5  # without sound for so long, the squelch is closed
 NOTE_S = 30
+APRS_AGAIN_S = 60  # after the radio gave no sound for APRS
+APRS_HZ = {144_390_000, 144_575_000, 144_640_000, 144_660_000, 144_800_000, 145_175_000}  # the frequencies of the regions, as in the menu of the firmware
 LONGEST_FRAME = 4096
 KEY, ACCEPTS = b"dGhlIHNhbXBsZSBub25jZQ==", b"s3pPLMBiTxaQ9kYGzzhZRbK+xOo="  # the pair of the standard, RFC 6455. It proves nothing here, the cable is private
 WS_TEXT, WS_BINARY, WS_BYE, WS_PING, WS_PONG = 1, 2, 8, 9, 10
@@ -429,7 +431,7 @@ class NetDriver(Driver):
     """The questions and their meaning are the ones of the serial port. What differs is how they are asked, and the sound."""
 
     FIRST = STATUS
-    CAN = {**CAN, "listen": RATE}
+    CAN = {**CAN, "listen": RATE, "aprs": "The station decodes APRS from the sound of the radio. The squelch has to open, and the volume knob must not be at zero."}
 
     def __init__(self, send, changed, home=None):
         super().__init__(send, changed, home)
@@ -437,7 +439,24 @@ class NetDriver(Driver):
         self.listens, self.sounds, self.fast, self.hears = False, False, False, None
         self.pace, self.play = lambda speed: None, lambda sound: None
         self.stream, self.came, self.heard, self.opened = None, bytearray(), -math.inf, -math.inf  # None, asked or open
-        self.told = -math.inf
+        self.told, self.again_at = -math.inf, -math.inf
+        self.ear, self.place = None, home  # the ear comes from radio.py, and keeps what it has heard when the radio is away for a moment
+
+    def stand(self, home):
+        """Only for the distance to the APRS stations. The radio is not told."""
+        self.place = home
+
+    def decodes(self):
+        """Whether the radio stands on a frequency of APRS, on FM. On every other one, nothing is decoded."""
+        one = self.receivers.get(0)
+        return bool(self.ear and one and one["frequency"] in APRS_HZ and one["mode"] in ("FM", "NFM"))
+
+    def read_core(self, told, clock, now):
+        super().read_core(told, clock, now)
+        here = self.decodes()
+        if here:
+            self.receivers[0]["use"] = self.receivers[0]["use"] or "APRS"
+        self.stations = self.ear.stations(now) if self.ear and (here or self.ear.every) else None
 
     def turn(self, now):
         if self.state == "silent" and self.waiting and now >= self.waiting["until"]:
@@ -493,16 +512,19 @@ class NetDriver(Driver):
             self.message = ""
 
     def no_sound(self, why, now):
-        self.listens, self.message, self.told = False, why, now
+        self.listens, self.message, self.told, self.again_at = False, why, now, now + APRS_AGAIN_S
 
     def sound(self, now):
-        if self.stream and not self.listens:
+        wanted = self.listens or self.decodes() and now >= self.again_at
+        if self.stream and not wanted:
             if self.stream == "open":
                 self.send(BYE, b"", 0)
             self.closed()
-        elif self.listens and not self.stream and self.state == "ready":
+        elif wanted and not self.stream and self.state == "ready":
             self.stream, self.opened, self.heard = "asked", now, -math.inf
             self.came.clear()
+            if self.ear:
+                self.ear.hush()
             self.send(SOUND, b"", 0)
         elif self.stream and now - self.opened > (STREAM_S if self.stream == "asked" else SILENT_S):
             self.closed()
@@ -550,7 +572,11 @@ class NetDriver(Driver):
 
     def told_one(self, kind, payload, now):
         if kind == WS_BINARY and len(payload) == 2 + 2 * BLOCK and payload[:1] == b"A":
+            if self.ear and now - self.heard > QUIET_S:
+                self.ear.hush()
             self.heard = now
+            if self.decodes():
+                self.ear.hear(struct.unpack(f"<{BLOCK}h", payload[2:]), now)
             if self.listens:
                 self.play(bytes(LAW[value >> 2] for value in struct.unpack(f"<{BLOCK}H", payload[2:])))
         elif kind == WS_PING and len(payload) <= 125:

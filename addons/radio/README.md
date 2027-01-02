@@ -101,7 +101,23 @@ On USB, this radio is either a serial port or a network adapter, and it hands ou
 - To remove the radio, switch it off first. If you remove it while it is a network adapter, its page goes, and the lock described below stays until the next update of the station without the radio.
 - To go back, switch **USB network at start** off again. Without sound, the serial port is all that the station needs.
 
-**Why the station locks this adapter away.** As a network adapter, the radio passes packets for most addresses on over the air, on a DMR channel, and a program at the address that it hands out may press its transmit key. So the adapter never becomes a network of the station:
+### APRS with this radio
+
+While the radio is a network adapter and stands on a frequency of APRS, on FM, its page lists the APRS stations, and the map shows them. The firmware does not hand out what it has heard itself, so the station decodes it from the sound. It knows the frequencies of the firmware: 144.800 MHz in Europe, 144.390 in North America, 145.175 in Australia, 144.575 in New Zealand, 144.660 in Japan and 144.640 in China. On every other one, nothing is decoded.
+
+**In trial:** it reads packets that the code of the firmware and our own test program have made, also with noise, hum and a weak high tone. Not tried with a real radio yet.
+
+1. Put the radio on a channel with this frequency, in FM. The station cannot tune it.
+2. Turn the volume knob up a little: at zero, the radio hands out no sound. Nobody has to hear it, and the speaker of the station stays quiet until you tap **Listen**.
+3. Set the squelch low. What does not open it is not heard.
+
+- You see who was heard, over which station, how far away, and what they send: weather, speed, height and a short text, for 24 hours. Messages between other people are left out.
+- While the radio stands there, the station listens all the time, so the sound on the web page of the radio is busy.
+- **The station only listens, but the radio can answer.** With your callsign as its name, the firmware confirms APRS messages to you by itself, and it sends your position when you have switched that on. Without a callsign at the start of the name of the radio, it sends nothing of this, says its manual.
+
+### Why the station locks this adapter away
+
+**In short:** As a network adapter, the radio passes packets for most addresses on over the air, on a DMR channel, and a program at the address that it hands out may press its transmit key. So the adapter never becomes a network of the station:
 
 - As soon as it is plugged in, before any other program hears of it, `radio-link.py` puts it into a closed network in which only the program of the radio lives. The browser, OpenClaw and all other programs cannot reach it. If that ever fails, the adapter is switched off.
 - This network is there before the station looks for devices, and it stays while the program of the radio starts again. A radio that nobody has added goes into another closed one, and stays off.

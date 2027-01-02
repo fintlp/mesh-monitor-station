@@ -1169,12 +1169,13 @@
     const unread = letters().filter((one) => one.incoming && one.state === "new").length;
     const mail = store.data.messages ? styled(key(unread ? `Mail, ${unread}` : "Mail", go("messages"), `word${unread ? " on" : ""}`), { height: "50px", padding: "0", width: "88px", fontSize: "16px" }) : "";
     if (mail) mail.setAttribute("aria-label", unread ? `APRS messages, ${unread} new` : "APRS messages");
+    const screen = store.data.can.display ? styled(key("Display", () => { peeked = 0; go("display")(); keepDisplay(); }, "word"), { height: "50px", padding: "0", fontSize: "16px" }) : "";
     const open = (row, name) => { row.style.cursor = "pointer"; row.addEventListener("click", () => { station = name; go("station")(); }); return row; };
     return used(s, stations.map((one) => open(tools.el("div", "row who",
       tools.el("span", "name", tools.el("span", "", tools.el("b", "", said(one.name)), tools.el("br"), tools.el("small", "", said(about(one))))),
       tools.el("span", "kind", one.kind || "–"), place ? tools.el("span", "", isNumber(one.km) ? `${one.km} km ${one.wind}` : "–") : null,
       tools.el("span", "kind", said(one.via)), styled(tools.el("span", "", ago(one.ageS)), { flexBasis: "96px" })), one.name)),
-    "No station heard yet.", stations.length ? `${stations.length} station${stations.length === 1 ? "" : "s"} heard in 24 hours` : "The radio decodes APRS, and the station lists what it has heard.", mail);
+    "No station heard yet.", stations.length ? `${stations.length} station${stations.length === 1 ? "" : "s"} heard in 24 hours` : store.data.can.aprs || "The radio decodes APRS, and the station lists what it has heard.", mail || screen);
   }
 
   /** One page. The list may come from another receiver, too. */
