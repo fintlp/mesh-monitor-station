@@ -19,7 +19,7 @@ KINDS = {"lost": "connection to the node lost", "start": "the station started", 
          "power": "power too low", "heat": "computer too hot", "network": "network gone"}
 JOINER, PICTURE = "\u200d", "\ufe0f"  # families and other emojis made of several need them. Between letters they only hide something
 EMOJI = re.compile("[\u2190-\u2bff\u3030\u303d\u3297\u3299\U0001f000-\U0001faff\u00a9\u00ae]")
-BLANK = "\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0"
+BLANK = "\u115f\u1160\u17b4\u17b5\u2800\u2d7f\u3164\uffa0\ufffc\U0001107f\U00013441\U00013442\U00016fe4\U0001d159"
 INDIC = re.compile("[\u0600-\u07ff\u0900-\u0dff]")  # Persian and Indian languages write with joiners inside a word
 MARKS = 2  # accents on one letter
 WORD = re.compile(r"[A-Za-z][A-Za-z_-]{0,19}")

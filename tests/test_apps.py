@@ -1,4 +1,5 @@
 """AI apps in the home network: what they may read, who may ask, and the switch with its keys."""
+import contextlib
 import http.client
 import json
 import re
@@ -81,6 +82,11 @@ def test_what_nobody_sees_goes_away(view, raw, seen):
     assert view.clean(raw, 40) == seen
 
 
+@pytest.mark.parametrize("blank", "\u115f\u1160\u17b4\u17b5\u2800\u2d7f\u3164\uffa0\ufffc\U0001107f\U00013441\U00013442\U00016fe4\U0001d159", ids=lambda c: f"{ord(c):X}")
+def test_blank_signs_go_away(view, blank):
+    assert view.clean(f"a{blank}b", 40) == "ab"
+
+
 # ---- the file from server.py --------------------------------------------------
 
 @pytest.fixture
@@ -125,6 +131,40 @@ def test_the_file_holds_what_the_display_shows_and_no_direct_message(station):
     assert "Harbour" not in station.look_now().read_text()
 
 
+def test_names_and_texts_are_gone_when_their_switch_goes_off_meanwhile(station, monkeypatch):
+    """The switch goes off while the file is being written: the old answer must not stay until the next time."""
+    station.save_switch(on=True, strangers=True)
+    write = station.write
+
+    def late(file, *more):
+        station.save_switch(on=True, strangers=False)
+        write(file, *more)
+    monkeypatch.setattr(station, "write", late)
+    assert not station.look_now().exists()
+    monkeypatch.setattr(station, "write", write)
+    assert "Harbour" not in station.look_now().read_text()
+
+
+def test_after_a_fault_no_old_file_stays(station, monkeypatch, tmp_path):
+    class Enough(BaseException):
+        pass
+
+    def once(_):
+        raise Enough
+
+    def fails(*_):
+        raise ValueError("odd numbers")
+    station.save_switch(on=True, strangers=True)
+    file = station.look_now()
+    assert "Harbour" in file.read_text()
+    monkeypatch.setattr(station.time, "sleep", once)
+    monkeypatch.setattr(station, "tell_apps", fails)
+    for _ in range(2):  # the second time there is nothing to delete
+        with pytest.raises(Enough):
+            station.remember(station.Events(tmp_path / "events.json", station.write), tmp_path / "data.json")
+        assert not file.exists()
+
+
 # ---- who may ask --------------------------------------------------------------
 
 @pytest.fixture
@@ -140,7 +180,7 @@ def ask(apps, view, tmp_path):
         answer = connection.getresponse()
         text = answer.read()
         connection.close()
-        return answer.status, json.loads(text) if text else None
+        return answer.status, json.loads(text) if text and answer.getheader("Content-Type") == "application/json" else None
 
     send.port = server.server_port
     yield send
@@ -166,7 +206,8 @@ def test_a_key_is_needed(ask):
 
 def test_wrong_keys_have_to_wait(ask):
     assert [ask(key=f"WRONG{n}")[0] for n in range(12)] == [401] * 10 + [429] * 2
-    assert ask()[0] == 429
+    assert ask()[0] == 200  # the right one never waits, or a web page at the same computer could lock the app out
+    assert ask(key="WRONG")[0] == 429 and ask(key=None)[0] == 429
 
 
 def test_no_web_page_no_other_way(ask):
@@ -180,6 +221,20 @@ def test_no_web_page_no_other_way(ask):
 def test_odd_requests(ask, raw, status):
     assert ask(raw=raw)[0] == status
     assert ask()[0] == 200
+
+
+@pytest.mark.parametrize("key", [KEY, None], ids=["right-key", "no-key"])
+def test_long_headers_are_not_read(ask, key):
+    """Python alone takes 100 lines of 64 KB, before anybody looks at the key. Few of those fill the memory that the service may have."""
+    good = 200 if key else 401
+    assert ask(key=key, **{f"X_{n}": "x" * 1000 for n in range(14)})[0] == good
+    assert ask(key=key, **{f"X_{n}": "x" * 1000 for n in range(17)})[0] == 431
+    assert ask(key=key, X_Long="x" * 17000)[0] == 431
+    assert ask(key=key)[0] == good
+
+
+def test_half_a_sign_as_the_id_gets_an_answer(ask):
+    assert ask("ping", raw='{"jsonrpc": "2.0", "id": "\\ud800", "method": "ping"}') == (200, {"jsonrpc": "2.0", "id": "?", "result": {}})
 
 
 def test_the_older_handshake(ask):
@@ -245,6 +300,119 @@ def test_thirty_questions_a_minute_for_each_key(ask):
     assert isinstance(tool(ask, "station_events", key="OTHER"), dict)
 
 
+# ---- slow connections -----------------------------------------------------------
+
+@pytest.fixture
+def slow(apps, view, tmp_path, monkeypatch, request):
+    """A server, and a way to hold connections open that send one byte now and then. With a short deadline, so that the tests are quick."""
+    monkeypatch.setattr(apps, "SILENT_S", 1.5)
+    apps.VIEW.write_text(json.dumps(told(view)))
+    live = trust = None
+    if getattr(request, "param", "plain") == "encrypted":
+        live = request.getfixturevalue("certificate").STATE / "live.pem"
+        request.getfixturevalue("certificate").make("my-mesh")
+        trust = ssl.create_default_context(cafile=live)
+    server = apps.Server(0, apps.handler({apps.fingerprint(KEY): "one"}, apps.Used(tmp_path / "used.json")), live and apps.certificate(live))
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+    done = threading.Event()
+
+    class Slow:
+        port, opened = server.server_port, server.opened
+
+        def ping(self, source="127.0.0.2"):
+            more = {"timeout": 5, "source_address": (source, 0)}
+            connection = http.client.HTTPSConnection("localhost", self.port, context=trust, **more) if trust else http.client.HTTPConnection("127.0.0.1", self.port, **more)
+            try:
+                connection.request("POST", "/mcp", '{"jsonrpc": "2.0", "id": 1, "method": "ping"}', {"Authorization": f"Bearer {KEY}"})
+                return connection.getresponse().status
+            except (OSError, http.client.HTTPException) as error:
+                return type(error).__name__
+            finally:
+                connection.close()
+
+        def hold(self, begin, source="127.0.0.1", shake=True):
+            """Opens a connection and returns a list that gets the seconds until the station has closed it."""
+            took = []
+
+            def drip():
+                start = time.monotonic()
+                connection = socket.create_connection(("127.0.0.1", self.port), timeout=5, source_address=(source, 0))
+                try:
+                    if trust and shake:
+                        connection = trust.wrap_socket(connection, server_hostname="localhost")
+                    connection.sendall(begin)
+                    connection.settimeout(0.1)
+                    while not done.is_set():
+                        try:
+                            if not connection.recv(1000):
+                                break
+                        except TimeoutError:
+                            connection.sendall(b"x")
+                except OSError:
+                    pass
+                finally:
+                    connection.close()
+                took.append(time.monotonic() - start)
+            threading.Thread(target=drip, daemon=True).start()
+            return took
+
+    yield Slow()
+    done.set()
+    server.shutdown()
+    server.server_close()
+
+
+def until(what, seconds=5):
+    end = time.monotonic() + seconds
+    while not what():
+        assert time.monotonic() < end
+        time.sleep(0.02)
+
+
+HEADER = b"POST /mcp HTTP/1.1\r\nX-Slow: "
+BODY = f"POST /mcp HTTP/1.1\r\nAuthorization: Bearer {KEY}\r\nContent-Length: 60000\r\n\r\n".encode()
+
+
+@pytest.mark.parametrize(("slow", "begin", "shake"), [("plain", HEADER, True), ("plain", BODY, True), ("encrypted", HEADER, True), ("encrypted", BODY, True), ("encrypted", b"\x16\x03\x01\x02\x00", False)],
+                         ids=["header", "body", "encrypted-header", "encrypted-body", "handshake"], indirect=["slow"])
+def test_slow_connections_block_nobody_else(slow, begin, shake):
+    held = [slow.hold(begin, shake=shake) for _ in range(16)]
+    until(lambda: sum(not took for took in held) == 6)  # ten of them were too many from one address
+    answers = []
+    while not all(held):
+        answers.append(slow.ping())
+        time.sleep(0.05)
+    assert len(answers) > 5 and set(answers) == {200}
+    times = sorted(took[0] for took in held)
+    assert all(1.4 < seconds < 3 for seconds in times[10:]), times  # one deadline, however often a byte comes
+    until(lambda: not slow.opened)
+    assert slow.ping("127.0.0.1") == 200
+
+
+@pytest.mark.parametrize("slow", ["plain", "encrypted"], indirect=True)
+def test_every_way_out_gives_the_place_back(slow):
+    for _ in range(3):
+        for begin in (b"", b"GET / HTTP/1.1\r\n\r\n", b"no HTTP\r\n\r\n", b"\x16\x03\x01\x00\x05hello"):  # also what is no handshake
+            for _ in range(5):
+                with socket.create_connection(("127.0.0.1", slow.port), timeout=5) as connection, contextlib.suppress(OSError):
+                    connection.sendall(begin)
+            until(lambda: not slow.opened)
+    assert slow.ping("127.0.0.1") == 200
+
+
+def test_an_app_that_goes_on_asking_keeps_its_connection(slow):
+    connection = http.client.HTTPConnection("127.0.0.1", slow.port, timeout=5)
+    connection.connect()
+    first = connection.sock
+    for _ in range(5):  # longer than the deadline of one request
+        connection.request("POST", "/mcp", '{"jsonrpc": "2.0", "id": 1, "method": "ping"}', {"Authorization": f"Bearer {KEY}"})
+        answer = connection.getresponse()
+        assert answer.status == 200 and answer.read() and connection.sock is first
+        time.sleep(0.5)
+    until(lambda: not slow.opened)  # and then silence ends it
+    connection.close()
+
+
 @pytest.mark.parametrize(("address", "home"), [("192.168.1.10", True), ("::ffff:192.168.1.20", True), ("fe80::1%eth0", True), ("fd12::1", True), ("192.0.2.1", False),
                                               ("::ffff:203.0.113.5", False), ("2001:db8::1", False), ("x", False)])
 def test_only_the_home_network(apps, address, home):
@@ -277,6 +445,19 @@ def test_the_switch(admin):
     for wrong in ("yes", 1):
         with pytest.raises(admin.Problem):
             admin.apps_set(on=wrong)
+
+
+def test_names_and_texts_are_gone_at_once(admin):
+    """Not only when server.py writes the next time."""
+    file = admin.APPS_VIEW / "view.json"
+    for off in ({"strangers": False}, {"on": False}):
+        admin.apps_set(on=True)
+        admin.apps_set(strangers=True)
+        file.write_text('{"texts": [{"text": "Hello"}]}')
+        admin.apps_set(strangers=True)
+        assert file.exists()
+        admin.apps_set(**off)
+        assert not file.exists()
 
 
 def test_a_service_that_does_not_start_is_not_shown_as_on(admin, monkeypatch):

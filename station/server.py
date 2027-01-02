@@ -862,6 +862,8 @@ def tell_apps(events, data_file):
     computer = {"network": network, "power": health["power"], "degrees": health["degrees"], "tooHot": health["hot"] or None}
     told = apps.view(found, wrong, events.view(listed), lists, messages, computer, version(), SYNCED.exists(), allowed["strangers"], time.time())
     write(file, json.dumps(told, ensure_ascii=False), 0o644)  # apps.py has a user of its own, so everybody on this computer may read this file
+    if apps.allowed(ETC) != allowed:  # a switch went off meanwhile, and admin.py may have deleted the file before this one was there
+        file.unlink(missing_ok=True)
 
 
 def remember(events, data_file):
@@ -874,6 +876,8 @@ def remember(events, data_file):
             tell_apps(events, data_file)
         except Exception as error:
             print(f"apps: {type(error).__name__}", file=sys.stderr, flush=True)
+            with contextlib.suppress(OSError):  # the old one may hold what a switch has taken away since
+                (APPS / "view.json").unlink(missing_ok=True)
         time.sleep(10)
 
 
