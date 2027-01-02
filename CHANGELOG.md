@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **A tuning dial, like the scale of an old radio:** on the page Radio, **Channels**, **Dial**. The channels of a zone stand by name on a scale for each band, with a needle for each receiver. The needle stops only at saved stations, and the radio goes there when you let go. The knob goes step by step, also between them, and you choose the steps. A zone only changes what is printed, and the list is still there. No new kind of request goes to the radio. Tried with a pretend radio only. [How to use it](addons/radio/README.md#the-dial).
+- The large frequencies of a radio have their unit now, on its page and on the large card of the overview.
+
 ## 2026.12.11
 
 - **Save all settings on a USB stick, and load them again:** for a new memory card or another station. **Settings**, **Save and load**. The file is JSON with plain names, so you can read it in any text editor. PIN, passwords, keys and the pairing with OpenClaw are not in it, and it names what to enter again. A file is checked completely before anything changes. The question before says if nodes go, and if everybody at the display can then tune one more radio. After loading, replies, direct messages and requests on the air are off, and the station lists what was on. A new station offers it on the first page of the setup assistant. What is in the file: [docs/USING.md](docs/USING.md#save-and-load-the-settings).

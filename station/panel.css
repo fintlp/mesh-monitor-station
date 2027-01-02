@@ -490,3 +490,59 @@ progress::-webkit-progress-value { background: var(--main); border-radius: 5px; 
 @keyframes node { 70% { transform: scale(1.3); } to { transform: scale(1); } }
 @keyframes wave { from { opacity: .9; transform: scale(.3); } to { opacity: 0; transform: scale(1); } }
 @keyframes name { to { opacity: 1; } }
+/* The dial of the page Channels of a radio. The needle of the chosen receiver and the dot on the knob that turns it have the same yellow. */
+.tuned { align-items: center; margin-top: -3.5px; padding-bottom: 7px; } /* as high as the one of the list, so List and Dial stay in their places */
+.tuned .key.small { margin: 0; }
+.tuned .buttons { margin: 0; align-items: center; }
+.tuned .buttons:first-child { gap: 6px; }
+.tuned .where { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.tuned .where h2 { font-size: 29px; line-height: 1; }
+.tuned .where h2 small { letter-spacing: 0; }
+.tuned .where div { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; font-size: 18px; }
+.tuned .where div small { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+.upright .tuned { flex-wrap: wrap; }
+.upright .tuned .where { order: 1; flex: 0 0 100%; height: 42px; }
+.dial { flex: 1; min-height: 0; display: flex; gap: 14px; padding: 1px 1px 9px; }
+.dial .side { flex: none; width: 112px; display: flex; flex-direction: column; justify-content: space-between; align-items: center; }
+.dial .step { width: 108px; height: 40px; padding: 0; margin: 0; }
+.dial .step:disabled { opacity: 1; color: var(--muted); background: none; box-shadow: none; }
+.upright .dial { flex-direction: column; gap: 10px; }
+.upright .dial .side { width: 100%; flex-direction: row; justify-content: center; gap: 26px; }
+.plate { position: relative; flex: 1; min-width: 0; min-height: 0; border-radius: 8px; background: var(--panel); box-shadow: 0 0 0 1px var(--line); touch-action: none; cursor: ew-resize; }
+.plate svg { position: absolute; inset: 0; pointer-events: none; font-family: var(--sans); font-feature-settings: "tnum"; }
+.plate .hint { padding: 14px 18px; pointer-events: none; }
+.plate .band { all: unset; position: absolute; width: 54px; height: 40px; display: flex; align-items: center; justify-content: center; }
+.plate button.band { cursor: pointer; }
+.plate .band:focus-visible { outline: 2px solid var(--ink); border-radius: 9px; }
+.plate .band span { width: 50px; height: 26px; border-radius: 7px; font: 600 14px/26px var(--sans); text-align: center; }
+.plate button.band span { background: var(--top); box-shadow: 0 0 0 1px var(--edge); }
+.plate button.band.on span { background: var(--chosen); color: var(--chosen-ink); }
+.plate .part { stroke: var(--line); }
+.plate .rule { stroke: var(--ink); stroke-width: 1.2; }
+.plate .marks { stroke: var(--ink); stroke-width: .8; }
+.plate .number { fill: var(--ink); font-size: 14px; font-weight: 500; text-anchor: middle; }
+.plate .dot, .plate .mark { fill: var(--muted); }
+.plate .mark.heard { fill: var(--ink); }
+.plate .lamp { fill: var(--fine); }
+.plate .chip { fill: none; }
+.plate .chip.on { fill: var(--chosen); }
+.plate .name { unicode-bidi: isolate; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; fill: var(--muted); }
+.plate .name.heard { fill: var(--ink); font-weight: 600; }
+.plate .name.on { stroke: none; fill: var(--chosen-ink); font-weight: 600; }
+.plate .name.fits { font-style: italic; }
+.needle { transition: transform .22s cubic-bezier(.2, .8, .3, 1); }
+.moves .needle { transition: none; }
+.needle path { stroke: var(--ink); stroke-width: 2; }
+.needle .edge { stroke: none; }
+.needle circle { fill: var(--panel); stroke: var(--ink); stroke-width: 2.4; }
+.needle text { fill: var(--ink); font-size: 13px; font-weight: 600; text-anchor: middle; }
+.needle.mine path { stroke: var(--main); stroke-width: 3.6; }
+.needle.mine .edge { stroke: var(--main-ink); stroke-width: 5; }
+.needle.mine circle { fill: var(--main); stroke: var(--main-ink); stroke-width: 1.2; }
+.needle.mine text { fill: var(--main-ink); }
+.knob { flex: none; width: 108px; height: 108px; border-radius: 50%; background: radial-gradient(circle, var(--top) 0 66%, color-mix(in srgb, var(--panel), var(--line) 50%) 68% 100%); box-shadow: 0 4px 9px var(--shade), 0 0 0 1px var(--edge); touch-action: none; cursor: grab; }
+.knob[aria-disabled="true"] { opacity: .45; cursor: default; }
+.knob i { display: block; height: 100%; pointer-events: none; }
+.knob i::after { content: ""; position: absolute; left: 44px; top: 17px; width: 20px; height: 20px; border-radius: 50%; background: var(--main); box-shadow: inset 0 1px 2px rgb(60 45 0 / .45); }
+.knob i { position: relative; }
+@media (prefers-reduced-motion: reduce) { .needle { transition: none; } }

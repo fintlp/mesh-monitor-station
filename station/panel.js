@@ -3795,7 +3795,7 @@
   let swipe = null;
   let swiped = false;
   addEventListener("pointerdown", (event) => {
-    const free = event.isPrimary && event.target.closest("#main") && !event.target.closest("canvas, input, .threads, .pad, .keyboard");
+    const free = event.isPrimary && event.target.closest("#main") && !event.target.closest("canvas, input, .threads, .pad, .keyboard, .dial");
     swipe = free && many() && choosing() && current !== "map" && !reply && !tool ? [event.clientX, event.clientY] : null;
   });
   addEventListener("pointercancel", () => { swipe = null; });
