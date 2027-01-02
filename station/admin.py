@@ -57,6 +57,7 @@ SERVICES = ["mesh-station-server.service", "mesh-station-kiosk.service"]
 JOB = "mesh-station-job"
 # What the running job does. The display reads it without the PIN. In /run, so it is gone after a restart.
 APPS_RUN = Path(os.environ.get("MESH_STATION_APPS", "/run/mesh-station-apps"))  # apps.py writes there when a key was used
+APPS_VIEW = Path(os.environ.get("MESH_STATION_VIEW", "/run/mesh-station-view"))  # what AI apps may read, from server.py
 APPS_CERTIFICATE = Path(os.environ.get("MESH_STATION_CERTIFICATE", "/var/lib/private/mesh-station-certificate"))  # certificate.py writes there
 PROGRESS = Path(os.environ.get("MESH_STATION_PROGRESS", "/run/mesh-station-job.json"))
 UPDATE_TIMER = "mesh-station-update.timer"
@@ -1243,6 +1244,8 @@ def apps_set(on=None, strangers=None):
         if after["on"] and not (ETC / name).exists():
             save(ETC / name, empty)
     save(ETC / "apps.json", json.dumps(after), 0o644)
+    if not after["strangers"]:  # names and texts are gone at once. server.py writes the numbers again within ten seconds
+        (APPS_VIEW / "view.json").unlink(missing_ok=True)
     if after["on"] != before["on"]:
         try:
             run("systemctl", "enable" if after["on"] else "disable", "--now", APPS_SERVICE)
