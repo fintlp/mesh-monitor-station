@@ -19,6 +19,7 @@
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
   let typed = "";
   let pin = { typed: "", message: "", waiting: false }; // only while its page is open, and for 2 minutes
+  let agreed = null; // what the radio sends in APRS, as it stood on the page when somebody said yes to it
   let forget = 0;
   let opened = ""; // the message of an aircraft that is shown whole
   let cut2 = false; // somebody has been told that the picture that comes in would end
@@ -201,7 +202,7 @@
     const s = chosen();
     const now = pin;
     const press = (digit) => key(digit, () => { if (!now.waiting && now.typed.length < 12) { Object.assign(now, { typed: now.typed + digit, message: "" }); paint(true); } });
-    const done = () => askWithPin({ do: "use", receiver: s.number, use: "APRS", sure: true }, go("receiver"));
+    const done = () => askWithPin({ do: "use", receiver: s.number, use: "APRS", sure: true, shown: agreed }, go("receiver"));
     forget = forget || setTimeout(go("receiver"), 120000);
     return [title("Switch the radio to APRS", key("Cancel", go("use"), "small")),
       tools.el("div", "pinrow", tools.el("div", "", tools.el("div", "text", "The radio can then transmit by itself."), tools.el("div", "k", "PIN of the station"), tools.el("div", "dots", "•".repeat(now.typed.length) || " "), tools.el("p", "message", now.message)),
@@ -870,7 +871,7 @@
       tools.el("div", "list", styled(tools.el("b", "", "The radio then sends by itself:"), { display: "block", padding: "8px 0 4px", fontSize: "18px" }), ...uses.sends.map(line),
         uses.off.length ? line(`Off: ${uses.off.join(", ")}`) : "", uses.power ? line(`Power: ${uses.power}`) : "",
         box({ ...MUTED, padding: "6px 0" }, "This is set on the radio, and the station changes none of it. Sending needs a licence.")),
-      box({ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", padding: "8px 2px 2px", flex: "none" }, styled(key("No", go("use"), "word"), { height: "54px" }), styled(key("Yes, APRS", go("pin"), "word main", s.sends), { height: "54px" }))];
+      box({ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", padding: "8px 2px 2px", flex: "none" }, styled(key("No", go("use"), "word"), { height: "54px" }), styled(key("Yes, APRS", () => { agreed = { sends: uses.sends, off: uses.off, power: uses.power }; go("pin")(); }, "word main", s.sends), { height: "54px" }))];
   }
 
   /** The key to the channels that are saved on this frequency. */

@@ -60,8 +60,9 @@ class Table:
 
     def wish(self, **asked):
         """What the radio was asked because of it."""
-        before = len(self.pretend.heard)
-        self.radio.wish({"behind_pin": "sure" in asked, **asked}, self.now)
+        before, uses = len(self.pretend.heard), self.view["uses"]
+        shown = {"shown": {key: uses[key] for key in ("sends", "off", "power")}} if "sure" in asked and uses else {}  # as the page does it
+        self.radio.wish({"behind_pin": "sure" in asked, **shown, **asked}, self.now)
         self.run(1)
         return [one for one in self.pretend.heard[before:] if one[0] in (0x16, 0x35) and len(one[1]) > 1]
 
@@ -1846,16 +1847,18 @@ def test_the_frequency_of_the_pager(table):
     assert used(table, "Channel") == [paged_on(settings("Channel"), 148000000)], "any other change leaves it alone"
 
 
-def test_the_pager_takes_no_other_frequency(program, table):
+def test_the_pager_takes_no_other_frequency(table, talk, capsys):
     for wrong in (148000000, 429999990, 440000010, 433050010, 433920000, 434789990, 438025000.0, True, "438025000", [438025000], 0, -1, {}):
         assert used(table, "Pager", pager=wrong) == [], wrong
     for name in ("Channel", "APRS"):
         assert used(table, name, pager=438025000, sure=True) == []
     table.wish(do="uses", receiver=C)
+    before, hellos = table.pretend.settings, table.pretend.heard.count(talk.hello())
     table.radio.driver.use("Pager", table.now, 148000000)  # past the check of radio.py: the list of the driver stops it
-    with pytest.raises(program.Refused):
-        table.run(3)
-    assert table.pretend.written == []
+    table.run(3)
+    assert table.pretend.written == [] and table.pretend.settings == before, "the radio takes its settings only with the last part"
+    assert table.pretend.heard.count(talk.hello()) == hellos + 1 and table.view["state"] == "ready" and not talk.CHANGING, "the connection begins again"
+    assert capsys.readouterr().err == "radio: Refused\n", "only the kind of the fault"
 
 
 def test_a_radio_that_keeps_the_frequency_of_its_pager_is_noticed(table):

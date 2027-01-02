@@ -17,6 +17,7 @@ import math
 import os
 import re
 import select
+import signal
 import sys
 import termios
 import time
@@ -63,6 +64,8 @@ SEEN_S = 3600  # what the radio showed on its GPS pages
 GATHER_S = 0.03
 AGAIN_SOUND_S = 60  # the sound comes back by itself after the radio was away for a moment, but not more often than this
 LOOK_SOUND_S = 2  # how often it looks which outputs there are
+KNOWN_S = 5  # so long it waits until the radio says which one it is
+FAULT_S = 600  # the same fault stands in the log only so often
 PAUSE_S = 2  # a shorter gap belongs to the same call
 
 
@@ -243,6 +246,9 @@ class Desk:
         self.acars = False
         self.speaker, self.pace = speaker, pace or (lambda speed: None)
         self.listens, self.again, self.resumed, self.looked = False, False, -math.inf, -math.inf  # off at every start, and nothing remembers it
+        self.since = -math.inf  # when the radio began to answer
+        self.raised = None  # the receiver whose squelch may be one step higher since the connection broke, and the level from before, if somebody knows it
+        self.fault, self.faulted = "", -math.inf  # the last one in the log, and when
         self.unit, self.swapped = unit, None  # None: the radio has not said yet which one it is
 
     def send(self, kind, payload, number):
@@ -325,6 +331,7 @@ class Desk:
             self.resumed, self.again = now, True
         elif self.listens:
             self.listen(False, now)
+        self.raised = getattr(self.driver, "raised", lambda: None)() or self.raised
         self.activity.finish(now)
         self.minute = Minute()
         self.state, self.driver = state, None
@@ -332,16 +339,18 @@ class Desk:
     def turn(self, now):
         """A few times each second."""
         if self.driver and not self.resting:
-            self.driver.turn(now)
+            if self.driver.state != "lost":  # by a fault in `feed`
+                self.careful(now, self.driver.turn, now)
             for number, one in self.driver.receivers.items():
                 self.minute.look(number, one, now)
+            self.settled()
             if self.driver.state == "lost":
                 self.lost(now, "silent")
                 self.connect()
             self.recognise(now)
             if self.speaker:
                 self.attend(now)
-            if not self.swapped:
+            if not self.swapped and not self.unsure(now):
                 self.along(now)
                 self.collect()
         if self.leaving is not None and (not self.follows and not self.holding() or now >= self.leaving):
@@ -357,9 +366,22 @@ class Desk:
             self.swapped = not self.unit.same(unit)
             if self.swapped:
                 self.follows.clear()
+                self.raised = None
                 self.hear_air()
                 if self.listens:
                     self.listen(False, now)
+
+    def unsure(self, now):
+        """With several radios, nothing is tuned before this one has said which it is. One that never says it is taken after some seconds."""
+        if not self.driver or self.driver.state != "ready":
+            self.since = now
+        return bool(self.unit) and self.swapped is None and now - self.since < KNOWN_S and not self.unit.alone()
+
+    def settled(self):
+        """Somebody has looked at the squelch that could be one step too high."""
+        seen = getattr(self.driver, "squelch", None)
+        if self.raised and seen and seen["receiver"] == self.raised[0] and seen["level"] is not None:
+            self.raised = None
 
     def collect(self):
         """New pictures of the driver go into the album. One that cannot be stored is not read again and again."""
@@ -370,7 +392,18 @@ class Desk:
 
     def feed(self, data, now):
         if self.driver and not self.resting:
-            self.driver.feed(data, now)
+            self.careful(now, self.driver.feed, data, now)
+
+    def careful(self, now, does, *what):
+        """A fault of the driver, or an answer that it did not expect, ends the connection and not the program. The next one begins with nothing of it."""
+        try:
+            does(*what)
+        except Exception as fault:  # only its kind, no words of the radio in the log, and the same one not again and again
+            kind = type(fault).__name__
+            if kind != self.fault or now - self.faulted >= FAULT_S:
+                self.fault, self.faulted = kind, now
+                print(f"radio: {kind}", file=sys.stderr, flush=True)
+            self.driver.state = "lost"
 
     def wish(self, asked, now, wall=None):
         """What somebody has tapped. Every part of it is checked here, and once more by the list of the driver."""
@@ -412,6 +445,9 @@ class Desk:
             self.home_all()  # also while the radio is away for a moment
             return
         if not self.may_tune or self.resting or not self.driver or self.driver.state != "ready" or not whole(receiver, 0, 7) or receiver not in self.driver.receivers:
+            return
+        if self.unsure(now):
+            self.say("The radio has not said yet which one it is. Try again in a moment.", now)
             return
         if do == "follow":
             self.follow(receiver, asked.get("name"), asked.get("steps"), now, time.time() if wall is None else wall)
@@ -470,6 +506,10 @@ class Desk:
         elif (pager := asked.get("pager")) is not None and (name != "Pager" or not any(whole(pager, *reach) for reach in uses.get("pagerFrom", []))):
             return
         elif isinstance(name, str) and name in uses["as"] and (name not in uses["asks"] or asked.get("sure") is True and asked.get("behind_pin") is True):
+            known, shown = self.driver.uses, asked.get("shown")  # the yes is for what the page has shown, and the station can have asked the radio again since
+            if name in uses["asks"] and known and not (isinstance(shown, dict) and all(key in shown and shown[key] == known.get(key) for key in ("sends", "off", "power"))):
+                self.say("The APRS settings of the radio have changed. Look at them again.", now)
+                return
             self.follows.pop(uses["receiver"], None)
             self.free = now + BETWEEN_S
             self.driver.use(name, now, **({"pager": pager} if pager else {}))
@@ -711,6 +751,9 @@ class Desk:
         if can.get("opens"):
             found["page"], found["opening"] = self.driver.page, bool(self.driver.way)
         message = self.driver.message or (self.note[0] if now < self.note[1] else "")
+        if self.raised and not message and self.driver.state == "ready":
+            number, level = self.raised
+            message = f"The connection broke during Squelch. Look at the squelch of {chr(65 + number)}" + (f": it was {level}." if level is not None else ", it may be a step higher.")
         along = getattr(self.driver, "on_air", lambda number, now: None)
         return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16),
                 "radio": {**self.driver.radio, "saves": getattr(self.driver, "saves", False), "weak": getattr(self.driver, "weak", bool)(), "saver": getattr(self.driver, "saver", None) or None},
@@ -726,11 +769,18 @@ def whole(value, low, high):
     return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
 
 
+def lines_down(port):
+    """Some radios take these two lines as the key of the transmitter, and Linux raises them when a port is opened."""
+    with contextlib.suppress(OSError):
+        fcntl.ioctl(port, termios.TIOCMBIC, (termios.TIOCM_DTR | termios.TIOCM_RTS).to_bytes(4, "little"))
+
+
 def open_port(path, baud=115200):
     """Quiet at once: a terminal echoes at first, and what the radio says must not go back to it."""
     port = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK | os.O_CLOEXEC)
     try:
         fcntl.ioctl(port, termios.TIOCEXCL)
+        lines_down(port)
         quiet = termios.tcgetattr(port)
         quiet[0] = quiet[1] = quiet[3] = 0
         quiet[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
@@ -739,8 +789,7 @@ def open_port(path, baud=115200):
         termios.tcsetattr(port, termios.TCSAFLUSH, quiet)
         if termios.tcgetattr(port)[3] & (termios.ECHO | termios.ECHONL | termios.ICANON):
             raise OSError("the port does not become quiet")
-        with contextlib.suppress(OSError):  # some radios take these two lines as the key of the transmitter
-            fcntl.ioctl(port, termios.TIOCMBIC, (termios.TIOCM_DTR | termios.TIOCM_RTS).to_bytes(4, "little"))
+        lines_down(port)  # the new settings of the port can have raised them again
         return port
     except BaseException:
         os.close(port)
@@ -798,16 +847,20 @@ def tell_place(driver, told):
     known = driver and aprs.sound(driver.place)
     now = {"lat": round(driver.place[0], 3), "lon": round(driver.place[1], 3), "fixed": not driver.rough} if known else told
     if now != told:
-        new = RUN / "place.new"
-        new.write_text(json.dumps(now))
-        new.replace(RUN / "place.json")
+        try:
+            new = RUN / "place.new"
+            new.write_text(json.dumps(now))
+            new.replace(RUN / "place.json")
+        except OSError:
+            return told
     return now
 
 
 def tell(view, name="radio"):
-    new = RUN / f"{name}.new"
-    new.write_text(json.dumps(view))
-    new.replace(RUN / f"{name}.json")
+    with contextlib.suppress(OSError):  # no room. The next look tries again, and the page counts how old the numbers are
+        new = RUN / f"{name}.new"
+        new.write_text(json.dumps(view))
+        new.replace(RUN / f"{name}.json")
 
 
 def position(desk, now):
@@ -867,8 +920,14 @@ def main():
 
     looked, place = -math.inf, None
     desk, opened, told = Desk(driver, write, tune, home, here, pictures.Album(STATE), Unit(STATE, alone), sound.Speaker(STATE), pace), -math.inf, -math.inf
+    ends = []  # systemd stops this program, for example for an update: first back to where the receivers were, and no key stays held
+    signal.signal(signal.SIGTERM, lambda *_: ends.append(time.monotonic() + GO_S + 2))
     while True:
         now = time.monotonic()
+        if ends and (port is None or desk.resting or now > ends[0]):
+            return
+        if ends and desk.leaving is None:
+            desk.wish({"do": "rest", "on": True}, now)
         if now - looked >= CHOSEN_S:
             looked = now
             desk.stand(chosen_place(), home)
@@ -887,7 +946,7 @@ def main():
                 desk.state = "unplugged"
             except (OSError, termios.error):
                 desk.state = "failed"
-        if asked := wished():
+        if (asked := wished()) and not ends:  # whoever taps now must not bring it out of the way back
             desk.wish(asked, now)
         if port is not None:
             desk.turn(now)
