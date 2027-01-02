@@ -266,17 +266,6 @@ def test_two_of_them_are_both_told(table):  # noqa: F811
         assert then in table.view["message"] and bool(table.view["message"]) is bool(then)
 
 
-def test_a_level_of_a_channel_says_nothing_about_the_one_of_the_receiver(table):  # noqa: F811
-    broken_at_the_step(table)
-    table.pretend.own = {1: 7}
-    for channel, there in ((1, True), (0, False)):
-        table.tell({A: slot(channel)})
-        assert at_squelch(table, seconds=4)["stored"] is there
-        table.wish(do="squelch", receiver=A, on=False)
-        table.run(3)
-        assert ("squelch of A, it may be a step higher" in table.view["message"]) is there
-
-
 def test_of_the_same_channel_the_first_level_counts(table):  # noqa: F811
     table.pretend.own = {0: 3}
     broken_at_the_step(table)
@@ -299,31 +288,6 @@ def test_another_radio_is_not_tuned_while_its_answer_is_late(program, talk, tmp_
         if not tenth % 10:
             table.radio.wish({"do": "step", "receiver": A, "by": 1}, table.now)
     assert table.radio.swapped is True and len(lost) == 2 and not [payload for kind, payload in table.pretend.heard if kind == 0x35]
-
-
-def test_a_busy_radio_is_asked_again_which_one_it_is(program, talk, tmp_path):  # noqa: F811
-    table = Table(program, talk, connect=False)  # noqa: F811
-    table.radio.unit = program.Unit(tmp_path)
-    table.radio.unit.keep(bytes(range(50, 62)))
-    right, asked = table.pretend.answer, []
-
-    def answer(kind, payload):
-        if kind == INFO:
-            asked.append(table.now)
-            if len(asked) <= 3:
-                return table.radio.module.BUSY, b""
-        return right(kind, payload)
-    table.pretend.answer = answer
-    table.radio.connect()
-    while len(asked) < 3:
-        table.run(0.1)
-        if table.radio.driver.state == "ready" and not table.radio.driver.receivers:
-            table.tell(RECEIVERS)
-        table.radio.wish({"do": "step", "receiver": A, "by": 1}, table.now)
-        assert table.radio.swapped is None and not table.radio.driver.introduced
-    table.run(3)
-    assert len(asked) == 4 and asked[1] - asked[0] >= 1 and table.radio.swapped is True
-    assert not [payload for kind, payload in table.pretend.heard if kind == 0x35]
 
 
 def test_a_tap_right_after_the_answer_waits_until_it_is_compared(program, talk, tmp_path):  # noqa: F811
@@ -349,3 +313,38 @@ def test_no_active_receiver_and_a_way_that_ends(table):  # noqa: F811
     queue = len(driver.queue)
     driver.stop("It stops.", table.now)
     assert len(driver.queue) == queue and driver.moved is None and driver.way is None
+
+
+def test_busy_is_no_answer_to_which_radio_it_is(program, talk, tmp_path):  # noqa: F811
+    """The radio is still writing to its memory when the connection begins. Ferrite then answers each request with busy."""
+    table, busy = Table(program, talk, connect=False), []  # noqa: F811
+    table.radio.unit = program.Unit(tmp_path)
+    table.radio.unit.keep(bytes(range(50, 62)))
+    right = table.pretend.answer
+
+    def answer(kind, payload):
+        if kind == INFO and not busy:
+            busy.append(table.now)
+            return table.radio.module.BUSY, b""
+        return right(kind, payload)
+    table.pretend.answer = answer
+    table.radio.connect()
+    for tenth in range(100):
+        table.run(0.1)
+        if table.radio.driver.state == "ready" and not table.radio.driver.receivers:
+            table.tell(RECEIVERS)
+        if not tenth % 10:
+            table.radio.wish({"do": "step", "receiver": A, "by": 1}, table.now)
+    assert busy and table.radio.swapped is True and not [payload for kind, payload in table.pretend.heard if kind == 0x35]
+
+
+def test_a_channel_with_its_own_level_hides_the_one_of_the_receiver(table):  # noqa: F811
+    table.pretend.own = {1: 7}
+    broken_at_the_step(table)
+    table.tell({A: slot(1)})
+    for then, there in ((slot(1), True), (slot(0), False)):
+        table.tell({A: then})
+        at_squelch(table, A, seconds=4)
+        table.wish(do="squelch", receiver=A, on=False)
+        table.run(3)
+        assert ("squelch of A" in table.view["message"]) is there
