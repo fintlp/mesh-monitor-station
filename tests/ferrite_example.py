@@ -69,9 +69,13 @@ def zone_record(text):
     return name(text) + bytes(12)
 
 
-def channel_record(number, zone, frequency, text, squelch=10):
+# What some of the channels set: the offset in steps of 10 Hz (or where they send, if they are split), the tone that goes out, the mode, and whether they are split (2) or reversed (1).
+SETS = {0: (-60000, 885, 1, 0), 2: (-760000, 1035, 1, 0), 3: (43200000, 0x8000 | 0o23, 0, 2)}
+
+
+def channel_record(number, zone, frequency, text, squelch=10, offset=0, sent=0, mode=1, how=0):
     """`squelch`: 0 to 9, or 10 for that of the receiver."""
-    return struct.pack("<HHI", number, 0xFFFF if zone is None else zone, frequency) + name(text) + bytes(12) + bytes([squelch]) + bytes(4)
+    return struct.pack("<HHI", number, 0xFFFF if zone is None else zone, frequency) + name(text) + struct.pack("<BBHHiBBBBBBB", mode, mode, 0, sent, offset, 0, 0, squelch, 0, how, 0, 0)
 
 
 def slot(channel=None, frequency=14550000, signal=None, flags=0, mode=1):
@@ -208,7 +212,8 @@ class Pretend:
         self.screen, self.rest = None, b""  # "GPS" or "Sky": what somebody has opened on the radio
         self.no_sky = False  # the page about the satellites is still empty
         self.fix = 3, 4  # 3D, 4 seconds old. None: a firmware without this record
-        self.zones, self.channels = ZONES, CHANNELS
+        self.zones, self.channels, self.sets = ZONES, CHANNELS, SETS
+        self.at_hz, self.out = {}, {}  # by receiver: where it is, and (offset, split) in steps of 10 Hz
         self.memory, self.writes = None, False  # from the first place for pictures on. None: a firmware without them
         self.air, self.air_version, self.listens = [air_message(*one) for one in AIR], 7, True  # None: a firmware without ACARS on the cable
         self.settings, self.aprs_settings, self.coming, self.written = settings(), aprs_settings(), b"", []  # `written`: each record that has arrived whole
@@ -232,6 +237,7 @@ class Pretend:
 
     def tell(self, parts):
         self.on_channel.update({n: struct.unpack("<H", parts[n][1:3])[0] for n in range(3) if n in parts})
+        self.at_hz.update({n: parts[n][5:9] for n in range(3) if n in parts})
         return self.pack(0x51, 0, event(parts))
 
     def sound(self, receiver=None, flags=1, code=0x90):
@@ -330,7 +336,9 @@ class Pretend:
         if kind == 0x50:
             return 0, payload[:1] + b"\x01"
         if kind == 0x16 and len(payload) == 1:
-            return 0, payload + bytes(9) + struct.pack("<HHiB", *((885, 0), (0, 0), (0, 0x8000 | 0o23))[payload[0]], 0, 0)
+            n = payload[0]
+            tones = (0, 0) if self.on_channel.get(n) == 0xFFFF else ((885, 0), (0, 0), (0, 0x8000 | 0o23))[n]  # none without a channel
+            return 0, payload + bytes(3) + self.at_hz.get(n, bytes(4)) + bytes(2) + struct.pack("<HHiB", *tones, *self.out.get(n, (0, 0)))
         if kind == 0x30:
             self.before_key(payload)
             self.keys.append(payload)
@@ -389,7 +397,7 @@ class Pretend:
         if kind == 0x17:
             what, first, _ = struct.unpack("<BHH", payload)
             table = {3: {n: zone_record(text) for n, text in self.zones.items()},
-                     2: {n: channel_record(n, *c, self.own.get(n, 10)) for n, c in self.channels.items()}, 7: {n: place_record(at) for n, at in PLACES.items()}}[what]
+                     2: {n: channel_record(n, *c, self.own.get(n, 10), *self.sets.get(n, ())) for n, c in self.channels.items()}, 7: {n: place_record(at) for n, at in PLACES.items()}}[what]
             back, following = b"", EMPTY
             for number, record in sorted(table.items()):
                 if number < first:

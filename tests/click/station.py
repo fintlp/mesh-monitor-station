@@ -44,6 +44,7 @@ MESSAGES = {"meshtastic": [(3 * MINUTE, 1, "Sam", "Dinner is ready!"), (9 * MINU
 # More zones than fit into the line, so that the last ones have to be reached. All invented.
 MORE_ZONES = {10 + n: name for n, name in enumerate(("Mountain Huts", "Lake District", "North Coast", "South Coast", "Islands", "Old Railway", "River Valley", "Last Zone"))}
 MORE_CHANNELS = {100 + n: (zone, 14500000 + 2500 * n, f"{name[:11]} 1") for n, (zone, name) in enumerate(MORE_ZONES.items())}
+MORE_CHANNELS[120] = (11, 14560000, "Hillside")  # on the frequency of Hilltop, too
 
 NMCLI = """#!/bin/sh
 case "$*" in
