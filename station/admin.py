@@ -229,8 +229,8 @@ changes = 0  # how deep this process is in changing()
 
 @contextlib.contextmanager
 def changing():
-    """For every change of a setting that the saved settings hold, too, from reading the old one to saving the new one. Two changes at the
-    same time would else save what they have read, and one of them would be lost.
+    """For every change of a setting that the saved settings hold, too, of the AI apps with their keys, and of the pairing. From reading the
+    old one to saving the new one: two changes at the same time would else save what they have read, and one of them would be lost.
 
     It is not exclusive(), so that a setting can be changed while an update runs. Who needs both takes exclusive() first. One change may
     call another. No restart of a program belongs in here, because that can take longer than the others wait. Only loading the settings
@@ -565,8 +565,9 @@ def bind_answer(raw, code):
         return None
     name = re.sub(r"[^A-Za-z0-9 ._-]", "", name)[:30] or "gateway"
     host_key = " ".join(HOST_KEY.read_text().split()[:2])
-    save(ETC / "authorized_keys", f"restrict {key}\n", 0o644)
-    save(ETC / "binding.json", json.dumps({"name": name, "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}), 0o644)
+    with changing():  # the key and the name belong together. With unbind() in between, a key could stay that nobody sees
+        save(ETC / "authorized_keys", f"restrict {key}\n", 0o644)
+        save(ETC / "binding.json", json.dumps({"name": name, "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}), 0o644)
     return {"hostKey": host_key, "proof": bind_proof(code, "station", host_key, key, nonce)}
 
 
@@ -586,7 +587,11 @@ def bind_listen():
                     raw = peer.makefile("rb").readline(2048)
                     if not raw:
                         continue  # a port scan is not a try
-                    answer = bind_answer(raw, waiting["code"])
+                    try:
+                        answer = bind_answer(raw, waiting["code"])
+                    except Problem:  # somebody is changing the settings. The code was right, so this is not a try, and it stays valid
+                        peer.sendall(json.dumps({"error": "busy, try again"}).encode() + b"\n")
+                        continue
                     peer.sendall(json.dumps(answer or {"error": "wrong code"}).encode() + b"\n")
                     if answer:
                         break
@@ -1284,22 +1289,24 @@ def apps():
 
 
 def apps_set(on=None, strangers=None):
-    before = apps()
-    after = {name: before[name] if value is None else value for name, value in (("on", on), ("strangers", strangers))}
-    if not all(isinstance(value, bool) for value in after.values()):
-        raise Problem("Bad request")
-    if not after["on"]:
-        after["strangers"] = False  # switched on again, it starts with the numbers only
-    for name, empty in (("apps-keys.json", "[]"), ("apps-tls.pem", "")):
-        if after["on"] and not (ETC / name).exists():
-            save(ETC / name, empty)
-    save(ETC / "apps.json", json.dumps(after), 0o644)
+    with changing():
+        before = apps()
+        after = {name: before[name] if value is None else value for name, value in (("on", on), ("strangers", strangers))}
+        if not all(isinstance(value, bool) for value in after.values()):
+            raise Problem("Bad request")
+        if not after["on"]:
+            after["strangers"] = False  # switched on again, it starts with the numbers only
+        for name, empty in (("apps-keys.json", "[]"), ("apps-tls.pem", "")):
+            if after["on"] and not (ETC / name).exists():
+                save(ETC / name, empty)
+        save(ETC / "apps.json", json.dumps(after), 0o644)
     if after["on"] != before["on"]:
         try:
             run("systemctl", "enable" if after["on"] else "disable", "--now", APPS_SERVICE)
         except Problem:
             if after["on"]:  # nobody shall believe that it is on. Off stays off in any case
-                save(ETC / "apps.json", json.dumps({"on": False, "strangers": False}), 0o644)
+                with changing():
+                    save(ETC / "apps.json", json.dumps({"on": False, "strangers": False}), 0o644)
             raise
         if (ETC / "apps-name.json").exists():
             run("systemctl", "enable" if after["on"] else "disable", "--now", f"{CERTIFICATE}.timer")
@@ -1384,28 +1391,33 @@ def apps_certificate():
     return 0
 
 
-def apps_save(keys):
-    save(ETC / "apps-keys.json", json.dumps(keys))
-    run("systemctl", "try-restart", APPS_SERVICE)  # it reads the keys when it starts
+def apps_restart():
+    """apps.py reads the keys when it starts. After changing(), so that nobody waits for it: whoever restarts it last has saved before, so it knows every change."""
+    run("systemctl", "try-restart", APPS_SERVICE)
 
 
 def apps_add():
-    if not apps()["on"]:
-        raise Problem("Switch it on first")
-    keys = apps_keys()
-    if len(keys) >= APPS_MOST:
-        raise Problem(f"There are {APPS_MOST} already. Remove one first.")
-    number = next(n for n in range(1, APPS_MOST + 1) if all(one["name"] != f"App {n}" for one in keys))
     key = new_code(4)
-    apps_save([*keys, {"id": secrets.token_hex(6), "name": f"App {number}", "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "hash": hashlib.sha256(key.replace("-", "").encode()).hexdigest()}])
+    with changing():
+        if not apps()["on"]:
+            raise Problem("Switch it on first")
+        keys = apps_keys()
+        if len(keys) >= APPS_MOST:
+            raise Problem(f"There are {APPS_MOST} already. Remove one first.")
+        number = next(n for n in range(1, APPS_MOST + 1) if all(one["name"] != f"App {n}" for one in keys))
+        new = {"id": secrets.token_hex(6), "name": f"App {number}", "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "hash": hashlib.sha256(key.replace("-", "").encode()).hexdigest()}
+        save(ETC / "apps-keys.json", json.dumps([*keys, new]))
+    apps_restart()
     return {"message": "", "key": key, "apps": apps()}
 
 
 def apps_remove(name):
-    keys = apps_keys()
-    if all(one["id"] != name for one in keys):
-        raise Problem("This app is gone already")
-    apps_save([one for one in keys if one["id"] != name])
+    with changing():
+        keys = apps_keys()
+        if all(one["id"] != name for one in keys):
+            raise Problem("This app is gone already")
+        save(ETC / "apps-keys.json", json.dumps([one for one in keys if one["id"] != name]))
+    apps_restart()
     return {"message": "Removed. Its key no longer works.", "apps": apps()}
 
 
