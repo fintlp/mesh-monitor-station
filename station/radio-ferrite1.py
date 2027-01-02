@@ -1262,7 +1262,10 @@ class Driver:
         if status == OK:
             self.can = {**self.can, "scope": CAN["scope"]}
 
-    def known(self, status, payload, _now):
+    def known(self, status, payload, now):
+        if status == BUSY:  # that is no answer yet
+            self.later.append((now + BUSY_S, ((INFO, b""), self.known)))
+            return
         self.introduced = True
         if status == OK:
             self.unit = read_unit(payload)

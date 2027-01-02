@@ -390,7 +390,8 @@ class Desk:
         """Somebody has looked at the squelch that could be one step too high. A level that a channel keeps is seen on any receiver with that channel, and on no other."""
         seen = getattr(self.driver, "squelch", None)
         if self.raised and seen and seen["level"] is not None:
-            self.raised.pop(("receiver", seen["receiver"]), None)
+            if not seen.get("stored"):  # otherwise it is the level of the channel, and the one of the receiver stays unseen
+                self.raised.pop(("receiver", seen["receiver"]), None)
             self.raised.pop(("channel", self.driver.receivers.get(seen["receiver"], {}).get("channel")), None)
 
     def collect(self):
