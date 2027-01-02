@@ -13,14 +13,14 @@ case "$what" in install | update | radio | adapter | signed) ;; *) echo "Usage: 
 name="mesh-station-test-$$"
 earlier="${EARLIER:-}"
 [ -n "$earlier" ] || earlier=$(git tag --sort=-version:refname | grep -m 1 '^v') || earlier=""
-if [[ "$what" =~ ^(update|radio)$ ]] && [ -z "$earlier" ]; then echo "No release is known here. Run: git fetch --tags"; exit 1; fi
+if [[ "$what" =~ ^(update|radio|signed)$ ]] && [ -z "$earlier" ]; then echo "No release is known here. Run: git fetch --tags"; exit 1; fi
 docker build --quiet --tag mesh-station-test tests/pi
 trap 'docker rm --force --volumes "$name" > /dev/null' EXIT
 # systemd and the firewall need more rights than a usual container has, but not --privileged: this one cannot reach the devices or the settings of your computer's kernel.
 docker run --detach --name "$name" --hostname mesh-station --env container=docker --cgroupns private --tmpfs /run --tmpfs /run/lock --tmpfs /tmp:exec \
   --cap-add SYS_ADMIN --cap-add NET_ADMIN --security-opt apparmor=unconfined --security-opt seccomp=unconfined --shm-size 512m \
   --volume "$PWD":/repository:ro mesh-station-test > /dev/null
-if [[ "$what" =~ ^(update|radio)$ ]]; then
+if [[ "$what" =~ ^(update|radio|signed)$ ]]; then
   echo "== The earlier version is $earlier"
   git archive --prefix=earlier/ "$earlier" | docker exec --interactive "$name" tar --extract --directory /root
 fi
