@@ -26,6 +26,8 @@ def admin(tmp_path, monkeypatch):
         folder = tmp_path / name.lower()
         folder.mkdir()
         monkeypatch.setattr(module, name, folder)
+    (tmp_path / "view").mkdir()
+    monkeypatch.setattr(module, "APPS_VIEW", tmp_path / "view")
     monkeypatch.setattr(module, "DATA", tmp_path / "data.json")
     monkeypatch.setattr(module, "HOST_KEY", tmp_path / "host.pub")
     monkeypatch.setattr(module, "PROGRESS", tmp_path / "progress.json")

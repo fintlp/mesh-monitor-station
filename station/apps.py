@@ -8,9 +8,11 @@ display. All it has is one file that server.py writes for it (apps-view.py), and
 tools that read: nothing here could change something at the station or send on the air. With a certificate from
 certificate.py it speaks only HTTPS. Without one, the key of an app goes over the home network without encryption.
 """
+import contextlib
 import errno
 import hashlib
 import hmac
+import http.client
 import ipaddress
 import json
 import os
@@ -29,9 +31,9 @@ KEYS = Path(os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent")) / "keys"
 TLS = KEYS.with_name("tls")
 USED = Path(os.environ.get("RUNTIME_DIRECTORY", "/nonexistent")) / "used.json"
 HOME = [ipaddress.ip_network(net) for net in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "::1/128", "fe80::/10", "fc00::/7")]  # privacy-guard: allow
-BODY = 64 * 1024
-AT_ONCE = 16  # connections
-SILENT_S = 15
+HEAD, BODY = 16 * 1024, 64 * 1024  # all headers together, and what comes after them
+AT_ONCE, EACH = 16, 6  # connections, and how many of them from one address
+SILENT_S = 15  # for a whole request with its answer, however often a byte comes, and for the silence before the next one
 OLD_S = 2 * 60  # server.py writes every ten seconds
 QUESTIONS, WRONG, WITHIN_S = 30, 10, 60  # for each key, and wrong keys from each address
 MOST = 200
@@ -250,6 +252,20 @@ def respond(ask, headers, key, counter, used):
 
 # ---- HTTP -------------------------------------------------------------------
 
+class Head:
+    """Reads the headers of one request, and not more than HEAD bytes of them. Python alone would keep 100 lines of 64 KB before anybody looks at the key."""
+
+    def __init__(self, file):
+        self.file, self.left = file, HEAD
+
+    def readline(self, most):
+        line = self.file.readline(min(most, self.left + 1))
+        self.left -= len(line)
+        if self.left < 0:
+            raise http.client.LineTooLong("headers")  # parse_request() answers 431
+        return line
+
+
 def handler(keys, used):
     questions, wrong = Counter(QUESTIONS), Counter(WRONG)
 
@@ -259,7 +275,7 @@ def handler(keys, used):
         timeout = SILENT_S
 
         def say(self, code, told=None, **headers):
-            body = b"" if told is None else json.dumps(told, ensure_ascii=False).encode()
+            body = b"" if told is None else json.dumps(told, ensure_ascii=False).encode(errors="replace")  # an id can hold half a sign
             self.send_response(code)
             if body:
                 self.send_header("Content-Type", "application/json")
@@ -274,6 +290,18 @@ def handler(keys, used):
             self.end_headers()
             self.wfile.write(body)
 
+        def parse_request(self):
+            whole, self.rfile = self.rfile, Head(self.rfile)
+            try:
+                return super().parse_request()
+            finally:
+                self.rfile = whole
+
+        def handle_one_request(self):
+            super().handle_one_request()
+            if not self.close_connection:  # only after a right key: each answer that says no ends the connection
+                self.server.again(self.connection)
+
         def fault(self, status, code, words, number=None, data=None, **headers):
             self.say(status, {"jsonrpc": "2.0", "id": number, "error": {"code": code, "message": words, **({"data": data} if data else {})}}, **headers)
 
@@ -284,12 +312,12 @@ def handler(keys, used):
                 return self.fault(403, -32600, "Not for web pages")
             if self.path.split("?", 1)[0].rstrip("/") != "/mcp":
                 return self.fault(404, -32600, "The address ends with /mcp")
-            if wait := wrong.wait(address, count=False):
-                return self.fault(429, -32600, "Too many wrong keys", Retry_After=str(wait))
             kind, _, key = (self.headers.get("Authorization") or "").partition(" ")
             mark = fingerprint(key) if kind.lower() == "bearer" and len(key) < 100 else ""
             found = [name for known, name in keys.items() if hmac.compare_digest(known, mark)]
-            if not found:
+            if not found:  # the right key never waits. Else a web page could lock out the app at the same computer
+                if wait := wrong.wait(address, count=False):
+                    return self.fault(429, -32600, "Too many wrong keys", Retry_After=str(wait))
                 if key:
                     wrong.wait(address)
                 return self.fault(401, -32600, "The key is missing or wrong. The display of the station makes one.", WWW_Authenticate="Bearer")
@@ -341,7 +369,7 @@ class Server(ThreadingHTTPServer):
 
     def __init__(self, port, handler, tls=None):
         self.tls = tls
-        self.free = threading.BoundedSemaphore(AT_ONCE)
+        self.opened, self.lock = {}, threading.Lock()  # {connection: [address, when its time is over]}
         try:
             self.address_family = socket.AF_INET6  # with IPv4 on the same port
             super().__init__(("::", port), handler)
@@ -360,13 +388,36 @@ class Server(ThreadingHTTPServer):
         return at_home(client_address[0])
 
     def process_request(self, request, client_address):
-        if not self.free.acquire(blocking=False):
+        address = client_address[0]
+        with self.lock:
+            full = len(self.opened) >= AT_ONCE or sum(one[0] == address for one in self.opened.values()) >= EACH
+            if not full:
+                self.opened[request] = [address, time.monotonic() + SILENT_S]
+        if full:
             return self.shutdown_request(request)
         try:
             super().process_request(request, client_address)
         except BaseException:
-            self.free.release()
+            self.gone(request)
             raise
+
+    def gone(self, connection):
+        with self.lock:
+            self.opened.pop(connection, None)
+
+    def again(self, connection):
+        """The time for the next request of an app that stays connected."""
+        with self.lock:
+            self.opened[connection][1] = time.monotonic() + SILENT_S
+
+    def service_actions(self):
+        """serve_forever() comes here at least twice a second. A timeout of the socket begins again with each byte, so it cannot end a slow request."""
+        now = time.monotonic()
+        with self.lock:
+            late = [connection for connection, (_, end) in self.opened.items() if now >= end]
+        for connection in late:
+            with contextlib.suppress(OSError):
+                socket.socket.shutdown(connection, socket.SHUT_RDWR)  # wakes its thread, which cleans up. Not the one of SSLSocket: that first takes the encryption away
 
     def process_request_thread(self, request, client_address):
         """The handshake belongs here and not to accept(), or one slow app would hold up all others."""
@@ -374,15 +425,20 @@ class Server(ThreadingHTTPServer):
             request.settimeout(SILENT_S)
             if self.tls:
                 try:
-                    request = self.tls.wrap_socket(request, server_side=True)
-                except OSError:  # somebody asks without encryption, or does not like the certificate
+                    plain, request = request, self.tls.wrap_socket(request, server_side=True, do_handshake_on_connect=False)
+                    with self.lock:
+                        self.opened[request] = self.opened.pop(plain)  # the same place and the same time
+                    request.do_handshake()
+                except OSError:  # somebody asks without encryption, does not like the certificate, or is too slow
                     return self.shutdown_request(request)
             super().process_request_thread(request, client_address)
         finally:
-            self.free.release()
+            self.gone(request)
 
     def handle_error(self, request, client_address):
-        print(f"apps: {type(sys.exc_info()[1]).__name__}", file=sys.stderr, flush=True)
+        error = sys.exc_info()[1]
+        if not isinstance(error, OSError):  # a connection that ended in the middle is no fault of the station
+            print(f"apps: {type(error).__name__}", file=sys.stderr, flush=True)
 
 
 def certificate(file):

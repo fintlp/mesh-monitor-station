@@ -85,6 +85,7 @@ The station asks for the example names `192-168-1-10.sslip.io` and `192-168-1-10
 - Off at first. While it is off, nothing listens at the port.
 - Only addresses of a home network get an answer. The firewall and the program both check that.
 - **Without a name it is not encrypted.** Whoever can listen in your home network can read the answers and the key, and could then ask the same things. In a WiFi with a good password that you share only with people you trust, that is a small risk. In a shared network, use [encryption](#encryption) or leave it off.
+- Every account on the Raspberry Pi can read the file with the answers, `/run/mesh-station-view/view.json`, also without a key. It is there only while AI apps are switched on.
 - The program that answers runs as a user of its own, sees no setting, and has no way to the internet. The one that gets the certificate is another program with another user.
 
 More in the [security design](SECURITY-DESIGN.md).
@@ -94,5 +95,7 @@ More in the [security design](SECURITY-DESIGN.md).
 - The computer must be in the same network. A guest WiFi is another one.
 - If the name ends in `.local` and does not work, take the address with numbers. It stands below the key.
 - With a name of DuckDNS: [Your router says no](#your-router-says-no).
-- After ten wrong keys in a minute, the station waits for a minute. Each key may ask 30 times in a minute.
+- After ten wrong keys in a minute, the station refuses further wrong keys from that computer for up to a minute. The right key works all the time.
+- Each key may call a tool 30 times in a minute. Other requests, such as the list of the tools, do not count.
+- A computer can have 6 connections at the same time, and a request must be complete within 15 seconds.
 - **Security check** in the settings says if AI apps are on, and how many keys there are.

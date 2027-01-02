@@ -19,6 +19,7 @@
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
   let typed = "";
   let pin = { typed: "", message: "", waiting: false }; // only while its page is open, and for 2 minutes
+  let agreed = null; // what the radio sends in APRS, as it stood on the page when somebody said yes to it
   let forget = 0;
   let opened = ""; // the message of an aircraft that is shown whole
   let cut2 = false; // somebody has been told that the picture that comes in would end
@@ -209,7 +210,7 @@
     const s = chosen();
     const now = pin;
     const press = (digit) => key(digit, () => { if (!now.waiting && now.typed.length < 12) { Object.assign(now, { typed: now.typed + digit, message: "" }); paint(true); } });
-    const done = () => askWithPin({ do: "use", receiver: s.number, use: "APRS", sure: true }, go("receiver"));
+    const done = () => askWithPin({ do: "use", receiver: s.number, use: "APRS", sure: true, shown: agreed }, go("receiver"));
     forget = forget || setTimeout(go("receiver"), 120000);
     return [title("Switch the radio to APRS", key("Cancel", go("use"), "small")),
       tools.el("div", "pinrow", tools.el("div", "", tools.el("div", "text", "The radio can then transmit by itself."), tools.el("div", "k", "PIN of the station"), tools.el("div", "dots", "•".repeat(now.typed.length) || " "), tools.el("p", "message", now.message)),
@@ -746,21 +747,21 @@
       tools.el("p", "note", hearing ? `Tap the signal again, and the scope goes on. Back puts ${s.label} where it was.` : marked !== null && !deaf(s) ? `Tap the signal again to hear it. Tune ${s.label} stays there.` : "While this page is open, the radio only measures. You hear nothing, and APRS pauses.")];
   }
 
-  /** It is dark while the radio holds its transmitter at zero, so nobody wonders why nobody answers. */
+  /** It is dark while the radio keeps its power stage off, so nobody wonders why nobody answers. */
   function dryKey(button) {
     if (!store.data.radio.dry) return button;
     button.setAttribute("aria-label", "Dry TX, on");
     return styled(button, { background: "var(--ink)", color: "var(--bg)" });
   }
 
-  /** Dry TX: the radio sends without power, for tests. It goes on from here, and off only on the radio. */
+  /** Dry TX: the radio sends without its power stage, for tests. A weak signal can still go out, so no text may promise silence. It goes on from here, and off only on the radio. */
   function dry() {
     const { can, radio, tune: may, message } = store.data;
     const top = title("Dry TX", key("Back", go("receiver"), "small"));
     const off = `To switch it off, use the radio: ${can.dry}, or switch the radio off and on. The station cannot do that.`;
-    if (radio.dry) return [top, tools.el("p", "text", tools.el("strong", "", "It is on. "), "The radio holds the power of its transmitter at zero, so nobody hears you."), tools.el("p", "text", off)];
+    if (radio.dry) return [top, tools.el("p", "text", tools.el("strong", "", "It is on. "), "The power stage of the radio stays off. A very weak signal can still go out, so use a dummy load."), tools.el("p", "text", off)];
     if (!may || !can.dry) return [top, tools.el("p", "text", "It cannot be switched on from here.")];
-    return [top, tools.el("p", "text", "For tests: the radio does everything as if it were sending, but holds the power at zero. Nobody hears you then."), tools.el("p", "text", off),
+    return [top, tools.el("p", "text", "For tests: the radio does everything as if it were sending, but its power stage stays off. A very weak signal can still go out, so use a dummy load."), tools.el("p", "text", off),
       styled(key("Switch it on", () => { ask({ do: "dry", receiver, on: true }); store.data.message = ""; paint(true); }, "word main", Boolean(radio.sends)), { height: "60px", width: "240px", marginTop: "14px" }),
       message ? complaint() : radio.sends ? tools.el("p", "text", "The radio is transmitting.") : ""];
   }
@@ -892,7 +893,7 @@
       tools.el("div", "list", styled(tools.el("b", "", "The radio then sends by itself:"), { display: "block", padding: "8px 0 4px", fontSize: "18px" }), ...uses.sends.map(line),
         uses.off.length ? line(`Off: ${uses.off.join(", ")}`) : "", uses.power ? line(`Power: ${uses.power}`) : "",
         box({ ...MUTED, padding: "6px 0" }, "This is set on the radio, and the station changes none of it. Sending needs a licence.")),
-      box({ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", padding: "8px 2px 2px", flex: "none" }, styled(key("No", go("use"), "word"), { height: "54px" }), styled(key("Yes, APRS", go("pin"), "word main", s.sends), { height: "54px" }))];
+      box({ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", padding: "8px 2px 2px", flex: "none" }, styled(key("No", go("use"), "word"), { height: "54px" }), styled(key("Yes, APRS", () => { agreed = { sends: uses.sends, off: uses.off, power: uses.power }; go("pin")(); }, "word main", s.sends), { height: "54px" }))];
   }
 
   /** The key to the channels that are saved on this frequency. */

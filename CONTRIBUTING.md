@@ -26,6 +26,17 @@ To replace the key, add the new line to `station/release-signers` and sign that 
 
 After a change in `station/`, `system/`, `install.sh` or the `requirements-*.txt` files, run `python3 scripts/make-manifest.py`. An update runs the installer only if `station/setup-files.txt` has changed.
 
+## JavaScript
+
+ESLint looks for faults in all JavaScript files: names that do not exist, something nobody uses, keys that are there twice, lines that are never reached. It has no rules for how the code looks. It runs on every pull request, and with Node.js on your own computer:
+
+```sh
+npm ci --prefix scripts/lint --ignore-scripts
+npm run --prefix scripts/lint lint
+```
+
+The rules and the names of the browser that the pages may use are in `scripts/lint/eslint.config.mjs`. The versions are fixed in `scripts/lint/package-lock.json`. Nothing of it goes onto a station.
+
 ## Click tests
 
 `tests/click` starts the real station with a pretend radio and invented nodes, and a real browser goes through the pages with a mouse, a finger and a keyboard, while new numbers keep coming in. Nothing on your computer is changed. One test presses every key of every page on nine kinds of station, from a new one to one with several nodes and radios, and fails when program code or a missing value is on the display. They run on every pull request, and with Docker on your own computer, in the folder of this repository:
@@ -56,7 +67,7 @@ node scripts/privacy-guard.mjs --range origin/main..HEAD
 
 ## Simulated computer
 
-`bash tests/pi/run.sh` installs the station with `install.sh` in a container that behaves like a new Raspberry Pi: the same Debian, with systemd, the firewall and SSH. It checks the services, the page and the security check, then installs a second time and compares the settings. `bash tests/pi/run.sh update` installs the latest release with a PIN, nodes, history and settings, goes to this version, back, and compares. `bash tests/pi/run.sh radio` adds and removes a pretend radio as the display does it, and takes one from the latest release to this version and back. `bash tests/pi/run.sh adapter` plugs in a pretend radio that is a network adapter, and looks that it never becomes a network of the computer: on its cable, when its program starts again, after a start of the computer, and when its page is removed. All need Docker, on Linux or on a Mac, and run on every pull request that touches the installation. The display draws into the memory, without a screen.
+`bash tests/pi/run.sh` installs the station with `install.sh` in a container that behaves like a new Raspberry Pi: the same Debian, with systemd, the firewall and SSH. It checks the services, the page and the security check, then installs a second time and compares the settings. `bash tests/pi/run.sh update` installs the latest release with a PIN, nodes, history and settings, goes to this version, back, and compares. `bash tests/pi/run.sh radio` adds and removes a pretend radio as the display does it, and takes one from the latest release to this version and back. `bash tests/pi/run.sh adapter` plugs in a pretend radio that is a network adapter, and looks that it never becomes a network of the computer: on its cable, when its program starts again, after a start of the computer, and when its page is removed. `bash tests/pi/run.sh signed` updates as the display does it, with a signature of a key that is made for the test, goes back with **Earlier version**, and stops an update in the middle. All need Docker, on Linux or on a Mac, and run on every pull request that touches the installation. The display draws into the memory, without a screen.
 
 It is no Raspberry Pi: WiFi, touch, USB, brightness and speed need a real one.
 
