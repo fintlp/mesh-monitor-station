@@ -26,6 +26,7 @@ MOST = 64 * 1024  # bytes
 LISTED = 20
 FILE = re.compile(r"mesh-station-settings[A-Za-z0-9 ()._-]{0,60}\.json")
 RADIO_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,15}")  # as in radio-install.sh
+RADIO_DRIVERS = ("ferrite1", "rfoundry1")  # the first one is not written into the file, so that an older station can read it
 WAYS = {"openclaw": "gateway", "network": "direct", "usb": "usb", "off": "off"}
 PLACES = ("town", "street", "square", "point")
 PIN, WIFI, ADDRESS, PAIRING = "PIN of the station", "WiFi password", "Fixed address of the station", "Pairing with OpenClaw"
@@ -73,7 +74,8 @@ def collect(a):
                     "largeCardsOnOverview": show.get("large") is True, "brightness": light},
         "time": {**({"zone": zone} if a.ZONES.fullmatch(zone) else {}), "server": a.time_server()},
         "nodes": nodes,
-        "radios": {number: {"name": one["name"], "usbDevice": one["device"], "mayTune": one["tune"], "besideTheStation": one["here"]} for number, one in a.radios().items()},
+        "radios": {number: {"name": one["name"], "usbDevice": one["device"], "mayTune": one["tune"], "besideTheStation": one["here"],
+                            **({"driver": one["driver"]} if one["driver"] != RADIO_DRIVERS[0] else {})} for number, one in a.radios().items()},
         "map": {"shown": show.get("map") is True, "middle": middle(a)},
         "listOfStations": show.get("stations") is True,
         "gpsOfNodes": show.get("gps") is True,
@@ -231,16 +233,18 @@ def check(a, raw):
     if "radios" in told:
         for number, radio in part(told["radios"], "radios", [str(n) for n in range(1, a.MOST_RADIOS + 1)]).items():
             where = f"radios, {number}"
-            part(radio, where, ("name", "usbDevice", "mayTune", "besideTheStation"), ("usbDevice",))
+            part(radio, where, ("name", "usbDevice", "mayTune", "besideTheStation", "driver"), ("usbDevice",))
             name = radio.get("name", "")
             if name != "" and not (isinstance(name, str) and RADIO_NAME.fullmatch(name)):
                 raise wrong(f"{where}, name")
+            if radio.get("driver", RADIO_DRIVERS[0]) not in RADIO_DRIVERS:
+                raise wrong(f"{where}, driver")
             cable = device(radio["usbDevice"], f"{where}, usbDevice")
             if cable in used:
                 raise wrong(where, "something else in this file has this USB device")
             used[cable] = "radio"
             plan["radios"].append({"device": cable, "name": name, "tune": yes_no(radio.get("mayTune", False), f"{where}, mayTune"),
-                                   "here": yes_no(radio.get("besideTheStation", False), f"{where}, besideTheStation")})
+                                   "here": yes_no(radio.get("besideTheStation", False), f"{where}, besideTheStation"), "driver": radio.get("driver", RADIO_DRIVERS[0])})
     tuned = {one["device"] for one in known_radios.values() if one["tune"]}
     plan["tunes"] = sum(one["tune"] and one["device"] not in tuned for one in plan["radios"])  # the question before names them
     for one in known_radios.values():
@@ -404,10 +408,12 @@ def connect(a, radio):
             if not free or radio["device"] not in [d["id"] for d in a.usb_list()["devices"]]:
                 return left
             a.step("Adding a radio")
-            a.radio_script(radio["device"], "number", str(free), *([] if radio["tune"] else ["show"]), *(["beside"] if radio["here"] else []), *(["name", radio["name"]] if radio["name"] else []))
+            a.radio_script(radio["device"], "number", str(free), *([] if radio["tune"] else ["show"]), *(["beside"] if radio["here"] else []), *(["name", radio["name"]] if radio["name"] else []),
+                           *(["driver", radio["driver"]] if radio["driver"] != RADIO_DRIVERS[0] else []))
         else:
             file = a.radio_file(number)
-            a.save(file, json.dumps({**json.loads(file.read_text()), **radio}) + "\n", 0o644)
+            here = json.loads(file.read_text())
+            a.save(file, json.dumps({**here, **radio, "driver": here.get("driver", RADIO_DRIVERS[0])}) + "\n", 0o644)  # what kind of radio is on this cable was said when it was added
             a.run("systemctl", "restart", "mesh-station-radio.service" if number == 1 else f"mesh-station-radio-{number}.service")
         a.radio_place()
     except Exception as error:  # the rest of the settings is in place

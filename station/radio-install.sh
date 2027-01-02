@@ -8,6 +8,7 @@
 #          number 2           a second radio beside the first one, 3 for a third
 #          name "Shack"       what the display calls this radio, at most 16 signs
 #          locator IO91WM     your square, for a radio whose GPS hears nothing
+#          driver rfoundry1   a radio of the MD-UV380 family with the RadioFoundry firmware, in trial. Without this: the RT-950 Pro with Ferrite
 #          beside             the radio stands beside the node of the first mesh, so its stations can go on the map
 #        sudo bash addons/radio/install.sh remove              or: remove 2
 #        sudo bash addons/radio/install.sh refresh             the program of this version for the radios that are there. Each update of the station does this
@@ -23,8 +24,8 @@ MOST=3
 # Each radio has a program of its own. Another one needs some 15 MB, and the display must not run out of memory.
 FREE_MB=150
 USB=/opt/mesh-station/current/usb.py
-# The only driver so far: Ferrite on the Radtel RT-950 Pro, link protocol 1.
-DRIVER=ferrite1
+# Ferrite on the Radtel RT-950 Pro, and RadioFoundry on the MD-UV380 family. That one only shows.
+DRIVERS=(ferrite1 rfoundry1)
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "Run this with sudo."
@@ -88,7 +89,7 @@ put_in_place() {
   local n name
   install -d -m 755 /opt/mesh-station/addons "$PLACE"
   rm -rf "$PLACE/drivers" "$PLACE/aprs.py" "$PLACE/pictures.py" "$PLACE/settings.py"  # what an earlier version of this script has put there
-  for name in radio radio-aprs radio-pictures radio-settings radio-sound "radio-$DRIVER" plain usb; do
+  for name in radio radio-aprs radio-pictures radio-settings radio-sound "${DRIVERS[@]/#/radio-}" plain usb; do
     put "$HERE/$name.py" "$PLACE/$name.py"
   done
   for n in $(installed); do
@@ -147,6 +148,7 @@ LOCATOR=""
 BESIDE=false
 NUMBER=1
 NAME=""
+DRIVER=""
 shift || true
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -163,6 +165,13 @@ while [ "$#" -gt 0 ]; do
         exit 1
       fi
       shift ;;
+    driver)
+      DRIVER="${2:-}"
+      if ! printf '%s\n' "${DRIVERS[@]}" | grep -qxF -- "$DRIVER"; then
+        echo "The driver is one of: ${DRIVERS[*]}."
+        exit 1
+      fi
+      shift ;;
     locator)
       LOCATOR="${2:-}"
       if ! [[ "$LOCATOR" =~ ^[A-R]{2}[0-9]{2}[A-X]{2}$ ]]; then
@@ -170,7 +179,7 @@ while [ "$#" -gt 0 ]; do
         exit 1
       fi
       shift ;;
-    *) echo "After the name come only the words show, beside, number, name, or locator with your square."; exit 1 ;;
+    *) echo "After the name come only the words show, beside, number, name, driver, or locator with your square."; exit 1 ;;
   esac
   shift
 done
@@ -213,6 +222,11 @@ elif [ "$NUMBER" -gt 1 ]; then
   fi
 fi
 
+# Said once, the kind of radio stays until the radio is removed.
+if [ -z "$DRIVER" ]; then
+  DRIVER="$(sed -n 's/.*"driver": "\([a-z0-9]*\)".*/\1/p' "$SETTINGS" 2> /dev/null || true)"
+  DRIVER="${DRIVER:-ferrite1}"
+fi
 printf '{"device": "%s", "driver": "%s", "tune": %s, "locator": "%s", "here": %s, "name": "%s"}\n' "$DEVICE" "$DRIVER" "$TUNE" "$LOCATOR" "$BESIDE" "$NAME" > "$SETTINGS"
 chmod 644 "$SETTINGS"
 # Whoever runs this has just said which radio is on this cable.

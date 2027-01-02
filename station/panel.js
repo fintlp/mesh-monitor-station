@@ -1973,7 +1973,7 @@
     const pair = key("OpenClaw", () => { if (!s.waiting) { if (bound) { Object.assign(s, { view: "bound", message: "" }); draw(); } else startBind(); } }, "wide");
     pair.append(el("small", "", bound ? `bound to ${bound.name}` : "not bound, tap to bind"));
     return [head("Mesh setup", el("div", "buttons", key("Add", open({ view: "add" }), "small"), back("menu"))), message, el("div", "list", pair, meshesIn(s).map(line),
-      Object.entries(info.radios || {}).map(([number, one]) => wideKey(s, said(radioName(number, one)), `RT-950 Pro, USB, ${one.tune ? "shows and tunes" : "only shows"}`, open({ view: "radio", radio: number }))),
+      Object.entries(info.radios || {}).map(([number, one]) => wideKey(s, said(radioName(number, one)), `${one.driver === "rfoundry1" ? "RadioFoundry" : "RT-950 Pro"}, USB, ${one.tune ? "shows and tunes" : "only shows"}`, open({ view: "radio", radio: number }))),
       sources().filter((one) => one.one && one.kind !== "radio").map((one) => el("div", "item", said(one.label), el("span", "when", "add-on, set up with its installer"))),
       el("p", "text", "Read a node through OpenClaw when one of its plugins uses it. That works with one node of each mesh. Use the network or a USB cable for nodes that nothing else uses."))];
   }

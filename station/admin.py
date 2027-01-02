@@ -867,7 +867,8 @@ def radios():
     for number in range(1, MOST_RADIOS + 1):
         with contextlib.suppress(OSError, ValueError, AttributeError):
             one = json.loads(radio_file(number).read_text())
-            found[str(number)] = {"name": sibling("plain").plain(one.get("name") or "")[:16], "device": str(one.get("device")), "tune": one.get("tune") is True, "here": one.get("here") is True}
+            found[str(number)] = {"name": sibling("plain").plain(one.get("name") or "")[:16], "device": str(one.get("device")), "tune": one.get("tune") is True, "here": one.get("here") is True,
+                                  "driver": str(one.get("driver") or "ferrite1")[:16]}
     return found
 
 

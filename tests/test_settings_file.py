@@ -163,6 +163,24 @@ def test_a_radio_that_is_plugged_in_is_added(admin, part, stick, monkeypatch):
     assert not any("Shack" in one or "Gärten" in one for one in admin.settings_todo())
 
 
+def test_the_other_kind_of_radio(admin, part, stick, monkeypatch):
+    fill(admin)
+    assert "driver" not in collected(admin, part)["radios"]["1"], "an older station can still read the file"
+    put(admin, "radio.json", {"device": CABLE, "driver": "rfoundry1", "tune": False, "locator": "", "here": False, "name": "Shack"})
+    told = collected(admin, part)
+    assert told["radios"]["1"]["driver"] == "rfoundry1"
+    (stick / "mesh-station-settings.json").write_text(part.as_text(told))
+    (file,) = admin.settings_found()["files"]
+    admin.settings_load_job(file["name"], file["mark"])
+    assert admin.radios()["1"]["driver"] == "rfoundry1"
+    (admin.ETC / "radio.json").unlink()
+    monkeypatch.setattr(admin, "usb_list", lambda: {"devices": [{"id": CABLE, "usedBy": None}]})
+    words = []
+    monkeypatch.setattr(admin, "radio_script", lambda *all_words: words.append(all_words))
+    admin.settings_load_job(file["name"], file["mark"])
+    assert words == [(CABLE, "number", "1", "show", "name", "Shack", "driver", "rfoundry1")]
+
+
 def test_a_part_that_is_missing_stays_as_it_is(admin, part, stick):
     fill(admin)
     before = collected(admin, part)
@@ -228,6 +246,7 @@ WRONG = {
     "a channel of OpenClaw at another node": (change(["nodes", "meshtastic", "channelsShown", 0, "kind"], "openclaw"), "channelsShown"),
     "an unknown number": (change(["nodes", "meshtastic", "numbersOnOverview"], ["pin"]), "numbersOnOverview"),
     "a radio with a command": (change(["radios", "1", "name"], "a; reboot"), "name"),
+    "an unknown driver": (change(["radios", "1", "driver"], "other"), "driver"),
     "a fourth radio": (change(["radios", "4"], {}), "does not know"),
     "yes as a number": (change(["map", "shown"], 1), "map, shown"),
     "an odd place": (change(["map", "middle", "latitude"], 91), "latitude"),

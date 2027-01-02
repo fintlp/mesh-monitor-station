@@ -7,6 +7,7 @@ The page asks through one small file in memory. This program checks each wish an
 This file knows no radio: each kind of radio, and each version of its language, has a driver in a file of its own, radio-NAME.py.
 What may be said to the radio at all is the list ALLOWED of the driver, and the one way out is Desk.send.
 """
+import base64
 import collections
 import contextlib
 import fcntl
@@ -27,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 ETC = Path(os.environ.get("MESH_STATION_ETC", "/etc/mesh-station"))
 NUMBER = sys.argv[1] if __name__ == "__main__" and len(sys.argv) > 1 else ""  # nothing for the first radio, 2 for the second one
 SETTINGS = ETC / (f"radio-{int(NUMBER)}.json" if NUMBER else "radio.json")
-DRIVERS = ("ferrite1",)
+DRIVERS = ("ferrite1", "rfoundry1")
 RUN = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/mesh-station-radio"))
 STATE = Path(os.environ.get("STATE_DIRECTORY", "/var/lib/mesh-station-radio"))
 LOCATOR = re.compile(r"[A-R]{2}[0-9]{2}[A-X]{2}")
@@ -451,6 +452,10 @@ class Desk:
         if do in ("listen", "volume", "output"):
             self.hear(do, asked, now)
             return
+        if do == "display":  # it only looks, so it is there for a radio that is only shown, too
+            if on is True and can.get("display") and not self.resting and self.driver and self.driver.state == "ready":
+                self.driver.watch(now)
+            return
         receiver = asked.get("receiver")
         if do == "follow" and asked.get("steps") == [] and whole(receiver, 0, 7) and receiver in self.follows:
             self.home_all()  # also while the radio is away for a moment
@@ -723,6 +728,19 @@ class Desk:
             self.near = key, [[number, plain(channels[number][2], 16), channels[number][1], *at] for _, number, at in near]
         return self.near[1]
 
+    def caller_view(self, now):
+        """Who called last on DMR. The names were sent by somebody over the air, or come from a list in the radio."""
+        one = getattr(self.driver, "caller", None)
+        if not one or now - one["at"] > KEEP_S:
+            return None
+        return {"id": one["id"], "name": plain(one["name"], 32), "to": one["to"], "group": one["group"], "toName": plain(one["toName"], 16), "on": one["on"], "signal": one["signal"],
+                "ageS": 0 if one["on"] else max(0, round(now - one["at"]))}
+
+    def display_view(self, now):
+        """What the radio shows, in memory only: 16 colours and half a byte for each point."""
+        one = self.driver.display
+        return one and {"width": one["width"], "height": one["height"], "palette": one["palette"], "points": base64.b64encode(one["points"]).decode(), "ageS": max(0, round(now - one["at"]))}
+
     def view(self, now):
         can = self.driver.can if self.driver else self.module.CAN
         plan = next((plan for plan in self.follows.values() if plan.back is None and not isinstance(plan, Peek)), None)
@@ -730,6 +748,7 @@ class Desk:
         found = {"state": "resting" if self.resting else self.state, "tune": self.may_tune, "can": {**can, "follow": self.may_tune and bool(can.get("frequency"))}, "heard": self.activity.view(now),
                  "about": "", "radio": {}, "receivers": [], "zones": [], "zone": self.zone, "channels": [], "complete": False, "message": "", "aprs": None, "messages": None, "pages": None, "map": None,
                  "pictures": self.album.view(), "receiving": False, "acars": None, "uses": None, "squelch": None, "scope": None, "page": None, "opening": False, "sound": None,
+                 "caller": None, "display": None, "warning": "",
                  "hears": {"receiver": peek.receiver, "frequency": peek.frequency} if peek else None,
                  "follows": {"receiver": plan.receiver, "name": plan.name, "until": plan.until} if plan else None}
         if self.resting and self.astray:
@@ -761,6 +780,9 @@ class Desk:
         found["sound"] = self.sound_view()
         if can.get("opens"):
             found["page"], found["opening"] = self.driver.page, bool(self.driver.way)
+        if can.get("display"):
+            found["display"] = self.display_view(now)
+        found["caller"], found["warning"] = self.caller_view(now), plain(getattr(self.driver, "warning", ""), 120)
         message = self.driver.message or (self.note[0] if now < self.note[1] else "")
         if self.raised and not message and self.driver.state == "ready":
             (what, number), level = next(iter(self.raised.items()))
@@ -782,18 +804,30 @@ def whole(value, low, high):
     return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
 
 
+def usb_itself(path):
+    """Whether the device speaks USB itself. An adapter with a serial cable behind it is a ttyUSB, and there the two control lines can be the key of the transmitter."""
+    return os.path.basename(os.path.realpath(path)).startswith("ttyACM")
+
+
 def lines_down(port):
     """Some radios take these two lines as the key of the transmitter, and Linux raises them when a port is opened."""
     with contextlib.suppress(OSError):
         fcntl.ioctl(port, termios.TIOCMBIC, (termios.TIOCM_DTR | termios.TIOCM_RTS).to_bytes(4, "little"))
 
 
-def open_port(path, baud=115200):
-    """Quiet at once: a terminal echoes at first, and what the radio says must not go back to it."""
+def lines_up(port):
+    with contextlib.suppress(OSError):
+        fcntl.ioctl(port, termios.TIOCMBIS, (termios.TIOCM_DTR | termios.TIOCM_RTS).to_bytes(4, "little"))
+
+
+def open_port(path, baud=115200, lines=False):
+    """Quiet at once: a terminal echoes at first, and what the radio says must not go back to it. `lines`: this driver needs the two control lines raised."""
+    lines = lines and usb_itself(path)
     port = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK | os.O_CLOEXEC)
     try:
         fcntl.ioctl(port, termios.TIOCEXCL)
-        lines_down(port)
+        if not lines:
+            lines_down(port)
         quiet = termios.tcgetattr(port)
         quiet[0] = quiet[1] = quiet[3] = 0
         quiet[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
@@ -802,7 +836,7 @@ def open_port(path, baud=115200):
         termios.tcsetattr(port, termios.TCSAFLUSH, quiet)
         if termios.tcgetattr(port)[3] & (termios.ECHO | termios.ECHONL | termios.ICANON):
             raise OSError("the port does not become quiet")
-        lines_down(port)  # the new settings of the port can have raised them again
+        (lines_up if lines else lines_down)(port)  # the new settings of the port can have changed them
         return port
     except BaseException:
         os.close(port)
@@ -937,7 +971,7 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: ends.append(time.monotonic() + GO_S + 2))
     while True:
         now = time.monotonic()
-        if ends and (port is None or desk.resting or now > ends[0]):
+        if ends and (port is None or desk.resting or now > ends[0] or not driver.CAN.get("rest")):  # without "rest", nothing is there to bring back
             return
         if ends and desk.leaving is None:
             desk.wish({"do": "rest", "on": True}, now)
@@ -953,7 +987,7 @@ def main():
                 if os.path.exists(usb.path(device)) and (wrong := usb.trouble(device)):  # not a word to a device that may be something else
                     desk.state = f"usb-{wrong}"
                 else:
-                    port = open_port(usb.path(device), driver.BAUD)
+                    port = open_port(usb.path(device), driver.BAUD, getattr(driver, "LINES", False))
                     desk.connect()
             except FileNotFoundError:
                 desk.state = "unplugged"

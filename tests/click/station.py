@@ -21,6 +21,7 @@ import urllib.request
 from pathlib import Path
 
 import ferrite_example as ferrite
+import rfoundry_example as rfoundry
 
 ROOT = Path(__file__).resolve().parents[2]
 PIN = "123456"
@@ -171,16 +172,48 @@ class LiveRadio(ferrite.Pretend):
         os.close(self.port)
 
 
+class LiveFoundry(rfoundry.Pretend):
+    """The pretend radio with RadioFoundry on a cable of its own. Somebody calls on it now and then, and its display changes."""
+
+    def __init__(self, folder, name=RADIO):
+        super().__init__()
+        self.cable, port = pty.openpty()
+        tty.setraw(port)
+        folder.mkdir(exist_ok=True)
+        (folder / name).symlink_to(os.ttyname(port))
+        self.port, self.on, self.start = port, True, time.monotonic()
+        self.thread = threading.Thread(target=self.live, daemon=True)
+        self.thread.start()
+
+    def live(self):
+        left = b""
+        while self.on:
+            now = time.monotonic() - self.start
+            self.clock, hears = 100_000 + int(now * 1000), int(now) % 6 < 3
+            caller = 1234567, 91, "N0CALL Example", "Worldwide"
+            self.core.update(state="rx" if hears else "idle", rssi_dbm=-83 if hears else -127)
+            self.call = {**rfoundry.call("call", *caller), "call.rssi_dbm": -83} if hears else {**rfoundry.call("call"), **rfoundry.call("last", *caller), "last.ms": self.clock - 1000}
+            self.shown, self.drawn = rfoundry.picture(int(now)), int(now)
+            if select.select([self.cable], [], [], 0.05)[0]:
+                left += os.read(self.cable, 4096)
+                while len(left) >= 6 and len(left) >= (whole := 8 + struct.unpack("<H", left[4:6])[0]):
+                    os.write(self.cable, self.feed(left[:whole]))
+                    left = left[whole:]
+
+    close = LiveRadio.close
+
+
 class Station:
     """What is connected, and how.
 
-    `meshes`: through OpenClaw. `direct`: nodes that the station reads itself. `radio`: how many.
+    `meshes`: through OpenClaw. `direct`: nodes that the station reads itself. `radio`: how many. `foundry`: they have the RadioFoundry firmware.
     `off`: what is not connected is switched off in the settings, too. `cable`: a radio is on its cable, and nobody has added it.
     `new`: nobody has chosen a PIN yet."""
 
     stood_still = []  # when a round of new numbers took this long, the computer of the tests was the slow one, and a failed test says so
 
-    def __init__(self, folder, meshes=("meshtastic", "meshcore"), radio=1, new=False, direct=(), off=False, cable=False):
+    def __init__(self, folder, meshes=("meshtastic", "meshcore"), radio=1, new=False, direct=(), off=False, cable=False, foundry=False):
+        self.foundry = foundry
         self.folder, self.meshes, self.direct, self.count, self.extra = folder, meshes, direct, 0, []
         self.programs, self.radios, self.running = [], [], True
         self.etc, self.ticker, self.run = (folder / name for name in ("etc", "ticker", "run"))
@@ -311,8 +344,8 @@ class Station:
         page = self.etc / "addons" / f"radio{more}" if more else self.addon
         for place in (run, album, page):
             place.mkdir(parents=True, exist_ok=True)
-        self.radios.append(LiveRadio(self.folder / "serial", device))
-        self.settings(f"radio{more}.json", {"device": device, "driver": "ferrite1", "tune": True, "locator": "", "here": number == 1, "name": "Shack" if more else "Radio"})
+        self.radios.append((LiveFoundry if self.foundry else LiveRadio)(self.folder / "serial", device))
+        self.settings(f"radio{more}.json", {"device": device, "driver": "rfoundry1" if self.foundry else "ferrite1", "tune": True, "locator": "", "here": number == 1, "name": "Shack" if more else "Radio"})
         for name, target in {"addon.js": ROOT / "station/radio.js", "addon.json": run / "radio.json", "ask": run}.items():
             (page / name).symlink_to(target)
         self.start_radio(number)

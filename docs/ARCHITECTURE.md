@@ -83,6 +83,7 @@ Nothing of this starts an agent, a command, a message or a change of a setting.
 | Pager messages | `station/radio.py`, `station/radio-ferrite1.py`, `addons/sdr/sdr.py` | yes | - | never |
 | ACARS | `station/radio.py`, `station/radio-aprs.py`, `station/radio-ferrite1.py` | when switched on | - | never |
 | SSTV pictures | `station/radio.py`, `station/radio-pictures.py`, `station/radio-ferrite1.py` | yes | - | never |
+| Callers on DMR, with their names | `station/radio.py`, `station/radio-rfoundry1.py` | yes | - | never |
 | RDS, the text of a radio station | `station/radio.py`, `station/radio-ferrite1.py` | yes | - | never |
 | Orbits of satellites, from the internet | `addons/satellites/satellites.py` | passes | - | never |
 
