@@ -104,7 +104,7 @@ def what_to_show(pages, meshes='["a"]', addons="{}"):
       const demo = null, real = {}, isEmpty = () => false, NUMBERS = [1, 2], meshName = () => "A", helpers = () => ({}), store = { mapSent: true, gpsSent: [] };
       const el = (tag, name, ...children) => ({ name, text: children.flat().filter((c) => typeof c === "string").join(""), children: children.flat().filter(Boolean) });
       const key = (label, action, name) => ({ name, text: label }), wideKey = (s, label, detail) => ({ name: "wide", text: label, detail }), switchKey = (s, label) => ({ name: "switch", text: label });
-      const head = () => null, back = () => null, readHere = meshesIn, writeOn = () => [], throughOpenClaw = () => true, said = (text) => text, setShow = () => {};
+      const head = () => null, sources = () => [], back = () => null, readHere = meshesIn, writeOn = () => [], throughOpenClaw = () => true, said = (text) => text, setShow = () => {};
       const page = (first, map, on) => {
         const info = { ticker: { a: [{ id: "f", name: "Family", on }] }, show: { first, map, numbers: { a: [1] }, channel: "" }, reply: {}, private: {}, tools: {}, sources: { a: { mode: "gateway" } } };
         const lines = showScreen({ info }, back, null)[2].children;
@@ -242,7 +242,7 @@ def test_the_light_counts_a_radio_like_a_mesh():
       const weak = (fault, state = {}) => { light(fault, state); addons.get("").page.warning = () => "battery 27 %"; return overall().join(" "); };
       const mesh = (wrong) => ({ networks: [{ id: "meshtastic", label: "Meshtastic", link: {}, wrong }] });
     """
-    code = "\n".join([setup, part("const nameOf"), part("function receiving("), part("function overall("), """console.log(JSON.stringify([light(null), light("", {}, false), light(""),
+    code = "\n".join([setup, part("const nameOf"), part("const silent"), part("function receiving("), part("function overall("), """console.log(JSON.stringify([light(null), light("", {}, false), light(""),
       light("not connected"), light(() => { throw new Error(); }),
       light("", mesh()), light("not connected", mesh()), light("", mesh("No link")), light("no answer", mesh("No link")), light(null, mesh("No link")),
       light("", { configured: { direct: ["meshtastic"], gateway: false } }), light("", { configured: { direct: [], gateway: true } }), light(null, { configured: { direct: [], gateway: true } }),
@@ -295,6 +295,29 @@ def test_a_radio_has_no_key_at_the_bottom_and_home_starts_it_again():
     code = PANEL[PANEL.index("  function screens() {"):]
     assert "!found.page.source" in code[:code.index("return list;")]  # no key at the bottom
     assert PANEL.count("startAgain();") == 3  # home, another source, and two minutes without a touch
+
+
+FAULTS = ["const SHORT", "function faults(", "const health"]
+
+
+def faults(source):
+    """What is wrong with a source, and its light."""
+    setup = """const helpers = () => ({}), isStale = () => false; console.error = () => {};
+      const openWarnings = (n) => n.open || [], trouble = (n) => n.wrong || "";
+      const radio = (page, seen = true) => ({ one: { seen, page, store: {} } }), mesh = (wrong, ...kinds) => ({ network: { wrong, open: kinds.map((kind) => ({ kind })) } });"""
+    code = "\n".join([setup, part("function tell("), *map(part, FAULTS), f"const source = {source}; console.log(JSON.stringify([faults(source), health(source)]))"])
+    return json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+
+
+def test_each_of_many_sources_has_its_own_light():
+    """Red gives no data, orange needs somebody soon. The worst comes first, and what follows from no data is not counted."""
+    assert faults('mesh("")') == [[], ["ok", "Link OK"]]
+    assert faults('mesh("No link", "noise")') == [[["bad", "No link"]], ["bad", "No link"]]
+    assert faults('mesh("", "noise", "battery", "new kind")') == [[["some", "High noise"], ["some", "Low battery"], ["some", "Warning"]], ["some", "High noise"]]
+    assert faults("radio({})") == [[], ["ok", "Link OK"]]
+    assert faults("radio({}, false)") == [[], ["", ""]]
+    assert faults('radio({ fault: () => "not connected", warning: () => "battery 27 %" })') == [[["bad", "Not connected"]], ["bad", "Not connected"]]
+    assert faults('radio({ fault: () => "", warning: () => "battery 27 %" })') == [[["some", "Battery 27 %"]], ["some", "Battery 27 %"]]
 
 
 NAMES = ["const MESHES", "const kindOf", "function meshName("]

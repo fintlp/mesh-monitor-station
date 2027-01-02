@@ -41,6 +41,8 @@
     fault: (store) => (trouble(store) || [""])[0],
     card: ({ data }, { el, row, value }) => (data ? [row("MHz", value(mhz(data.frequency))), row("Pages 24 h", value(data.pages.length)),
       data.pages.length ? box(el, { fontSize: "16px", padding: "10px 0", lineHeight: "1.35", maxHeight: "5.4em", overflow: "hidden", overflowWrap: "anywhere" }, el("bdi", "", data.pages[0].text)) : null] : []),
+    small: ({ data }, { el }) => (data ? [el("div", "row", el("div", "k", `${mhz(data.frequency)} MHz`), el("div", "k", `${data.pages.length} in 24 h`)),
+      data.pages.length ? box(el, { fontSize: "15px", paddingTop: "7px", lineHeight: "1.35", maxHeight: "4.5em", overflow: "hidden", overflowWrap: "anywhere" }, el("bdi", "", data.pages[0].text)) : null] : []),
     render(store, helpers) {
       const { el, head } = helpers;
       const wrong = trouble(store);

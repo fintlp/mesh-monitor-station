@@ -24,6 +24,18 @@ button { font-feature-settings: inherit; }
 #bar .meshes button::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
 #bar .meshes .on { color: var(--ink); font-weight: 600; }
 #bar .meshes .on::before { background: var(--ink); }
+/* Four sources and more: each with its own light, and the chosen one dark like a key. */
+#bar .many { gap: 2px; padding-left: 18px; align-items: center; }
+#bar .many button { height: 34px; gap: 7px; padding: 0 8px; border-radius: 9px; color: var(--ink); }
+#bar .many button::before { content: none; }
+#bar .many .on { background: var(--chosen); color: var(--chosen-ink); font-weight: 500; }
+#bar .many button > * { flex: none; }
+#bar .many button > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#bar .many i { width: 11px; height: 11px; background: var(--muted); }
+#bar .many .ok, .state.ok::before { background: var(--fine); }
+#bar .many .some, .state.some::before { background: var(--alert); }
+#bar .many .bad, .state.bad::before { background: var(--bad); }
+#bar.many + #main { touch-action: pan-y; } /* sideways belongs to the next source, not to the browser */
 #bar .meshes em, .threads em { font: 600 13px var(--sans); background: var(--chosen); color: var(--chosen-ink); border-radius: 9px; padding: 1px 7px; }
 .threads .on em { background: var(--chosen-ink); color: var(--chosen); }
 #bar .meshes i { width: 10px; height: 10px; border-radius: 50%; background: var(--alert); }
@@ -69,6 +81,9 @@ h2 { font-size: 23px; font-weight: 600; letter-spacing: -.015em; }
 .state::before { content: ""; display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--fine); margin-right: 8px; }
 .state.off { color: var(--warn); }
 .state.off::before { background: var(--alert); }
+.state.some { color: var(--warn); }
+.state.bad { color: var(--bad); }
+.state em { font: 600 13px var(--sans); margin-left: 6px; padding: 1px 6px; border-radius: 9px; background: var(--chosen); color: var(--chosen-ink); }
 .state.unknown { color: var(--muted); }
 .state.unknown::before { background: currentColor; }
 .big { display: flex; align-items: flex-end; justify-content: space-between; padding: 10px 0 8px; min-height: 96px; }
@@ -119,6 +134,32 @@ small { font-weight: 400; font-size: 15px; color: var(--muted); }
 .ticker { flex: none; width: 100%; background: none; border-width: 1px 0 0; color: var(--ink); font-family: inherit; text-align: left; min-height: 44px; }
 .ticker b { color: var(--muted); font: 400 16px var(--sans); }
 .card { cursor: pointer; }
+/* The overview of four to six sources: small cards, or three large ones and the keys to the others. */
+.small-cards { flex: 1; min-height: 0; display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); gap: 12px 20px; margin-bottom: 8px; }
+.small-cards.of4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.card.small { min-width: 0; overflow: hidden; }
+.card.small .head, .sheet .head { gap: 8px; padding-bottom: 5px; }
+.card.small h2, .sheet h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card.small h2 { font-size: 20px; }
+.card.small .state, .sheet .state { flex: none; font-size: 14px; }
+.card.small .hint { font-size: 15px; }
+.sheet { flex: 0 1 auto; min-height: 0; overflow: hidden; }
+.sheet .more { display: none; }
+.day { display: flex; align-items: center; gap: 9px; height: 60px; }
+.day b { font: 300 46px/1 var(--sans); letter-spacing: -.04em; }
+.day small { font-size: 14px; line-height: 1.2; white-space: nowrap; }
+.day svg { margin-left: auto; width: 90px; height: 38px; flex: 0 1 auto; min-width: 0; }
+.pair { display: grid; grid-template-columns: auto auto; justify-content: space-between; gap: 4px 12px; border-top: 1px solid var(--line); padding-top: 6px; }
+.pair > div { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.pair .k { font-size: 15px; }
+.pair .v { font-size: 17px; }
+.turning { flex: none; display: flex; align-items: center; gap: 16px; margin-top: auto; border-top: 1px solid var(--line); }
+.turning > :first-child { flex: 1; min-width: 0; margin: 0; border: 0; }
+.pages-of { flex: none; display: flex; align-items: center; gap: 10px; padding: 4px 2px; }
+.pages-of .key.small { height: 36px; margin: 0; font-size: 18px; }
+.pages-of i { width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
+.pages-of .on { background: var(--ink); }
+.ticker .warn { color: var(--warn); font-weight: 600; }
 .cols.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 20px; }
 .three .big { gap: 10px; }
 .three .big .k { white-space: nowrap; }
@@ -396,6 +437,17 @@ svg text { font: 14px var(--sans); fill: var(--muted); }
 .upright #bar.tabbed .end { padding-right: 18px; }
 .upright #bar .meshes { order: 1; flex: 0 0 100%; height: 45px; }
 .upright #bar .meshes button { flex: 1 0 auto; }
+/* Upright with four sources and more: All on the left, and the names beside it in columns of the same width. */
+.upright #bar.many { height: 112px; }
+.upright #bar .many { height: 78px; display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)); align-content: space-evenly; gap: 4px; padding-right: 10px; }
+.upright #bar .many:has(button:nth-child(5):last-child) { grid-template-columns: auto repeat(2, minmax(0, 1fr)); }
+.upright #bar .many button { height: 36px; min-width: 0; }
+.upright #bar .many button:first-child { grid-row: 1 / 3; align-self: start; margin-right: 6px; }
+.upright .small-cards { grid-template: repeat(3, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); }
+.upright .small-cards.of4 { grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.upright .card.small .head { flex-direction: column; align-items: flex-start; gap: 2px; }
+.upright .card.small h2 { max-width: 100%; }
+.upright .faults { max-height: 65px; }
 .upright .cols { row-gap: 12px; }
 .upright .card .row { padding: 5px 0; }
 .upright .card .big { min-height: 84px; padding: 6px 0; }

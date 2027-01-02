@@ -53,7 +53,8 @@ def fill(admin):
     put(admin, "sources.json", {"meshtastic": {"mode": "direct", "host": "192.0.2.10", "port": 4403, "name": "Rooftop"}, "meshcore": {"mode": "gateway"}})
     put(admin, "more-sources.json", {"meshtastic-2": {"mode": "usb", "device": NODE, "name": "Gärten"}})
     put(admin, "ticker.json", {"meshtastic": ["0:LongFast:public", "1:Family: all:private"], "meshcore": ["0:Public:openclaw"], "meshtastic-2": []})
-    put(admin, "show.json", {"first": "messages", "overview": ["day", "message"], "channel": "1:Family: all:private", "map": True, "stations": True, "gps": False, "quiet": True, "chinese": True, "look": "dark",
+    put(admin, "show.json", {"first": "messages", "overview": ["day", "message"], "channel": "1:Family: all:private", "map": True, "stations": True, "gps": False, "quiet": True, "chinese": True, "large": True,
+                             "look": "dark",
                              "numbers": {"meshtastic": ["day", "noise"], "meshcore": ["hour"], "meshtastic-2": ["battery"]}})
     put(admin, "reply.json", {"on": True, "pin": True, "quick": ["Ja", "Nein", "Gleich", "你好"], "channels": {"meshtastic": ["0:LongFast:public"]}})
     put(admin, "private.json", {"on": True, "hide": True, "reply": True, "first": True, "ask": True})
