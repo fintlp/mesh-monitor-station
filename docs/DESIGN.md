@@ -36,7 +36,7 @@ Three questions, and each has one place on the display:
 
 - **Nothing to choose, nothing to see.** With one source there is no line at the top. If that is a mesh, Back leads from its pages to the overview. If it is a radio, its page is the first page. A page without content is not in the bar.
 - **Four sources and more:** three cards side by side are not enough then, so the overview has small cards for all, or three large ones at a time, as somebody has chosen. Each name at the top has a light of its own: green is fine, orange needs somebody soon, red gives no data. They take the place of the light for everything and of the envelope. That light comes back for what none of them says, such as No WiFi. Up to three sources, nothing of this is there.
-- **A swipe is a second way, never the only one.** It goes to the next source, in the order of the line at the top, or to the next large cards, and a key does the same. Where a finger already moves something, such as the map or the band scope, it keeps doing that.
+- **A swipe is a second way, never the only one.** It goes to the next source, in the order of the line at the top, or to the next large cards, and a key does the same. Where a finger already moves something, such as the map, the band scope or the dial, it keeps doing that.
 - **Words stand still.** Several warnings do not take turns, and long names do not run. A card says the worst one and how many more there are, and a tap leads to all of them.
 
 ![The overview of six sources. All names and values are invented](images/overview-small-cards.png)
@@ -117,13 +117,17 @@ One list for everything, so that nobody has to look in two places: what the stat
 | Brown | MeshCore on the map, and the key that deletes a digit of the PIN |
 | Grey | explanation, or not set up |
 
-Everything else has no colour: warm grey, black and white. A page has at most one yellow key. Colour never stands alone. A word is always next to it, because not everybody sees the difference.
+Everything else has no colour: warm grey, black and white. A page has at most one yellow key. On the dial of a radio, yellow is the needle that you move, with the dot on the knob that moves it, and that page has no yellow key. Colour never stands alone. A word is always next to it, because not everybody sees the difference.
 
 **Charts are black and white.** Orange is only what is over a limit, and only while a warning about it is open. The limit is a dotted line with its name. The present value gets no colour of its own: an orange that is always there says nothing.
 
 **Bright, dark or auto.** The display is bright by day and dark at night, so that it is easy to read in daylight and does not light up a room at night. The owner chooses on the page Appearance, in the settings or in the setup assistant. Auto uses the same two times as the page Brightness, and stays dark while the clock is not set. Every colour is a variable at the top of `panel.css`, once for bright and once for dark. Look at a new screen in both. Only what lies on a satellite picture has the same light colours by day and at night, because the picture stays dark.
 
 ![The page Appearance](images/appearance.png)
+
+**The dial of a radio** is print and not a chart. What is tuned is inverted, like a pressed key. Bold is heard, grey is not, and a green light is heard right now. In italics, only the frequency fits. Names never lie over each other: what has no room is a dot, and its name comes with the needle. Each part has a second way, because a finger is wider than a name: the keys for the next station, the knob, or the list.
+
+![The dial of the page Channels. All stations are invented](images/radio-dial.png)
 
 ## Type
 

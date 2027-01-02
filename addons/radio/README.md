@@ -48,6 +48,25 @@ This page shows the receivers of an amateur radio on the display of the Mesh Mon
 
 ![A received picture. It is drawn for this guide](../../docs/images/radio-pictures.png)
 
+## The dial
+
+**Channels**, **Dial** shows the channels of a zone like the scale of an old radio: each station by its name at its place, a scale for each band, and a needle for each receiver. **List** brings the list back.
+
+- **Move the needle** with a finger, or tap a name. It stops only at saved stations. While you hold it, only the name and the frequency at the top change. The radio goes there when you let go, and loads the channel with its mode, tone and offset.
+- **Turn the knob** to go step by step, also between the stations. On a saved frequency it loads the channel. The key below it shows the steps and changes them: 12.5, 25 or 5 kHz on 2 m and 70 cm, 25 or 8.33 kHz in the air band, 100 or 50 kHz for broadcast stations. On the other bands, they are fixed. With a mouse, the wheel turns it, and with a keyboard the arrows do.
+- **◂ and ▸** go from station to station, also through several on one frequency, and on into the next band.
+- **A zone tunes nothing.** It only changes what is printed.
+- **The needle of the chosen receiver is yellow,** like the dot on the knob that turns it. **A**, **B** and **C** at the top choose another one, or a tap on its letter below the scale.
+- **A tap on the name of a band,** for example **2 m**, gives it the whole dial, and one more tap brings all of them back. Bands that have no room stand as keys at the lower edge.
+
+What the print says: bold was heard in the last 24 hours, a green light is heard right now, and light letters on dark are where a receiver is. In italics, only the frequency fits, and the channel is not loaded. Names are shortened: the call sign in front and the band are left out, if the name stays clear. A dot is a station whose name has no room. Its name comes when the needle is there.
+
+If the radio does not take a wish, the needle goes back after a few seconds to where the receiver is. No new kind of request goes to the radio. Tried with a pretend radio only.
+
+![The dial. All stations are invented](../../docs/images/radio-dial.png)
+
+![The same on an upright display at night](../../docs/images/radio-dial-night.png)
+
 ## What you need
 
 - An installed Mesh Monitor Station, 2026.12.10 or newer.

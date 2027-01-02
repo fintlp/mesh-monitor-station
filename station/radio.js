@@ -1247,6 +1247,433 @@
     return box({ display: "flex", alignItems: "center", gap: "8px", margin: "10px 0 8px", flex: "none" }, back, strip, more);
   }
 
+  // The dial of the page Channels, like the scale of an old radio: the saved channels of one zone by name, and a needle for each receiver.
+  const SAME_HZ = 100; // closer than that is the same frequency, as in radio.py
+  const [KHZ, MEGA] = [1e3, 1e6];
+  // Where each scale begins, its name, and the steps of the knob on it, the usual one first. Together they leave no gap.
+  const SCALES = [[0, "HF", 5], [26, "11 m", 5], [28, "10 m", 10], [30, "VHF", 12.5], [50, "6 m", 10], [54, "VHF", 12.5], [87, "FM", 100, 50], [108, "Air", 25, 25 / 3], [137, "VHF", 12.5], [144, "2 m", 12.5, 25, 5],
+    [146.001, "VHF", 12.5], [156, "Sea", 25], [162.1, "VHF", 12.5], [174, "UHF", 25], [430, "70 cm", 12.5, 25, 5], [440.001, "UHF", 6.25], [446, "PMR", 6.25], [446.2, "UHF", 12.5], [1240, "23 cm", 25], [1300.001, "SHF", 25]]
+    .map(([from, name, ...steps], i, all) => ({ from: from * MEGA, to: (i + 1 < all.length ? all[i + 1][0] : 1e5) * MEGA - 1, name, steps: steps.map((step) => step * KHZ) }));
+  const scaleAt = (frequency) => SCALES.find((one) => frequency >= one.from && frequency <= one.to);
+  const MARKS = [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000].map((step) => step * KHZ);
+  const SIZES = [[17, 23], [16, 20], [15, 18], [14, 16], [14, 15]]; // of the names, and from line to line. 14 is the smallest label of the station
+  const FOOT = 39; // the line, its numbers and the discs of the needles
+  const LOWEST_SCALE = FOOT + 15;
+  const BETWEEN = 4;
+  const MORE = 44; // the line with the scales that have no room
+  const CLICK = 12; // degrees from one step of the knob to the next
+  const TELL_MS = 400; // while somebody turns the knob, the radio is told no more often
+
+  let dialed = false; // the page Channels shows the dial, not the list
+  let alone = null; // the scale that has the whole dial, by where it begins
+  let aimed = null; // where somebody has just put a needle, until the station shows it
+  let telling = 0;
+  let turned = 0; // the knob, in degrees
+  let scales = []; // what is printed
+  let printed = ""; // what it was printed from
+  let dialParts = null; // what changes at the top while a needle moves
+  const steps = new Map(); // the step that somebody has chosen for a scale
+  const stepOf = (scale) => steps.get(scale.name) || scale.steps[0];
+
+  const plate = document.createElement("div");
+  const knob = document.createElement("div");
+  plate.className = "plate";
+  knob.className = "knob";
+  knob.append(document.createElement("i"));
+  knob.tabIndex = 0;
+  for (const [name, value] of [["role", "slider"], ["aria-label", "Tuning knob"]]) knob.setAttribute(name, value);
+
+  /** What a name needs not say on a scale: the call sign in front, the band, the frequency. */
+  function short(name, scale) {
+    const band = { "2 m": / 2 ?m$/i, "70 cm": / 70( ?cm)?$/i, "23 cm": / 23( ?cm)?$/i }[scale.name] || /$^/;
+    const found = name.replace(/[!#]$/, "").replace(/ \d{2,4}\.\d{2,5}$/, "").replace(band, "").replace(scale.name === "Air" ? /^[A-Z]{4} (?=\S)/ : /^(?=\w*\d)(?!CH)[A-Z0-9]{4,7}[ .-]+(?=\D)/, "").trim();
+    return found || name;
+  }
+
+  /** The channels of the open zone, from the lowest to the highest, and what has been heard there. */
+  function stationsOfZone() {
+    const { channels: found, heard, zone } = store.data;
+    if (openedZone() !== zone) return [];
+    const list = found.map(([channel, name, frequency]) => {
+      const scale = scaleAt(frequency);
+      const whole = name || `Channel ${channel + 1}`;
+      return { channel, name: whole, frequency, scale, print: short(whole, scale) };
+    });
+    for (const one of list) if (list.some((other) => other !== one && other.scale === one.scale && other.print === one.print && other.name !== one.name)) one.full = true;
+    for (const one of list) {
+      if (one.full) one.print = one.name;
+      const calls = heard.filter((c) => Math.abs(c.frequency - one.frequency) < SAME_HZ && (c.name === one.name || !list.some((other) => other.name === c.name && Math.abs(other.frequency - c.frequency) < SAME_HZ))); // on one frequency, the loaded channel counts
+      [one.heard, one.live] = [calls.length > 0, calls.some((c) => c.on)];
+    }
+    return list.sort((a, b) => a.frequency - b.frequency || a.channel - b.channel);
+  }
+
+  /** Where a receiver is, or where somebody has just put it: its frequency, and the channel that is loaded, or null. */
+  const standing = (s) => (aimed && aimed.receiver === s.number ? aimed : { frequency: s.frequency, channel: s.channel, name: s.name });
+  const beside = (list, frequency) => list.filter((one) => Math.abs(one.frequency - frequency) < SAME_HZ);
+
+  /** The printed station that a receiver is on. Without a loaded channel, the one that fits best. */
+  function stationOf(s, list) {
+    const now = standing(s);
+    const near = beside(list, now.frequency);
+    if (now.channel !== null) return list.find((one) => one.channel === now.channel) || near.find((one) => one.name === now.name); // the same channel can be in two zones
+    if (now === aimed) return near[0];
+    const fits = s.saved ? s.saved.channels : [];
+    return fits.map(([channel]) => near.find((one) => one.channel === channel)).find(Boolean) || near.find((one) => fits.some(([, name]) => name === one.name));
+  }
+
+  /** Puts the needle of the chosen receiver somewhere. The page shows it at once. `held`: the finger is still on it, so the radio is not told yet. */
+  function aimNeedle(to, held = false) {
+    aimed = { receiver, frequency: to.frequency, channel: to.channel ?? null, name: to.name || "", held, at: Date.now(), told: aimed && aimed.receiver === receiver ? aimed.told : 0, sent: false };
+    if (!held) tellNeedle();
+    showDial();
+  }
+
+  function tellNeedle() {
+    clearTimeout(telling);
+    if (!aimed || aimed.held) return;
+    const wait = aimed.told + TELL_MS - Date.now();
+    if (wait > 0) { telling = setTimeout(tellNeedle, wait); return; }
+    Object.assign(aimed, { told: Date.now(), sent: true });
+    store.data.message = ""; // it was about the last wish
+    ask(aimed.channel === null ? { do: "frequency", receiver: aimed.receiver, frequency: aimed.frequency } : { do: "channel", receiver: aimed.receiver, channel: aimed.channel });
+  }
+
+  /** Until the radio is there, a wish that got lost is said again. When it cannot, the needle goes back to where the receiver is. */
+  function keepNeedle() {
+    if (!aimed || aimed.held || !aimed.sent) return;
+    const s = ((store.data && store.data.receivers) || []).find((one) => one.number === aimed.receiver);
+    const since = Date.now() - aimed.told;
+    const there = s && (aimed.channel === null ? s.channel === null && Math.abs(s.frequency - aimed.frequency) < SAME_HZ : s.channel === aimed.channel);
+    if (!s || s.locked || s.sends || (there && since > 600) || Date.now() - aimed.at > 6000) aimed = null;
+    else if (!there && since > 1900) tellNeedle();
+  }
+
+  const fixed = (s) => !store.data.tune || Boolean(s.locked) || s.sends;
+  const turns = () => !fixed(chosen()) && Boolean(store.data.can.frequency);
+
+  /** One step of the knob. It stops at each saved station on its way, and loads it. */
+  function turnKnob(way) {
+    if (!turns()) return;
+    const { frequency } = standing(chosen());
+    const shown = scales.find((one) => frequency >= one.low && frequency <= one.high);
+    const scale = scaleAt(frequency);
+    const [low, high] = shown ? [shown.low, shown.high] : [scale.from, scale.to];
+    const step = stepOf(scale);
+    const next = Math.round((way > 0 ? Math.floor(frequency / step + 1e-3) + 1 : Math.ceil(frequency / step - 1e-3) - 1) * step / 10) * 10;
+    const list = stationsOfZone();
+    const passed = list.filter((one) => (one.frequency - frequency) * way >= SAME_HZ && (next - one.frequency) * way > -SAME_HZ);
+    const to = passed.length ? beside(list, (way > 0 ? passed[0] : passed[passed.length - 1]).frequency)[0] : { frequency: next };
+    if (to.frequency < low || to.frequency > high || (to.channel === undefined && !store.data.can.frequency.some(([lowest, highest]) => to.frequency >= lowest && to.frequency <= highest))) return;
+    turned += way * CLICK;
+    aimNeedle(to);
+  }
+
+  /** To the next station, also through several on one frequency, and on into the next scale. */
+  function nextStation(way) {
+    const s = chosen();
+    const list = scales.length ? stationsOfZone().filter((one) => alone === null || one.scale.from === alone) : [];
+    if (!list.length || fixed(s)) return;
+    const { frequency, channel } = standing(s);
+    const here = stationOf(s, list);
+    if (here && channel === null) return void aimNeedle(here); // it fits, but is not loaded
+    if (here) return void aimNeedle(list[(list.indexOf(here) + way + list.length) % list.length]);
+    const ahead = list.filter((one) => (one.frequency - frequency) * way >= 0);
+    aimNeedle(ahead.length ? ahead[way > 0 ? 0 : ahead.length - 1] : list[way > 0 ? 0 : list.length - 1]);
+  }
+
+  const measure = document.createElement("canvas").getContext("2d");
+  function wideAs(text, size) {
+    measure.font = `600 ${size}px ${getComputedStyle(plate).fontFamily}`;
+    return measure.measureText(text).width;
+  }
+
+  /** Where each name of a scale stands: right of its mark in the lowest line with room, or left of it. Where other receivers are comes first, then what was heard, and what has no room stays a dot. */
+  function arrange(scale, size, width, most) {
+    const lines = [];
+    for (const one of most === Infinity ? scale.list : [...scale.list].sort((a, b) => b.taken - a.taken || b.heard - a.heard || a.channel - b.channel)) {
+      const at = scale.x(one.frequency);
+      const wide = wideAs(one.print, size) + (one.live ? 20 : 9);
+      one.spot = { line: null, at, wide, left: false };
+      for (const left of at + wide > width - 4 ? [true] : most === Infinity ? [false] : [false, true]) {
+        const [from, to] = left ? [at - wide, at + 3] : [at - 2, at + wide];
+        if (left && from < 6) continue;
+        let line = lines.findIndex((taken) => taken.every(([a, b]) => to < a || from > b));
+        if (line < 0 && lines.length < most) line = lines.push([]) - 1;
+        if (line < 0) continue;
+        lines[line].push([from, to + 3]);
+        Object.assign(one.spot, { line, left });
+        break;
+      }
+    }
+    return lines.length;
+  }
+
+  /** Prints the scales. Only when the zone, the place or what was heard has changed: the needles move without it. */
+  function printDial() {
+    const [width, height] = [plate.clientWidth, plate.clientHeight];
+    if (!plate.isConnected || !width || !height) return;
+    const list = stationsOfZone();
+    const taken = receivers().filter((s) => s.number !== receiver).map((s) => stationOf(s, list)); // the chosen one has a flag instead, or the names would move with its needle
+    for (const one of list) one.taken = taken.includes(one);
+    const now = JSON.stringify([width, height, alone, store.data.complete, openedZone(), store.data.zone, list.map((one) => [one.channel, one.print, one.frequency, one.heard, one.live, one.taken])]);
+    if (now === printed) return void showDial();
+    printed = now;
+    const all = SCALES.map((scale) => ({ ...scale, list: list.filter((one) => one.scale === scale) })).filter((scale) => scale.list.length);
+    if (!all.some((scale) => scale.from === alone)) alone = null;
+    scales = alone === null ? all : all.filter((scale) => scale.from === alone);
+    let others = [];
+    if (scales.length * (LOWEST_SCALE + BETWEEN) - BETWEEN > height) { // those with a needle stay, then those with the most stations
+      const rank = (scale) => { const at = receivers().map((s) => standing(s).frequency).findIndex((frequency) => scaleAt(frequency).from === scale.from); return at < 0 ? -scale.list.length : -1e6 + at - (receivers()[at].number === receiver ? 99 : 0); };
+      const kept = [...scales].sort((a, b) => rank(a) - rank(b)).slice(0, Math.max(1, Math.floor((height - MORE) / (LOWEST_SCALE + BETWEEN))));
+      others = scales.filter((scale) => !kept.includes(scale));
+      scales = scales.filter((scale) => kept.includes(scale));
+    }
+    const room = height - (others.length ? MORE : 0);
+    for (const scale of scales) {
+      const [first, last] = [scale.list[0].frequency, scale.list[scale.list.length - 1].frequency];
+      const rim = Math.max((last - first) * 0.05, scale.steps[0] * 4);
+      Object.assign(scale, { low: Math.max(scale.from, first - rim), high: Math.min(scale.to, last + rim), left: 68, right: width - 14 });
+      scale.x = (frequency) => scale.left + (frequency - scale.low) / (scale.high - scale.low) * (scale.right - scale.left);
+      scale.at = (x) => scale.low + (x - scale.left) / (scale.right - scale.left) * (scale.high - scale.low);
+    }
+    let size, pitch;
+    const needs = () => scales.reduce((sum, scale) => sum + scale.lines * pitch + FOOT + BETWEEN, -BETWEEN);
+    for ([size, pitch] of SIZES) {
+      for (const scale of scales) scale.lines = scale.all = arrange(scale, size, width, Infinity);
+      if (needs() <= room) break;
+    }
+    while (needs() > room) {
+      const most = scales.reduce((a, b) => (b.lines > a.lines ? b : a));
+      if (most.lines < 2) break;
+      most.lines -= 1;
+    }
+    for (const scale of scales) if (scale.lines < scale.all) arrange(scale, size, width, scale.lines);
+
+    const picture = drawing("svg", { viewBox: `0 0 ${width} ${height}`, width, height, "aria-hidden": "true" });
+    const tags = [];
+    const tag = (scale, x, y) => {
+      const button = tools.el(all.length > 1 ? "button" : "div", `band${alone === scale.from ? " on" : ""}`, tools.el("span", "", scale.name));
+      Object.assign(button.style, { left: `${x}px`, top: `${y}px` });
+      if (all.length > 1) {
+        button.setAttribute("aria-label", alone === null ? `Only ${scale.name}` : "All bands");
+        button.addEventListener("click", () => { alone = alone === null ? scale.from : null; printDial(); });
+      }
+      tags.push(button);
+    };
+    const spare = scales.length ? Math.max(0, room - needs()) / scales.length : 0;
+    let y = 0;
+    for (const scale of scales) {
+      const tall = scale.lines * pitch + FOOT + spare;
+      const base = y + tall - FOOT + 8;
+      Object.assign(scale, { top: y, base, end: y + tall, size, numbers: [], poles: drawing("g", {}) });
+      if (y) picture.append(drawing("path", { class: "part", d: `M12 ${y - 2}H${width - 12}` }));
+      y += tall + BETWEEN;
+      picture.append(drawing("path", { class: "rule", d: `M${scale.left - 6} ${base}H${scale.right + 6}` }));
+      const [span, long] = [scale.high - scale.low, scale.right - scale.left];
+      const big = MARKS.find((step) => span / step * 62 < long) || span;
+      const fine = [scale.steps[0], ...MARKS].find((step) => step >= scale.steps[0] && Math.abs(big / step - Math.round(big / step)) < 1e-6 && span / step * 5 < long) || big;
+      let marks = "";
+      for (let i = Math.ceil(scale.low / fine - 1e-6); i * fine <= scale.high; i += 1) {
+        const [x, main] = [scale.x(i * fine), Math.abs(i * fine / big - Math.round(i * fine / big)) < 1e-6];
+        marks += `M${x.toFixed(1)} ${base}v${main ? 8 : 4}`;
+        if (!main || x < scale.left + 8 || x > scale.right - 8) continue;
+        const digits = big % 1e6 === 0 ? 0 : big % 1e5 === 0 ? 1 : big % 1e4 === 0 ? 2 : 3;
+        const text = drawing("text", { class: "number", x, y: base + 22 }, (i * fine / MEGA).toFixed(digits));
+        scale.numbers.push([x, text]);
+        picture.append(text);
+      }
+      picture.append(drawing("path", { class: "marks", d: marks }));
+      tag(scale, 2, base - 10);
+      for (const one of scale.list) {
+        const { at, wide, left, line } = one.spot;
+        if (line === null) { picture.append(drawing("circle", { class: "dot", cx: at, cy: base - 4, r: 1.8 })); continue; }
+        const row = base - 9 - line * pitch;
+        one.spot.y = row;
+        one.chip = drawing("rect", { class: "chip", x: left ? at - wide : at - 1, y: row - size + 1.5, width: wide + 1, height: size + 3, rx: 4 });
+        one.mark = drawing("rect", { x: at - 1, y: row - size * 0.78, width: one.heard ? 3 : 1.5, height: size * 0.86 });
+        one.text = drawing("text", { x: left ? at - 5 : at + 5, y: row, "font-size": size, "text-anchor": left ? "end" : "start" }, one.print);
+        picture.append(one.chip, one.mark, one.text);
+        one.lamp = one.live ? drawing("circle", { class: "lamp", r: 4.5, cx: left ? at - wide + 8 : at + wide - 6, cy: row - size * 0.36 }) : "";
+        picture.append(one.lamp);
+      }
+      scale.flag = drawing("g", {}, drawing("rect", { class: "chip on", rx: 4, height: size + 3, y: base - size - 7.5 }), drawing("text", { class: "name on", "font-size": size, y: base - 9 }));
+      picture.append(scale.flag, scale.poles);
+      scale.needles = receivers().map((s) => {
+        const pole = drawing("g", { class: "needle" }, drawing("path", { class: "edge", d: `M0 ${scale.top + 4}V${base + 8}` }), drawing("path", { d: `M0 ${scale.top + 4.7}V${base + 8}` }));
+        const disc = drawing("g", { class: "needle" }, drawing("circle", { cy: base + 16, r: 10.5 }), drawing("text", { y: base + 20.5 }, s.label));
+        picture.append(disc);
+        return { number: s.number, pole, disc };
+      });
+    }
+    others.forEach((scale, i) => tag(scale, 2 + i * 58, height - MORE + 2));
+    const empty = list.length ? "" : tools.el("p", "hint", openedZone() !== store.data.zone ? "One moment." : store.data.complete ? "Choose a zone above." : "The channels are being read.");
+    plate.replaceChildren(picture, ...tags, empty);
+    showDial();
+  }
+
+  /** Puts the needles where the receivers are, and what depends on it. */
+  function showDial() {
+    if (!dialParts || !plate.isConnected || !chosen()) return;
+    const list = scales.flatMap((scale) => scale.list);
+    const places = receivers().map((s) => ({ s, ...standing(s), mine: s.number === receiver, station: stationOf(s, list) }));
+    const me = places.find((one) => one.mine);
+    for (const scale of scales) {
+      const inside = places.filter((one) => one.frequency >= scale.low - 1 && one.frequency <= scale.high + 1).map((one, i, all) => {
+        const x = scale.x(one.frequency);
+        return { ...one, x, disc: x + 21 * all.slice(0, i).filter((other) => Math.abs(scale.x(other.frequency) - x) < 21).length };
+      });
+      for (const { number: whose, pole, disc } of scale.needles) {
+        const one = inside.find((other) => other.s.number === whose);
+        for (const shape of [pole, disc]) { shape.style.display = one ? "" : "none"; shape.classList.toggle("mine", whose === receiver); }
+        if (!one) continue;
+        [pole.style.transform, disc.style.transform] = [`translateX(${one.x}px)`, `translateX(${Math.min(one.disc, plate.clientWidth - 12)}px)`];
+        if (!pole.parentNode || (one.mine && pole.nextSibling)) scale.poles.append(pole); // the chosen one in front. Moved again each time, it would jump
+      }
+      for (const [x, text] of scale.numbers) text.style.visibility = inside.some((one) => Math.abs(one.disc - x) < 34) ? "hidden" : "";
+      let flag = null; // the chosen one always has its name
+      const lost = me.station && me.station.spot.line === null && scale.list.includes(me.station) ? me.station : null;
+      scale.flag.style.display = lost ? "" : "none";
+      if (lost) {
+        const [back, text] = scale.flag.children;
+        const [x, wide] = [scale.x(lost.frequency), wideAs(lost.print, scale.size) + 12];
+        flag = x + wide > scale.right + 10 ? [x - wide, x] : [x, x + wide];
+        text.textContent = lost.print;
+        text.classList.toggle("fits", me.channel === null);
+        back.setAttribute("width", wide);
+        back.setAttribute("x", flag[0]);
+        text.setAttribute("x", flag[0] + 6);
+      }
+      for (const one of scale.list) {
+        const { line, left, at, wide } = one.spot;
+        if (line === null) continue;
+        const here = places.filter((other) => other.station === one);
+        const covered = flag && line === 0 && (left ? at - wide : at) < flag[1] && (left ? at : at + wide - 4) > flag[0]; // no half names beside the flag
+        for (const shape of [one.text, one.mark]) shape.style.visibility = covered ? "hidden" : "";
+        if (here.length && one.chip.getAttribute("class") === "chip") scale.flag.before(one.chip, one.mark, one.text, one.lamp); // in front of the names beside it
+        one.chip.setAttribute("class", `chip${here.length ? " on" : ""}`);
+        one.mark.setAttribute("class", `mark${one.heard ? " heard" : ""}`);
+        one.text.setAttribute("class", `name${one.heard ? " heard" : ""}${here.length ? " on" : ""}${here.length && here.every((other) => other.channel === null) ? " fits" : ""}`);
+      }
+    }
+    headDial(me, stationsOfZone());
+  }
+
+  /** The line at the top and the key below the knob. */
+  function headDial(me, list) {
+    const { s, frequency, channel } = me;
+    const station = stationOf(s, list);
+    const near = beside(list, frequency);
+    const shown = scales.some((scale) => frequency >= scale.low - 1 && frequency <= scale.high + 1);
+    const moving = aimed && aimed.receiver === s.number;
+    const why = moving ? "" : hurdle(s);
+    const { follows } = store.data;
+    const name = station ? [tools.el(channel === null ? "em" : "span", "", said(station.name)), channel === null && near.length > 1 ? ` +${near.length - 1}` : ""]
+      : !moving && (s.name || s.saved) ? named(s) : [!moving && s.scans ? "Scanning" : !moving && s.use ? s.use : "Between stations"];
+    const about = why || (follows && follows.receiver === s.number && !moving ? `Follows ${follows.name}` : !shown && list.length ? "Not on this dial"
+      : channel !== null ? station && near.length > 1 ? `${near.indexOf(station) + 1} of ${near.length} on this frequency` : "Channel loaded" : station ? "Channel not loaded" : "Tuned by frequency");
+    dialParts.frequency.textContent = mhz(frequency);
+    dialParts.name.replaceChildren(...name);
+    dialParts.about.textContent = about;
+    dialParts.about.classList.toggle("warn", Boolean(why));
+    for (const [whose, button] of dialParts.keys) button.classList.toggle("on", whose === receiver);
+    const scale = scaleAt(frequency);
+    dialParts.step.textContent = `${Math.round(stepOf(scale) / 10) / 100} kHz`;
+    dialParts.step.disabled = scale.steps.length < 2 || fixed(s);
+    dialParts.step.setAttribute("aria-label", `Steps of the knob: ${dialParts.step.textContent}`);
+    knob.firstChild.style.transform = `rotate(${turned}deg)`;
+    knob.setAttribute("aria-disabled", String(!turns()));
+    for (const [what, value] of [["valuemin", Math.round(scale.from / KHZ)], ["valuemax", Math.round(scale.to / KHZ)], ["valuenow", frequency / KHZ]]) knob.setAttribute(`aria-${what}`, value);
+    knob.setAttribute("aria-valuetext", `${mhz(frequency)} MHz, ${station ? station.name : "between stations"}`);
+  }
+
+  let grabbed = null; // the needle under the finger
+  const scaleUnder = (y) => scales.find((scale) => y >= scale.top - 2 && y <= scale.end + 2);
+  const nearest = (scale, x) => scale.list.reduce((best, one) => (Math.abs(scale.x(one.frequency) - x) < Math.abs(scale.x(best.frequency) - x) ? one : best));
+  plate.addEventListener("pointerdown", (event) => { // the finger that touches first has the needle
+    if (event.target !== plate || grabbed || !event.isPrimary) return; // a key of a scale
+    const [x, y] = [event.offsetX, event.offsetY];
+    const scale = scaleUnder(y);
+    if (!scale) return;
+    const discs = y < scale.base - 2 ? [] : receivers().map((s) => [s, standing(s).frequency]).filter(([, frequency]) => frequency >= scale.low && frequency <= scale.high)
+      .map(([s, frequency], i, all) => [s, scale.x(frequency) + 21 * all.slice(0, i).filter(([, other]) => Math.abs(scale.x(other) - scale.x(frequency)) < 21).length]).filter(([, at]) => Math.abs(at - x) < 20).sort((a, b) => Math.abs(a[1] - x) - Math.abs(b[1] - x));
+    if (discs.length) receiver = discs[0][0].number;
+    grabbed = { scale, x, y, disc: discs.length > 0, moved: false };
+    plate.setPointerCapture(event.pointerId);
+    showDial();
+  });
+  plate.addEventListener("pointermove", (event) => {
+    if (!grabbed || !event.isPrimary || fixed(chosen())) return;
+    if (!grabbed.moved && Math.abs(event.offsetX - grabbed.x) < 6) return;
+    grabbed.moved = true;
+    plate.classList.add("moves");
+    const to = nearest(grabbed.scale, event.offsetX);
+    if (Math.abs(to.frequency - standing(chosen()).frequency) >= SAME_HZ || standing(chosen()).channel === null) aimNeedle(to, true);
+  });
+  for (const end of ["pointerup", "pointercancel"]) plate.addEventListener(end, (event) => {
+    if (!grabbed || !event.isPrimary) return;
+    const { scale, x, y, disc, moved } = grabbed;
+    grabbed = null;
+    plate.classList.remove("moves");
+    if (end === "pointercancel") { if (aimed && aimed.held) aimed = null; return void showDial(); }
+    if (moved) { if (aimed && aimed.held) aimNeedle(aimed); return; }
+    if (disc || fixed(chosen())) return;
+    const far = (one) => { const { at, wide, left, y: row } = one.spot; const [from, to] = left ? [at - wide, at + 3] : [at - 3, at + wide]; return Math.max(from - x, 0, x - to) + Math.abs(row - 5 - y); };
+    const called_ = y < scale.base ? scale.list.filter((one) => one.spot.line !== null).sort((a, b) => far(a) - far(b))[0] : null;
+    aimNeedle(called_ && far(called_) < 16 ? called_ : nearest(scale, x));
+  });
+
+  let spins = null;
+  const angle = (event) => Math.atan2(event.offsetY - knob.offsetHeight / 2, event.offsetX - knob.offsetWidth / 2) * 180 / Math.PI;
+  knob.addEventListener("pointerdown", (event) => { if (event.isPrimary) { spins = { at: angle(event), rest: 0 }; knob.setPointerCapture(event.pointerId); } });
+  knob.addEventListener("pointermove", (event) => {
+    if (!spins || !event.isPrimary) return;
+    const at = angle(event);
+    spins.rest += (at - spins.at + 540) % 360 - 180;
+    spins.at = at;
+    for (; Math.abs(spins.rest) >= CLICK; spins.rest -= Math.sign(spins.rest) * CLICK) turnKnob(Math.sign(spins.rest));
+  });
+  for (const end of ["pointerup", "pointercancel"]) knob.addEventListener(end, () => { spins = null; });
+  knob.addEventListener("keydown", (event) => {
+    const way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key];
+    if (way) { event.preventDefault(); turnKnob(way); }
+  });
+  for (const node of [plate, knob]) node.addEventListener("wheel", (event) => { event.preventDefault(); if (event.deltaY || event.deltaX) turnKnob(Math.sign(event.deltaY || event.deltaX)); }, { passive: false });
+
+  /** List or dial: the same channels, and the same zones above them. */
+  function ways() {
+    return [[false, "List"], [true, "Dial"]].map(([to, name]) => {
+      const button = key(name, () => { dialed = to; paint(true); }, dialed === to ? "small on" : "small");
+      button.setAttribute("aria-pressed", String(dialed === to));
+      return button;
+    });
+  }
+
+  function dial(strip) {
+    const s = chosen();
+    const may = !fixed(s);
+    const pick = receivers().length < 2 ? [] : receivers().map((one) => {
+      const button = styled(key(one.label, () => { receiver = one.number; paint(true); }, "small"), { width: "42px", padding: "0", fontSize: "17px", fontWeight: "600" });
+      button.setAttribute("aria-label", `${one.label}, ${mhz(one.frequency)}, ${word(one)}`);
+      return [one.number, button];
+    });
+    const small = (sign, name, way) => {
+      const button = styled(key(sign, () => nextStation(way), "small", !may), { width: "52px", height: "46px", padding: "0", margin: "0", fontSize: "17px" });
+      button.setAttribute("aria-label", name);
+      return button;
+    };
+    const step = key("", () => {
+      const scale = scaleAt(standing(chosen()).frequency);
+      steps.set(scale.name, scale.steps[(scale.steps.indexOf(stepOf(scale)) + 1) % scale.steps.length]);
+      showDial();
+    }, "small step");
+    dialParts = { frequency: tools.el("span", ""), name: tools.el("div", ""), about: tools.el("small", ""), keys: pick, step };
+    requestAnimationFrame(() => { if (plate.isConnected) printDial(); }); // now it has its size
+    return [tools.el("div", "head tuned", tools.el("div", "buttons", ...pick.map(([, button]) => button)), tools.el("div", "where", tools.el("h2", "", dialParts.frequency, tools.el("small", "", " MHz")), tools.el("div", "", dialParts.name, dialParts.about)),
+      tools.el("div", "buttons", ...ways(), key("Back", go("receiver"), "small"))), strip,
+    tools.el("div", "dial", plate, tools.el("div", "side", ...(store.data.can.frequency ? [knob, step] : []), tools.el("div", "buttons", small("◂", "Station before", -1), small("▸", "Next station", 1))))];
+  }
+
   function channels() {
     const s = chosen();
     const { zones, complete, tune: may } = store.data;
@@ -1260,8 +1687,9 @@
     });
     const list = found.map(([number, name, frequency]) => styled(key([said(name || `Channel ${number + 1}`), styled(tools.el("small", "", mhz(frequency)), { color: "inherit", opacity: ".7" })],
       () => { ask({ do: "channel", receiver, channel: number }); go("receiver")(); }, `wide${number === s.channel ? " on" : ""}`, locked), { height: "50px", fontSize: "17px", minWidth: "0" }));
-    return [title(`Channel for ${s.label}`, key("Back", go("receiver"), "small")),
-      sideways(groups, root.dataset.page !== pageName()),
+    const strip = sideways(groups, root.dataset.page !== pageName());
+    if (dialed) return dial(strip);
+    return [title(`Channel for ${s.label}`, ...ways(), key("Back", go("receiver"), "small")), strip,
       list.length ? many(box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)", gap: "6px 10px", padding: "2px" }, ...list)) : tools.el("p", "hint", comes ? "One moment." : complete ? "Choose a zone above." : "The channels are being read.")];
   }
 
@@ -1302,8 +1730,11 @@
     const d = store.data;
     if (view === "how" && d && !d.acars) view = "receiver"; // somebody has switched it off
     if (d && !(d.acars && d.acars.listens)) behind = false;
-    const list = view === "channels" && !post && !wrong ? JSON.stringify([openedZone(), d.zone, d.complete, d.zones, d.channels.length, d.tune, receiver, chosen().channel, chosen().locked, chosen().sends, upright()]) : "";
-    if (list && list === drawn && !now) return; // up to 256 keys, not twice a second
+    const list = view === "channels" && !post && !wrong ? JSON.stringify([openedZone(), d.zone, d.complete, d.zones, d.channels.length, d.tune, receiver, dialed || chosen().channel, chosen().locked, chosen().sends, upright()]) : "";
+    if (list && list === drawn && !now) { // up to 256 keys, not twice a second
+      if (dialed) printDial();
+      return;
+    }
     drawn = list;
     const nodes = wrong ? [tools.head(called(store), tools.el("span", "state off", wrong[0])), tools.el("p", "hint", wrong[1]),
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
@@ -1322,6 +1753,7 @@
     if (!root.isConnected) { view = "receiver"; noPin(); return; }
     keepZone();
     keepUses();
+    keepNeedle();
     if (looks) return; // one after the other, or old numbers could come after new ones
     looks = true;
     try {
