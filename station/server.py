@@ -849,7 +849,7 @@ def look_around(data_file):
 
 
 def ham_radios():
-    """What the program of each radio says, with its age. apps-view.py takes only numbers and states out of it. One that is set up and says nothing is in it, too."""
+    """What the program of each radio says, with its age. apps-view.py takes only numbers and states out of it, and APRS messages only with their switch. One that says nothing is in it, too."""
     found = []
     for number in ("", *"23456789"):
         if (ETC / f"radio{number and f'-{number}'}.json").exists():
@@ -872,7 +872,7 @@ def tell_apps(events, data_file):
         messages = heard(off)[1]
     computer = {"network": network, "power": health["power"], "degrees": health["degrees"], "tooHot": health["hot"] or None}
     told = apps.view(found, wrong, events.view(listed), lists, messages, computer, version(), SYNCED.exists(), allowed["strangers"], time.time(),
-                     ham_radios(), json_file(ETC / "addons" / "satellites" / "addon.json")["data"])
+                     ham_radios(), json_file(ETC / "addons" / "satellites" / "addon.json")["data"], allowed["aprs"])
     write(file, json.dumps(told, ensure_ascii=False), 0o644)  # apps.py has a user of its own, so everybody on this computer may read this file
     if apps.allowed(ETC) != allowed:  # a switch went off meanwhile, and admin.py may have deleted the file before this one was there
         file.unlink(missing_ok=True)

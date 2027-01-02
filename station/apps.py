@@ -5,7 +5,8 @@
 
 It runs as a user of its own that systemd makes for it, sees none of the settings, and cannot reach the server of the
 display. All it has is one file that server.py writes for it (apps-view.py), and the fingerprints of the keys. It has only
-tools that read: nothing here could change something at the station or send on the air. With a certificate from
+tools that read: nothing here could change something at the station or send on the air. The APRS messages of a ham radio are not a
+tool: a program can fetch them at /aprs and show them to the owner, when that is switched on, and a model does not get them from here. With a certificate from
 certificate.py it speaks only HTTPS. Without one, the key of an app goes over the home network without encryption.
 """
 import contextlib
@@ -307,12 +308,12 @@ def handler(keys, used):
         def fault(self, status, code, words, number=None, data=None, **headers):
             self.say(status, {"jsonrpc": "2.0", "id": number, "error": {"code": code, "message": words, **({"data": data} if data else {})}}, **headers)
 
-        def who(self):
+        def who(self, place="/mcp"):
             """The id of the key, or None after an answer that says no."""
             address = self.client_address[0]
             if self.headers.get("Origin") is not None:  # only a web page sends it, and none has a reason to ask here
                 return self.fault(403, -32600, "Not for web pages")
-            if self.path.split("?", 1)[0].rstrip("/") != "/mcp":
+            if self.path.split("?", 1)[0].rstrip("/") != place:
                 return self.fault(404, -32600, "The address ends with /mcp")
             kind, _, key = (self.headers.get("Authorization") or "").partition(" ")
             mark = fingerprint(key) if kind.lower() == "bearer" and len(key) < 100 else ""
@@ -353,11 +354,31 @@ def handler(keys, used):
                 self.fault({-32020: 400, -32022: 400, -32601: 404 if newer else 200}.get(code, 200), code, words, number, *data)
 
         def do_GET(self):
-            """The station never begins to talk, and it keeps no sessions."""
+            """Only the APRS messages. For MCP, the station never begins to talk, and it keeps no sessions."""
+            if self.path == "/aprs":
+                return self.letters()
             if self.who() is not None:
                 self.say(405, Allow="POST")
 
-        do_DELETE = do_GET
+        def do_DELETE(self):
+            if self.who() is not None:
+                self.say(405, Allow="POST")
+
+        def letters(self):
+            """For a program that shows them to the owner. Not over MCP, because there a model would read them."""
+            key = self.who("/aprs")
+            if key is None:
+                return
+            used.note(key)
+            if wait := questions.wait(key):
+                return self.fault(429, -32600, "Too many questions", Retry_After=str(wait))
+            view = look()
+            if view is None:
+                return self.fault(503, -32600, "The station has no numbers at the moment")
+            if "aprs" not in view:
+                return self.fault(403, -32600, "APRS messages are switched off at the station")
+            self.close_connection = True  # what may come behind this request is not read
+            self.say(200, {"version": 1, "at": now(view), "radios": view["aprs"]}, Connection="close")
 
         def log_message(self, *_):
             """No names or addresses in the log of the computer."""

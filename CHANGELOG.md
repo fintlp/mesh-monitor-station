@@ -4,6 +4,8 @@
 
 - **AI apps also know your ham radio, in numbers.** `station_status` tells if it is connected, its battery, the frequency and the mode of each receiver, and how many APRS stations, APRS messages to you and pages it has heard. With the add-on Satellites, also the name and time of the next pass.
 - **Security:** these are new fields for AI apps, as soon as AI apps are switched on. No call sign, text, picture or name of a channel leaves the station, also not with the second switch, and no distance or direction. A test sends an order to an AI on each of these ways and looks that it does not come out.
+- **APRS messages for your chat:** with a new switch under **AI apps**, **More**, a program such as the plugin for OpenClaw can fetch the APRS messages to and from you and show them in your chat.
+- **Security:** that switch is off at first. The messages have an address of their own and are in no tool for an AI. Strangers write them, so do not quote one to your AI.
 
 ## 2026.12.11
 

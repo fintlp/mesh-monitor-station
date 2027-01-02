@@ -727,6 +727,18 @@ def test_an_ai_app_is_connected_and_removed(show, stations, way, size):
     hand.press("Switch on")
     expect(air).to_have_attribute("aria-checked", "true")
 
+    aprs = hand.page.get_by_role("switch", name="APRS messages for your chat")
+    hand.press(aprs)
+    hand.sees("Do not quote one to your AI")
+    assert hand.page.evaluate(STICKS_OUT) == []
+    hand.press("Cancel")
+    expect(aprs).to_have_attribute("aria-checked", "false")
+    hand.press(aprs)
+    hand.press("Switch on")
+    expect(aprs).to_have_attribute("aria-checked", "true")
+    hand.press(aprs)
+    expect(aprs).to_have_attribute("aria-checked", "false")
+
     port = station.start_apps()
     ask = lambda name: station.ask_apps(port, key, name)  # noqa: E731
     station.wait(lambda: "Lake House" in ask("station_heard"), "the list for the apps")

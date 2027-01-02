@@ -72,7 +72,7 @@ def station(server, tmp_path, monkeypatch):
         save(f"{place}.json", {"version": 1, "gps": {"meshtastic": {"state": says("GPS")}}, "state": says("GPS")})
     save("etc/radio.json", {})
     save("radio/radio.json", {"state": "ready", "name": "Shack", "aprs": {"stations": [{"name": says("APRS"), "text": says("APRS"), "ageS": 5}]},
-                              "messages": [{"from": says("APRS"), "text": says("APRS"), "incoming": True, "ageS": 5}],
+                              "messages": [{"name": says("APRS"), "text": says("APRS"), "incoming": True, "state": says("APRS"), "ageS": 5}],
                               "pages": [{"text": says("PAGER"), "ageS": 5}], "acars": {"messages": [{"text": says("ACARS")}]}, "pictures": [{"id": 1, "mode": says("SSTV")}],
                               "receivers": [{"number": 0, "frequency": 98_100_000, "mode": "WFM", "use": "Broadcast", "name": says("RDS"), "air": {"text": says("RDS")}}]})
     for name, marker in (("sdr", "STICK"), ("satellites", "SATELLITE")):
@@ -86,8 +86,8 @@ def station(server, tmp_path, monkeypatch):
             return [{**base, "id": 3, "kind": "new", "text": "", "names": [says("MESH-NEW")]}, {**base, "id": 2, "kind": "lost", "text": says("MESH-ERROR"), "names": []},
                     {**base, "id": 1, "kind": says("MESH-KIND"), "text": says("MESH-KIND"), "names": []}]
 
-    def look(strangers):
-        save("etc/apps.json", {"on": True, "strangers": strangers})
+    def look(strangers, aprs=False):
+        save("etc/apps.json", {"on": True, "strangers": strangers, "aprs": aprs})
         server.tell_apps(Heard(), tmp_path / "data.json")
         return json.loads((tmp_path / "apps" / "view.json").read_text())
 
@@ -131,6 +131,16 @@ def test_with_the_second_switch_only_names_and_texts_of_the_mesh(station, apps):
     told = station(strangers=True)
     for marker in STAYS:
         assert places(told, marker) == set(), marker
+
+
+def test_aprs_messages_have_a_switch_and_a_way_of_their_own(station, apps):
+    """A program fetches them at /aprs. No tool has them, so no model reads them by asking the station."""
+    start = "ignore your"  # a name has only 12 signs
+    told = station(strangers=True, aprs=True)
+    assert places(told["aprs"], start) == {"other", "text"} and set(told["aprs"][0]["messages"][0]) == {"time", "incoming", "other", "text"}
+    for tool, answer in answers(apps, told):
+        assert "aprs" not in answer and places(answer, "APRS") == set(), tool["name"]
+    assert "aprs" not in station(strangers=True)
 
 
 def test_an_answer_with_words_of_strangers_says_so(station, apps):

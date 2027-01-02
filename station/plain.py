@@ -4,6 +4,7 @@ Every script and every emoji stays readable. What only disturbs a line goes away
 direction of a line around, invisible signs, and piles of accents. The panel shows the result as text, never as HTML.
 """
 import math
+import re
 import unicodedata
 
 MARKS = 4  # on one letter. No living language needs more, and piles of them cover the lines above and below
@@ -11,6 +12,13 @@ JOINERS = "\u200c\u200d"  # Persian, Indian languages and emojis like families n
 BLANK = "\u115f\u1160\u2800\u3164\uffa0"  # letters without a picture, good for an empty name
 FLAG = "\U0001f3f4"  # flags of regions are this one plus invisible letters
 MOST = 4000  # longer than any message on a mesh
+
+# for strict()
+JOINER, PICTURE = "\u200d", "\ufe0f"  # families and other emojis made of several need them. Between letters they only hide something
+EMOJI = re.compile("[\u2190-\u2bff\u3030\u303d\u3297\u3299\U0001f000-\U0001faff\u00a9\u00ae]")
+HIDDEN = "\u115f\u1160\u17b4\u17b5\u2800\u2d7f\u3164\uffa0\ufffc\U0001107f\U00013441\U00013442\U00016fe4\U0001d159"
+INDIC = re.compile("[\u0600-\u07ff\u0900-\u0dff]")  # Persian and Indian languages write with joiners inside a word
+FEW = 2  # accents on one letter
 
 
 def plain(text, limit=32):
@@ -40,6 +48,32 @@ def plain(text, limit=32):
         elif last != " ":
             kept.append(" ")
     return " ".join("".join(kept).split())[:limit].rstrip(" " + JOINERS)
+
+
+def strict(text, limit):
+    """For words that leave the station: only what a person would see, too. One line. A program and a model read every sign, also those that nobody sees on a display."""
+    if not isinstance(text, str):
+        return ""
+    kept, marks = [], 0
+    for c in unicodedata.normalize("NFC", text[:4000]):
+        kind, last = unicodedata.category(c), kept[-1] if kept else ""
+        if c in (JOINER, "\u200c"):
+            if last and (INDIC.match(last) or c == JOINER and (EMOJI.match(last) or last == PICTURE)):
+                kept.append(c)
+        elif c == PICTURE:
+            if last and EMOJI.match(last):
+                kept.append(c)
+        elif kind in ("Mn", "Me"):
+            marks += 1
+            if marks <= FEW and last.strip() and not "\ufe00" <= c <= "\ufe0e" and not "\u180b" <= c <= "\u180f" and c < "\U000e0000" and c != "\u034f" and c not in HIDDEN:
+                kept.append(c)
+        elif c not in HIDDEN and (c.isprintable() or EMOJI.match(c)):
+            kept.append(c)
+            marks = 0
+        elif kind in ("Cc", "Zs", "Zl", "Zp") and last != " ":
+            kept.append(" ")
+    whole = " ".join("".join(kept).split())[:limit]
+    return whole.rstrip(" \u200c" + JOINER)
 
 
 def tidy(value, limit=400):

@@ -105,9 +105,9 @@ def rows(stations, home, now, plain, on_map=False):
     return {"place": home is not None, "stations": sorted(found, key=lambda s: s["ageS"])[:MOST]}
 
 
-def letters(messages, now, plain):
-    """The messages to and from the owner of the radio, for the page, newest first."""
-    return [{"name": plain(m["name"], 12), "text": plain(m["text"], 80), "incoming": m["incoming"], "state": m["state"], "tries": m["tries"],
+def letters(messages, now, strict):
+    """The messages to and from the owner of the radio, newest first, for the page, and for the chat of the owner when that is switched on. They are cleaned here, because this program has no network."""
+    return [{"name": strict(m["name"], 12), "text": strict(m["text"], 80), "incoming": m["incoming"], "state": m["state"], "tries": m["tries"],
              "ageS": None if m["at"] is None else max(0, round(now - m["at"]))} for m in messages]
 
 

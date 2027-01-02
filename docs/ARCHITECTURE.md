@@ -86,6 +86,8 @@ Nothing of this starts an agent, a command, a message or a change of a setting.
 | RDS, the text of a radio station | `station/radio.py`, `station/radio-ferrite1.py` | yes | - | never |
 | Orbits of satellites, from the internet | `addons/satellites/satellites.py` | passes | - | only the next pass |
 
+APRS messages have one more way: a switch of their own lets a program with a key fetch them and show them to the owner in a chat. They are not in the tools for an AI app, and the program must show them without a model.
+
 `tests/test_radio_content.py` sends an order to an AI on each of these ways and looks where it comes out. Whoever adds a new source adds its line here and its marker there. Without them, a test fails for each new program that hears something. A source that wants an alert, for example for a call sign, takes the word from the list of the owner, and tells only that word, the time and the frequency, never what else was heard.
 
 ## Where things are

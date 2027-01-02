@@ -47,7 +47,16 @@ If a radio is on the cable, `station_status` also tells:
 - how many APRS stations, APRS messages to you and pages it has heard
 - with the add-on Satellites, the name and the time of the next pass, to the minute
 
-It never tells what was heard: no call sign, no text, no picture, and no name of a channel. Distances and directions stay at the station, too. There is no switch that changes this.
+It never tells what was heard: no call sign, no text, no picture, and no name of a channel. Distances and directions stay at the station, too. For the tools of an AI app, there is no switch that changes this.
+
+### APRS messages in your chat
+
+A program that is not an AI can show you the APRS messages to and from you, for example the plugin for OpenClaw in your chat. That is off at first. The switch is under **More**, **APRS messages for your chat**, when the station has a radio.
+
+- The messages are not in the tools above. They have an address of their own, `/aprs` instead of `/mcp`, with the same key.
+- The program of the radio, which has no network, removes hidden characters first.
+- Strangers write them. So do not quote or forward one to your AI: then it reads the words, and a text can try to give orders to it.
+- Every program with a key can fetch them while the switch is on. An AI that can run commands on a computer and knows a key could do that, too.
 
 ## Names and texts from the air
 
