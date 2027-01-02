@@ -1285,8 +1285,9 @@
 
   /** What a name needs not say on a scale: the call sign in front, the band, the frequency. */
   function short(name, scale) {
-    const band = { "2 m": / 2 ?m$/i, "70 cm": / 70( ?cm)?$/i, "23 cm": / 23( ?cm)?$/i }[scale.name] || /$^/;
-    const found = name.replace(/[!#]$/, "").replace(/ \d{2,4}\.\d{2,5}$/, "").replace(band, "").replace(scale.name === "Air" ? /^[A-Z]{4} (?=\S)/ : /^(?=\w*\d)(?!CH)[A-Z0-9]{4,7}[ .-]+(?=\D)/, "").trim();
+    const band = { "2 m": / 2 ?m$/i, "70 cm": / 70( ?cm)?$/i, "23 cm": / 23( ?cm)?$/i }[scale.name];
+    const plain = name.replace(/[!#]$/, "").replace(/ \d{2,4}\.\d{2,5}$/, "");
+    const found = (band ? plain.replace(band, "") : plain).replace(scale.name === "Air" ? /^[A-Z]{4} (?=\S)/ : /^(?=\w*\d)(?!CH)[A-Z0-9]{4,7}[ .-]+(?=\D)/, "").trim();
     return found || name;
   }
 
