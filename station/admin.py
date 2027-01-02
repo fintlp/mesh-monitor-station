@@ -1225,33 +1225,33 @@ def apps_used():
 def apps():
     try:
         stored = json.loads((ETC / "apps.json").read_text())
-        now = {name: stored[name] is True for name in ("on", "strangers")}
+        now = {name: stored[name] is True for name in ("on", "strangers")} | {"aprs": stored.get("aprs") is True}
     except (OSError, ValueError, KeyError, TypeError):
-        now = {"on": False, "strangers": False}
+        now = {"on": False, "strangers": False, "aprs": False}
     used = apps_used()
     return {**now, "name": apps_name(), "host": f"{socket.gethostname().partition('.')[0]}.local", "port": APPS_PORT,
             "keys": [{"id": one["id"], "name": one["name"], "since": one["since"], "used": used.get(one["id"])} for one in apps_keys()]}
 
 
-def apps_set(on=None, strangers=None):
+def apps_set(on=None, strangers=None, aprs=None):
     before = apps()
-    after = {name: before[name] if value is None else value for name, value in (("on", on), ("strangers", strangers))}
+    after = {name: before[name] if value is None else value for name, value in (("on", on), ("strangers", strangers), ("aprs", aprs))}
     if not all(isinstance(value, bool) for value in after.values()):
         raise Problem("Bad request")
     if not after["on"]:
-        after["strangers"] = False  # switched on again, it starts with the numbers only
+        after["strangers"] = after["aprs"] = False  # switched on again, it starts with the numbers only
     for name, empty in (("apps-keys.json", "[]"), ("apps-tls.pem", "")):
         if after["on"] and not (ETC / name).exists():
             save(ETC / name, empty)
     save(ETC / "apps.json", json.dumps(after), 0o644)
-    if not after["strangers"]:  # names and texts are gone at once. server.py writes the numbers again within ten seconds
+    if any(before[name] and not after[name] for name in ("strangers", "aprs")) or not after["strangers"]:  # names and texts are gone at once. server.py writes the numbers again within ten seconds
         (APPS_VIEW / "view.json").unlink(missing_ok=True)
     if after["on"] != before["on"]:
         try:
             run("systemctl", "enable" if after["on"] else "disable", "--now", APPS_SERVICE)
         except Problem:
             if after["on"]:  # nobody shall believe that it is on. Off stays off in any case
-                save(ETC / "apps.json", json.dumps({"on": False, "strangers": False}), 0o644)
+                save(ETC / "apps.json", json.dumps({"on": False, "strangers": False, "aprs": False}), 0o644)
             raise
         if (ETC / "apps-name.json").exists():
             run("systemctl", "enable" if after["on"] else "disable", "--now", f"{CERTIFICATE}.timer")
@@ -2406,7 +2406,7 @@ def request(raw):
     if action == "experimental-set":
         return experimental_set(ask.get("acars"))
     if action == "apps-set":
-        return apps_set(ask.get("on"), ask.get("strangers"))
+        return apps_set(ask.get("on"), ask.get("strangers"), ask.get("aprs"))
     if action == "apps-add":
         return apps_add()
     if action == "apps-name-set":

@@ -158,6 +158,7 @@ Experimental. For apps on a computer in the home network that can add an MCP ser
 | A key for each app, shown once, removed with a tap **(next)** | - | [Two steps](AI-APPS.md#two-steps) | `test_apps`, `click/test_pages` |
 | Encryption with a free DuckDNS name and a certificate of Let's Encrypt, renewed by the station, after a look if the router allows it **(next)** | off | [Encryption](AI-APPS.md#encryption) | `test_apps`, `click/test_pages` |
 | Names of stations and messages of the channels for the apps **(next)** | off, with a note about strangers before it goes on | [Names and texts from the air](AI-APPS.md#names-and-texts-from-the-air) | `test_apps`, `test_radio_content`, `click/test_pages` |
+| APRS messages for the chat of the owner, not for an AI **(next)** | off, with a note about strangers before it goes on | [APRS messages in your chat](AI-APPS.md#aprs-messages-in-your-chat) | `test_apps`, `test_radio_content`, `click/test_pages` |
 
 ## Settings on the display
 

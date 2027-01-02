@@ -1,4 +1,5 @@
 """Through all pages, by mouse, finger and keyboard, lying and upright, while new numbers keep coming in."""
+import http.client
 import json
 import re
 
@@ -727,6 +728,8 @@ def test_an_ai_app_is_connected_and_removed(show, stations, way, size):
     hand.press("Switch on")
     expect(air).to_have_attribute("aria-checked", "true")
 
+    expect(hand.page.get_by_role("switch", name="APRS messages for your chat")).to_have_count(0)  # that needs a radio
+
     port = station.start_apps()
     ask = lambda name: station.ask_apps(port, key, name)  # noqa: E731
     station.wait(lambda: "Lake House" in ask("station_heard"), "the list for the apps")
@@ -748,6 +751,54 @@ def test_an_ai_app_is_connected_and_removed(show, stations, way, size):
     hand.press(may)
     expect(may).to_have_attribute("aria-checked", "false")
     station.wait(lambda: not (station.folder / "view" / "view.json").exists(), "the end of the file for the apps")
+
+
+@every_way
+def test_aprs_messages_for_the_chat(show, stations, way, size):
+    """Off at first, with a note before it goes on. Then a program with the key gets them, and no longer when it is off."""
+    station = stations(f"aprs-{way}-{size}")
+    hand = show(station, way, size)
+    hand.press("Settings")
+    hand.enter(PIN)
+    hand.press("OK")
+    hand.press("Extended functionality")
+    hand.press("AI apps")
+    hand.press(hand.page.get_by_role("switch", name="AI apps at home may read"))
+    hand.press("Add an app")
+    hand.sees("The key is shown only now")
+    key = hand.page.locator(".code").last.inner_text()
+    hand.press("Done")
+    hand.press("More")
+    aprs = hand.page.get_by_role("switch", name="APRS messages for your chat")
+    expect(aprs).to_have_attribute("aria-checked", "false")
+    hand.press(aprs)
+    hand.sees("Do not quote one to your AI")
+    assert hand.page.evaluate(STICKS_OUT) == []
+    hand.press("Cancel")
+    expect(aprs).to_have_attribute("aria-checked", "false")
+    hand.press(aprs)
+    hand.press("Switch on")
+    expect(aprs).to_have_attribute("aria-checked", "true")
+    assert hand.page.evaluate(STICKS_OUT) == []
+
+    port = station.start_apps()
+
+    def fetch():
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            connection.request("GET", "/aprs", headers={"Authorization": f"Bearer {key}"})
+            answer = connection.getresponse()
+            return answer.status, answer.read().decode()
+        finally:
+            connection.close()
+    view = station.folder / "view" / "view.json"  # asked of the file, because each key has only 30 questions in a minute
+    station.wait(lambda: view.exists() and json.loads(view.read_text()).get("aprs"), "the APRS messages")
+    status, told = fetch()
+    assert status == 200 and json.loads(told)["radios"][0]["messages"][0]["text"]
+    hand.press(aprs)
+    expect(aprs).to_have_attribute("aria-checked", "false")
+    station.wait(lambda: view.exists() and "aprs" not in json.loads(view.read_text()), "the end of the APRS messages")
+    assert fetch()[0] == 403
 
 
 @every_way

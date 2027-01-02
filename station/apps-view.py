@@ -3,15 +3,22 @@
 A model reads every sign, also those that nobody sees on a display. So this cleaning is stricter than plain.py, and
 everything here is put together field by field: what is not named here never leaves. Never in it: direct messages, node ids,
 keys, the PIN, positions, distances, directions, pictures and what an add-on receives. Of a ham radio, only numbers and states
-leave: how it is, where it is tuned to, its battery, how many it has heard. Never a name, a call sign or a text from it.
+leave for a model: how it is, where it is tuned to, its battery, how many it has heard. Never a name, a call sign or a text from it.
 
 The rule (docs/ARCHITECTURE.md): what came over the radio may be shown, counted or start a fixed alert, but it never decides
 what an agent does. Names and texts of strangers leave only in `heard`, `texts` and the `names` of an event, and only with the second switch.
+The APRS messages of a ham radio are in `aprs`, with a switch of their own. No tool for a model hands them out: apps.py has another address for them.
 """
+import importlib.util
 import json
 import re
 import time
-import unicodedata
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("plain", Path(__file__).resolve().with_name("plain.py"))  # the programs run isolated, so Python does not look beside them
+plain = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(plain)
+clean = plain.strict
 
 MOST = 200  # stations and messages of one mesh
 TROUBLES = ("no new data", "no connection to the node", "no data", "the node has no connection to OpenClaw", "the node is not plugged in", "OpenClaw uses this mesh")
@@ -24,41 +31,11 @@ MODES = ("FM", "NFM", "WFM", "AM", "NAM", "DMR", "SSB", "USB", "LSB", "CW")
 USES = ("APRS", "Pager", "KISS", "Broadcast")  # what a radio holds a receiver for
 RADIO_OLD_S = 10  # its program writes twice a second, and a satellite list stays right for longer
 RADIOS, RECEIVERS = 6, 4
+LETTERS = 30  # APRS messages of one radio
 HOUR, DAY = 3600, 24 * 3600
-JOINER, PICTURE = "\u200d", "\ufe0f"  # families and other emojis made of several need them. Between letters they only hide something
-EMOJI = re.compile("[\u2190-\u2bff\u3030\u303d\u3297\u3299\U0001f000-\U0001faff\u00a9\u00ae]")
-BLANK = "\u115f\u1160\u17b4\u17b5\u2800\u2d7f\u3164\uffa0\ufffc\U0001107f\U00013441\U00013442\U00016fe4\U0001d159"
-INDIC = re.compile("[\u0600-\u07ff\u0900-\u0dff]")  # Persian and Indian languages write with joiners inside a word
-MARKS = 2  # accents on one letter
 WORD = re.compile(r"[A-Za-z][A-Za-z_-]{0,19}")
 TIME = re.compile(r"[0-9T:.+Z-]{4,30}")
 SATELLITE = re.compile(r"[A-Z0-9]{2,5}(-[0-9A-Z]{1,4})?")
-
-
-def clean(text, limit):
-    """Only what a person would see, too. One line."""
-    if not isinstance(text, str):
-        return ""
-    kept, marks = [], 0
-    for c in unicodedata.normalize("NFC", text[:4000]):
-        kind, last = unicodedata.category(c), kept[-1] if kept else ""
-        if c in (JOINER, "\u200c"):
-            if last and (INDIC.match(last) or c == JOINER and (EMOJI.match(last) or last == PICTURE)):
-                kept.append(c)
-        elif c == PICTURE:
-            if last and EMOJI.match(last):
-                kept.append(c)
-        elif kind in ("Mn", "Me"):
-            marks += 1
-            if marks <= MARKS and last.strip() and not "\ufe00" <= c <= "\ufe0e" and not "\u180b" <= c <= "\u180f" and c < "\U000e0000" and c != "\u034f" and c not in BLANK:
-                kept.append(c)
-        elif c not in BLANK and (c.isprintable() or EMOJI.match(c)):
-            kept.append(c)
-            marks = 0
-        elif kind in ("Cc", "Zs", "Zl", "Zp") and last != " ":
-            kept.append(" ")
-    whole = " ".join("".join(kept).split())[:limit]
-    return whole.rstrip(" \u200c" + JOINER)
 
 
 def word(value, form=WORD):
@@ -140,6 +117,15 @@ def radio(told, age):
                  pagesLastDayIsAtLeast=True if told.get("pagesGoOn") is True else None)
 
 
+def letters(told, age, now):
+    """The APRS messages to and from the owner of a radio, the newest first. The program of the radio, which has no network, has cleaned them already."""
+    if told.get("state") != "ready" or age >= RADIO_OLD_S or not isinstance(told.get("messages"), list):
+        return None
+    listed = [one for one in told["messages"] if isinstance(one, dict) and isinstance(one.get("incoming"), bool)][:LETTERS]
+    return {"radio": clean(told.get("name"), 16), "messages": [known(time=moment(now - at) if (at := number(one.get("ageS"), 0)) is not None else None, incoming=one["incoming"],
+                                                                     other=clean(one.get("name"), 12), text=clean(one.get("text"), 80)) for one in listed]}
+
+
 def satellite(told, now):
     """The next pass of an amateur radio satellite, to the minute. Its height and direction would say more about where the station is."""
     listed = told.get("passes") if isinstance(told, dict) else None
@@ -165,14 +151,17 @@ def station(row, now):
                  signalDb=number(row["snr"], -50, 50), batteryPercent=number(row["battery"], 0, 101))
 
 
-def view(networks, wrong, events, lists, messages, computer, version, synced, strangers, now, radios=(), passes=None):
+def view(networks, wrong, events, lists, messages, computer, version, synced, strangers, now, radios=(), passes=None, aprs=False):
     """networks, lists and messages are what the display may show.
-    radios: what each ham radio says, with the age of it. passes: the page of the add-on Satellites. wrong: why a node has no numbers. strangers: also names and texts that came over the radio."""
+    radios: what each ham radio says, with the age of it. passes: the page of the add-on Satellites. wrong: why a node has no numbers.
+    strangers: also names and texts that came over the mesh. aprs: also the APRS messages, for a program that shows them to the owner."""
     names = {n["id"]: clean(n.get("label"), 32) for n in networks}
     told = {"version": 1, "at": now, "strangers": strangers, "status": known(
         stationVersion=clean(version, 20), clockIsSet=synced, **computer, nodes=[node(n, wrong(n)) for n in networks],
         hamRadios=[radio(told, age) for told, age in radios[:RADIOS]], nextSatellitePass=satellite(passes, now)),
         "events": [event(one, names, strangers) for one in events[:MOST]]}
+    if aprs:
+        told["aprs"] = [found for one, age in radios[:RADIOS] if (found := letters(one, age, now))]
     if strangers:
         told["heard"] = [{"node": names[mesh], "total": listed["total"], "stations": [station(row, now) for row in listed["list"][:MOST]]} for mesh, listed in lists.items() if mesh in names]
         told["texts"] = [known(time=moment(m["at"]), node=names.get(m["mesh"]), channel=clean(m["channelName"], 40), sender=clean(m["name"], 40), text=clean(m["text"], 400)) for m in messages[:MOST]]
@@ -180,9 +169,9 @@ def view(networks, wrong, events, lists, messages, computer, version, synced, st
 
 
 def allowed(etc):
-    """The two switches of the page AI apps: off, or whether names and texts from the air may go out, too."""
+    """The switches of the page AI apps: off, or whether names and texts from the mesh, and APRS messages, may go out, too."""
     try:
         stored = json.loads((etc / "apps.json").read_text())
-        return {"on": stored["on"] is True, "strangers": stored["strangers"] is True}
+        return {"on": stored["on"] is True, "strangers": stored["strangers"] is True, "aprs": stored.get("aprs") is True}
     except (OSError, ValueError, KeyError, TypeError):
-        return {"on": False, "strangers": False}
+        return {"on": False, "strangers": False, "aprs": False}

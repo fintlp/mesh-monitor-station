@@ -2347,7 +2347,7 @@
         on ? el("p", "text", "On the page Radio, choose receiver C and tap Use: ACARS is in that list now.") : null] : null)];
   }
 
-  const setApps = (more) => change("apps-set", more, ({ apps }) => { Object.assign(apps, more); if (!apps.on) apps.strangers = false; });
+  const setApps = (more) => change("apps-set", more, ({ apps }) => { Object.assign(apps, more); if (!apps.on) apps.strangers = apps.aprs = false; });
 
   const appsAddress = ({ host, port, name }) => (name && name.encrypted ? `https://${name.host}:${port}/mcp` : `http://${host}:${port}/mcp`);
 
@@ -2381,13 +2381,13 @@
 
   /** AI apps in the home network. Two steps for the owner: the switch here, then address and key in the app. */
   function appsScreen(s, back, message) {
-    const { on, strangers, keys, name } = s.info.apps;
+    const { on, strangers, aprs, keys, name } = s.info.apps;
     const about = ({ since, used }) => (used ? `${used.app ? `${used.app}, ` : ""}used ${ago(Date.now() / 1000 - used.at)}` : `since ${moment(since)}, not used yet`);
     return [head("AI apps", back("experimental")), s.message ? message : null, el("div", "list gap",
       switchKey(s, "AI apps at home may read", on, () => setApps({ on: !on })),
       on ? [keys.map((app) => wideKey(s, app.name, about(app), confirmFirst(`Remove ${app.name}?`, "apps-remove", { app: app.id }, "apps", "Its key stops working at once. To connect it again, add it as a new one."))),
         wideKey(s, "Add an app", "shows the address and a key", addApp),
-        wideKey(s, "More", [strangers ? "names and texts" : "", encryption(name)].filter(Boolean).join(", "), () => { Object.assign(s, { view: "apps-more", message: "" }); draw(); }),
+        wideKey(s, "More", [strangers ? "names and texts" : "", aprs ? "APRS" : "", encryption(name)].filter(Boolean).join(", "), () => { Object.assign(s, { view: "apps-more", message: "" }); draw(); }),
         el("p", "text", `Address: ${appsAddress(s.info.apps)}`)] : null,
       el("p", "text", "Apps in your home network can then ask how the station and your nodes are and what has happened. They can only read: nothing here can be changed, and nothing is sent on the air."),
       el("p", "text", `${name && name.encrypted ? "The way to the app is encrypted." : "The way to the app is not encrypted. Whoever can listen in your home network can read the answers and the key."} Do not open this port in your router.`))];
@@ -2397,10 +2397,11 @@
 
   /** What nobody needs for the first steps. */
   function appsMoreScreen(s, back, message) {
-    const { strangers, name } = s.info.apps;
+    const { strangers, aprs, name } = s.info.apps;
     return [head("AI apps, more", back("apps")), s.message ? message : null, el("div", "list gap",
       switchKey(s, "Names and texts from the air", strangers, () => { if (strangers) setApps({ strangers: false }); else { Object.assign(s, { view: "apps-air", message: "" }); draw(); } }),
       el("p", "text", "Without it, the apps get only numbers and what has happened."),
+      aprs || Object.keys(s.info.radios || {}).length ? switchKey(s, "APRS messages for your chat", aprs, () => { if (aprs) setApps({ aprs: false }); else { Object.assign(s, { view: "apps-aprs", message: "" }); draw(); } }) : null,
       wideKey(s, "Encryption", encryption(name), openAppsName),
       el("p", "text", "With a free name, the way to your apps is encrypted."))];
   }
@@ -2465,6 +2466,14 @@
     return [head("Names and texts from the air?", null),
       el("p", "text", "The apps can then also read the names of the stations and the messages on the channels that this display shows, private ones, too. Direct messages never."),
       el("p", "text warn", "Strangers write these. A text can try to give orders to the AI. Use an app that may do nothing else on your computer, no files, no commands, no mail."),
+      el("div", "choices gap", key("Cancel", leave(false), "word"), key("Switch on", leave(true), "word main"))];
+  }
+
+  function appsAprsScreen(s) {
+    const leave = (on) => () => { if (s.waiting) return; s.view = "apps-more"; if (on) setApps({ aprs: true }); else draw(); };
+    return [head("APRS messages for your chat?", null),
+      el("p", "text", "A program with a key, for example the plugin for OpenClaw, can then fetch the APRS messages to and from you, and show them in your chat. The tools for the AI do not have them."),
+      el("p", "text warn", "Strangers write these. Do not quote one to your AI: a text can try to give orders to it."),
       el("div", "choices gap", key("Cancel", leave(false), "word"), key("Switch on", leave(true), "word main"))];
   }
 
@@ -3370,6 +3379,7 @@
     if (s.view === "app-key") return appKeyScreen(s);
     if (s.view === "apps-more") return appsMoreScreen(s, back, message);
     if (s.view === "apps-air") return appsAirScreen(s);
+    if (s.view === "apps-aprs") return appsAprsScreen(s);
     if (s.view === "quick" || s.view === "quick-edit") return quickScreen(s, back, message);
     if (s.view === "board") return boardScreen(s, back, message);
     if (s.view === "ticker") return tickerScreen(s, back, message);

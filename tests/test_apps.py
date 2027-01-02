@@ -199,6 +199,27 @@ def test_names_and_texts_are_gone_when_their_switch_goes_off_meanwhile(station, 
     assert "Harbour" not in station.look_now().read_text()
 
 
+def test_aprs_messages_only_with_their_switch(station, tmp_path):
+    (tmp_path / "radio").mkdir(exist_ok=True)
+    station.RADIO = tmp_path / "radio"
+    (tmp_path / "etc" / "radio.json").write_text("{}")
+    letters = [{"name": "N0CALL-7", "text": "Dinner\u202e at\u200b 7", "incoming": True, "state": "new", "ageS": 60},
+               {"name": "N0CALL-7", "text": "Yes", "incoming": False, "ageS": None}, {"text": "odd"}, 5]
+    told = lambda **more: (tmp_path / "radio" / "radio.json").write_text(json.dumps({"state": "ready", "name": "Shack", "messages": letters, **more}))  # noqa: E731
+    told()
+    station.save_switch(on=True, strangers=True)
+    assert "N0CALL" not in station.look_now().read_text()
+    station.save_switch(on=True, strangers=False, aprs=True)
+    (radio,) = json.loads(station.look_now().read_text())["aprs"]
+    assert radio["radio"] == "Shack" and len(radio["messages"]) == 2
+    assert {**radio["messages"][0], "time": ""} == {"time": "", "incoming": True, "other": "N0CALL-7", "text": "Dinner at 7"}
+    assert radio["messages"][1] == {"incoming": False, "other": "N0CALL-7", "text": "Yes"}
+    told(state="unplugged")
+    assert json.loads(station.look_now().read_text())["aprs"] == []
+    station.save_switch(on=True, strangers=False, aprs="yes")
+    assert "aprs" not in json.loads(station.look_now().read_text())
+
+
 def test_after_a_fault_no_old_file_stays(station, monkeypatch, tmp_path):
     class Enough(BaseException):
         pass
@@ -268,6 +289,23 @@ def test_no_web_page_no_other_way(ask):
     assert ask(Origin="http://example.org")[0] == 403 and ask(Origin="null")[0] == 403
     assert ask(path="/data.json")[0] == 404 and ask(path="/")[0] == 404
     assert ask(http_method="GET")[0] == 405 and ask(http_method="DELETE")[0] == 405 and ask(http_method="GET", key=None)[0] == 401
+
+
+def test_aprs_messages_for_a_program(ask, apps, view):
+    letters = lambda **more: ask(http_method="GET", path="/aprs", raw="", **more)  # noqa: E731
+    assert letters()[0] == 403  # the switch is off
+    radios = [{"radio": "Shack", "messages": [{"incoming": True, "other": "N0CALL", "text": "Dinner at 7"}]}]
+    apps.VIEW.write_text(json.dumps({**told(view), "aprs": radios}))
+    status, answer = letters()
+    assert status == 200 and answer["version"] == 1 and answer["radios"] == radios
+    assert letters(key=None)[0] == 401 and letters(key="WRONG")[0] == 401 and letters(Origin="null")[0] == 403
+    assert ask(path="/aprs")[0] == 404 and ask(http_method="DELETE", path="/aprs")[0] == 404 and ask(http_method="GET", path="/aprs/x")[0] == 404
+    for one in ask()[1]["result"]["tools"]:  # a model finds no way to them
+        assert "Dinner" not in json.dumps(tool(ask, one["name"]))
+    assert "Unknown tool" in json.dumps(ask("tools/call", {"name": "aprs", "arguments": {}})[1])
+    apps.VIEW.unlink()
+    assert letters()[0] == 503
+    assert [letters(key="OTHER")[0] for _ in range(31)][-1] == 429
 
 
 @pytest.mark.parametrize(("raw", "status"), [("{", 400), ("[]", 400), ("[" * 9000, 400), ('{"id":1}', 400), ('{"id":null,"method":"ping"}', 400), ('{"id":[1],"method":"ping"}', 400), ("x" * 70000, 413)],
@@ -499,6 +537,21 @@ def test_the_switch(admin):
     for wrong in ("yes", 1):
         with pytest.raises(admin.Problem):
             admin.apps_set(on=wrong)
+
+
+def test_the_switch_for_aprs(admin):
+    file = admin.APPS_VIEW / "view.json"
+    assert admin.apps_set(aprs=True)["apps"]["aprs"] is False  # not while AI apps are off
+    admin.apps_set(on=True)
+    assert admin.apps_set(strangers=True)["apps"]["aprs"] is False
+    assert admin.apps_set(aprs=True)["apps"]["aprs"] is True
+    file.write_text("{}")
+    assert admin.apps_set(aprs=False)["apps"]["strangers"] is True
+    assert not file.exists()  # at once
+    admin.apps_set(aprs=True)
+    assert admin.apps_set(on=False)["apps"]["aprs"] is False
+    (admin.ETC / "apps.json").write_text('{"on": true, "strangers": true}')  # from a version that did not know it
+    assert admin.apps()["on"] is True and admin.apps()["aprs"] is False
 
 
 def test_names_and_texts_are_gone_at_once(admin):

@@ -78,7 +78,7 @@ def part(name):
     return module
 
 
-plain = part("plain").plain
+plain, strict = part("plain").plain, part("plain").strict
 usb = part("usb")
 aprs = part("radio-aprs")
 pictures = part("radio-pictures")
@@ -732,7 +732,7 @@ class Desk:
         counts = collections.Counter(zone for zone, *_ in channels.values())
         stations = self.driver.stations
         found["aprs"] = None if stations is None else aprs.rows(stations, self.driver.place, now, plain, self.here)
-        found["messages"] = None if self.driver.messages is None else aprs.letters(self.driver.messages, now, plain)
+        found["messages"] = None if self.driver.messages is None else aprs.letters(self.driver.messages, now, strict)
         if self.here and aprs.sound(self.driver.place):
             found["map"] = {"blurKm": self.rough_km if self.driver.rough else 0, "channels": self.repeaters()}
         if self.driver.pages is not None:
