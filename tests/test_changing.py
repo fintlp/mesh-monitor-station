@@ -1,6 +1,7 @@
 """Settings that are changed at the same time: each request to admin.py is a process of its own, and no change may get lost."""
 import contextlib
 import json
+import pathlib
 import threading
 import time
 import types
@@ -21,6 +22,8 @@ def first(admin, monkeypatch, tmp_path):
     put(admin, "sources.json", {"meshtastic": {"mode": "direct", "host": "192.0.2.10", "port": 4403}, "meshcore": {"mode": "direct", "host": "192.0.2.11", "port": 5000}})
     put(admin, "ticker.json", {"meshtastic": [], "meshcore": []})
     put(admin, "show.json", {**stored(admin, "show.json"), "channel": ""})
+    put(admin, "apps.json", {"on": True, "strangers": False})
+    put(admin, "apps-keys.json", [{"id": "one", "name": "App 1", "since": "2026-12-28T10:00:00Z", "hash": "0" * 64}])
     (admin.TICKER / "ticker-meshtastic.json").write_text(json.dumps({"channels": [{"id": A, "name": "LongFast"}, {"id": B, "name": "Family: all"}]}))
     return admin
 
@@ -64,6 +67,10 @@ PAIRS = {
     "brightness": (("brightness-set", {"day": 55}), ("night-set", {"from": "20:15"}),
                    lambda a: [stored(a, "brightness.json")[name] for name in ("day", "from")] == [55, "20:15"] and "20:15" in a.NIGHT.read_text()),
     "updates": (("auto-update-set", {"what": "system", "on": True}), ("auto-update-set", {"what": "station", "on": False}), lambda a: stored(a, "auto-updates.json") == {"system": True, "station": False}),
+    "two keys for apps": (("apps-add", {}), ("apps-add", {}),
+                          lambda a: [one["name"] for one in stored(a, "apps-keys.json")] == ["App 1", "App 2", "App 3"] and len({one["hash"] for one in stored(a, "apps-keys.json")}) == 3),
+    "a key comes and one goes": (("apps-add", {}), ("apps-remove", {"app": "one"}), lambda a: [one["id"] == "one" for one in stored(a, "apps-keys.json")] == [False]),
+    "AI apps": (("apps-set", {"on": True}), ("apps-set", {"strangers": True}), lambda a: stored(a, "apps.json") == {"on": True, "strangers": True}),
 }
 
 
@@ -147,7 +154,7 @@ def test_nobody_waits_for_a_restart(first, second, monkeypatch):
     run, free = first.run, []
 
     def watch(*cmd, **more):
-        if cmd[0] == "systemctl" and "restart" in cmd:
+        if cmd[0] == "systemctl" and {"restart", "try-restart", "enable", "disable"} & {*cmd}:
             with second.changing():
                 free.append(cmd[-1])
         return run(*cmd, **more)
@@ -157,7 +164,85 @@ def test_nobody_waits_for_a_restart(first, second, monkeypatch):
     ask(first, "source-remove", mesh="meshtastic-2")
     ask(first, "brightness-set", **{"from": "20:15"})
     ask(first, "time-server-set", host="time.example.org")
-    assert free == ["mesh-station-direct.service"] * 3 + ["mesh-station-brightness.timer", "systemd-timesyncd.service"]
+    ask(first, "apps-add")
+    ask(first, "apps-remove", app="one")
+    ask(first, "apps-set", on=False)
+    assert free == ["mesh-station-direct.service"] * 3 + ["mesh-station-brightness.timer", "systemd-timesyncd.service"] + ["mesh-station-apps.service"] * 3 + ["mesh-station-certificate.timer"]
+
+
+# ---- pairing with a gateway
+
+def pair(admin):
+    """A gateway that knows the code."""
+    key = "ssh-ed25519 " + "A" * 68
+    return admin.bind_answer(json.dumps({"key": key, "nonce": "n", "name": "g", "proof": admin.bind_proof("CODE", "gateway", key, "n", "g")}), "CODE")
+
+
+def paired(admin):
+    return [(admin.ETC / name).exists() for name in ("authorized_keys", "binding.json")]
+
+
+@pytest.mark.parametrize("turned", [False, True])
+def test_a_key_never_stays_without_the_name_on_the_display(first, second, monkeypatch, turned):
+    """Somebody unbinds while a gateway pairs. Whoever is last counts, and a key that the display does not show must not be able to send."""
+    middle, done, save, unlink = threading.Event(), threading.Event(), first.save, pathlib.Path.unlink
+    for name in ("authorized_keys", "binding.json"):
+        (first.ETC / name).unlink(missing_ok=True)
+
+    def stop_at(path):
+        if path.name == "binding.json" and threading.current_thread() is threading.main_thread():  # the key is done, the name is not
+            middle.set()
+            done.wait(0.3)
+
+    def other():
+        middle.wait(5)
+        second.unbind() if not turned else pair(second)
+        done.set()
+    monkeypatch.setattr(first, "save", lambda path, *more: (stop_at(path), save(path, *more)))
+    monkeypatch.setattr(pathlib.Path, "unlink", lambda path, **more: (stop_at(path), unlink(path, **more))[1])
+    thread = threading.Thread(target=other)
+    thread.start()
+    first.unbind() if turned else pair(first)
+    thread.join()
+    assert middle.is_set() and paired(first) == [turned, turned]
+
+
+@pytest.mark.parametrize("turned", [False, True])
+def test_pairing_while_a_node_gets_a_direct_connection(first, second, monkeypatch, turned):
+    """Both count, as they do one after the other. direct.py then leaves the node alone as soon as the gateway reports the same mesh."""
+    (first.ETC / "binding.json").unlink(missing_ok=True)
+    middle, done, save, order = threading.Event(), threading.Event(), first.save, []
+    choose = lambda admin: ask(admin, "source-set", mesh="meshcore", mode="direct", host="192.0.2.99", port=5000)  # noqa: E731
+
+    def slow(path, *more):
+        if path.parent != first.ETC:  # the PIN is checked before
+            return save(path, *more)
+        if not middle.is_set():
+            middle.set()
+            done.wait(0.3)
+        save(path, *more)
+        order.append("first")
+
+    def other():
+        middle.wait(5)
+        (choose if turned else pair)(second)
+        order.append("second")
+        done.set()
+    monkeypatch.setattr(first, "save", slow)
+    thread = threading.Thread(target=other)
+    thread.start()
+    (pair if turned else choose)(first)
+    thread.join()
+    assert order[-1] == "second"  # it has waited for all that the first one had to save
+    assert paired(first) == [True, True] and stored(first, "sources.json")["meshcore"]["host"] == "192.0.2.99"
+
+
+def test_pairing_waits_while_settings_are_loaded(first, second, monkeypatch):
+    monkeypatch.setattr(second, "CHANGE_S", 0)
+    before = paired(first)
+    with first.changing(), pytest.raises(second.Problem, match=MESSAGE):
+        pair(second)
+    assert paired(first) == before
 
 
 # ---- loading the settings

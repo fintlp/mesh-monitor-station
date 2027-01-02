@@ -1,4 +1,5 @@
 import contextlib
+import fcntl
 import json
 import random
 import shutil
@@ -41,6 +42,21 @@ def test_both_sides_get_the_right_keys(admin, gateway, listening):
     state = admin.bind_state()
     assert state["bound"]["name"] == "My gateway"
     assert state["waitingS"] == 0
+
+
+def test_a_busy_station_keeps_the_code(admin, gateway, listening, monkeypatch):
+    """Somebody is changing the settings at this moment. That is no wrong code, so it does not count, and the same code works afterwards."""
+    code, port, thread = listening
+    monkeypatch.setattr(admin, "CHANGE_S", 0)
+    with open(admin.STATE / "settings.lock", "a") as other:
+        fcntl.flock(other, fcntl.LOCK_EX)
+        for _ in range(4):
+            with pytest.raises(SystemExit, match="refused the code"):
+                gateway.bind("127.0.0.1", code, "x", port)
+        assert not (admin.ETC / "authorized_keys").exists() and thread.is_alive()
+    gateway.bind("127.0.0.1", code, "x", port)
+    thread.join(5)
+    assert (admin.ETC / "authorized_keys").exists() and admin.bind_state()["bound"]["name"] == "x"
 
 
 def test_three_wrong_codes_end_it(admin, gateway, listening):
