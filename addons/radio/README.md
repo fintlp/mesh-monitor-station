@@ -68,7 +68,7 @@ You see:
 - the display of the radio, behind the key **Display**. The station asks for it only while that page is open.
 - And you hear it, behind the key with the loudspeaker, when the radio is a [network adapter](#with-sound-the-radio-as-a-network-adapter) on USB.
 
-**It only reads.** Over the serial port, three requests may go to the radio: its version, five of its lists, and a picture of its display. Tuning, keys, the transmit key and everything that writes are not in the list, so they do not leave the program. A radio like this never gets the keys for tuning, also with **Show and tune**.
+**It reads, with one exception.** Over the serial port, three requests read: its version, five of its lists, and a picture of its display. The exception is the key [APRS](#set-it-to-aprs-from-the-station), only with **Show and tune**: seven fixed requests, compared byte for byte, and the first one takes from the radio that it can send. Keys, the transmit key, other frequencies and everything else are not in the list, so they do not leave the program.
 
 - The firmware can tell where a caller is. The station drops that at once.
 - The names of callers are what they send or what stands in the list of the radio. Nobody checks them.
@@ -107,13 +107,31 @@ While the radio is a network adapter and stands on a frequency of APRS, on FM, i
 
 **In trial:** it reads packets that the code of the firmware and our own test program have made, also with noise, hum and a weak high tone. Not tried with a real radio yet.
 
-1. Put the radio on a channel with this frequency, in FM. The station cannot tune it.
+1. Put the radio on a channel with this frequency, in FM. Or let the station do it, see [below](#set-it-to-aprs-from-the-station).
 2. Turn the volume knob up a little: at zero, the radio hands out no sound. Nobody has to hear it, and the speaker of the station stays quiet until you tap **Listen**.
 3. Set the squelch low. What does not open it is not heard.
 
 - You see who was heard, over which station, how far away, and what they send: weather, speed, height and a short text, for 24 hours. Messages between other people are left out.
 - While the radio stands there, the station listens all the time, so the sound on the web page of the radio is busy.
 - **The station only listens, but the radio can answer.** With your callsign as its name, the firmware confirms APRS messages to you by itself, and it sends your position when you have switched that on. Without a callsign at the start of the name of the radio, it sends nothing of this, says its manual.
+
+### Set it to APRS from the station
+
+With **Show and tune**, and while the radio is a serial port, its page has the key **APRS**. It explains what happens, and the next tap does it:
+
+1. The station looks: the radio must not transmit, scan or be a hotspot.
+2. It **forbids the radio to send**, with the test limit of the firmware. That holds for everything: the transmit key, confirmations of APRS, a beacon.
+3. It asks the radio whether that holds. Without a clear yes, it stops here and does not tune.
+4. It tunes the radio by frequency: 144.800 MHz, FM, 25 kHz, no tone. No other frequency is possible.
+5. It looks at both once more, and makes the radio a network adapter, for the sound.
+
+**In trial:** tried with a pretend radio only, not with a real one.
+
+- **Nobody can send with this radio then,** also not in an emergency, until it is switched off and on.
+- **After that it can send again at once,** and it may still be on 144.800 MHz, because the radio remembers the last frequency. So choose another channel on the radio before you switch it off.
+- The station has no way to lift the block or to go back to a channel. Both are done at the radio.
+- While the radio is a network adapter already, the key is not there: the station gets no right to change anything over that way. Switch the radio off and on first. With **USB network at start**, it never is a serial port, so tune it by hand.
+- The page says under the list whether the radio can send.
 
 ### Why the station locks this adapter away
 

@@ -1,6 +1,7 @@
 """Driver: RadioFoundry on the radios of the MD-UV380 family (TYT MD-UV380 and MD-UV390, Retevis RT3S), debug link protocol 1.
 
-It only reads: what the radio is on, how strong the signal is, who called last on DMR, and the picture on its display.
+It reads what the radio is on, how strong the signal is, who called last on DMR, and the picture on its display.
+It changes one thing, after a tap: it forbids the radio to send, looks whether that holds, and only then tunes it to 144.800 MHz for APRS.
 The radio can be one of two things on USB: a serial port, or a network adapter, and only as that it hands out its sound. `Net` below is the second way.
 Written from the published descriptions, docs/spec/debuglink.md and docs/spec/tcp-services.md of https://github.com/RadioFoundry/RadioFoundry.
 How a driver works stands in DRIVERS.md, beside the add-on Radio.
@@ -15,7 +16,7 @@ import struct
 NAME = "RadioFoundry, debug link protocol 1"
 BAUD = 115200  # the cable is USB all the way, so the speed does not matter
 LINES = True  # DTR and RTS stay raised. Without them, the radio takes the port for closed and loses the start of long answers
-VERSION, VIEW, SCREENSHOT = 0x02, 0x09, 0x05
+VERSION, VIEW, SCREENSHOT, RADIO = 0x02, 0x09, 0x05, 0x0A
 ANSWER, ERROR = 0x80, 0xFF
 OK, BUSY = 0, 3
 CORE, CHANNEL, CALL, FEATURES, BOARD = 0, 1, 3, 7, 28  # sections of the view
@@ -33,14 +34,23 @@ DISPLAY_S = 1.0  # from one picture of the display to the next. The radio does n
 WATCHED_S = 5  # without a word from the page, the display is not read any more
 SHOTS = 4  # tries for one picture, because the radio can draw a new one meanwhile
 
-CAN = {"display": "Every look at it can hold the display of the radio for a moment.",
+APRS_ON = 144_800_000  # the one frequency that the radio can be tuned to from here
+SILENCE = bytes([35, 1, 0])  # the radio refuses every transmission, whatever wants it: its key, APRS, a beacon. Only a restart of the radio ends it
+TUNE = bytes([4, 1]), bytes([31, 0, 0xFF, 0]), bytes([9, 1]), bytes([10, 3, 0, 0, 0]), bytes([5]) + struct.pack("<I", APRS_ON)  # by frequency, FM, 25 kHz, no tone, 144.800 MHz
+TO_NETWORK = bytes([25, 1])  # a network adapter until the radio restarts, because only as that it hands out its sound
+THERE_S = 2  # until the radio has to be where it was tuned to
+NOTE_S = 30
+
+CAN = {"onAprs": APRS_ON, "display": "Every look at it can hold the display of the radio for a moment.",
        "help": "Switch the radio on. It needs the RadioFoundry firmware, and no other program may use its cable."}
 
-# Every request that may go to the radio. All three only read. Keys, the transmit key, tuning, settings and the memory have numbers of their own, and none of them is here.
+# Every request that may go to the radio. Three only read. Of RADIO, exactly these seven may go out, and `Driver.go_on` gives their order. Keys, the transmit key, other frequencies,
+# the end of the silence, settings that stay and the memory are not here.
 ALLOWED = {
     VERSION: lambda p: p == b"",
     VIEW: lambda p: len(p) == 1 and p[0] in SECTIONS,
     SCREENSHOT: lambda p: len(p) == 5 and p[4] == PACKED and struct.unpack("<I", p[:4])[0] <= MOST,
+    RADIO: lambda p: p in (SILENCE, *TUNE, TO_NETWORK),
 }
 
 MODES = {"dmr": "DMR", "p25": "P25", "nxdn": "NXDN", "ysf": "YSF"}
@@ -170,7 +180,7 @@ class Driver:
     def __init__(self, send, changed, home=None):
         self.send, self.changed, self.can = send, changed, self.CAN
         self.state, self.about, self.message, self.complete, self.unit = "silent", "", "", True, None
-        self.radio, self.receivers = {"active": 0, "sends": False, "low": False, "percent": None, "dry": False}, {}
+        self.radio, self.receivers = {"active": 0, "sends": False, "low": False, "percent": None, "dry": False, "silenced": False}, {}
         self.zones, self.channels, self.places = {}, {}, {}
         self.stations = self.messages = self.pages = self.place = None
         self.rough = False
@@ -180,6 +190,7 @@ class Driver:
         self.channel, self.scans = {}, False
         self.watched = self.shot_at = -math.inf
         self.shot, self.shots = None, 0
+        self.steps, self.until, self.told = [], -math.inf, -math.inf
 
     def stand(self, home):
         """This radio gets no place."""
@@ -200,6 +211,8 @@ class Driver:
         self.waiting = {"kind": kind, "payload": payload, "number": self.number, "then": then, "until": now + ANSWER_S, "tries": tries, "busy": False}
 
     def turn(self, now):
+        if self.message and now - self.told > NOTE_S:
+            self.message = ""
         if self.waiting:
             if now < self.waiting["until"]:
                 return
@@ -213,6 +226,9 @@ class Driver:
             return
         if self.state != "ready":
             self.request(self.FIRST, b"", self.welcome, now)
+            return
+        if self.steps:
+            self.go_on(now)
             return
         looks = now - self.watched < WATCHED_S
         if not looks:
@@ -240,6 +256,68 @@ class Driver:
                 continue
             self.waiting = None
             asked["then"](payload[0] if kind != ERROR else None, payload[1:], now)
+
+    # To APRS. Each step waits for the answer to the one before, and the first one that is not as expected is the last
+
+    def aprs_on(self, now):
+        if self.state == "ready" and not self.steps:
+            self.message, self.steps = "", [self.free, self.still, SILENCE, self.silent, *TUNE, self.there, TO_NETWORK]
+
+    def go_on(self, now):
+        step = self.steps[0]
+        if isinstance(step, bytes):
+            self.request(RADIO, step, self.taken, now)
+        else:
+            section = FEATURES if step == self.still else CORE
+            self.due[section] = now
+            self.request(VIEW, bytes([section]), self.checked, now)
+
+    def halt(self, why, now):
+        self.steps, self.message, self.told = [], why, now
+
+    def taken(self, status, _raw, now):
+        """What the radio says to a step that changes something."""
+        step = self.steps.pop(0)
+        if status != OK:
+            self.halt("This firmware cannot be kept from sending, so the station does not tune it." if step == SILENCE
+                      else "The radio is on 144.800 MHz and cannot send, but it does not become a network adapter." if step == TO_NETWORK
+                      else "The radio did not take the frequency. It cannot send until it restarts.", now)
+        elif step == TUNE[-1]:
+            self.until = now + THERE_S
+        elif step == TO_NETWORK:
+            self.message, self.told = "The radio becomes a network adapter now. One moment.", now
+
+    def checked(self, status, raw, now):
+        """Every look at the radio between the steps. It goes on only if the answer is there and right."""
+        look, section = self.steps[0], FEATURES if self.steps[0] == self.still else CORE
+        self.look(section)(status, raw, now)
+        told = words(raw[5:]) if status == OK and len(raw) > 5 else {}
+        why = look(told) if told.get("section") == SECTIONS[section] else "The radio did not answer as expected. Look at it before you go on."
+        if not why:
+            self.steps.pop(0)
+        elif look != self.there or told.get("txlim") != "block" or now >= self.until:  # it takes a moment to tune
+            self.halt(why, now)
+
+    @staticmethod
+    def free(told):
+        return "" if told.get("state") in ("idle", "rx") and told.get("hotspot", "0") == "0" else "The radio is busy. Try again when it does not transmit."
+
+    @staticmethod
+    def still(told):
+        return "" if told.get("scan") == "off" else "The radio scans. Stop that on the radio first."
+
+    @staticmethod
+    def silent(told):
+        if told.get("state") == "tx":  # one that had begun before goes on until its end
+            return "The radio is transmitting, so the station does not tune it."
+        return "" if told.get("txlim") == "block" else "The radio does not say that it cannot send, so the station does not tune it."
+
+    @staticmethod
+    def there(told):
+        if told.get("txlim") != "block":
+            return "The radio could send again. Choose another channel on the radio."
+        there = told.get("vfo") == "1" and told.get("mode") == "fm" and count(told, "rx_hz") == APRS_ON
+        return "" if there else "The radio did not take the frequency. It cannot send until it restarts."
 
     # What the radio says
 
@@ -273,7 +351,7 @@ class Driver:
         opened = state == "rx"
         if opened != (0 in self.receivers and self.receivers[0]["open"]):
             self.due[CALL] = -math.inf
-        self.radio["sends"] = state == "tx"
+        self.radio["sends"], self.radio["silenced"] = state == "tx", told.get("txlim") == "block"
         self.receivers = {0: {"label": "A", "frequency": frequency, "mode": self.mode(told), "name": "" if own else told.get("channel_name", ""), "channel": None if number is None else number - 1, "zone": zone,
                               "signal": count(told, "rssi_dbm", -160, 20) if opened else None, "open": opened, "scans": self.scans, "muted": False, "off": False, "sends": state == "tx",
                               "use": "Hotspot" if told.get("hotspot") == "1" else "", "locked": "", "tone": self.channel.get("tone", "")}}
@@ -365,7 +443,6 @@ RATE, BLOCK = 8000, 160  # samples in a second, and in one piece of sound
 STREAM_S = 3  # until the sound must be open
 SILENT_S = 12  # the radio says something every 5 seconds
 QUIET_S = 0.5  # without sound for so long, the squelch is closed
-NOTE_S = 30
 APRS_AGAIN_S = 60  # after the radio gave no sound for APRS
 APRS_HZ = {144_390_000, 144_575_000, 144_640_000, 144_660_000, 144_800_000, 145_175_000}  # the frequencies of the regions, as in the menu of the firmware
 LONGEST_FRAME = 4096
@@ -431,7 +508,8 @@ class NetDriver(Driver):
     """The questions and their meaning are the ones of the serial port. What differs is how they are asked, and the sound."""
 
     FIRST = STATUS
-    CAN = {**CAN, "listen": RATE, "aprs": "The station decodes APRS from the sound of the radio. The squelch has to open, and the volume knob must not be at zero."}
+    CAN = {**{name: what for name, what in CAN.items() if name != "onAprs"}, "listen": RATE,
+           "aprs": "The station decodes APRS from the sound of the radio. The squelch has to open, and the volume knob must not be at zero."}
 
     def __init__(self, send, changed, home=None):
         super().__init__(send, changed, home)
@@ -439,7 +517,7 @@ class NetDriver(Driver):
         self.listens, self.sounds, self.fast, self.hears = False, False, False, None
         self.pace, self.play = lambda speed: None, lambda sound: None
         self.stream, self.came, self.heard, self.opened = None, bytearray(), -math.inf, -math.inf  # None, asked or open
-        self.told, self.again_at = -math.inf, -math.inf
+        self.again_at = -math.inf
         self.ear, self.place = None, home  # the ear comes from radio.py, and keeps what it has heard when the radio is away for a moment
 
     def stand(self, home):
@@ -462,8 +540,6 @@ class NetDriver(Driver):
         if self.state == "silent" and self.waiting and now >= self.waiting["until"]:
             self.waiting = None  # nobody has answered yet, so from the first question
         super().turn(now)
-        if self.message and now - self.told > NOTE_S:
-            self.message = ""
         self.sound(now)
 
     def feed(self, piece, now):

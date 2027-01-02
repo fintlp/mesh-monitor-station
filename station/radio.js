@@ -13,7 +13,7 @@
   let store = { ageS: null, data: null };
   let where = null; // what the radio says about its GPS, only while that page is open
   let looked = 0;
-  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "mode", "use", "sure", "pin", "squelch", "how", "sound", "dry", "scope", "display", "saved"
+  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "mode", "use", "sure", "pin", "squelch", "how", "sound", "dry", "scope", "display", "onAprs", "saved"
   let station = null; // the APRS station that somebody has opened, by its name
   let post = false; // the page Messages of the station shows what this radio has read
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
@@ -424,6 +424,7 @@
       can.scan ? small(s.scans ? "Stop" : "Scan", wish({ do: "scan", on: !s.scans }), locked || s.off) : "", can.mute ? small(s.muted ? "Sound" : "Mute", wish({ do: "mute", on: !s.muted }), !may || s.sends || s.off) : "",
       ...(!can.scope || !may ? pair : [box({ gridColumn: "1 / -1", display: "grid", gridTemplateColumns: "minmax(0, 8fr) minmax(0, 9fr) minmax(0, 6fr)", gap: "8px" }, ...pair, small("Scope", openScope(s), false))]),
       ...(can.dry && may ? [box({ gridColumn: "1 / -1", display: "grid", gridTemplateColumns: ends.length > 1 ? "minmax(0, 5fr) minmax(0, 4fr) minmax(0, 4fr)" : "1fr 1fr", gap: "8px" }, ...ends, dryKey(small("Dry TX", go("dry"), false)))] : ends),
+      can.onAprs && may ? styled(small("APRS", go("onAprs"), false), { gridColumn: "1 / -1" }) : "",
       can.pictures ? styled(small(store.data.receiving ? "Picture coming" : fresh() ? "New picture" : "Pictures", go("pictures"), false), can.gps ? {} : { gridColumn: "1 / -1" }) : "",
       can.display ? styled(small("Display", () => { peeked = 0; go("display")(); keepDisplay(); }, false), { gridColumn: "1 / -1" }) : "",
       can.gps ? styled(small("GPS", () => { where = null; go("gps")(); lookUp().then(() => paint()); }, false), can.pictures ? {} : { gridColumn: "1 / -1" }) : "");
@@ -763,6 +764,18 @@
     return [top, tools.el("p", "text", "For tests: the radio does everything as if it were sending, but its power stage stays off. A very weak signal can still go out, so use a dummy load."), tools.el("p", "text", off),
       styled(key("Switch it on", () => { ask({ do: "dry", receiver, on: true }); store.data.message = ""; paint(true); }, "word main", Boolean(radio.sends)), { height: "60px", width: "240px", marginTop: "14px" }),
       message ? complaint() : radio.sends ? tools.el("p", "text", "The radio is transmitting.") : ""];
+  }
+
+  /** APRS with a radio that only hands out its sound: it is kept from sending first, and only then tuned. Both stay until the radio restarts. */
+  function onAprs() {
+    const { can, radio, tune: may, message } = store.data;
+    const top = title("APRS", key("Back", go("receiver"), "small"));
+    if (!may || !can.onAprs) return [top, tools.el("p", "text", "The radio cannot be set to APRS from here now.")];
+    const s = chosen();
+    return [top, tools.el("p", "text", `The station forbids the radio to send and checks that. Then it sets it to ${mhz(can.onAprs)} MHz and makes it a network adapter, for the sound.`),
+      tools.el("p", "text", tools.el("strong", "", "Nobody can send with this radio then. "), "To end that, choose another channel on the radio, then switch it off and on."),
+      styled(key("Set to APRS", () => { ask({ do: "on-aprs", receiver, on: true }); store.data.message = ""; paint(true); }, "word main", Boolean(s.sends || radio.sends)), { height: "60px", width: "240px", marginTop: "14px" }),
+      message ? complaint() : s.sends || radio.sends ? tools.el("p", "text", "The radio is transmitting.") : radio.silenced ? tools.el("p", "text", "The radio cannot send now.") : ""];
   }
 
   /** The mode is a key where the radio can change it, and only a word where not. */
@@ -1175,7 +1188,7 @@
       tools.el("span", "name", tools.el("span", "", tools.el("b", "", said(one.name)), tools.el("br"), tools.el("small", "", said(about(one))))),
       tools.el("span", "kind", one.kind || "–"), place ? tools.el("span", "", isNumber(one.km) ? `${one.km} km ${one.wind}` : "–") : null,
       tools.el("span", "kind", said(one.via)), styled(tools.el("span", "", ago(one.ageS)), { flexBasis: "96px" })), one.name)),
-    "No station heard yet.", stations.length ? `${stations.length} station${stations.length === 1 ? "" : "s"} heard in 24 hours` : store.data.can.aprs || "The radio decodes APRS, and the station lists what it has heard.", mail || screen);
+    "No station heard yet.", stations.length ? `${stations.length} station${stations.length === 1 ? "" : "s"} heard in 24 hours${store.data.can.aprs ? `. The radio ${store.data.radio.silenced ? "cannot" : "can"} send.` : ""}` : store.data.can.aprs || "The radio decodes APRS, and the station lists what it has heard.", mail || screen);
   }
 
   /** One page. The list may come from another receiver, too. */
@@ -1356,7 +1369,7 @@
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && store.data.state === "swapped" ? styled(key("It belongs here", () => ask({ do: "keep" }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
-      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how, paging, pagerType, sound, dry, scope, display, saved }[view]();
+      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how, paging, pagerType, sound, dry, scope, display, onAprs, saved }[view]();
     const shown = pageName();
     (tools.steady || ((change) => change()))(() => root.replaceChildren(...nodes.filter(Boolean))); // an older station has no `steady`
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;

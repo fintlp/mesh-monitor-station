@@ -51,6 +51,7 @@ class Pretend:
         self.call = {**call("call"), **call("last"), "last.ms": 0}
         self.features = {"scan": "off", "battery": "ok", "battery_pct": 80}
         self.board = {"board.name": "MD-UV380", "board.variant_mismatch": 0}
+        self.core["txlim"], self.refuses, self.deaf, self.order = "off", set(), False, []  # operations that it refuses, and whether it takes them without doing them
         self.shown, self.drawn, self.flags, self.draws = picture(), 1, 0, 0
 
     def tune(self, **core):
@@ -90,4 +91,25 @@ class Pretend:
                 self.drawn += 1
             return (b"\0" + struct.pack("<HHBBBBBBIIIIB", WIDTH, HEIGHT, 4, 3, 1, 0, 2, 0, len(stream), offset, len(self.shown), self.drawn, self.flags) + struct.pack("<16H", *PALETTE)
                     + stream[offset:offset + 1024 - 60])
+        if kind == 0x0A:
+            return self.change(payload[0], payload[1:])
         return b"\x01"
+
+    def change(self, operation, what):
+        """Only what the station may ask for. The silence comes at once, the rest as the radio does it."""
+        self.order.append(operation)
+        if operation in self.refuses:
+            return b"\x04"
+        if self.deaf:
+            return b"\0"
+        if operation == 35:
+            self.core["txlim"] = {b"\x01\0": "block"}[what]
+        elif operation == 4:
+            self.core.update(vfo=what[0])
+        elif operation == 31:
+            self.tune(mode={0: "fm"}[what[0]])
+        elif operation == 5:
+            self.tune(rx_hz=struct.unpack("<I", what)[0])
+        elif operation not in (9, 10, 25):
+            raise AssertionError(operation)
+        return b"\0"

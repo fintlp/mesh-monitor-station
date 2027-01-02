@@ -14,7 +14,7 @@ import pytest
 from conftest import ROOT, load
 from rfoundry_example import PALETTE, Pretend, answer, call, pack, picture
 
-BLOCKED = {0x06: "a key", 0x07: "the transmit key", 0x0A: "tuning, tone burst, settings", 0x0C: "the memory", 0x0D: "a restart", 0x0E: "messages on the air", 0x0F: "storage", 0x11: "APRS", 0x1C: "the codeplug",
+BLOCKED = {0x06: "a key", 0x07: "the transmit key", 0x0C: "the memory", 0x0D: "a restart", 0x0E: "messages on the air", 0x0F: "storage", 0x11: "APRS", 0x1C: "the codeplug",
            0x20: "registers", 0x24: "the transmitter", 0x29: "the port for itself"}
 
 
@@ -53,11 +53,14 @@ def table(program, talk):
     return Table(program, talk)
 
 
-def test_it_can_only_read(program, talk):
-    assert set(talk.ALLOWED) == {0x02, 0x05, 0x09} and not set(talk.ALLOWED) & set(BLOCKED)
+def test_what_may_go_to_the_radio(program, talk):
+    assert set(talk.ALLOWED) == {0x02, 0x05, 0x09, 0x0A} and not set(talk.ALLOWED) & set(BLOCKED)
     sent = []
     desk = program.Desk(talk, sent.append)
-    for kind, payload in ((0x07, b"\x01"), (0x06, bytes([3, 19, 1, 0])), (0x0A, bytes([1, 1])), (0x0A, bytes([23, 1])), (0x02, b"\x01"), (0x09, b""), (0x09, b"\x02"), (0x09, bytes([0, 0])),
+    for kind, payload in ((0x07, b"\x01"), (0x06, bytes([3, 19, 1, 0])), (0x0A, bytes([1, 1])), *((0x0A, bytes(one)) for one in ([23, 1], [35, 0, 0], [35, 1], [35, 1, 1, 0, 0, 0, 0], [4, 0])),
+                          *((0x0A, bytes(one)) for one in ([5], [5, 0, 0, 0, 0], [24, 5, 0, 0], [25, 0], [27, 1, 0, 0, 0, 0], [31, 1, 255, 0], [34, 49, 1], [10, 3, 1, 1, 0], [])),
+                          (0x0A, b"\x05" + struct.pack("<I", 144_390_000)), (0x0A, b"\x05" + struct.pack("<II", 144_800_000, 144_800_000)),
+                          (0x02, b"\x01"), (0x09, b""), (0x09, b"\x02"), (0x09, bytes([0, 0])),
                           (0x05, b""), (0x05, bytes(5)), (0x05, bytes([0, 0, 1, 0, 3])), (0x05, bytes(6)), (0x29, b"\x01")):
         with pytest.raises(program.Refused):
             desk.send(kind, payload, 1)
@@ -325,3 +328,129 @@ def test_a_stop_does_not_wait(tmp_path):
         one.wait()
         os.close(cable)
         os.close(port)
+
+
+# To 144.800 MHz, but only after the radio cannot send any more
+
+STEPS = [35, 4, 31, 9, 10, 5, 25]
+
+
+def go(table, seconds=3, **more):
+    table.run(4)  # it has to know the radio first
+    table.radio.wish({"do": "on-aprs", "receiver": 0, "on": True, **more}, table.now)
+    return table.run(seconds)
+
+
+def test_to_aprs_without_sending(table):
+    view = go(table)
+    pretend = table.pretend
+    assert pretend.order == STEPS and pretend.core["txlim"] == "block"
+    assert view["radio"]["silenced"] is True and view["receivers"][0]["frequency"] == 144_800_000 and view["receivers"][0]["mode"] in ("FM", "NFM") and "network adapter now" in view["message"]
+    # it looks whether the radio cannot send after the silence and before the first change, and once more at the end
+    changes = [at for at, (kind, _) in enumerate(pretend.heard) if kind == 0x0A]
+    assert (0x09, b"\0") in pretend.heard[changes[0]:changes[1]] and (0x09, b"\0") in pretend.heard[changes[5]:changes[6]]
+    assert table.run(31)["message"] == "" and pretend.order == STEPS, "once for each tap"
+
+
+@pytest.mark.parametrize("more", [{"on": False}, {"on": 1}, {"on": None}, {"receiver": 1}, {"receiver": None}])
+def test_only_a_right_tap_goes_to_aprs(table, more):
+    go(table, **more)
+    assert table.pretend.order == []
+
+
+def test_never_by_itself_and_not_when_it_is_only_shown(program, talk):
+    table = Table(program, talk, tune=False)
+    go(table)
+    assert table.pretend.order == []
+    table = Table(program, talk)
+    table.run(30)
+    assert table.pretend.order == []
+
+
+@pytest.mark.parametrize(("core", "features"), [({"state": "tx"}, {}), ({"state": "tx_denied"}, {}), ({"hotspot": 1}, {}), ({}, {"scan": "zone"}), ({}, {"scan": "dual"}), ({}, {"scan": "?"})])
+def test_a_busy_radio_stays_as_it_is(table, core, features):
+    table.pretend.core.update(core)
+    table.pretend.features.update(features)
+    assert go(table)["message"] and table.pretend.order == []
+
+
+def test_a_radio_that_cannot_be_silenced_is_not_tuned(table):
+    table.pretend.refuses = {35}
+    view = go(table)
+    assert table.pretend.order == [35] and "does not tune" in view["message"] and view["receivers"][0]["frequency"] == 438_500_000
+
+
+@pytest.mark.parametrize("says", ["off", "list", "", None])
+def test_its_word_alone_is_not_enough(table, says):
+    """It takes the silence, but does not show it."""
+    table.pretend.deaf = True
+    table.pretend.core["txlim"] = says
+    if says is None:
+        del table.pretend.core["txlim"]
+    view = go(table)
+    assert table.pretend.order == [35] and view["message"] and view["radio"]["silenced"] is False
+
+
+def test_a_transmission_that_had_begun_before(table, monkeypatch):
+    change = table.pretend.change
+    monkeypatch.setattr(table.pretend, "change", lambda *what: (table.pretend.core.update(state="tx"), change(*what))[1])
+    assert "transmitting" in go(table)["message"] and table.pretend.order == [35]
+
+
+@pytest.mark.parametrize("step", STEPS[1:])
+def test_it_stops_at_the_first_step_that_fails(table, step):
+    table.pretend.refuses = {step}
+    view = go(table)
+    assert table.pretend.order == STEPS[:STEPS.index(step) + 1] and view["message"] and table.pretend.core["txlim"] == "block"
+
+
+def test_a_frequency_that_it_does_not_take(table, monkeypatch):
+    monkeypatch.setattr(table.pretend, "tune", lambda **core: None)
+    view = go(table, 5)
+    assert table.pretend.order == STEPS[:-1] and "did not take the frequency" in view["message"]
+
+
+def test_a_radio_that_forgets_the_silence_on_the_way(table, monkeypatch):
+    """As after a restart that nobody has noticed."""
+    tune = table.pretend.tune
+    monkeypatch.setattr(table.pretend, "tune", lambda **core: (tune(**core), table.pretend.core.update(txlim="off")))
+    view = go(table)
+    assert table.pretend.order == STEPS[:-1] and "could send again" in view["message"]
+
+
+def test_a_radio_that_goes_away_on_the_way(table, monkeypatch):
+    """After the silence, it says nothing more. When it is back, nothing goes on by itself."""
+    table.run(4)
+    table.radio.wish({"do": "on-aprs", "receiver": 0, "on": True}, table.now)
+    while not table.pretend.order:
+        table.run(0.05)
+    table.pretend.silent = True
+    table.run(10)
+    table.pretend.silent = False
+    table.pretend.core["txlim"] = "off"
+    view = table.run(10)
+    assert set(table.pretend.order) == {35} and view["state"] == "ready" and view["radio"]["silenced"] is False
+
+
+def test_a_busy_radio_gets_each_step_again(table):
+    table.run(4)
+    table.radio.wish({"do": "on-aprs", "receiver": 0, "on": True}, table.now)
+    table.pretend.busy = 3
+    table.run(5)
+    assert table.pretend.order == STEPS
+
+
+def test_every_sentence_fits(talk):
+    """The page shows 100 signs."""
+    told = [look(state) for look in (talk.Driver.free, talk.Driver.still, talk.Driver.silent, talk.Driver.there) for state in ({}, {"state": "tx"}, {"txlim": "block"})]
+    assert all(len(one) <= 100 for one in told)
+
+
+def test_as_a_network_adapter_it_cannot_be_tuned(program, talk):
+    assert "onAprs" not in talk.Net.CAN and 0x0A not in talk.Net.ALLOWED
+    sent = []
+    desk = program.Desk(talk.Net, sent.append)
+    for step in (talk.SILENCE, *talk.TUNE, talk.TO_NETWORK):
+        with pytest.raises(program.Refused):
+            desk.send(talk.RADIO, step, 1)
+    assert sent == []
