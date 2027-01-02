@@ -83,7 +83,7 @@ Nothing of this starts an agent, a command, a message or a change of a setting.
 | Pager messages | `station/radio.py`, `station/radio-ferrite1.py`, `addons/sdr/sdr.py` | yes | - | never |
 | ACARS | `station/radio.py`, `station/radio-aprs.py`, `station/radio-ferrite1.py` | when switched on | - | never |
 | SSTV pictures | `station/radio.py`, `station/radio-pictures.py`, `station/radio-ferrite1.py` | yes | - | never |
-| Callers on DMR, with their names | `station/radio.py`, `station/radio-rfoundry1.py` | yes | - | never |
+| Callers on DMR, with their names | `station/radio.py`, `station/radio-rfoundry1.py`, `station/radio-net.py` | yes | - | never |
 | RDS, the text of a radio station | `station/radio.py`, `station/radio-ferrite1.py` | yes | - | never |
 | Orbits of satellites, from the internet | `addons/satellites/satellites.py` | passes | - | never |
 
@@ -112,6 +112,8 @@ Nothing of this starts an agent, a command, a message or a change of a setting.
 | --- | --- |
 | `mesh-station-server`, `-direct`, `-kiosk` | always |
 | `mesh-station-radio`, and `mesh-station-radio-2` and `-3` for more radios, only after a [radio](../addons/radio/README.md) was added | always |
+| `mesh-station-radio-room`, only after a radio with RadioFoundry was added. As root, it makes the closed networks for radios that are network adapters | once at the start of the computer, before it looks for devices |
+| `mesh-station-radio-link`, only after a radio with RadioFoundry was added. As root, it connects such an adapter with the program of the radio | when it is plugged in, after udev has put it into its closed network |
 | `mesh-station-sdr`, only with the [add-on Pager](../addons/sdr/README.md) | always |
 | `mesh-station-satellites`, only with the [add-on Satellites](../addons/satellites/README.md) | always |
 | `mesh-station-apps`, only while [AI apps](AI-APPS.md) are switched on | always |

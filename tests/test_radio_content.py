@@ -153,7 +153,7 @@ def table():
 def test_every_program_that_hears_something_stands_in_the_table():
     """A new decoder or add-on needs a line in docs/ARCHITECTURE.md that says where its words may go, and a marker above."""
     named = {name for row in table() for name in re.findall(r"`([^`]+\.py)`", row["Read by"])}
-    hears_nothing = {"station/radio-settings.py", "station/radio-sound.py"}  # settings of the radio by hand, and its sound for people
+    hears_nothing = {"station/radio-settings.py", "station/radio-sound.py", "station/radio-link.py"}  # settings of the radio by hand, its sound for people, and the cable of a radio that is a network adapter
     found = {str(file.relative_to(ROOT)) for pattern in ("station/direct.py", "station/radio*.py", "addons/*/*.py") for file in ROOT.glob(pattern)}
     assert named - {"skills/mesh-station-connect/mesh-station.py"} == found - hears_nothing
     assert {file.parent.name for file in ROOT.glob("addons/*/install.sh")} <= {"radio", "satellites", "sdr"}

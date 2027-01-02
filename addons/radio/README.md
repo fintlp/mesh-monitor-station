@@ -66,8 +66,9 @@ You see:
 - frequency, channel, zone, mode with colour code and time slot, tone, signal, and the activity of the last minute,
 - who was heard, and who calls or called last: name, number, and to which talk group,
 - the display of the radio, behind the key **Display**. The station asks for it only while that page is open.
+- And you hear it, behind the key with the loudspeaker, when the radio is a [network adapter](#with-sound-the-radio-as-a-network-adapter) on USB.
 
-**It only reads.** Three requests may go to the radio: its version, five of its lists, and a picture of its display. Tuning, keys, the transmit key and everything that writes are not in the list, so they do not leave the program. A radio like this never gets the keys for tuning, also with **Show and tune**.
+**It only reads.** Over the serial port, three requests may go to the radio: its version, five of its lists, and a picture of its display. Tuning, keys, the transmit key and everything that writes are not in the list, so they do not leave the program. A radio like this never gets the keys for tuning, also with **Show and tune**.
 
 - The firmware can tell where a caller is. The station drops that at once.
 - The names of callers are what they send or what stands in the list of the radio. Nobody checks them.
@@ -82,6 +83,31 @@ sudo bash addons/radio/install.sh usb-NAME driver rfoundry1
 ```
 
 That stays until the radio is removed. **Earlier version** goes back to a station that does not know this radio: its page is then empty until the next update.
+
+### With sound: the radio as a network adapter
+
+On USB, this radio is either a serial port or a network adapter, and it hands out its sound only as a network adapter. The station takes both, and everything else on the page is the same.
+
+**In trial:** with a real radio, the sound over USB was heard on a computer, on the web page of the radio itself. On a station, state and display of a real radio work this way. Its sound was played there only from the network code of the firmware, running on a computer.
+
+1. Add the radio while it is a serial port, as above.
+2. On the radio: **Settings**, **Connections**, **USB network at start**. Then switch it off and on.
+3. On the page Radio, tap the key with the loudspeaker, then **Listen**. How to connect a headphone or a speaker stands under [Listen](#listen).
+
+- The volume knob of the radio counts here, too. At zero, nothing comes.
+- You hear it while the squelch is open, FM and DMR. DMR sound over USB is not tried yet.
+- One program can listen at a time. While the web page of the radio is open somewhere with its sound, the station says so.
+- After a new DMR number, or another **USB link address** than **By DMR ID**, the station does not find the radio any more. Leave the setting on **By DMR ID**, and pull the cable once after a new number.
+- To remove the radio, switch it off first. If you remove it while it is a network adapter, its page goes, and the lock described below stays until the next update of the station without the radio.
+- To go back, switch **USB network at start** off again. Without sound, the serial port is all that the station needs.
+
+**Why the station locks this adapter away.** As a network adapter, the radio passes packets for most addresses on over the air, on a DMR channel, and a program at the address that it hands out may press its transmit key. So the adapter never becomes a network of the station:
+
+- As soon as it is plugged in, before any other program hears of it, `radio-link.py` puts it into a closed network in which only the program of the radio lives. The browser, OpenClaw and all other programs cannot reach it. If that ever fails, the adapter is switched off.
+- This network is there before the station looks for devices, and it stays while the program of the radio starts again. A radio that nobody has added goes into another closed one, and stays off.
+- In there, one address can be reached, and it is the radio itself. It is made from the DMR number in the radio, and `radio-link.py` asks the radio for it. There is no way to any other address, and no IPv6.
+- The station does not take the address that the radio hands out. From any other one, the radio itself refuses keys, the transmit key and tuning, and sends nothing on. The station looks at this before it listens: if the radio would take keys, it hangs up.
+- The list of requests holds eight addresses of the radio to read, the word for sound on, and the two answers that keep a connection alive or end it. The words for keys, the knob, tuning and a new firmware are not in it.
 
 ## Listen
 

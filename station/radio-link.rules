@@ -1,0 +1,5 @@
+# A radio with the RadioFoundry firmware as a network adapter on USB. This computer must not use it as a network: only the program of the radio gets it.
+SUBSYSTEM=="net", ACTION!="remove", ATTRS{idVendor}=="1fc9", ATTRS{idProduct}=="0096", ENV{NM_UNMANAGED}="1"
+# That mark alone is not enough, because the settings of NetworkManager can overrule it. Those of Raspberry Pi OS do (managed=1).
+# PROGRAM runs before udev tells anybody about the adapter, and then it is not here any more.
+SUBSYSTEM=="net", ACTION!="remove", ATTRS{idVendor}=="1fc9", ATTRS{idProduct}=="0096", PROGRAM=="/usr/bin/python3 -I -S /opt/mesh-station/addons/radio/radio-link.py catch %k"

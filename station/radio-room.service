@@ -1,0 +1,13 @@
+[Unit]
+Description=Mesh monitor station: closed rooms for radios that are network adapters on USB
+# Before the computer looks for devices, so that there is a room when a radio is plugged in already.
+DefaultDependencies=no
+Before=systemd-udevd.service sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 -I /opt/mesh-station/addons/radio/radio-link.py rooms
+
+[Install]
+WantedBy=sysinit.target
