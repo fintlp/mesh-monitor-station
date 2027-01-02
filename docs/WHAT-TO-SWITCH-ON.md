@@ -25,18 +25,18 @@ To begin with, connect the station once: [Connect the station to OpenClaw](OPENC
 | --- | --- | --- | --- |
 | Stations heard, noise, channel load, airtime, battery | always | as soon as the station is connected | on, except the battery on the overview. Choose under **Numbers on the overview** |
 | Curves for 30 days | **station history** | by itself | by itself |
-| Curves for 24 hours | **station history**, later plugin version | by itself | by itself |
+| Curves for 24 hours | **station history**, plugin 2026.12.16 or later | by itself | by itself |
 | Page What happened: node, WiFi, power, heat, restart, update | nothing | by itself | by itself, once something has happened |
 | New stations on the page What happened | always | **stations on** | **List of stations**, switch it on |
-| Radio warnings on the page What happened | **radio warnings**, later plugin version. Warnings about noise and reception also need 14 days or more of station history | by itself | by itself |
+| Radio warnings on the page What happened | **radio warnings**, plugin 2026.12.16 or later. Warnings about noise and reception also need 14 days or more of station history | by itself | by itself |
 | Messages of a channel | **group log** for this channel | allow the channel, or **permit once** that you choose at the station | **Channels**, switch it on |
 | List of all stations | always | **stations on** | **List of stations**, switch it on |
-| Page GPS of your own node | position and height always. Satellites, speed and direction need a later plugin version | **gps on** | **GPS of the nodes**, switch it on |
+| Page GPS of your own node | position and height always. Satellites, speed and direction need a later plugin version than 2026.12.16 | **gps on** | **GPS of the nodes**, switch it on |
 | Page Map with distance rings | always | **map on** | **Map**, switch it on |
 | Streets behind the map | nothing | map on, then **streets on** | with the map, button Map |
 | Satellite picture behind the map | nothing | map on, then **satellite on** | with the map, button Sat |
 
-"Later plugin version" means later than 2026.12.14. The noise of a Meshtastic node needs one, too.
+The noise of a Meshtastic node, and whether it is connected, need version 2026.12.16 of the plugin or later, too.
 
 ### What to say to your agent
 

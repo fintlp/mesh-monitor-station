@@ -290,7 +290,7 @@ def test_a_zone_shows_the_tap_at_once(show, stations, fault):
     hand.press(re.compile("^C, "))
     hand.press("Use receiver C for")
     hand.press(main.get_by_role("button", name=re.compile("^Channel")))
-    hand.sees("no channel")
+    hand.sees("Calling 2 m")
     hand.press("Channels")
     expect(main.locator(".threads .on")).to_contain_text("Repeaters")  # not an empty page
     hand.sees("Hilltop")

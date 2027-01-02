@@ -4,7 +4,7 @@ What the pages of the display can do, and what to switch on for them. How to bui
 
 | You want to | Go to |
 | --- | --- |
-| connect your nodes | [Three ways to get the numbers](#three-ways-to-get-the-numbers), [Several nodes and radios](#several-nodes-and-radios) |
+| connect your nodes | [Three ways to get the numbers](#three-ways-to-get-the-numbers), [Several nodes and radios](#several-nodes-and-radios), [Many nodes and radios](#many-nodes-and-radios) |
 | read and write messages | [Messages on the display](#messages-on-the-display), [Reply](#reply-from-the-display), [Direct messages](#direct-messages), [New message](#new-message), [Write Chinese](#write-chinese) |
 | have a notice board for the family | [A notice board at home](#a-notice-board-at-home) |
 | check your mesh | [Tools](#tools) |
@@ -51,9 +51,23 @@ Up to six sources stand side by side in the line at the top: nodes, radios and s
 - **What two of them hear appears once:** a message says **Heard by** and the names of the nodes, and a station has one mark on the map.
 - **Together with OpenClaw:** it delivers one node of each network, and the station reads the others itself.
 - **Two USB cables with the same name** are told apart by their socket.
-- **More names than fit:** pull the line at the top with a finger.
 
 With little free memory, the station adds no more sources. A Raspberry Pi 3 gives 1.2 A for all its USB sockets together, so several devices need a hub with its own supply.
+
+### Many nodes and radios
+
+From four on, the overview changes by itself, up to the most that one station takes, which is six.
+
+![The overview with six small cards. All names and values are invented](images/overview-small-cards.png)
+
+- **Small cards** show all of them at once. Of the numbers that you have chosen for a node, its card has the first ones: stations in 24 hours, then noise, channel, battery. A radio has one line for each receiver.
+- **Large cards** have all the numbers, three at a time. A swipe or the arrows show the others. Choose under **What to show**, **Cards on the overview**.
+- **The line at the top** has a light for each name: green is fine, orange needs somebody soon, and red gives no data. The number beside a name counts its new messages.
+- **A swipe** to the side goes to the next one, in the order of the line at the top, on the overview, Messages and What happened. On the map and on the band scope, a finger moves the picture, so tap the name there.
+- **Long names:** when the line is full, it has only the first word of each name, and the cards and pages keep the whole one. Names that start with the same word are cut with dots instead. So let the first words be different, for example **Roof node** and **Garden node**.
+- **More than one warning:** the card says the worst one and how many more there are, for example **High noise +1**. The line below names them all, or as many as fit. Tap it for the whole list.
+
+![The same station with large cards](images/overview-large-cards.png)
 
 ## Messages on the display
 

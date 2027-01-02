@@ -45,6 +45,7 @@ statusPanelAddon({
 | Name | What it gives back |
 | --- | --- |
 | `card` | a list of elements for its card on the overview, at most four rows |
+| `small` | the same for a small card, when the station has four sources or more: at most three lines of 31 pixels. Without it, the card shows what fits of `card` |
 | `messages` | the page Messages while this add-on is chosen, as a list of elements. Without it, that page stays with the meshes |
 | `news` | how many of its messages are new |
 | `reset` | nothing. It goes back to its first page, because somebody has tapped Home or another source, or nobody has touched the display for two minutes |

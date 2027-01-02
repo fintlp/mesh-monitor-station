@@ -145,7 +145,8 @@ def test_what_a_receiver_is_used_for(show, full, way, size):
     hand.press(re.compile("^C, 438.025"))
     hand.press("Use receiver C for")
     hand.press(hand.page.locator("#main").get_by_role("button", name="Channel"))
-    hand.sees("Tuned by frequency")
+    expect(hand.page.locator("#main").get_by_role("button", name="Load a channel of this frequency: Calling 2 m")).to_be_visible()
+    hand.sees("Calling 2 m")
     hand.press("Use receiver C for")
     hand.press(hand.page.locator("#main").get_by_role("button", name="APRS"))
     hand.sees("Beacons with your position, every 10 min")
@@ -194,6 +195,29 @@ def on_its_channel(hand, full):
     hand.press(re.compile("^A, "))
     hand.sees("145.600")
     hand.sees("Channel 1")
+
+
+@every_way
+def test_the_saved_name_of_a_typed_frequency(show, full, way, size):
+    """In italics as long as only the frequency is the same. A tap shows what the channel would change, and loads it."""
+    hand = show(full, way, size)
+    on_its_channel(hand, full)
+    name = hand.page.locator("#main em").filter(has_text="Hilltop")
+    expect(name).to_have_count(0)
+    hand.press("Frequency")
+    for digit in "145.6":
+        hand.press(hand.page.locator(".pad").get_by_role("button", name=digit, exact=True))
+    hand.press("Tune")
+    expect(name.first).to_have_text("Hilltop")
+    expect(name.first).to_have_css("font-style", "italic")
+    hand.press("Load a channel of this frequency: Hilltop or 1 more")
+    hand.sees("A is tuned by frequency. It sends on 145.600, no tone.")
+    hand.sees("Repeaters, NFM, sends on 145.000, tone 88.5")
+    hand.sees("Hillside")
+    hand.fits()
+    hand.press(re.compile("^Hilltop"))
+    hand.sees("Channel 1, Repeaters")
+    expect(name).to_have_count(0)
 
 
 @every_way
