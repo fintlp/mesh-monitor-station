@@ -736,21 +736,21 @@
       tools.el("p", "note", hearing ? `Tap the signal again, and the scope goes on. Back puts ${s.label} where it was.` : marked !== null && !deaf(s) ? `Tap the signal again to hear it. Tune ${s.label} stays there.` : "While this page is open, the radio only measures. You hear nothing, and APRS pauses.")];
   }
 
-  /** It is dark while the radio holds its transmitter at zero, so nobody wonders why nobody answers. */
+  /** It is dark while the radio keeps its power stage off, so nobody wonders why nobody answers. */
   function dryKey(button) {
     if (!store.data.radio.dry) return button;
     button.setAttribute("aria-label", "Dry TX, on");
     return styled(button, { background: "var(--ink)", color: "var(--bg)" });
   }
 
-  /** Dry TX: the radio sends without power, for tests. It goes on from here, and off only on the radio. */
+  /** Dry TX: the radio sends without its power stage, for tests. A weak signal can still go out, so no text may promise silence. It goes on from here, and off only on the radio. */
   function dry() {
     const { can, radio, tune: may, message } = store.data;
     const top = title("Dry TX", key("Back", go("receiver"), "small"));
     const off = `To switch it off, use the radio: ${can.dry}, or switch the radio off and on. The station cannot do that.`;
-    if (radio.dry) return [top, tools.el("p", "text", tools.el("strong", "", "It is on. "), "The radio holds the power of its transmitter at zero, so nobody hears you."), tools.el("p", "text", off)];
+    if (radio.dry) return [top, tools.el("p", "text", tools.el("strong", "", "It is on. "), "The power stage of the radio stays off. A very weak signal can still go out, so use a dummy load."), tools.el("p", "text", off)];
     if (!may || !can.dry) return [top, tools.el("p", "text", "It cannot be switched on from here.")];
-    return [top, tools.el("p", "text", "For tests: the radio does everything as if it were sending, but holds the power at zero. Nobody hears you then."), tools.el("p", "text", off),
+    return [top, tools.el("p", "text", "For tests: the radio does everything as if it were sending, but its power stage stays off. A very weak signal can still go out, so use a dummy load."), tools.el("p", "text", off),
       styled(key("Switch it on", () => { ask({ do: "dry", receiver, on: true }); store.data.message = ""; paint(true); }, "word main", Boolean(radio.sends)), { height: "60px", width: "240px", marginTop: "14px" }),
       message ? complaint() : radio.sends ? tools.el("p", "text", "The radio is transmitting.") : ""];
   }
