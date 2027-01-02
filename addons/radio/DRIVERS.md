@@ -55,7 +55,8 @@ A `Driver` has:
 - `on_air(number, now)`: what comes along with a broadcast station on this receiver, or None: `text` (up to 64 characters, or empty), `stereo`, `signal` in dBµV and `ratio`, the signal above the noise in dB. Only while it is fresh and of the station that is tuned now. `radio.py` cleans the text. It may be missing.
 - `places`: where channels stand, as number and (latitude, longitude). Empty if the radio does not store that.
 
-- `raised()`, if there is one: `radio.py` calls it when the connection ends. It gives the receiver whose squelch may be one step too high now, and the level from before or None, or only None if all is well. The page then says which one to look at.
+- `raised(lost)`, if there is one: `radio.py` calls it after each turn, and with `lost` true when the connection ends. It gives the receiver whose squelch may be one step too high now, the level from before if its channel keeps one, or None, and the number of that channel. Only None if all is well. Each is told once. The page then says where to look.
+- `introduced`, if there is one: true as soon as the radio has answered which one it is, also without a number. With several radios, nothing is tuned before. Without `introduced`, `radio.py` waits 5 seconds.
 
 There can be one receiver or several. What the radio does not tell is None or empty, never an old value. A fault in `turn` or `feed` ends the connection, and a new driver begins. Only the kind of the fault goes into the log. If a radio does not confirm a tuning, the driver takes it as done only when the state says so.
 

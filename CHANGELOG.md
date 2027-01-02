@@ -50,8 +50,8 @@
 - The README shows the new pictures of the station, its stand and the nodes, and new pictures of the pages.
 - The texts are up to date: the page Radio for the RT-950 Pro and the add-on Satellites are in use, and the add-on Pager with the RTL-SDR stick is in beta.
 - The skill `mesh-station-connect` 1.5.1 is up to date: it explains all pages of the station, says where to switch them on, and what you need if you have no station yet.
-- **The program for the radio tidies up before it stops,** for example for an update or a restart: receivers go back to where they were, as with **Let go**, and the squelch page and the scope end. If the cable is pulled out while the squelch page opens, the squelch can stay one step higher. The page says so after the next connection. Tried with a pretend radio.
-- **Security:** the program for the radio is more careful. It looks again at the radio when its last look is more than a second old, waits with several radios until this one has said which it is, and begins the connection again after an answer that it did not expect. The yes to APRS counts only for what the page has shown. No new kind of request goes to the radio.
+- **The program for the radio tidies up before it stops,** for example for an update or a restart: receivers go back to where they were, as with **Let go**, and the squelch page and the scope end. If the cable is pulled out while the squelch page opens, or an answer gets lost, the squelch can stay one step higher. The page then says which receiver or channel to look at. Tried with a pretend radio.
+- **Security:** the program for the radio is more careful. It looks again at the radio when its last look is more than a second old, also before it holds SIDE1 for the squelch, changes no settings on an old look, waits with several radios until this one has said which it is, and begins the connection again after an answer that it did not expect. The yes to APRS counts only for what the page has shown. No new kind of request goes to the radio.
 
 ## 2026.12.10
 
