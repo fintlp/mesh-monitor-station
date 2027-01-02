@@ -101,6 +101,7 @@ PAGE_S = 6  # so long SIDE1 stays held after the last word of the page
 HOLD_S = 25  # the radio itself lets go after 30 seconds, so it is pressed again before
 LONG_S = 1  # let go earlier and without a turn of the knob, SIDE1 would switch the monitor on for good
 LEVEL_S, SETTLE_S = 0.5, 0.2
+CHANGE_MOST_S = 2  # from the look before a change of the settings until its last part. The radio itself does not refuse one while it transmits
 ON_AIR_S, ON_AIR_OLD_S = 2, 8  # how often it asks what a broadcast station sends along, and how long that counts
 # The sound of the receivers over the cable, only while somebody listens. It needs the double speed. The radio goes back to the
 # slow one by itself if it hears nothing right after the change, or if a byte comes at the wrong speed.
@@ -810,6 +811,9 @@ class Driver:
         self.ways, self.out, self.out_read = {}, {}, -math.inf  # what each channel sets, by its number, and where each receiver sends now
         self.later = collections.deque()  # requests that the radio was too busy for, each with its time
         self.waiting, self.queue, self.frames, self.number = None, collections.deque(), Frames(), 0
+        self.begun = -math.inf  # the look before the settings are changed
+        self.left = None  # a squelch that the page could not take back
+        self.introduced = False  # the radio has answered what it is, with or without its number
         self.sent, self.tap = -math.inf, None  # when the last request went out, and what somebody has tapped last
         self.stations, self.messages, self.place, self.tones, self.pages = None, None, home, {}, None
         self.pages_go_on = False  # the log of the radio holds more than was read
@@ -859,6 +863,8 @@ class Driver:
             if again["kind"] == WRITE:  # the radio takes the parts in order, once
                 self.unchanged("The radio did not answer. Look what C is used for now.", now)
                 return
+            if again["then"] == self.dried and not self.dry_until:  # the page has said already that it did not work
+                return
             if self.way and again["kind"] in (KEY, SLOT):
                 self.stop("The radio did not answer. Look which page it shows.", now)
                 return
@@ -893,7 +899,17 @@ class Driver:
         elif self.queue:
             request, then = self.queue.popleft()
             if request[0] == KEY and request[1][0] == KNOB and now - self.hold["down"] > HOLD_S + 2:  # the radio lets go of SIDE1 by itself, and then the knob tunes
+                self.hold["raised"] = self.hold["raised"] and not self.hold["opening"]  # the first step has not gone out
                 self.broken("The radio was too slow. Look at its squelch.", now)
+            elif request == (KEY, SIDE1_DOWN) and now - self.hold["looked"] > FRESH_S:  # somebody could have opened a menu, where it means something else
+                if self.hold["looks"] < TRIES:
+                    self.look_over(now)
+                else:
+                    self.broken("The radio is too slow for its squelch page.", now)
+            elif request[0] == WRITE and now - self.begun > CHANGE_MOST_S:  # what was read can be old, and would take back what somebody has changed since
+                self.unchanged("The radio was too slow, so nothing was changed. Try again.", now)
+            elif then == self.dried and not self.dry_until:  # the page has said already that it did not work
+                pass
             elif then == self.done and now - self.tap["seen"] > FRESH_S:  # the radio can be doing something else by now
                 if self.tap["looks"] < TRIES:
                     self.request(*self.look_first(), now)
@@ -1247,6 +1263,7 @@ class Driver:
             self.can = {**self.can, "scope": CAN["scope"]}
 
     def known(self, status, payload, _now):
+        self.introduced = True
         if status == OK:
             self.unit = read_unit(payload)
 
@@ -1376,7 +1393,7 @@ class Driver:
             self.say("The radio is transmitting. Try again afterwards.", now)
         elif not self.radio.get("dry") and not self.dry_until:
             self.message, self.dry_until = "", now + DRY_S
-            self.queue.append(((LINE, DRY_ON), self.dried))
+            self.queue.insert(int(bool(self.queue) and self.queue[0][0][0] == MORE), ((LINE, DRY_ON), self.dried))  # first of all, but not into the middle of a text
 
     def dried(self, status, _payload, now):
         if status != OK:
@@ -1421,7 +1438,7 @@ class Driver:
                 self.unchanged("The APRS settings of the radio have changed. Look at them again.", now)
             else:
                 self.queue.appendleft(((READ, SETTINGS_PARTS[0]), self.gathered(name, pager, b"")))
-        self.changing = True
+        self.changing, self.begun = True, self.sent
         self.queue.appendleft(((READ, APRS_SENDS), still))
 
     def unchanged(self, why, now):
@@ -1485,14 +1502,16 @@ class Driver:
             elif not self.hold["over"]:
                 self.hold["until"] = now + PAGE_S
                 if level is not None and self.squelch and self.squelch["level"] is not None:
-                    self.hold.update(want=level, sure=True, next=min(self.hold["next"], now + SETTLE_S))
+                    self.hold.update(want=level, sure=True)
+                    if not self.hold["opening"]:  # while SIDE1 is pressed again, there is no page to look at
+                        self.hold["next"] = min(self.hold["next"], now + SETTLE_S)
         elif self.band:
             self.leave_scope(now, lambda later: self.hold_squelch(receiver, level, later))
         elif self.saves:
             self.squelch = {"receiver": receiver, "level": None, "why": SAVER}
         elif not self.changing and not self.barred and not self.way:
             self.hold = {"receiver": receiver, "until": now + PAGE_S, "next": math.inf, "want": None, "last": None, "opening": True, "sure": True, "own": None, "over": False,
-                         "letting": False, "down": None, "turned": False, "steps": 0, "waits": 0, "before": self.radio.get("active"), "raised": False}
+                         "letting": False, "down": None, "turned": False, "steps": 0, "waits": 0, "before": self.radio.get("active"), "raised": False, "channel": None, "looked": -math.inf, "looks": 0}
             self.queue = collections.deque(entry for entry in self.queue if entry[0][0] not in (STATUS, MORE))
             self.queue.appendleft(((STATUS, b"\x02"), self.mine(self.at_home)))
 
@@ -1604,16 +1623,24 @@ class Driver:
     def stop(self, why, now):
         """No more key. The menu of the radio closes by itself after 30 seconds."""
         if self.moved and not self.way["been"]:  # nothing has been pressed yet
-            self.queue.appendleft((active(self.moved[0]), None))
+            if self.moved[0] in self.receivers:  # the radio can name no active one
+                self.queue.appendleft((active(self.moved[0]), None))
             self.moved = None
         self.way = None
         self.peeked = -math.inf
         self.say(why, now)
 
-    def raised(self):
-        """For radio.py when the connection ends: the receiver whose squelch may be one step higher now, because the step that opens the page was not taken back yet,
-        and the level from before if its channel keeps one. Otherwise None."""
-        return (self.hold["receiver"], self.hold["own"]) if self.hold and self.hold["raised"] else None
+    def raised(self, lost):
+        """For radio.py, after each turn and when the connection is `lost`: the receiver whose squelch may be one step higher now, because the step that opens the page
+        was not taken back, the level from before if its channel keeps one, or None, and the number of that channel. Told once. Otherwise None."""
+        if lost:
+            self.remember_step()
+        left, self.left = self.left, None
+        return left
+
+    def remember_step(self):
+        if self.hold and self.hold["raised"]:
+            self.left = self.hold["receiver"], self.hold["own"], self.hold["channel"]
 
     def leave_squelch(self, _now):
         self.barred = False
@@ -1640,6 +1667,8 @@ class Driver:
         """What lies over the first page, and whether the channel keeps a level of its own. Turning the knob would then change the stored channel."""
         def seen(text, now):
             channel = self.receivers.get(self.hold["receiver"], {}).get("channel")
+            if channel != self.hold["channel"]:  # a level that was meant for the channel before must not go into this one
+                self.hold.update(channel=channel, own=None, want=None)
             if not bare_home(text):
                 state = read_page(text)[1]
                 if SAVER_HOME.match(text):
@@ -1661,7 +1690,7 @@ class Driver:
                 else:
                     self.broken("The radio is busy. Go back and try again.", now)
             return then
-        self.hold["next"] = now + 3  # should this look get lost
+        self.hold.update(next=now + 3, looked=now, looks=self.hold["looks"] + 1)  # should this look get lost
         self.queue.appendleft(((STATUS, SCREEN_WORDS), self.shown(self.mine(seen), b"")))
 
     def mine(self, then):
@@ -1674,7 +1703,7 @@ class Driver:
         return got
 
     def sure(self, then):
-        """Goes on only if the radio has done it."""
+        """Goes on only if the radio has done it. What it refuses, it has not done."""
         def got(status, payload, now):
             if status == OK:
                 then(now)
@@ -1694,8 +1723,13 @@ class Driver:
     def turn_knob(self, steps):
         def turned(now):
             self.hold.update(turned=True, next=now)
+
+        def told(status, payload, now):
+            if status != OK and self.hold["opening"]:  # there was no step
+                self.hold["raised"] = False
+            self.sure(turned)(status, payload, now)
         self.hold["next"] = math.inf
-        self.queue.appendleft(((KEY, struct.pack("<Bb", KNOB, steps)), self.sure(turned)))
+        self.queue.appendleft(((KEY, struct.pack("<Bb", KNOB, steps)), self.mine(told)))
 
     def look_level(self, now):
         if self.hold["letting"]:
@@ -1738,7 +1772,8 @@ class Driver:
             hold["want"] = level
             HELD.clear()
             hold["next"] = math.inf
-            self.queue.appendleft(((KEY, SIDE1_UP), self.sure(self.press)))
+            hold.update(opening=True, looks=0)
+            self.queue.appendleft(((KEY, SIDE1_UP), self.sure(self.look_over)))
 
     def let_go(self, now):
         """SIDE1 up, and the receiver that was the active one before is it again."""
@@ -1769,6 +1804,7 @@ class Driver:
 
     def finish(self, now):
         over, then = self.hold and self.hold["over"], self.after
+        self.remember_step()
         self.hold = self.after = None
         HELD.clear()
         if over or self.squelch and self.squelch["level"] is not None:

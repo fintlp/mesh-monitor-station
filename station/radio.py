@@ -64,7 +64,7 @@ SEEN_S = 3600  # what the radio showed on its GPS pages
 GATHER_S = 0.03
 AGAIN_SOUND_S = 60  # the sound comes back by itself after the radio was away for a moment, but not more often than this
 LOOK_SOUND_S = 2  # how often it looks which outputs there are
-KNOWN_S = 5  # so long it waits until the radio says which one it is
+KNOWN_S = 5  # so long it waits until the radio says which one it is, if the driver cannot tell that it has answered
 FAULT_S = 600  # the same fault stands in the log only so often
 PAUSE_S = 2  # a shorter gap belongs to the same call
 
@@ -247,7 +247,7 @@ class Desk:
         self.speaker, self.pace = speaker, pace or (lambda speed: None)
         self.listens, self.again, self.resumed, self.looked = False, False, -math.inf, -math.inf  # off at every start, and nothing remembers it
         self.since = -math.inf  # when the radio began to answer
-        self.raised = None  # the receiver whose squelch may be one step higher since the connection broke, and the level from before, if somebody knows it
+        self.raised = {}  # where the squelch may be one step higher, until somebody has looked: a receiver, or a channel with its level from before
         self.fault, self.faulted = "", -math.inf  # the last one in the log, and when
         self.unit, self.swapped = unit, None  # None: the radio has not said yet which one it is
 
@@ -331,7 +331,7 @@ class Desk:
             self.resumed, self.again = now, True
         elif self.listens:
             self.listen(False, now)
-        self.raised = getattr(self.driver, "raised", lambda: None)() or self.raised
+        self.interrupted(lost=True)
         self.activity.finish(now)
         self.minute = Minute()
         self.state, self.driver = state, None
@@ -343,6 +343,7 @@ class Desk:
                 self.careful(now, self.driver.turn, now)
             for number, one in self.driver.receivers.items():
                 self.minute.look(number, one, now)
+            self.interrupted()
             self.settled()
             if self.driver.state == "lost":
                 self.lost(now, "silent")
@@ -366,22 +367,31 @@ class Desk:
             self.swapped = not self.unit.same(unit)
             if self.swapped:
                 self.follows.clear()
-                self.raised = None
+                self.raised.clear()
                 self.hear_air()
                 if self.listens:
                     self.listen(False, now)
 
     def unsure(self, now):
-        """With several radios, nothing is tuned before this one has said which it is. One that never says it is taken after some seconds."""
+        """With several radios, nothing is tuned before this one has answered which it is, also if it has no number to tell.
+        A driver that does not say whether the answer has come, by `introduced`, gets some seconds."""
         if not self.driver or self.driver.state != "ready":
             self.since = now
-        return bool(self.unit) and self.swapped is None and now - self.since < KNOWN_S and not self.unit.alone()
+        waits = not self.driver.introduced or self.driver.unit is not None if hasattr(self.driver, "introduced") else now - self.since < KNOWN_S  # a number that `recognise` has not seen yet does not count
+        return bool(self.unit) and self.swapped is None and waits and not self.unit.alone()
+
+    def interrupted(self, lost=False):
+        """Asks the driver for a squelch that it could not take back. Of the same one, only the first is kept, because it has the level from before."""
+        if found := getattr(self.driver, "raised", lambda lost: None)(lost):
+            number, level, channel = found
+            self.raised.setdefault(("receiver", number) if level is None else ("channel", channel), level)
 
     def settled(self):
-        """Somebody has looked at the squelch that could be one step too high."""
+        """Somebody has looked at the squelch that could be one step too high. A level that a channel keeps is seen on any receiver with that channel, and on no other."""
         seen = getattr(self.driver, "squelch", None)
-        if self.raised and seen and seen["receiver"] == self.raised[0] and seen["level"] is not None:
-            self.raised = None
+        if self.raised and seen and seen["level"] is not None:
+            self.raised.pop(("receiver", seen["receiver"]), None)
+            self.raised.pop(("channel", self.driver.receivers.get(seen["receiver"], {}).get("channel")), None)
 
     def collect(self):
         """New pictures of the driver go into the album. One that cannot be stored is not read again and again."""
@@ -752,8 +762,10 @@ class Desk:
             found["page"], found["opening"] = self.driver.page, bool(self.driver.way)
         message = self.driver.message or (self.note[0] if now < self.note[1] else "")
         if self.raised and not message and self.driver.state == "ready":
-            number, level = self.raised
-            message = f"The connection broke during Squelch. Look at the squelch of {chr(65 + number)}" + (f": it was {level}." if level is not None else ", it may be a step higher.")
+            (what, number), level = next(iter(self.raised.items()))
+            name = plain(channels[number][2], 16) if what == "channel" and number in channels else ""
+            message = "Squelch was interrupted. Look at the squelch of " + (
+                f"{chr(65 + number)}, it may be a step higher." if what == "receiver" else f"channel {number + 1}{f' ({name})' if name else ''}: it was {level}.")
         along = getattr(self.driver, "on_air", lambda number, now: None)
         return {**found, "state": self.driver.state, "about": plain(self.driver.about, 16),
                 "radio": {**self.driver.radio, "saves": getattr(self.driver, "saves", False), "weak": getattr(self.driver, "weak", bool)(), "saver": getattr(self.driver, "saver", None) or None},
