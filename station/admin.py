@@ -94,6 +94,7 @@ MAX_TRIES = 5
 REPLY_S = 15  # to wait for the node. direct.py ignores a reply that is older than 20 seconds
 MAX_CHANNELS = 8  # through OpenClaw, mesh-station.py sends no more
 LOCKED_S = 5 * 60
+CHANGE_S = 2  # to wait for another change of a setting
 TAG = re.compile(r"v(20\d\d)\.(\d{1,2})\.(\d{1,4})")
 FILE_NAME = re.compile(r"[a-z0-9][a-z0-9.-]{0,60}")
 # The installer and the system files. Their list is one of the signed files of the station, so the signature covers them, too.
@@ -220,6 +221,39 @@ def exclusive():
     finally:
         for handle in handles:
             handle.close()
+
+
+changes = 0  # how deep this process is in changing()
+
+
+@contextlib.contextmanager
+def changing():
+    """For every change of a setting that the saved settings hold, too, from reading the old one to saving the new one. Two changes at the
+    same time would else save what they have read, and one of them would be lost.
+
+    It is not exclusive(), so that a setting can be changed while an update runs. Who needs both takes exclusive() first. One change may
+    call another. No restart of a program belongs in here, because that can take longer than the others wait. Only loading the settings
+    holds it longer, see settings-file.py. What systemd starts meanwhile must not ask for it: "brightness" only reads.
+    """
+    global changes
+    with contextlib.ExitStack() as stack:
+        if not changes:
+            STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
+            handle = stack.enter_context(open(STATE / "settings.lock", "a"))
+            end = time.monotonic() + CHANGE_S
+            while True:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= end:
+                        raise Problem("Somebody else is changing the settings. Try again in a moment.") from None
+                    time.sleep(0.05)
+        changes += 1
+        try:
+            yield
+        finally:
+            changes -= 1
 
 
 # ---- WiFi ------------------------------------------------------------------
@@ -560,6 +594,7 @@ def bind_listen():
         (STATE / "bind.json").unlink(missing_ok=True)
 
 
+@changing()
 def unbind():
     for name in ("authorized_keys", "binding.json"):
         (ETC / name).unlink(missing_ok=True)
@@ -650,7 +685,7 @@ def source_entry(mesh, mode, host="", port=None, device=None):
 
 
 def source_change(mesh, entry):
-    """Another node: what was switched on for the one before does not count for it. entry: None takes the node away."""
+    """Another node: what was switched on for the one before does not count for it. entry: None takes the node away. The caller restarts the reader, after changing()."""
     asked = bool(entry) and (private()["on"] or tools()["on"])
     ticker_forget(mesh)  # another node has other channels
     reply_forget(mesh, bool(entry))
@@ -659,16 +694,18 @@ def source_change(mesh, entry):
     if not any(s["mode"] in nodes().READ_HERE for s in stored.values()) and not radio_on_map():  # nobody could see or delete them any more
         own_map("forget-streets")
         own_map("forget-place")
-    run("systemctl", "restart", *DIRECT_SERVICES)
     return "Saved. Direct messages and requests on the air are off again." if asked else "Saved"
 
 
 def source_set(mesh, mode, host="", port=None, device=None):
-    now = sources().get(mesh) if nodes().right(mesh) else None
-    if not now:
-        raise Problem("Bad request")
-    entry = source_entry(mesh, mode, host, port, device)
-    return {"message": source_change(mesh, {**entry, **({"name": now["name"]} if now.get("name") and mode != "off" else {})})}
+    with changing():
+        now = sources().get(mesh) if nodes().right(mesh) else None
+        if not now:
+            raise Problem("Bad request")
+        entry = source_entry(mesh, mode, host, port, device)
+        message = source_change(mesh, {**entry, **({"name": now["name"]} if now.get("name") and mode != "off" else {})})
+    run("systemctl", "restart", *DIRECT_SERVICES)
+    return {"message": message}
 
 
 def room_for_one_more(free):
@@ -685,24 +722,30 @@ def source_add(mesh, mode, host="", port=None, device=None):
     """One more node of a mesh. The first one has priority, because only that one can come through OpenClaw."""
     if mesh not in MESHES:
         raise Problem("Bad request")
-    now = sources()
-    free = [mesh] if now[mesh]["mode"] == "off" else [one for one in (f"{mesh}-{n}" for n in range(2, nodes().EACH + 1)) if one not in now]
-    room_for_one_more(bool(free))
-    return {"message": source_change(free[0], source_entry(free[0], mode, host, port, device)), "mesh": free[0]}
+    with changing():
+        now = sources()
+        free = [mesh] if now[mesh]["mode"] == "off" else [one for one in (f"{mesh}-{n}" for n in range(2, nodes().EACH + 1)) if one not in now]
+        room_for_one_more(bool(free))
+        message = source_change(free[0], source_entry(free[0], mode, host, port, device))
+    run("systemctl", "restart", *DIRECT_SERVICES)
+    return {"message": message, "mesh": free[0]}
 
 
 def source_remove(mesh):
     """Takes away one more node, with its history: the next one that gets this id is another node."""
-    if not nodes().right(mesh) or nodes().first(mesh) or mesh not in sources():
-        raise Problem("Bad request")
-    numbers = show()
-    message = source_change(mesh, None)
-    if mesh in numbers["numbers"]:
-        save(ETC / "show.json", json.dumps({**numbers, "numbers": {one: parts for one, parts in numbers["numbers"].items() if one != mesh}}), 0o644)
+    with changing():
+        if not nodes().right(mesh) or nodes().first(mesh) or mesh not in sources():
+            raise Problem("Bad request")
+        numbers = show()
+        message = source_change(mesh, None)
+        if mesh in numbers["numbers"]:
+            save(ETC / "show.json", json.dumps({**numbers, "numbers": {one: parts for one, parts in numbers["numbers"].items() if one != mesh}}), 0o644)
+    run("systemctl", "restart", *DIRECT_SERVICES)
     DATA.with_name(f"history-{mesh}.jsonl").unlink(missing_ok=True)
     return {"message": message.replace("Saved", "Removed")}
 
 
+@changing()
 def source_name(mesh, name):
     """What the display calls a node. An empty name brings back the usual one."""
     if not nodes().right(mesh) or mesh not in sources() or not isinstance(name, str) or len(name) > 60:
@@ -769,6 +812,7 @@ def through_openclaw():
     return out
 
 
+@changing()
 def ticker_set(mesh, channel, on):
     if not known_node(mesh) or not isinstance(channel, str) or not isinstance(on, bool):
         raise Problem("Bad request")
@@ -797,6 +841,7 @@ def show():
     return {**now, "look": now["look"] if now.get("look") in ("bright", "dark") else "auto", "numbers": {mesh: numbers.get(mesh, [*usual]) for mesh in sources()}}
 
 
+@changing()
 def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=None, mesh=None, stations=None, look=None, chinese=None, gps=None, large=None):
     """One change: the page that comes back by itself, one number of a mesh on the overview, the latest message there,
     the channel of the page Messages (empty for all), the map, the list of stations, the GPS of the nodes of OpenClaw, the page Messages without the menu, a bright or dark display,
@@ -942,6 +987,7 @@ def radio_on_map():
     return any(one.get("here") is True for one in radio_settings())
 
 
+@changing()
 def radio_place():
     """Tells the add-on Radio the place that somebody has chosen. Its program is not allowed to look into the folder of the station."""
     file = ETC / "radio-place.json"
@@ -985,8 +1031,9 @@ def own_map(do, **content):
             DATA.with_name(name).unlink(missing_ok=True)
         return {"message": "Deleted"}
     if do == "forget-place":
-        DATA.with_name("map-place.json").unlink(missing_ok=True)
-        radio_place()
+        with changing():
+            DATA.with_name("map-place.json").unlink(missing_ok=True)
+            radio_place()
         return {"message": "Deleted"}
     whole = {name: content.get(name) for name in ("town", "street")}
     if any(number is not None and (not isinstance(number, int) or isinstance(number, bool) or not 0 <= number < 1e6) for number in whole.values()):
@@ -1034,6 +1081,7 @@ def own_map(do, **content):
     raise Problem("That did not work. Try again.")
 
 
+@changing()
 def ticker_forget(mesh):
     chosen = ticker_choice()
     if chosen.get(mesh):
@@ -1055,6 +1103,7 @@ def replies():
         return {"on": False, "pin": False, "quick": QUICK, "channels": {mesh: [] for mesh in sources()}}
 
 
+@changing()
 def reply_set(on=None, pin=None, mesh=None, channel=None, allowed=None, quick=None):
     """One change: the switch, the PIN before each message, a channel to write on, or the quick answers."""
     now = replies()
@@ -1087,6 +1136,7 @@ def private():
         return {"on": False, "hide": True, "reply": False, "first": False, "ask": True}
 
 
+@changing()
 def private_set(on=None, hide=None, reply=None, first=None, each=None):
     """first: write to somebody who has not written. Without the messages and the answers it makes no sense, so it goes off with them. each: the PIN before each of these."""
     now = private()
@@ -1122,6 +1172,7 @@ def private_read(ask):
     raise Problem("The station no longer has this message.")
 
 
+@changing()
 def reply_forget(mesh, another=True):
     """Another node: neither its channels nor its direct messages nor requests on the air are switched on by themselves."""
     if another and private()["on"]:
@@ -1164,6 +1215,7 @@ def tools():
         return {"on": False, "pin": False}
 
 
+@changing()
 def tools_set(on=None, pin=None):
     now = tools()
     for name, value in (("on", on), ("pin", pin)):
@@ -1901,7 +1953,8 @@ def auto_updates():
 def auto_update_set(what, on):
     if what not in ("system", "station") or not isinstance(on, bool):
         raise Problem("Bad request")
-    save(ETC / "auto-updates.json", json.dumps({**auto_updates(), what: on}), 0o644)
+    with changing():
+        save(ETC / "auto-updates.json", json.dumps({**auto_updates(), what: on}), 0o644)
     run("systemctl", "enable", "--now", UPDATE_TIMER)  # earlier versions switched the timer off
     return {"message": "Installs in the night to Sunday" if on else "The display tells you when there is something new"}
 
@@ -2119,6 +2172,7 @@ def setup_done():
     return {"message": "You find the assistant here when you need it again"}
 
 
+@changing()
 def display_set(turned):
     """Many stands hold the display the other way round. server.py tells the panel, which turns picture and touch."""
     if not isinstance(turned, bool):
@@ -2148,12 +2202,13 @@ def night():
 
 
 def night_set(ask):
-    times = {name: ask.get(name, value) for name, value in night().items()}
     if brightness():
-        return brightness_set(times)
-    if not are_times(times):
-        raise Problem("Bad request")
-    save(ETC / "brightness.json", json.dumps(times), 0o644)
+        return brightness_set({name: ask[name] for name in ("from", "to") if name in ask})
+    with changing():
+        times = {name: ask.get(name, value) for name, value in night().items()}
+        if not are_times(times):
+            raise Problem("Bad request")
+        save(ETC / "brightness.json", json.dumps(times), 0o644)
     return {"brightness": None, "night": times, "message": ""}
 
 
@@ -2200,24 +2255,32 @@ def wake():
     return {"message": ""}
 
 
-def night_timer(plan):
+def night_file(plan):
     lines = [f"OnCalendar=*-*-* {plan[n]}:00\n" for n in ("from", "to")] if plan["on"] else []
     save(NIGHT, "[Timer]\n" + "".join(lines), 0o644)
+
+
+def night_timer():
+    """Puts the file of night_file() to use."""
     run("systemctl", "daemon-reload")
     run("systemctl", "restart", "mesh-station-brightness.timer")
 
 
 def brightness_set(ask):
-    before = brightness()
-    if before is None:
-        raise Problem("This display has no brightness setting")
-    plan = {name: ask.get(name, value) for name, value in before.items()}
-    levels = all(type(plan[n]) is int and 10 <= plan[n] <= 100 for n in ("day", "night"))  # never dark, or nobody finds the way back
-    if not levels or not are_times(plan) or not all(isinstance(plan[n], bool) for n in ("on", "wake")):
-        raise Problem("Bad request")
-    save(ETC / "brightness.json", json.dumps(plan), 0o644)
-    if [plan[n] for n in ("on", "from", "to")] != [before[n] for n in ("on", "from", "to")]:
-        night_timer(plan)
+    with changing():
+        before = brightness()
+        if before is None:
+            raise Problem("This display has no brightness setting")
+        plan = {name: ask.get(name, value) for name, value in before.items()}
+        levels = all(type(plan[n]) is int and 10 <= plan[n] <= 100 for n in ("day", "night"))  # never dark, or nobody finds the way back
+        if not levels or not are_times(plan) or not all(isinstance(plan[n], bool) for n in ("on", "wake")):
+            raise Problem("Bad request")
+        save(ETC / "brightness.json", json.dumps(plan), 0o644)
+        timer = [plan[n] for n in ("on", "from", "to")] != [before[n] for n in ("on", "from", "to")]
+        if timer:
+            night_file(plan)
+    if timer:
+        night_timer()
     brightness_apply()
     return {"brightness": plan, "night": night(), "message": ""}
 
@@ -2238,6 +2301,7 @@ def zones():
     return {"zones": [z for z in run("timedatectl", "list-timezones").split() if ZONES.fullmatch(z)]}
 
 
+@changing()
 def zone_set(zone):
     if zone not in zones()["zones"]:
         raise Problem("This time zone is not known")
@@ -2246,12 +2310,13 @@ def zone_set(zone):
 
 
 def time_server_set(host):
-    if host == "":
-        TIMESYNC.unlink(missing_ok=True)
-    elif isinstance(host, str) and HOST_NAME.fullmatch(host):
-        save(TIMESYNC, f"[Time]\nNTP={host}\n", 0o644)
-    else:
+    if host != "" and not (isinstance(host, str) and HOST_NAME.fullmatch(host)):
         raise Problem("The address is not valid")
+    with changing():
+        if host:
+            save(TIMESYNC, f"[Time]\nNTP={host}\n", 0o644)
+        else:
+            TIMESYNC.unlink(missing_ok=True)
     run("systemctl", "restart", "systemd-timesyncd.service")
     return {"message": "Saved. It can take a minute until the server answers."}
 
@@ -2413,7 +2478,10 @@ def main():
     if args == ["ssh-keys-only"]:
         return ssh_keys_only()
     if args == ["turn-display"]:
-        display_set(not (ETC / "display-turned").exists())
+        try:
+            display_set(not (ETC / "display-turned").exists())
+        except Problem as error:
+            sys.exit(str(error))
         print("Picture turned. The display follows within ten seconds.")
         return 0
     if args == ["brightness"]:

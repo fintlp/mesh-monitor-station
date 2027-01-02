@@ -351,7 +351,8 @@ def check(a, raw):
 # ---- putting it in place -----------------------------------------------------------
 
 def apply(a, plan):
-    """All files, then the system. When something fails, the settings from before come back."""
+    """All files, then the system. When something fails, the settings from before come back. The caller holds changing() from before check() to the
+    end of this: a change in between would be lost, in the new settings or on the way back."""
     paths = {a.ETC / name: content for name, content in plan["files"].items()}
     if "place" in plan:
         paths[a.DATA.with_name("map-place.json")] = plan["place"]
@@ -360,7 +361,8 @@ def apply(a, plan):
 
     def put_to_use():
         if "brightness.json" in plan["files"]:
-            a.night_timer(a.brightness() or {"on": False})
+            a.night_file(a.brightness() or {"on": False})
+            a.night_timer()
             a.brightness_apply()
         if "auto-updates.json" in plan["files"]:
             a.run("systemctl", "enable", "--now", a.UPDATE_TIMER)
@@ -389,6 +391,10 @@ def apply(a, plan):
                 again()
         reason = str(error) if isinstance(error, a.Problem) else type(error).__name__
         raise a.Problem(f"That did not work, so the old settings are back: {reason}"[:200]) from None
+
+
+def finish(a, plan):
+    """After the last moment in which the old settings could come back. To add a radio can take minutes, and nobody has to wait for that. Returns what is left to do."""
     for mesh in plan["gone"]:
         a.DATA.with_name(f"history-{mesh}.jsonl").unlink(missing_ok=True)  # the next node with this id is another one
     return plan["todo"] + [left for radio in plan["radios"] if (left := connect(a, radio))]
@@ -528,8 +534,10 @@ def load(a, name, mark):
         raise a.Problem("The file is no longer on the stick. Nothing was changed.") from None
     if hashlib.sha256(raw).hexdigest() != mark:
         raise a.Problem("The file has changed meanwhile. Nothing was changed.")
-    try:
-        plan = check(a, raw)
-    except a.Problem as error:
-        raise a.Problem(f"{error} Nothing was changed.") from None
-    return apply(a, plan)
+    with a.changing():
+        try:
+            plan = check(a, raw)
+        except a.Problem as error:
+            raise a.Problem(f"{error} Nothing was changed.") from None
+        apply(a, plan)
+    return finish(a, plan)
