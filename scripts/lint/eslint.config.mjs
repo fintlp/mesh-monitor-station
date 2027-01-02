@@ -4,7 +4,7 @@ import js from "@eslint/js";
 
 // What the pages use of the browser. A new name belongs here only after a look: the browser also has global variables such as "name",
 // "status" and "event", and with the complete list, a forgotten one of our own with such a name would not be noticed.
-const BROWSER = ["AbortSignal", "Image", "MutationObserver", "Path2D", "ResizeObserver", "TextEncoder", "URL", "addEventListener", "clearInterval", "clearTimeout", "console",
+const BROWSER = ["AbortSignal", "Image", "MutationObserver", "Path2D", "ResizeObserver", "TextEncoder", "URL", "addEventListener", "atob", "clearInterval", "clearTimeout", "console",
   "devicePixelRatio", "document", "fetch", "getComputedStyle", "innerHeight", "innerWidth", "location", "matchMedia", "requestAnimationFrame", "setInterval", "setTimeout",
   "structuredClone", "window"];
 const NODE = ["console", "fetch", "process"];
