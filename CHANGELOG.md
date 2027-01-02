@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **A tuning dial, like the scale of an old radio:** on the page Radio, **Channels**, **Dial**. The channels of a zone stand by name on a scale for each band, with a needle for each receiver. The needle stops only at saved stations, and the radio goes there when you let go. The knob goes step by step, also between them, and you choose the steps. A zone only changes what is printed, and the list is still there. No new kind of request goes to the radio. Tried with a pretend radio only. [How to use it](addons/radio/README.md#the-dial).
+- The large frequencies of a radio have their unit now, on its page and on the large card of the overview.
 
 ## 2026.12.11
 

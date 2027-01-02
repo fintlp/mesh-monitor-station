@@ -46,6 +46,7 @@
   let seen = null; // the newest one when somebody last looked
   const points = new Map(); // what has been drawn, by the number of the picture
   let wanted = null; // the zone that somebody has tapped, until the station shows it
+  let fetched = 0; // when this page has read its numbers itself
   let looks = false; // a look at the numbers is on its way
   let drawn = ""; // what the long list of channels was drawn from
 
@@ -58,6 +59,7 @@
     const [whole, rest] = (frequency / 1e6).toFixed(5).split(".");
     return `${whole}.${rest.slice(0, 3)}${rest.slice(3).replace(/0+$/, "")}`;
   };
+  const inMhz = (frequency, size = "14px") => [mhz(frequency), styled(tools.el("small", "", " MHz"), { fontSize: size, color: "inherit", opacity: ".7", letterSpacing: "0" })]; // where a frequency stands alone and large
   const ago = (seconds) => (seconds < 60 ? "now" : seconds < 3600 ? `${Math.round(seconds / 60)} min ago` : seconds < 172800 ? `${Math.round(seconds / 3600)} h ago` : `${Math.round(seconds / 86400)} days ago`);
   const long = (seconds) => (seconds < 60 ? `${Math.max(1, Math.round(seconds))} s` : `${Math.round(seconds / 60)} min`);
   const strength = (dbm) => (dbm >= S9 + 10 ? `S9+${Math.floor((dbm - S9) / 10) * 10}` : `S${Math.min(9, Math.max(0, Math.floor((dbm - S9) / 6) + 9))}`);
@@ -938,7 +940,7 @@
     return [line(), box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "minmax(0, 1fr) 262px", gap: "12px 24px", alignContent: "start", flex: "1", minHeight: "0", marginTop: "10px" },
       box({ minWidth: "0" },
         box({ display: "flex", justifyContent: "space-between", gap: "12px", ...MUTED }, why ? styled(tools.el("span", "warn", why), { ...cut }) : s.saved && may && can.channel && !s.locked ? loader(s) : styled(tools.el("span", "", s.use || said(where)), cut), why ? "" : sort(s)),
-        box({ display: "flex", alignItems: "baseline", gap: "12px", lineHeight: "1.15", margin: "1px 0 7px" }, styled(tools.el("span", "", mhz(s.frequency)), { fontSize: "42px", fontWeight: "600" }),
+        box({ display: "flex", alignItems: "baseline", gap: "12px", lineHeight: "1.15", height: "49px", margin: "1px 0 7px" }, styled(tools.el("span", "", ...inMhz(s.frequency, "17px")), { fontSize: mhz(s.frequency).length > 7 ? "34px" : "42px", fontWeight: "600", flex: "none" }),
           box({ flex: "1", minWidth: "0", fontSize: "21px", ...cut }, ...(s.name || s.saved ? named(s) : [])), styled(tools.el("span", "", signal ? strength(s.signal) : word(s)), { fontSize: signal ? "24px" : "19px", fontWeight: signal ? "600" : "400", flex: "none" }),
           signal ? styled(tools.el("span", "", `${s.signal} dBm`.replace("-", "−")), { ...MUTED, flex: "none" }) : ""),
         ...(broadcast(s) ? [] : [meter(s),
@@ -1048,7 +1050,7 @@
     const small = (name, action, off) => styled(key(name, action, "word", off), { height: "50px", padding: "0", width: narrow, fontSize: "16px" });
     return [line(),
       box({ display: "flex", gap: upright() ? "8px" : "14px", alignItems: "center", marginTop: "10px", paddingBottom: "8px", borderBottom: "1px solid var(--ink)", flex: "none" },
-        box({ lineHeight: "1.2", flex: "none" }, box({ fontSize: "28px", fontWeight: "600" }, mhz(s.frequency)), box({ fontSize: "14px", color: "var(--muted)" }, [s.mode, s.use].filter(Boolean).join(", "))),
+        box({ lineHeight: "1.2", flex: "none" }, box({ fontSize: "28px", fontWeight: "600" }, ...inMhz(s.frequency)), box({ fontSize: "14px", color: "var(--muted)" }, [s.mode, s.use].filter(Boolean).join(", "))),
         box({ flex: "1", minWidth: "0", visibility: upright() ? "hidden" : "visible" }, minute(s, 28), box({ display: "flex", justifyContent: "space-between", fontSize: "13px", color: "var(--muted)" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now"))),
         purpose(s, "word", { height: "50px", padding: "0", width: narrow, fontSize: "16px" }), threshold(s, "word", { height: "50px", padding: "0", width: upright() ? "82px" : "104px", fontSize: upright() ? "15px" : "16px" }), extra, can.mute && !(may && can.squelch) ? small(s.muted ? "Sound" : "Mute", () => ask({ do: "mute", receiver, on: !s.muted }), !may || s.sends) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : ""),
       lines.length ? many(lines) : tools.el("p", "hint", empty),
@@ -1759,7 +1761,7 @@
     looks = true;
     try {
       const response = await fetch(address(), { cache: "no-store", signal: AbortSignal.timeout(ANSWER_MS) });
-      if (response.ok) store = await response.json();
+      if (response.ok) [store, fetched] = [await response.json(), Date.now()];
     } catch {
       // panel.js looks too, and counts how old the data is
     }
@@ -1785,6 +1787,9 @@
       ...(placed.length ? [{ id: "channels", label: number ? `Repeaters ${number}` : "Repeaters", word: "repeater", shape: "square", on: false, marks: placed }] : [])];
   }
 
+  /** What panel.js has read can be 2 seconds old, and older than what this page knows from its own look. */
+  const newest = (found) => (root.isConnected && Date.now() - fetched < 2500 ? store : found);
+
   window.statusPanelAddon({
     label: called,
     layers,
@@ -1804,7 +1809,7 @@
         const color = s.sends ? "var(--warn)" : live ? GREEN : "var(--muted)";
         return box({ display: "flex", alignItems: "center", gap: "12px", padding: "8px 0", borderBottom: "1px solid var(--line)", opacity: s.off ? ".55" : "1" },
           styled(tools.el("span", "", s.label), { fontSize: "21px", fontWeight: "600", width: "18px" }),
-          box({ flex: "1", minWidth: "0", lineHeight: "1.25" }, box({ fontSize: "21px", fontWeight: "600", ...cut }, mhz(s.frequency)), box({ ...MUTED, fontSize: "14px", ...cut }, ...named(s))),
+          box({ flex: "1", minWidth: "0", lineHeight: "1.25" }, box({ fontSize: "21px", fontWeight: "600", ...cut }, ...inMhz(s.frequency)), box({ ...MUTED, fontSize: "14px", ...cut }, ...named(s))),
           box({ width: "11px", height: "11px", flex: "none", borderRadius: "50%", boxSizing: "border-box", background: live ? color : "transparent", border: `2px solid ${color}` }));
       }), air ? tools.row("APRS heard 24 h", tools.value(air.stations.length)) : null];
     },
@@ -1821,14 +1826,14 @@
       });
     },
     messages(found, helpers) {
-      [tools, store, post] = [helpers, found, true];
+      [tools, store, post] = [helpers, newest(found), true];
       paint();
       return [root];
     },
     render(found, helpers) {
       post = false;
       tools = helpers;
-      store = found;
+      store = newest(found);
       paint();
       return [root];
     },

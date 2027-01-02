@@ -134,6 +134,7 @@ Everything else has no colour: warm grey, black and white. A page has at most on
 - **Inter** for everything: titles, sentences, buttons and numbers. Its digits are switched to one width (`tnum`), so that they do not jump when they change.
 - **JetBrains Mono** only for what somebody types or compares letter by letter: codes, commands, addresses, passwords and licences. There 0 and O look different.
 - Buttons and labels are written like a sentence, "New message", not in capitals.
+- A large number has its unit beside it, small. The frequency of a radio is always in MHz, on every band, so the unit never changes while somebody tunes. Only on keys, in lists and on small cards it stands alone, because there the name needs the room.
 - Sentences are at least 15 pixels high on the 800 x 480 display, labels 14.
 
 ## Touch

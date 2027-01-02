@@ -275,3 +275,29 @@ def test_a_needle_is_no_swipe(show, shared, size):
     turn(hand, -2)
     hand.page.wait_for_timeout(500)
     expect(hand.page.locator(".plate")).to_be_visible()
+
+
+# The frame of the station reads the numbers of an add-on, too. Here its answers come late, as on a busy computer.
+LATE = """{
+  const { fetch } = window;
+  window.fetch = async (path, how) => {
+    const late = String(path).includes("addon.json") && /\\/panel\\.js/.test(new Error().stack);
+    const answer = await fetch(path, how);
+    if (late) await new Promise((done) => setTimeout(done, 700));
+    return answer;
+  };
+}"""
+
+
+def test_old_numbers_do_not_come_back(show, tunable):
+    """The dial went back to the zone from before for a moment, because the frame had drawn the page with older numbers than the page itself had."""
+    hand = show(tunable, "mouse", prepare=lambda page: page.add_init_script(LATE))
+    dial(hand, tunable)
+    for zone, name in (("Simplex", "Calling"), ("Repeaters", "Quarry")) * 3:
+        hand.press(zone)
+        expect(hand.page.locator(".plate .name").filter(has_text=name).first).to_be_visible()
+        assert hand.page.evaluate("""async (name) => {
+  for (const end = Date.now() + 1000; Date.now() < end; await new Promise((done) => setTimeout(done, 15)))
+    if (![...document.querySelectorAll(".plate .name")].some((node) => node.textContent.startsWith(name))) return false;
+  return true;
+}""", name), f"{zone} went away again"
