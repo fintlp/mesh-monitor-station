@@ -59,6 +59,7 @@ def part(name):
 plain = part("plain").plain
 usb = part("usb")
 nodes = part("nodes")
+showing = part("showing")
 NOT_THIS = {"other": "another device is in its USB socket", "twins": "two USB devices have this name. Choose the right one in the settings"}
 around = part("around")
 towns = part("towns")
@@ -1406,10 +1407,7 @@ class Station:
 
     def tell_map(self):
         """The map goes into memory (/run) only while it is switched on under What to show. It holds no coordinates."""
-        try:
-            on = json.loads(self.choice.with_name("show.json").read_text()).get("map") is True
-        except (OSError, ValueError, AttributeError):
-            on = False
+        on = showing.show(self.choice.with_name("show.json"), ())["map"]
         file = self.memory / MAP_FILE
         if not on:
             file.unlink(missing_ok=True)

@@ -89,7 +89,6 @@ MESHES = ("meshtastic", "meshcore")
 MOST_RADIOS = 3  # as in radio-install.sh
 MOST_SOURCES = 6  # nodes, radios and sticks together
 FREE_MB = 150  # of memory, for one more node
-OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message")  # what a card on the overview can show
 MAX_TRIES = 5
 REPLY_S = 15  # to wait for the node. direct.py ignores a reply that is older than 20 seconds
 MAX_CHANNELS = 8  # through OpenClaw, mesh-station.py sends no more
@@ -130,6 +129,8 @@ def sibling(name):
 
 
 writer = sibling("writer")  # at the start: an update or a way back changes the folder behind `current`, and saving goes on after that
+showing = sibling("showing")  # at the start for the same reason
+OVERVIEW = showing.OVERVIEW
 
 
 def save(path, text, mode=0o600):
@@ -739,7 +740,7 @@ def source_remove(mesh):
         numbers = show()
         message = source_change(mesh, None)
         if mesh in numbers["numbers"]:
-            save(ETC / "show.json", json.dumps({**numbers, "numbers": {one: parts for one, parts in numbers["numbers"].items() if one != mesh}}), 0o644)
+            show_save({**numbers, "numbers": {one: parts for one, parts in numbers["numbers"].items() if one != mesh}})
     run("systemctl", "restart", *DIRECT_SERVICES)
     DATA.with_name(f"history-{mesh}.jsonl").unlink(missing_ok=True)
     return {"message": message.replace("Saved", "Removed")}
@@ -830,15 +831,13 @@ def ticker_set(mesh, channel, on):
 
 
 def show():
-    """What the display shows. server.py knows the same standard."""
-    try:
-        now = json.loads((ETC / "show.json").read_text())
-    except (OSError, ValueError):
-        now = {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "gps": False, "quiet": False, "chinese": False, "large": False}
-    numbers = now.get("numbers") or {}
-    # Before 2026.12.6 there was one list for both meshes. It stays, for "message" and for a station that goes back to an earlier version.
-    usual = [part for part in now["overview"] if part != "message"]
-    return {**now, "look": now["look"] if now.get("look") in ("bright", "dark") else "auto", "numbers": {mesh: numbers.get(mesh, [*usual]) for mesh in sources()}}
+    """What the display shows."""
+    return showing.show(ETC / "show.json", sources())
+
+
+def show_save(now):
+    file = ETC / "show.json"
+    save(file, json.dumps({**showing.stored(file), **now}), 0o644)
 
 
 @changing()
@@ -848,7 +847,7 @@ def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=No
     the Chinese keys, or large cards for four sources and more."""
     now = show()
     if first is not None:
-        if first not in ("numbers", "messages", "map"):
+        if first not in showing.FIRST:
             raise Problem("Bad request")
         now["first"] = first
     if part is not None:
@@ -877,7 +876,7 @@ def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=No
             raise Problem("Bad request")
         now["quiet"] = quiet
     if look is not None:
-        if look not in ("auto", "bright", "dark"):
+        if look not in showing.LOOKS:
             raise Problem("Bad request")
         now["look"] = look
     if chinese is not None:
@@ -888,7 +887,7 @@ def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=No
         if not isinstance(large, bool):
             raise Problem("Bad request")
         now["large"] = large
-    save(ETC / "show.json", json.dumps(now), 0o644)
+    show_save(now)
     return {"message": "", "show": now}
 
 

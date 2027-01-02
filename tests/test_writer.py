@@ -98,7 +98,8 @@ def test_saving_goes_on_after_a_change_of_the_version(tmp_path):
     for folder in (new, old):
         folder.mkdir()
         shutil.copy(ROOT / "station/admin.py", folder)
-    shutil.copy(ROOT / "station/writer.py", new)
+    for name in ("writer", "showing"):
+        shutil.copy(ROOT / f"station/{name}.py", new)
     (tmp_path / "current").symlink_to(new)
     admin = load(tmp_path / "current/admin.py", "station_admin_that_stays")
     (tmp_path / "current").unlink()

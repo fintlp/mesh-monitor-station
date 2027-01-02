@@ -40,7 +40,6 @@ RADIO = Path(os.environ.get("MESH_STATION_RADIO", "/run/mesh-station-radio"))  #
 TICKER = Path(os.environ.get("MESH_STATION_TICKER", "/run/mesh-station-direct"))  # direct.py writes there
 APPS = Path(os.environ.get("MESH_STATION_VIEW", "/run/mesh-station-view"))  # what AI apps may read, for apps.py
 MESHES = ("meshtastic", "meshcore")  # through OpenClaw one node each. All nodes: configured()["names"]
-OVERVIEW = ("day", "hour", "noise", "channel", "airtime", "battery", "message")  # what a card on the overview can show
 MAP_FILE = "map-gateway.json"  # receive writes it into the same folder, so it is never on the card
 OWN_MAP_FILE = "map-direct.json"  # the same from direct.py, for the nodes that the station reads itself
 STATIONS_FILE = "stations-gateway.json"  # the same for the list of all stations
@@ -273,6 +272,7 @@ def part(name):
 
 plain, tidy, Events = part("plain").plain, part("plain").tidy, part("events").Events
 nodes = part("nodes")
+showing = part("showing")
 apps = part("apps-view")
 write = functools.partial(part("writer").write, mark=".panel-")
 
@@ -404,17 +404,8 @@ def workshop(mesh, station):
 
 
 def show():
-    """What the display shows, from the settings. admin.py has checked it."""
-    try:
-        stored = json.loads((ETC / "show.json").read_text())
-        now = {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], **{part: stored.get(part) is True for part in ("map", "stations", "gps", "quiet", "chinese", "large")}}
-    except (OSError, ValueError, KeyError, TypeError):
-        stored, now = {}, {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "",
-                       "map": False, "stations": False, "gps": False, "quiet": False, "chinese": False, "large": False}
-    # Before 2026.12.6 there was one list for both meshes.
-    now["look"] = stored["look"] if stored.get("look") in ("bright", "dark") else "auto"
-    numbers = stored.get("numbers") if isinstance(stored.get("numbers"), dict) else {}
-    return {**now, "numbers": {mesh: numbers[mesh] if mesh in numbers else [part for part in now["overview"] if part != "message"] for mesh in configured()["names"]}}
+    """What the display shows, from the settings."""
+    return showing.show(ETC / "show.json", configured()["names"])
 
 
 CLOCK = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")

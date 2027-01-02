@@ -301,7 +301,7 @@ def check(a, raw):
                     raise wrong(f"map, middle, {name}")
             kind = one_of(spot.get("kind", "point"), "map, middle, kind", PLACES)
             plan["place"] = {"lat": round(spot["latitude"], 4), "lon": round(spot["longitude"], 4), **({"name": text(spot.get("name", ""), "map, middle, name", 80), "sort": kind} if kind != "point" else {})}
-    plan["files"]["show.json"] = show
+    plan["files"]["show.json"] = {**a.showing.stored(a.ETC / "show.json"), **show}
 
     # ---- sending: only the words and the PIN come back, and the switches are off
     replies, tools = a.replies(), a.tools()
