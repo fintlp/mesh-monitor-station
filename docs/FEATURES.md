@@ -110,6 +110,7 @@ For the Radtel RT-950 Pro with the Ferrite firmware on its programming cable. Al
 | Only show: the station changes nothing on the radio | your choice when you add it | [The page Radio](../addons/radio/README.md) | `test_radio` |
 | The three receivers on their own page, on the overview and in the line at the top. Who was heard, with name, signal and length | on | [The page Radio](../addons/radio/README.md) | `test_radio`, `test_server` |
 | Tune: a channel, a zone or a frequency. Mode FM, NFM, AM or NAM | on, without the PIN | [The page Radio](../addons/radio/README.md) | `test_radio`, `click/test_pages` |
+| The saved name of a typed frequency, in italics, with a key that shows what the channel would change and loads it | on, without the PIN | [The page Radio](../addons/radio/README.md) | `test_radio`, `click/test_pages` |
 | Listen: what the receivers hear, on a headphone or a speaker of the station. Nothing is recorded. In trial | off, a tap each time, without the PIN | [Listen](../addons/radio/README.md#listen) | `test_radio_sound`, `click/test_pages` |
 | Squelch of each receiver, with the noise floor while that page is open. Firmware 0.9.18 or 0.9.21 | on, without the PIN | [The page Radio](../addons/radio/README.md) | `test_radio`, `click/test_pages` |
 | Band scope: how strong everything around a frequency is, as bars and as a waterfall. The radio hears nothing else meanwhile. Firmware 0.9.21. In trial | on, a tap each time, without the PIN | [Scope](../addons/radio/README.md#scope) | `test_radio`, `click/test_pages` |

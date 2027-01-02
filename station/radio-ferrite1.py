@@ -57,6 +57,7 @@ PLACE_S = 30  # the radio forgets a place after 2 minutes
 FIX = 2
 GPS = {0: "off", 1: "searching", FIX: "fix"}
 GPS_S = 5
+OUT_S = 10  # how often a receiver that is tuned by frequency is asked where it sends, because somebody can change that on the radio
 GPS_RECORD = struct.pack("<BHHB", 14, 0, 0, 14)  # how good the fix is, and how old. Two settings are in the same answer, and are left alone
 GPS_LOOK_S = 5  # how often it looks whether the radio shows its GPS
 SCREEN_WORDS, SCREEN_DRAWN = b"\0", b"\3"  # a radio describes only its first page in words. Of all others it tells only what is drawn. The simulator and test builds tell more
@@ -456,7 +457,28 @@ def text(raw):
 def read_tone(payload):
     """The tone that a station must send to be heard, or else the one that opens a repeater."""
     heard, sent = struct.unpack("<HH", payload[10:14])
-    tone = heard or sent
+    return tone_name(heard or sent)
+
+
+def read_out(payload):
+    """Where a receiver sends, and the tone that goes out with it: {"frequency", "tone"}."""
+    frequency, sent, offset, flags = *struct.unpack("<I", payload[4:8]), *struct.unpack("<HiB", payload[12:19])
+    return {"frequency": max(0, offset if flags & 1 else frequency + offset) * STEP, "tone": tone_name(sent)}
+
+
+def read_way(record):
+    """What a channel sets besides its name, or None: where it hears, where it sends, the tone that goes out, and the mode."""
+    if len(record) < 39:
+        return None
+    hears = struct.unpack("<I", record[4:8])[0]
+    mode, _, heard, sent, offset = struct.unpack("<BBHHi", record[24:34])
+    sends = max(0, offset if record[38] & 2 else hears + offset)
+    if record[38] & 1:  # reversed: it listens where the others send
+        hears, sends, sent = sends, hears, heard
+    return hears * STEP, sends * STEP, tone_name(sent), MODES.get(mode, "")
+
+
+def tone_name(tone):
     if not tone:
         return ""
     return f"D{tone & 0x3FFF:03o}{'I' if tone & 0x4000 else 'N'}" if tone & 0x8000 else f"{tone / 10:.1f}"
@@ -653,7 +675,7 @@ def read_parts(payload):
 
 
 def read_list(what, payload):
-    """Where to go on, and the records: channels as (number, zone, frequency, name), zones as (number, name), places as (number, place)."""
+    """Where to go on, and the records: channels as (number, zone, frequency, name, what `read_way` finds), zones as (number, name), places as (number, place)."""
     following, at, found = struct.unpack("<H", payload[:2])[0], 2, []
     while at < len(payload):
         number, length = struct.unpack("<HB", payload[at:at + 3])
@@ -662,7 +684,7 @@ def read_list(what, payload):
             raise ValueError
         if what == CHANNELS:
             number, zone, frequency = struct.unpack("<HHI", record[:8])
-            found.append((number, None if zone == NONE16 else zone, frequency * STEP, text(record[8:24])))
+            found.append((number, None if zone == NONE16 else zone, frequency * STEP, text(record[8:24]), read_way(record)))
         elif what == PLACES:
             found.append((number, tuple(degrees / 1e7 for degrees in struct.unpack("<ii", record))))
         else:
@@ -785,6 +807,7 @@ class Driver:
         self.send, self.changed, self.can, self.home = send, changed, CAN, home
         self.state, self.about, self.radio, self.receivers = "silent", "", {}, {}
         self.zones, self.channels, self.places, self.complete = {}, {}, {}, False
+        self.ways, self.out, self.out_read = {}, {}, -math.inf  # what each channel sets, by its number, and where each receiver sends now
         self.later = collections.deque()  # requests that the radio was too busy for, each with its time
         self.waiting, self.queue, self.frames, self.number = None, collections.deque(), Frames(), 0
         self.stations, self.messages, self.place, self.tones, self.pages = None, None, home, {}, None
@@ -893,6 +916,9 @@ class Driver:
         elif self.radio and now - self.looked_up >= GPS_S:
             self.looked_up = now
             self.request((READ, GPS_RECORD), self.located, now)
+        elif now - self.out_read >= OUT_S and not (self.hold or self.way or self.changing or self.band) and (free := self.free()):
+            self.out_read = now
+            self.queue.extend((asked_tone(number), self.toned(number, self.tones[number][0])) for number in free)
         elif (self.told[0] in ("searching", "fix") or self.can.get("opens")) and now - self.peeked >= GPS_LOOK_S:
             self.peeked = now
             self.request((STATUS, b"\x02"), self.peek, now)
@@ -1173,16 +1199,20 @@ class Driver:
                 slot = {**slot, "use": holder, "locked": f"The radio holds this receiver for {holder}."}
             tuned_to = slot["channel"], slot["frequency"]
             if self.tones.get(number, (None,))[0] != tuned_to and not slot["scans"]:
-                self.tones[number] = tuned_to, ""
+                self.tones[number], self.out[number] = (tuned_to, ""), None
                 self.queue.append((asked_tone(number), self.toned(number, tuned_to)))
-            self.receivers[number] = {"label": "ABC"[number], **slot, "tone": "" if slot["scans"] else self.tones[number][1]}
+            self.receivers[number] = {"label": "ABC"[number], **slot, "tone": "" if slot["scans"] else self.tones[number][1], "out": None if slot["scans"] else self.out.get(number)}
             self.changed(number, self.receivers[number], now)
+
+    def free(self):
+        """The receivers that are tuned by frequency and not used for something else."""
+        return [number for number, one in self.receivers.items() if one["channel"] is None and not one["use"] and not one["scans"]]
 
     def toned(self, number, tuned_to):
         def then(status, payload, _now):
             if status == OK and self.tones[number][0] == tuned_to:
-                self.tones[number] = tuned_to, read_tone(payload)
-                self.receivers[number]["tone"] = self.tones[number][1]
+                self.tones[number], self.out[number] = (tuned_to, read_tone(payload)), read_out(payload)
+                self.receivers[number].update(tone=self.tones[number][1], out=self.out[number])
         return then
 
     def welcome(self, status, payload, _now):
@@ -1226,7 +1256,9 @@ class Driver:
                     return
             for number, *rest in records:
                 if number < most:
-                    found[number] = rest if what == CHANNELS else rest[0]
+                    found[number] = rest[:3] if what == CHANNELS else rest[0]
+                    if what == CHANNELS and rest[3]:
+                        self.ways[number] = rest[3]
             if first < following < most:
                 self.queue.append((many(what, following), self.listed(what, following)))
             elif what == CHANNELS:

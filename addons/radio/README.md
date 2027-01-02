@@ -12,6 +12,7 @@ This page shows the receivers of an amateur radio on the display of the Mesh Mon
 - **A page for each receiver:** frequency, name of the channel, zone, mode, tone, signal, and the activity of the last minute. The line at the top always shows all of them, with a green light on the one that receives right now. A tap goes to another one.
 - **Who was heard:** the last three calls of this receiver, and behind a tap the last 24 hours of all, with name, signal and length. So you see what happened while nobody was in the room. No sound is recorded, also not while you listen, and the list is gone after a restart.
 - **Tuning:** one channel or step up or down, another zone or band, scanning, muting, switching a receiver off, a channel from the list, or type a frequency.
+- **The saved name of a frequency:** if you type a frequency on which the radio has a channel, its name appears in italics. Then you know what you hear, but the channel is not loaded: the receiver keeps its own offset and tone, so a repeater may not hear you. **Load channel** shows where the receiver sends now and where the channel would send, each with the tone, and a tap loads it. If several channels have this frequency, the name is the one with the same mode that stands nearest to you, and **+2** says that there are two more. The station cannot know which one you hear. A name in normal letters is a channel that is loaded. The names come when the list of channels has been read completely. Reverse, set by hand on the radio, is not in what the radio tells about a typed frequency.
 - **Listen:** the key with the loudspeaker plays what the receivers hear on a headphone or a speaker of the station. See [Listen](#listen).
 - **Scope:** the key **Scope** shows how strong everything around a frequency is, as bars and as a waterfall. See [Scope](#scope).
 - **Mode:** the key with FM, NFM, AM or NAM beside the frequency changes it. A stored channel is never changed: the receiver leaves the channel and stays on its frequency, in the new mode. Look at the radio before you transmit afterwards, because a frequency without its channel has another tone and offset.
@@ -36,6 +37,10 @@ This page shows the receivers of an amateur radio on the display of the Mesh Mon
 ![The map with APRS stations and repeaters. All of them are invented](../../docs/images/radio-map.png)
 
 ![The channels of one zone](../../docs/images/radio-tune.png)
+
+![A typed frequency with the saved name in italics](../../docs/images/radio-saved-name.png)
+
+![The channels that are saved on this frequency](../../docs/images/radio-saved-load.png)
 
 ![The APRS stations. All of them are invented](../../docs/images/radio-aprs.png)
 
