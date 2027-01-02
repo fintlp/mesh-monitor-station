@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Two changes of the settings at the same time both count.** Until now, the one that was saved first could get lost, for example the name of a node when somebody changed another node in the same moment. Now the second one waits for up to two seconds. While saved settings are loaded from a USB stick, other changes are refused with a message, because the old settings may have to come back. During an update, names, channels and the pages can still be changed.
+
 ## 2026.12.11
 
 - **Save all settings on a USB stick, and load them again:** for a new memory card or another station. **Settings**, **Save and load**. The file is JSON with plain names, so you can read it in any text editor. PIN, passwords, keys and the pairing with OpenClaw are not in it, and it names what to enter again. A file is checked completely before anything changes. The question before says if nodes go, and if everybody at the display can then tune one more radio. After loading, replies, direct messages and requests on the air are off, and the station lists what was on. A new station offers it on the first page of the setup assistant. What is in the file: [docs/USING.md](docs/USING.md#save-and-load-the-settings).

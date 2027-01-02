@@ -41,7 +41,7 @@ Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serv
 | `station/apps.py` | Raspberry Pi, only while it is switched on | answers [AI apps](AI-APPS.md) in the home network (MCP over HTTP), from the file that `server.py` writes |
 | `station/certificate.py` | Raspberry Pi, only with a DuckDNS name | keeps the address and the [certificate](AI-APPS.md#encryption) for AI apps up to date |
 | `station/audit.py` | Raspberry Pi, root | the security check |
-| `station/settings-file.py` | Raspberry Pi, root | [all settings as a file](USING.md#save-and-load-the-settings) on a USB stick, and back. Whoever adds a setting adds it here, too. A test looks for new files in `/etc/mesh-station` |
+| `station/settings-file.py` | Raspberry Pi, root | [all settings as a file](USING.md#save-and-load-the-settings) on a USB stick, and back. Whoever adds a setting adds it here, too. The function that changes it uses `changing()` of `admin.py`, so that no other change gets lost. A test looks for new files in `/etc/mesh-station` |
 | `station/nodes.py` | Raspberry Pi | the ids and the names of the nodes, and where their settings are, for `admin.py`, `direct.py` and `server.py` |
 | `station/writer.py` | Raspberry Pi | writes a file whole or not at all, for `admin.py`, `certificate.py`, `direct.py` and `server.py` |
 | `station/usb.py` | Raspberry Pi | a name for each USB device that stays the same, for `admin.py`, `direct.py` and add-ons |
