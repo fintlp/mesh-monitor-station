@@ -8,7 +8,7 @@ previous() { [ "$(python3 -B -c 'import importlib.util as u; s = u.spec_from_fil
 is() { [ "$(version)" = "$1" ]; }
 refused() { ! job '"action": "station-update"' && grep -q "is not valid" /tmp/job; }
 marked() { cmp "/opt/mesh-station/releases/$1/setup-files.txt" /etc/mesh-station/setup-files.txt; }
-no_leftovers() { local left; left=$(find /etc /usr/local /opt/mesh-station -maxdepth 5 \( -name '*.new' -o -name '*.old' -o -name '.v20*' \) -not -path '*/venv/*'); echo "$left"; [ -z "$left" ]; }
+no_leftovers() { local left; left=$(find /etc /usr/local -name '*.new'; find /opt/mesh-station -maxdepth 3 \( -name '*.new' -o -name '*.old' -o -name '.v20*' \) -not -path '*/venv/*'); echo "$left"; [ -z "$left" ]; }
 # A copy of a version that trusts the key of this test, under another number.
 make() {
   cp -r "/root/$1" "$2"

@@ -57,6 +57,7 @@ fi
 
 # A file goes beside the old one and onto the card first, and then takes its place, as in install.sh of the station.
 put() {
+  rm -f "$2.new"  # from a run that was cut off
   install -m 644 "$1" "$2.new"
   sync "$2.new"
   mv -fT "$2.new" "$2"

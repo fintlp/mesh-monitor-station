@@ -18,6 +18,7 @@ say() { echo "== $*"; }
 # A file for the system: RIGHTS FILE PLACE. It goes beside the old one and onto the card first, and then takes its place.
 # So a power cut leaves the old file or the new one, never an empty one or a part. /dev/stdin is for what this script writes itself.
 put() {
+  rm -f "$3.new"  # from a run that was cut off
   install -m "$1" "$2" "$3.new"
   sync "$3.new"
   mv -fT "$3.new" "$3"

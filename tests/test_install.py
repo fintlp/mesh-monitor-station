@@ -15,7 +15,7 @@ from conftest import ROOT, load
 # What belongs to the real system. Everything else, such as cp, mv and sha256sum, is the real program.
 STUBS = {
     "id": "echo 0", "dpkg": '[ "$1" != --print-architecture ] || echo arm64', "systemctl": '[ "$1" != is-active ]', "sshd": '[ "$1" != -T ] || echo "port 22"',
-    "install": 'words=(); while [ $# -gt 0 ]; do case "$1" in -o | -g) shift ;; *) words+=("$1") ;; esac; shift; done; exec /usr/bin/install "${words[@]}"',
+    "install": 'words=(); while [ $# -gt 0 ]; do case "$1" in -o | -g) shift ;; *) words+=("$1") ;; esac; shift; done; /usr/bin/install "${words[@]}" || { echo "failed: install ${words[*]}" >&2; exit 1; }',
     "python3": 'case "$*" in "-m venv"*) for last; do :; done; mkdir -p "$last/bin"; printf "#!/bin/sh\\n" > "$last/bin/pip"; chmod 755 "$last/bin/pip" ;; '
                '*quiet-start*) ;; *) exec /usr/bin/env -S PATH="$REAL" python3 "$@" ;; esac',
     **dict.fromkeys(("sync", "apt-get", "ssh-keygen", "useradd", "usermod", "getent", "visudo", "nft", "modprobe", "udevadm", "pkill"), "true"),
