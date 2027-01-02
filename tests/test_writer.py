@@ -1,5 +1,6 @@
 """One writer for all programs of the station: a file is written whole, or the one from before stays and nothing else is left."""
 import contextlib
+import functools
 import os
 import resource
 import shutil
@@ -85,7 +86,7 @@ def test_who_may_read_the_files(program, admin, tmp_path, mask):
 
 
 def test_text_and_bytes(tmp_path):
-    write = load("station/writer.py", "station_writer").write
+    write = functools.partial(load("station/writer.py", "station_writer").write, mark=".new-")
     write(tmp_path / "a", "Grüße 你好")
     write(tmp_path / "b", "Grüße 你好".encode())
     assert (tmp_path / "a").read_bytes() == (tmp_path / "b").read_bytes() == "Grüße 你好".encode()

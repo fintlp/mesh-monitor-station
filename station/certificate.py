@@ -8,6 +8,8 @@ The name points to the address of the station in the home network. Let's Encrypt
 a word that DuckDNS holds for this name. So no port has to be open. It runs as a user of its own and sees none of the
 settings but the name and its token. The certificate goes into its own folder, and admin.py brings it to apps.py.
 """
+import contextlib
+import functools
 import http.client
 import importlib.util
 import ipaddress
@@ -42,7 +44,7 @@ def part(name):
     return module
 
 
-write = part("writer").write
+write = functools.partial(part("writer").write, mark=".new-")
 
 
 class Fault(Exception):
@@ -116,6 +118,9 @@ def fetch(name):
 
 
 def look(now):
+    for left in STATE.glob(".new-*"):  # of a write that was cut off by a power cut. It can hold the private key. Not in main(): the hook runs while this program works
+        with contextlib.suppress(OSError):
+            left.unlink()
     try:
         kept = json.loads((STATE / "status.json").read_text())
     except (OSError, ValueError):

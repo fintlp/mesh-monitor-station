@@ -133,7 +133,7 @@ writer = sibling("writer")  # at the start: an update or a way back changes the 
 
 def save(path, text, mode=0o600):
     path.parent.mkdir(parents=True, exist_ok=True)
-    writer.write(path, text, mode, ".admin-")
+    writer.write(path, text, mode, mark=".admin-")
 
 
 # ---- PIN ---------------------------------------------------------------
