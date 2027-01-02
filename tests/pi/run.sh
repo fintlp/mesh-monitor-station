@@ -3,11 +3,12 @@
 #   bash tests/pi/run.sh            a new station, and the installer once more
 #   bash tests/pi/run.sh update     from the latest release to this version with all settings, and back
 #   bash tests/pi/run.sh radio      the display adds and removes a pretend radio, and an update keeps it, there and back
+#   bash tests/pi/run.sh signed     updates from the display with a signature, the key Earlier version, and a stop in the middle
 # EARLIER=COMMIT in front takes another version than the latest release.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 what="${1:-install}"
-case "$what" in install | update | radio) ;; *) echo "Usage: bash tests/pi/run.sh [update | radio]"; exit 1 ;; esac
+case "$what" in install | update | radio | signed) ;; *) echo "Usage: bash tests/pi/run.sh [update | radio | signed]"; exit 1 ;; esac
 name="mesh-station-test-$$"
 earlier="${EARLIER:-}"
 [ -n "$earlier" ] || earlier=$(git tag --sort=-version:refname | grep -m 1 '^v') || earlier=""

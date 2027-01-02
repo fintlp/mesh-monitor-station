@@ -346,6 +346,84 @@ def test_a_repair_keeps_the_way_back(admin, monkeypatch):
     assert admin.rollback().startswith("Back on v2026.12.2") and admin.installed() == "v2026.12.2"
 
 
+class PowerCut(BaseException):
+    """Ends the program where it is, and nothing tidies up."""
+
+
+def cut(admin, monkeypatch, job, switched):
+    """The power goes while a version is put in place, before or after the switch to it."""
+    def place(version):
+        if switched:
+            admin.switch_to(version)
+        raise PowerCut
+
+    with monkeypatch.context() as patch:
+        patch.setattr(admin, "put_in_place", place)
+        with pytest.raises(PowerCut):
+            job()
+
+
+@pytest.mark.parametrize("switched", [True, False])
+def test_the_way_back_is_right_after_a_power_cut(admin, monkeypatch, switched):
+    install(admin, "v2026.12.2")
+    monkeypatch.setattr(admin, "panel_answers", lambda: True)
+    for number in (3, 4):
+        offer(admin, monkeypatch, f"v2026.12.{number}", b"[Unit]\n" * number)
+        admin.panel_update()
+    offer(admin, monkeypatch, "v2026.12.5")
+    cut(admin, monkeypatch, admin.panel_update, switched)
+    assert admin.earlier() == ("v2026.12.4" if switched else "v2026.12.3")
+    (admin.ETC / "setup-files.txt").unlink()  # as the installer does at its start
+    admin.panel_update()
+    assert admin.installed() == "v2026.12.5" and admin.earlier() == "v2026.12.4" and not (admin.OPT / "came-from").exists()
+    assert sorted(p.name for p in (admin.OPT / "releases").iterdir()) == ["v2026.12.4", "v2026.12.5"]
+    cut(admin, monkeypatch, admin.rollback, switched)
+    assert admin.earlier() == ("v2026.12.5" if switched else "v2026.12.4")
+    admin.rollback()
+    assert admin.installed() == ("v2026.12.5" if switched else "v2026.12.4")
+
+
+def test_an_update_that_fails_leaves_the_way_back_as_it_was(admin, monkeypatch):
+    install(admin, "v2026.12.2")
+    monkeypatch.setattr(admin, "panel_answers", lambda: True)
+    release(admin, monkeypatch, "v2026.12.3", GOOD)
+    admin.panel_update()
+    release(admin, monkeypatch, "v2026.12.4", GOOD)
+    monkeypatch.setattr(admin, "panel_answers", lambda: admin.installed() == "v2026.12.3")
+    with pytest.raises(admin.Problem, match="v2026.12.3 is running again"):
+        admin.panel_update()
+    assert admin.earlier() == "v2026.12.2" and not (admin.OPT / "came-from").exists()
+
+
+def test_everything_is_on_the_card_before_the_switch(admin, monkeypatch):
+    install(admin, "v2026.12.2")
+    seen, replace = [], os.replace
+    monkeypatch.setattr(admin.os, "sync", lambda: seen.append("sync"))
+    monkeypatch.setattr(admin.os, "replace", lambda a, b: (seen.append(os.path.basename(b)), replace(a, b)))
+    admin.switch_to("v2026.12.2")
+    assert seen == ["sync", "current", "sync"]
+
+
+@pytest.mark.parametrize("exchange", [True, False])
+def test_a_folder_takes_the_place_of_the_one_before(admin, monkeypatch, tmp_path, exchange):
+    new, final = tmp_path / ".new", tmp_path / "v2026.12.2"
+    for folder, text in ((new, "new"), (final, "old")):
+        folder.mkdir()
+        (folder / "a").write_text(text)
+    real = subprocess.run
+
+    def run(cmd, **more):  # the mv of Debian 13 can do it, others not
+        if not exchange:
+            return real(["false"])
+        for a, b in ((new, tmp_path / "x"), (final, new), (tmp_path / "x", final)):
+            a.rename(b)
+        return real(["true"])
+
+    monkeypatch.setattr(admin.subprocess, "run", run)
+    admin.put_folder(new, final)
+    assert (final / "a").read_text() == "new" and [p.name for p in tmp_path.glob("*2026*")] == ["v2026.12.2"] and not new.exists()
+
+
 def test_the_message_says_when_the_radio_was_not_renewed(admin, monkeypatch):
     install(admin, "v2026.12.2")
     monkeypatch.setattr(admin, "panel_answers", lambda: True)

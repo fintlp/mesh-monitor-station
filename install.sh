@@ -15,6 +15,29 @@ if [ "${1:-}" = "--update" ]; then UPDATE="yes"; fi  # admin.py calls this from 
 # The display shows these lines: during the first setup (card/vendor-data) and during a station update (admin.py).
 say() { echo "== $*"; }
 
+# A file for the system: RIGHTS FILE PLACE. It goes beside the old one and onto the card first, and then takes its place.
+# So a power cut leaves the old file or the new one, never an empty one or a part. /dev/stdin is for what this script writes itself.
+put() {
+  rm -f "$3.new"  # from a run that was cut off
+  install -m "$1" "$2" "$3.new"
+  sync "$3.new"
+  mv -fT "$3.new" "$3"
+}
+
+# A finished folder takes the place of the one before, which may be the one that runs: NEW PLACE. The old one goes last.
+put_folder() {
+  sync
+  if [ ! -e "$2" ]; then
+    mv -T "$1" "$2"
+  elif ! mv --exchange -T "$1" "$2" 2> /dev/null; then  # not every file system can do that
+    rm -rf "$2.old"
+    mv -T "$2" "$2.old"
+    mv -T "$1" "$2"
+  fi
+  sync
+  rm -rf "$1" "$2.old"
+}
+
 if [ "$(id -u)" -ne 0 ]; then
   echo "Run this with sudo."
   exit 1
@@ -52,10 +75,11 @@ apt-get -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confold install -y
 
 # From here on the system changes. The mark comes back at the end, so a run that was cut off is noticed.
 rm -f /etc/mesh-station/setup-files.txt
+sync
 
 if [ -n "$SSH_WAS_OFF" ]; then
   install -d -m 755 /etc/ssh/sshd_config.d
-  printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/00-keys-only.conf
+  printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' | put 644 /dev/stdin /etc/ssh/sshd_config.d/00-keys-only.conf
   ssh-keygen -A
   systemctl enable ssh.service
 fi
@@ -77,24 +101,50 @@ install -m 644 "$HERE/station/MANIFEST" "$NEW.new/"
 while read -r _ name; do
   install -m 644 "$HERE/station/$name" "$NEW.new/"
 done < "$HERE/station/MANIFEST"
-rm -rf "$NEW"
-mv "$NEW.new" "$NEW"
-ln -sfn "$NEW" /opt/mesh-station/current
+put_folder "$NEW.new" "$NEW"
+# For "Earlier version", also when the power goes before the end.
+BEFORE="$(basename "$(readlink /opt/mesh-station/current || true)")"
+if [ -n "$BEFORE" ] && [ "$BEFORE" != "$VERSION" ]; then
+  echo "$BEFORE" | put 644 /dev/stdin /opt/mesh-station/came-from
+fi
+sync
+ln -sfn "$NEW" /opt/mesh-station/current  # in one step: ln makes the new link beside the old one
+sync
 
 # The installer stays beside it, so that "Earlier version" can put the system files of that version back.
 KEEP="/opt/mesh-station/setup/$VERSION"
 if [ "$HERE" != "$KEEP" ]; then
-  rm -rf "$KEEP"
-  install -d -m 755 /opt/mesh-station/setup "$KEEP" "$KEEP/system"
+  rm -rf "$KEEP.new"
+  install -d -m 755 /opt/mesh-station/setup "$KEEP.new" "$KEEP.new/system"
   while read -r _ name; do
-    install -m 644 "$HERE/$name" "$KEEP/$name"
+    install -m 644 "$HERE/$name" "$KEEP.new/$name"
   done < "$HERE/station/setup-files.txt"
-  install -m 644 "$HERE/VERSION" "$KEEP/"
-  ln -s "$NEW" "$KEEP/station"
+  install -m 644 "$HERE/VERSION" "$KEEP.new/"
+  ln -s "$NEW" "$KEEP.new/station"
+  put_folder "$KEEP.new" "$KEEP"
 fi
 
 say "Installing the libraries for the nodes"
-[ -x /opt/mesh-station/venv/bin/python ] || python3 -m venv /opt/mesh-station/venv
+# Are the libraries as pip has installed them? Its lists have a checksum for each file.
+whole() {
+  python3 -I - /opt/mesh-station/venv <<'EOF'
+import base64, csv, hashlib, sys
+from pathlib import Path
+
+top = Path(sys.argv[1])
+packages = list(top.glob("lib/python3*/site-packages/[!~]*.dist-info"))
+good = (top / "pyvenv.cfg").read_text().strip() and any(place.name.startswith("pip-") for place in packages)
+for place in packages:
+    lines = list(csv.reader((place / "RECORD").read_text().splitlines()))
+    good = good and lines
+    for name, want, _ in lines:
+        kind, _, value = want.partition("=")
+        if value:
+            good = good and base64.urlsafe_b64encode(hashlib.new(kind, (place.parent / name).read_bytes()).digest()).decode().rstrip("=") == value
+sys.exit(not good)
+EOF
+}
+whole 2> /dev/null || python3 -m venv --clear /opt/mesh-station/venv
 /opt/mesh-station/venv/bin/pip install --quiet --require-hashes --only-binary :all: -r "$HERE/requirements-direct.txt"
 
 if [ -n "$FLASH" ]; then
@@ -107,17 +157,16 @@ if [ -n "$FLASH" ]; then
 fi
 
 say "Setting up the services and the firewall"
-cat > /usr/local/sbin/mesh-station-admin <<'EOF'
+put 755 /dev/stdin /usr/local/sbin/mesh-station-admin <<'EOF'
 #!/bin/sh
 exec /usr/bin/python3 -I /opt/mesh-station/current/admin.py "$@"
 EOF
-chmod 755 /usr/local/sbin/mesh-station-admin
 
 visudo -cqf "$HERE/system/sudoers"
-install -m 440 "$HERE/system/sudoers" /etc/sudoers.d/mesh-station
+put 440 "$HERE/system/sudoers" /etc/sudoers.d/mesh-station
 install -d -m 755 /etc/ssh/sshd_config.d /etc/chromium/policies/managed
-install -m 644 "$HERE/system/gateway.pam" /etc/pam.d/mesh-station-gateway  # before the SSH settings that name it
-install -m 644 "$HERE/system/sshd.conf" /etc/ssh/sshd_config.d/mesh-station.conf
+put 644 "$HERE/system/gateway.pam" /etc/pam.d/mesh-station-gateway  # before the SSH settings that name it
+put 644 "$HERE/system/sshd.conf" /etc/ssh/sshd_config.d/mesh-station.conf
 install -d -m 755 /run/sshd  # missing until SSH has run once, and the test needs it
 if ! sshd -t; then
   rm /etc/ssh/sshd_config.d/mesh-station.conf
@@ -125,17 +174,17 @@ if ! sshd -t; then
   exit 1
 fi
 if systemctl is-enabled --quiet ssh.service; then systemctl reload-or-restart ssh || true; fi
-install -m 644 "$HERE/system/kiosk.pam" /etc/pam.d/mesh-station-kiosk
-install -m 644 "$HERE/system/chromium-policy.json" /etc/chromium/policies/managed/mesh-station.json
+put 644 "$HERE/system/kiosk.pam" /etc/pam.d/mesh-station-kiosk
+put 644 "$HERE/system/chromium-policy.json" /etc/chromium/policies/managed/mesh-station.json
 
 # Security updates from Debian every day, without a restart.
-cat > /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
+put 644 /dev/stdin /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 EOF
 
 # systemd can only allow a kind of device that the kernel knows, also when no node and no speaker is plugged in yet.
-printf 'cdc_acm\nusbserial\nsnd\n' > /etc/modules-load.d/mesh-station.conf
+printf 'cdc_acm\nusbserial\nsnd\n' | put 644 /dev/stdin /etc/modules-load.d/mesh-station.conf
 modprobe -a cdc_acm usbserial snd || true
 
 # Services that a station does not need. Off, and nothing can start them.
@@ -151,30 +200,30 @@ for package in rpi-connect rpi-connect-lite; do
 done
 pkill -x rpi-connectd || true
 
-install -m 644 "$HERE/system/input.rules" /etc/udev/rules.d/90-mesh-station.rules
+put 644 "$HERE/system/input.rules" /etc/udev/rules.d/90-mesh-station.rules
 udevadm control --reload
 udevadm trigger --action=change --subsystem-match=input --settle || true
 
-install -m 644 "$HERE/system/sysctl.conf" /etc/sysctl.d/90-mesh-station.conf
+put 644 "$HERE/system/sysctl.conf" /etc/sysctl.d/90-mesh-station.conf
 /usr/lib/systemd/systemd-sysctl /etc/sysctl.d/90-mesh-station.conf || true
 
 # More room for the system log, which is in memory only.
 install -d -m 755 /etc/systemd/journald.conf.d
 if ! cmp -s "$HERE/system/journald.conf" /etc/systemd/journald.conf.d/90-mesh-station.conf; then
-  install -m 644 "$HERE/system/journald.conf" /etc/systemd/journald.conf.d/90-mesh-station.conf
+  put 644 "$HERE/system/journald.conf" /etc/systemd/journald.conf.d/90-mesh-station.conf
   systemctl restart systemd-journald.service || true  # what is in the log stays there
 fi
 
 SSH_PORTS="$(sshd -T | awk '$1 == "port" { print $2 }' | sort -un | paste -sd, -)"
-sed "s/SSH_PORTS/${SSH_PORTS:-22}/" "$HERE/system/firewall.nft" > /etc/mesh-station/firewall.nft
-chmod 644 /etc/mesh-station/firewall.nft
-nft --check -f /etc/mesh-station/firewall.nft
+RULES="$(sed "s/SSH_PORTS/${SSH_PORTS:-22}/" "$HERE/system/firewall.nft")"
+nft --check -f - <<< "$RULES"
+put 644 /dev/stdin /etc/mesh-station/firewall.nft <<< "$RULES"
 
 # The weekly update starts switched on. Later runs of this script keep your choice.
 FIRST_TIMER=""
 [ -f /etc/systemd/system/mesh-station-update.timer ] || FIRST_TIMER="yes"
 for unit in server.service direct.service apps.service certificate.service certificate.timer kiosk.service firewall.service update.service update.timer brightness.service brightness.timer starting.service; do
-  install -m 644 "$HERE/system/mesh-station-$unit" /etc/systemd/system/
+  put 644 "$HERE/system/mesh-station-$unit" "/etc/systemd/system/mesh-station-$unit"
 done
 systemctl daemon-reload
 systemctl enable mesh-station-firewall.service
@@ -187,17 +236,19 @@ sha256sum /etc/sudoers.d/mesh-station /etc/ssh/sshd_config.d/mesh-station.conf /
   /etc/chromium/policies/managed/mesh-station.json /etc/sysctl.d/90-mesh-station.conf /etc/systemd/journald.conf.d/90-mesh-station.conf /etc/udev/rules.d/90-mesh-station.rules /etc/mesh-station/firewall.nft \
   /etc/apt/apt.conf.d/20auto-upgrades /usr/local/sbin/mesh-station-admin \
   /etc/systemd/system/mesh-station-{server,direct,apps,certificate,kiosk,firewall,update,brightness,starting}.service /etc/systemd/system/mesh-station-update.timer /etc/systemd/system/mesh-station-certificate.timer /etc/systemd/system/mesh-station-brightness.timer \
-  > /etc/mesh-station/installed
-chmod 644 /etc/mesh-station/installed
+  | put 644 /dev/stdin /etc/mesh-station/installed
 
 systemctl enable mesh-station-server.service mesh-station-direct.service mesh-station-kiosk.service mesh-station-starting.service
 python3 -I "$HERE/system/quiet-start.py"
 systemctl set-default graphical.target
 
-install -m 644 "$HERE/station/setup-files.txt" /etc/mesh-station/setup-files.txt
-
 # The amateur radios at this station get the program of this version, too. Without a radio, nothing happens here.
 bash "$NEW/radio-install.sh" refresh quiet || echo "The page of the radio was not updated."
+
+# The mark of a complete installation, only after everything else is on the card.
+sync
+put 644 "$HERE/station/setup-files.txt" /etc/mesh-station/setup-files.txt
+sync
 
 say "Starting the display"
 systemctl restart mesh-station-server.service mesh-station-direct.service
