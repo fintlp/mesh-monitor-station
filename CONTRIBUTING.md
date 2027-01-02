@@ -26,6 +26,17 @@ To replace the key, add the new line to `station/release-signers` and sign that 
 
 After a change in `station/`, `system/`, `install.sh` or the `requirements-*.txt` files, run `python3 scripts/make-manifest.py`. An update runs the installer only if `station/setup-files.txt` has changed.
 
+## JavaScript
+
+ESLint looks for faults in all JavaScript files: names that do not exist, something nobody uses, keys that are there twice, lines that are never reached. It has no rules for how the code looks. It runs on every pull request, and with Node.js on your own computer:
+
+```sh
+npm ci --prefix scripts/lint --ignore-scripts
+npm run --prefix scripts/lint lint
+```
+
+The rules and the names of the browser that the pages may use are in `scripts/lint/eslint.config.mjs`. The versions are fixed in `scripts/lint/package-lock.json`. Nothing of it goes onto a station.
+
 ## Click tests
 
 `tests/click` starts the real station with a pretend radio and invented nodes, and a real browser goes through the pages with a mouse, a finger and a keyboard, while new numbers keep coming in. Nothing on your computer is changed. One test presses every key of every page on eight kinds of station, from a new one to one with several nodes and radios, and fails when program code or a missing value is on the display. They run on every pull request, and with Docker on your own computer, in the folder of this repository:
