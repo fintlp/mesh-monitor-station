@@ -113,7 +113,7 @@ Then on the display: **What to show**, **List of stations**.
 - **Where it comes from:** the list that the plugin keeps on your gateway, the same one as for the map. Nothing goes on air for it, and no plugin update is needed.
 - **What is sent:** the lines above, for at most 500 stations per mesh. No ids, no keys, no positions and no distances. Unlike the map, it also names the stations that do not share a position.
 - **Signal** only for a station that your radio hears directly. With a hop in between, the value would be that of the last radio on the way. MeshCore tells neither signal nor battery, so these columns are missing there.
-- **Weather:** with a later version of the Meshtastic plugin, the temperature, humidity and air pressure that sensors sent in the last 24 hours come along, with their names. The page then has the button **Weather**.
+- **Weather:** with version 2026.12.16 of the Meshtastic plugin or later, the temperature, humidity and air pressure that sensors sent in the last 24 hours come along, with their names. The page then has the button **Weather**.
 - **After `stations off`**, the display forgets the list at once, or after 15 minutes if it could not be reached.
 
 ## The GPS of your nodes
@@ -130,7 +130,7 @@ Then on the display: **What to show**, **GPS of the nodes**.
 
 - **What is sent:** the position of your own nodes, exact to about 10 m, height, and what the node tells about satellites and movement. This is the only switch that sends coordinates. Those of other stations never leave the gateway.
 - **Where it comes from:** files that the plugins keep on your gateway. Nothing goes on air for it. Meshtastic tells satellites, speed and direction only with a position that the node sends to the mesh, MeshCore not at all.
-- **Which plugin:** position and height come with every version. Whether the GPS is on, satellites and movement need a later version of the plugins.
+- **Which plugin:** position and height come with every version. Whether the GPS is on, satellites and movement need a later version of the plugins than 2026.12.16.
 - **After `gps off`**, the display forgets the position at once, or after 15 minutes if it could not be reached.
 
 ## A node of its own for one mesh
@@ -215,4 +215,4 @@ Also off at first, with or without the street map: "Show the satellite picture o
 
 ## History and warnings
 
-Both are off by default in the plugins, and the station says so where they would appear. Ask your agent "Turn on the station history" and "Set up radio warnings". With version 2026.12.14 of the plugins, the station history gives the display one value per day for 30 days. The curves for the last 24 hours and the radio warnings need a later version.
+Both are off by default in the plugins, and the station says so where they would appear. Ask your agent "Turn on the station history" and "Set up radio warnings". With version 2026.12.14 of the plugins, the station history gives the display one value per day for 30 days. The curves for the last 24 hours and the radio warnings need version 2026.12.16 or later.

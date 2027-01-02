@@ -27,6 +27,7 @@ A `Driver` has:
 - `do(wish, receiver, value, now)`: one tap, already checked against `CAN`.
 - `state`: `silent`, `ready`, `other` (a version that it does not know) or `lost` (begin again).
 - `receivers`: a number for each, with `label`, `frequency` in Hz, `mode`, `name`, `channel`, `zone`, `signal` in dBm or None, `open`, `scans`, `muted`, `off`, `sends`, `use` (what else it is used for, for example APRS) and `locked` (why it cannot be tuned) and `tone` (text, or empty). `radio.py` adds the last minute of the signal.
+- `out`, in a receiver, if the radio tells it: None, or where it sends now, as `frequency` in Hz and `tone`. `ways`: what each channel sets, by its number: where it hears and where it sends in Hz, the tone that it sends, and the mode. Both may be missing. Then the page shows the saved name of a frequency without these details.
 - `saves`, if the radio has a mode to save its battery in which only the active receiver works: true while it is in it. `saver`: below which percent it goes into it by itself, or 0.
 - `weak()`, if the radio tells the level of its battery: true when it should be charged soon and is not being charged yet. The display then warns on every page.
 - `zones`, `channels`, `complete`, `about` (the firmware), `message` (why something did not work), `radio` (`active`, `sends`, `dry`, `percent`, `low`). `dry` says that the radio holds its transmitter at zero, for tests.

@@ -44,6 +44,7 @@ TRIAL = ETC / "experimental.json"  # what somebody has switched on under Extende
 ROUGH_KM = 5  # how far off a place from a locator can be
 SHOWN = 256  # channels of one zone
 SIGNS = 200  # channels in the picture of the band scope
+SAVED = 40  # channels on the frequency of one receiver
 KEPT = 400  # times that somebody was heard
 KEEP_S = 24 * 3600
 SHORTEST_S = 0.3
@@ -560,6 +561,23 @@ class Desk:
                 found.setdefault(frequency, name)
         return [list(one) for one in sorted(found.items())[:SIGNS]]
 
+    def saved(self, number, one):
+        """The channels on the frequency of a receiver that is tuned by frequency: how many, and the first ones. The same mode counts most, then the nearest.
+        None while the list is not complete, because a better one can still come."""
+        if one["channel"] is not None or one["use"] or one["scans"] or number in self.follows or not self.driver.complete:
+            return None
+        ways, places, home, found = getattr(self.driver, "ways", {}), self.driver.places, self.driver.place, {}
+        for channel, (zone, frequency, name) in self.driver.channels.items():
+            hears, sends, tone, mode = ways.get(channel, (frequency, None, "", ""))
+            if abs(hears - one["frequency"]) >= SAME_HZ:
+                continue
+            at = aprs.sound(home) and aprs.sound(places.get(channel)) and aprs.steps(home, places[channel])
+            rank = bool(mode) and mode != one["mode"], math.hypot(*at) if at else math.inf, channel
+            same = name, sends, tone, mode  # one that stands in several zones counts once
+            if same not in found or rank < found[same][0]:
+                found[same] = rank, [channel, plain(name, 16), plain(self.driver.zones.get(zone, ""), 16), mode, sends, tone]
+        return {"count": len(found), "channels": [row for _, row in sorted(found.values())[:SAVED]]} if found else None
+
     def rest(self, on, now):
         if on != self.resting and self.driver:
             self.lost(now, "silent")
@@ -726,7 +744,7 @@ class Desk:
                 "radio": {**self.driver.radio, "saves": getattr(self.driver, "saves", False), "weak": getattr(self.driver, "weak", bool)(), "saver": getattr(self.driver, "saver", None) or None},
                 "complete": self.driver.complete, "message": plain(message, 100),
                 "receiving": "pictures" in self.driver.can and self.driver.receiving(now),
-                "receivers": [{**one, "number": number, "name": plain(one["name"], 16), "zoneName": plain(zones.get(one["zone"], ""), 16),
+                "receivers": [{**one, "number": number, "name": plain(one["name"], 16), "zoneName": plain(zones.get(one["zone"], ""), 16), "saved": self.saved(number, one),
                                "minute": self.minute.view(number), "air": (air := along(number, now)) and {**air, "text": plain(air["text"], 64)}} for number, one in sorted(self.driver.receivers.items())],
                 "zones": [[number, plain(name, 16), counts[number]] for number, name in sorted(zones.items()) if counts[number]] + ([[None, "No zone", counts[None]]] if counts[None] else []),
                 "channels": [[number, plain(name, 16), frequency] for number, (zone, frequency, name) in sorted(channels.items()) if zone == self.zone][:SHOWN]}

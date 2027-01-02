@@ -406,9 +406,10 @@ def show():
     """What the display shows, from the settings. admin.py has checked it."""
     try:
         stored = json.loads((ETC / "show.json").read_text())
-        now = {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], **{part: stored.get(part) is True for part in ("map", "stations", "gps", "quiet", "chinese")}}
+        now = {"first": stored["first"], "overview": stored["overview"], "channel": stored["channel"], **{part: stored.get(part) is True for part in ("map", "stations", "gps", "quiet", "chinese", "large")}}
     except (OSError, ValueError, KeyError, TypeError):
-        stored, now = {}, {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "", "map": False, "stations": False, "gps": False, "quiet": False, "chinese": False}
+        stored, now = {}, {"first": "numbers", "overview": [part for part in OVERVIEW if part != "battery"], "channel": "",
+                       "map": False, "stations": False, "gps": False, "quiet": False, "chinese": False, "large": False}
     # Before 2026.12.6 there was one list for both meshes.
     now["look"] = stored["look"] if stored.get("look") in ("bright", "dark") else "auto"
     numbers = stored.get("numbers") if isinstance(stored.get("numbers"), dict) else {}
