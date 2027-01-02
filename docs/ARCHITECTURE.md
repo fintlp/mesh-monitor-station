@@ -94,6 +94,7 @@ Nothing of this starts an agent, a command, a message or a change of a setting.
 | --- | --- | --- |
 | `/opt/mesh-station/releases/`, `current` | the program, one folder per version, owned by root | yes |
 | `/opt/mesh-station/setup/` | the installer and the system files of the same versions, for the way back | yes |
+| `/opt/mesh-station/previous`, `came-from` | the version that **Earlier version** goes back to. The second file counts while a version is put in place | yes |
 | `/opt/mesh-station/venv` | the Python libraries | yes |
 | `/etc/mesh-station` | the settings, the hash of the PIN, the key of the gateway | yes |
 | `/etc/mesh-station/addon`, `/etc/mesh-station/addons/NAME` | the pages of [add-ons](ADDONS.md), only root can write there | yes |

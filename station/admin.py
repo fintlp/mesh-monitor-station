@@ -1604,7 +1604,24 @@ def switch_to(version):
     temp = OPT / ".current"
     temp.unlink(missing_ok=True)
     temp.symlink_to(OPT / "releases" / version)
+    os.sync()  # the files of the version are on the card before it can start, also after a power cut
     os.replace(temp, OPT / "current")
+    os.sync()
+
+
+def put_folder(new, final):
+    """A finished folder takes the place of the one before, which may be the one that runs. The old one goes last. install.sh does the same."""
+    os.sync()
+    if not final.exists():
+        new.rename(final)
+    elif subprocess.run(["mv", "--exchange", "-T", new, final], capture_output=True).returncode != 0:  # not every file system can do that
+        aside = final.with_name(f".{final.name}.old")
+        shutil.rmtree(aside, ignore_errors=True)
+        final.rename(aside)
+        new.rename(final)
+        shutil.rmtree(aside, ignore_errors=True)
+    os.sync()
+    shutil.rmtree(new, ignore_errors=True)
 
 
 def panel_answers():
@@ -1660,8 +1677,7 @@ def fetch_setup(base, tag, listed):
         fetch(base, listed, new, SETUP_NAME, 40, 30)
         (new / "VERSION").write_text(tag[1:] + "\n")
         (new / "station").symlink_to(OPT / "releases" / tag)
-        shutil.rmtree(final, ignore_errors=True)
-        new.rename(final)
+        put_folder(new, final)
     except BaseException:
         shutil.rmtree(new, ignore_errors=True)
         raise
@@ -1725,9 +1741,7 @@ def panel_update(alone=False):
         os.chmod(new, 0o755)  # noqa: S103, the station user must read it
         if setup:
             fetch_setup(base.removesuffix(f"/{SOURCE[1]}"), tag, (new / SETUP_LIST).read_bytes())
-        final = OPT / "releases" / tag
-        shutil.rmtree(final, ignore_errors=True)
-        new.rename(final)
+        put_folder(new, OPT / "releases" / tag)
     except BaseException:
         shutil.rmtree(new, ignore_errors=True)
         raise
@@ -1741,11 +1755,14 @@ def panel_update(alone=False):
 
 
 def earlier():
-    """The version that the button Earlier version goes back to."""
-    try:
-        return (OPT / "previous").read_text().strip()
-    except OSError:
-        return ""
+    """The version that the button Earlier version goes back to. "came-from" is there while a version is put in place, and after a power
+    cut in that time. It counts only when the switch has happened. Before that, the way back is the one from before."""
+    for name in ("came-from", "previous"):
+        with contextlib.suppress(OSError):
+            version = (OPT / name).read_text().strip()
+            if version != installed() and TAG.fullmatch(version) and (OPT / "releases" / version).is_dir():
+                return version
+    return ""
 
 
 def put_in_place(version):
@@ -1778,6 +1795,13 @@ def renew_radios(version):
 def activate(version, before):
     """Starts a version, or goes back to the one before. Returns what the display must add to its message."""
     step(f"Starting {version}", 75)
+    back = earlier()
+    if before != version:  # written first, so that the way back is right after a power cut, too
+        if back:
+            save(OPT / "previous", back, 0o644)
+            os.sync()
+        save(OPT / "came-from", before, 0o644)
+        os.sync()
     reason, renewed = f"{version} did not start", True
     try:
         renewed = put_in_place(version)
@@ -1800,15 +1824,18 @@ def activate(version, before):
                 restart_station()
             except (Problem, subprocess.TimeoutExpired) as again:  # panel_answers() tells
                 print(repr(again), file=sys.stderr)
+        (OPT / "came-from").unlink(missing_ok=True)
         raise Problem(f"{reason}. {before} is running again." if panel_answers() else f"{reason}. {before} is back in place, but does not answer yet. Restart the station.")
-    if before != version:
-        save(OPT / "previous", before, 0o644)
+    if before != version or back:
+        save(OPT / "previous", before if before != version else back, 0o644)
+        os.sync()
+    (OPT / "came-from").unlink(missing_ok=True)
     return "" if renewed else ". The radio still has its earlier program."
 
 
 def rollback():
     before = earlier()
-    if not before or not (OPT / "releases" / before).is_dir():
+    if not before:
         raise Problem("There is no earlier version")
     note = activate(before, installed())
     if auto_updates()["station"]:  # or the version you left would come back by itself

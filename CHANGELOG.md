@@ -31,6 +31,7 @@
 - A picture that the radio has received (SSTV) is no longer lost when the card is full for a moment and the station then starts again.
 - **Updates go back in more cases,** also when the start of the new version takes too long. The message says **is running again** only when the earlier version really answers.
 - After the repair of an update that was cut off, **Earlier version** still works. Until now the repair deleted that version.
+- **Safer updates after a power cut.** The installer brings a part of it with this update. The other part is in the program that runs an update, so it counts from the next update on.
 - When an update could not renew the program of a radio, the message says so. The rest of the station is up to date then, and `sudo bash /opt/mesh-station/current/radio-install.sh refresh` tries it again.
 - **GPS page for nodes of OpenClaw:** where your own node is, with locator and height, and with Meshtastic satellites, speed and direction. Off until you switch it on twice: `mesh-station.py gps on` at the gateway, or ask your agent, and **What to show**, **GPS of the nodes** at the display. It is the only switch that sends coordinates, exact to about 10 m, and only those of your own nodes. It needs version 1.6.0 of the skill `mesh-station-connect`. With the plugins of today you see position and height, a later version of them tells the rest.
 - **Use** and the frequency of the pager on the page Radio could stay at "One moment." until you went back, when the station had missed the question. The page asks again now.

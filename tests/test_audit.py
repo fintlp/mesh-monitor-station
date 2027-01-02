@@ -243,7 +243,7 @@ def test_the_firewall_file_is_valid_and_what_the_check_expects(monkeypatch):
 
 def test_the_installer_lists_every_system_file_for_the_check():
     script = (ROOT / "install.sh").read_text()
-    listed = re.search(r"^sha256sum (.*?)> /etc/mesh-station/installed", script, re.M | re.S)[1]
+    listed = re.search(r"^sha256sum (.*?)put 644 /dev/stdin /etc/mesh-station/installed", script, re.M | re.S)[1]
     for unit in (ROOT / "system").glob("mesh-station-*"):
         kind = unit.name.removeprefix("mesh-station-").removesuffix(".service")
         assert kind in listed
