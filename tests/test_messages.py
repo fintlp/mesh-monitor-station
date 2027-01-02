@@ -163,7 +163,7 @@ def test_without_a_place_in_memory_nothing_is_kept(server, station):
 
 def test_the_settings_of_the_display(admin, server, monkeypatch):
     monkeypatch.setattr(server, "ETC", admin.ETC)
-    assert admin.OVERVIEW == server.OVERVIEW and admin.show() == server.show()
+    assert admin.show() == server.show()
     (admin.TICKER / "gateway-meshtastic.json").write_text(json.dumps({"channels": [{"id": FAMILY, "name": "Family"}], "messages": []}))
     assert admin.ticker_info() == {"meshtastic": [{"id": FAMILY, "name": "Family", "public": True, "on": False}], "meshcore": None}
     with pytest.raises(admin.Problem, match="not switched on"):

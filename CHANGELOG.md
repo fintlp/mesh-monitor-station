@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Two changes of the settings at the same time both count.** Until now, the one that was saved first could get lost, for example the name of a node when somebody changed another node in the same moment. Now the second one waits for up to two seconds. While saved settings are loaded from a USB stick, other changes are refused with a message, because the old settings may have to come back. During an update, names, channels and the pages can still be changed.
+- **One wrong value under What to show no longer takes the others with it.** If the file of these settings is damaged in one place, only that one goes back to how it is at first. Until now the display forgot all of them, and the settings could not be opened.
 
 ## 2026.12.11
 
