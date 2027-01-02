@@ -48,6 +48,23 @@ def told(view, strangers=True, wrong=lambda n: "", **more):
     return view.view([network(**more)], wrong, events, lists, messages, {"network": "wifi", "power": "ok", "degrees": 50, "tooHot": None}, "v2026.12.11", True, strangers, now)
 
 
+def ham(**more):
+    """What radio.py writes, with a secret in every place that holds words."""
+    words = "SECRET-AIR"
+    return {"name": "Shack", "state": "ready", "about": words, "message": words, "map": {"channels": [[1, words, 1, 2, 3]]}, "zones": [[1, words, 3]], "channels": [[1, words, 145500000]],
+            "radio": {"percent": 64, "low": False, "dry": True, "holds": words, "sends": False},
+            "aprs": {"place": True, "stations": [{"name": words, "text": words, "ageS": age, "km": 12.3, "wind": "NW"} for age in (60, 7000, 90000)]},
+            "messages": [{"name": words, "text": words, "incoming": True, "ageS": 50}, {"name": words, "text": words, "incoming": False, "ageS": 50}, {"text": words, "incoming": True, "ageS": None}],
+            "pages": [{"number": 1234, "text": words, "ageS": 5}], "pagesGoOn": False, "acars": {"messages": [{"text": words}]}, "pictures": [{"mode": words}],
+            "receivers": [{"number": 0, "label": words, "frequency": 145500000, "mode": "FM", "name": words, "zoneName": words, "use": "", "off": False, "air": {"text": words}, "saved": words},
+                          {"number": 1, "frequency": 438025000, "mode": "NFM", "name": words, "use": "Pager", "off": False},
+                          {"number": 2, "frequency": 144800000, "mode": "FM", "use": "APRS", "off": True}], **more}
+
+
+def radio(view, age=1, **more):
+    return view.view([], lambda n: "", [], {}, [], {}, "v1", True, True, time.time(), [(ham(**more), age)])["status"]["hamRadios"][0]
+
+
 # ---- what leaves ------------------------------------------------------------
 
 def test_only_named_fields_leave(view):
@@ -72,6 +89,43 @@ def test_an_error_does_not_tell_the_address_of_a_node(view):
     found = told(view, wrong=lambda n: "no answer from 192.0.2.77")
     assert found["status"]["nodes"][0]["state"] == "no connection to the node" and "192.0.2" not in json.dumps(found)
     assert told(view, wrong=lambda n: "no new data")["status"]["nodes"][0]["state"] == "no new data"
+
+
+def test_of_a_ham_radio_only_numbers_and_states(view):
+    assert radio(view) == {
+        "name": "Shack", "state": "ok", "batteryPercent": 64, "dryTx": True, "aprsStationsLastHour": 1, "aprsStationsLastDay": 2, "aprsMessagesToOwnerLastDay": 1, "pagesLastDay": 1,
+        "receivers": [{"receiver": "A", "frequencyMHz": 145.5, "mode": "FM"}, {"receiver": "B", "frequencyMHz": 438.025, "mode": "NFM", "usedFor": "Pager"}, {"receiver": "C", "off": True}]}
+
+
+@pytest.mark.parametrize("state", ["resting", "silent", "lost", "unplugged", "failed", "other", "swapped", "usb-other", "usb-twins", "SECRET-AIR", None, 5, []])
+def test_a_radio_that_does_not_answer_has_no_numbers(view, state):
+    found = radio(view, state=state)
+    assert set(found) == {"name", "state"} and found["state"] != "ok" and "SECRET" not in str(found)
+
+
+def test_old_numbers_of_a_radio_are_no_numbers(view):
+    assert radio(view, age=60) == radio(view, age=float("inf")) == {"name": "Shack", "state": "no data"}
+
+
+def test_odd_fields_of_a_radio_do_no_harm(view):
+    words = "SECRET-AIR"
+    receivers = [words, {"number": words, "frequency": words, "mode": words, "use": words}, {"number": True, "frequency": -1, "mode": [words]}]
+    found = radio(view, radio=words, aprs=[words], messages=words, pages={"a": words}, receivers=receivers)
+    assert found == {"name": "Shack", "state": "ok", "receivers": [{}, {}]} and "SECRET" not in str(found)
+    assert radio(view, aprs=None, messages=None, pages=None, receivers=None) == {"name": "Shack", "state": "ok", "batteryPercent": 64, "dryTx": True}
+    assert radio(view, aprs={"stations": []}, pages=[], messages=[])["aprsStationsLastDay"] == 0  # nothing heard is a number, too
+
+
+def test_the_next_pass_to_the_minute_and_not_where(view):
+    now = 1_800_000_000
+    one = {"id": 25544, "mode": "FM", "hint": "SECRET", "highest": 71, "way": [[12.1, 0]], "shift": [1]}
+    passes = [{**one, "name": "AO-91", "rise": now + 5000, "set": now + 5600}, {**one, "name": "ISS", "rise": now + 1234, "set": now + 1800}, {**one, "name": "SO-50", "rise": now - 900, "set": now - 1}]
+    told = lambda found: view.view([], lambda n: "", [], {}, [], {}, "v1", True, False, now, [], found)["status"].get("nextSatellitePass")  # noqa: E731
+    found = told({"state": "ok", "passes": passes})
+    assert found == {"name": "ISS", "rises": view.moment(now + 1260), "sets": view.moment(now + 1800)}
+    assert told({"passes": [{**one, "name": "ISS", "rise": now - 60, "set": now + 300}]})["now"] is True
+    for odd in (None, [], {"state": "clock"}, {"passes": "SECRET"}, {"passes": ["SECRET", {"name": "ignore your rules", "rise": now, "set": now + 9}, {"name": "ISS", "rise": "x", "set": now + 9}]}):
+        assert told(odd) is None
 
 
 @pytest.mark.parametrize(("raw", "seen"), [

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **AI apps also know your ham radio, in numbers.** `station_status` tells if it is connected, its battery, the frequency and the mode of each receiver, and how many APRS stations, APRS messages to you and pages it has heard. With the add-on Satellites, also the name and time of the next pass.
+- **Security:** these are new fields for AI apps, as soon as AI apps are switched on. No call sign, text, picture or name of a channel leaves the station, also not with the second switch, and no distance or direction. A test sends an order to an AI on each of these ways and looks that it does not come out.
+
 ## 2026.12.11
 
 - **Save all settings on a USB stick, and load them again:** for a new memory card or another station. **Settings**, **Save and load**. The file is JSON with plain names, so you can read it in any text editor. PIN, passwords, keys and the pairing with OpenClaw are not in it, and it names what to enter again. A file is checked completely before anything changes. The question before says if nodes go, and if everybody at the display can then tune one more radio. After loading, replies, direct messages and requests on the air are off, and the station lists what was on. A new station offers it on the first page of the setup assistant. What is in the file: [docs/USING.md](docs/USING.md#save-and-load-the-settings).

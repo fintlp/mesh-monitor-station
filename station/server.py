@@ -848,6 +848,17 @@ def look_around(data_file):
         "network": ({"no-wifi": True, "no-cable": True, "wifi": False, "cable": False}.get(network), "WiFi" if network == "no-wifi" else "network")}}
 
 
+def ham_radios():
+    """What the program of each radio says, with its age. apps-view.py takes only numbers and states out of it. One that is set up and says nothing is in it, too."""
+    found = []
+    for number in ("", *"23456789"):
+        if (ETC / f"radio{number and f'-{number}'}.json").exists():
+            told = json_file(RADIO.with_name(f"{RADIO.name}{number and f'-{number}'}") / "radio.json")
+            good = isinstance(told["data"], dict)
+            found.append((told["data"] if good else {"name": f"Radio {number}".strip()}, told["ageS"] if good else math.inf))
+    return found
+
+
 def tell_apps(events, data_file):
     """What AI apps in the home network may read, or no file at all while they are switched off. The switches of the display count here, too: a channel or a list that it does not show stays here."""
     allowed, file = apps.allowed(ETC), APPS / "view.json"
@@ -860,7 +871,8 @@ def tell_apps(events, data_file):
         lists = {n["id"]: told for n in listed.values() if (told := (everybody(n["id"]) if n.get("direct") else sent).get(n["id"]))}
         messages = heard(off)[1]
     computer = {"network": network, "power": health["power"], "degrees": health["degrees"], "tooHot": health["hot"] or None}
-    told = apps.view(found, wrong, events.view(listed), lists, messages, computer, version(), SYNCED.exists(), allowed["strangers"], time.time())
+    told = apps.view(found, wrong, events.view(listed), lists, messages, computer, version(), SYNCED.exists(), allowed["strangers"], time.time(),
+                     ham_radios(), json_file(ETC / "addons" / "satellites" / "addon.json")["data"])
     write(file, json.dumps(told, ensure_ascii=False), 0o644)  # apps.py has a user of its own, so everybody on this computer may read this file
     if apps.allowed(ETC) != allowed:  # a switch went off meanwhile, and admin.py may have deleted the file before this one was there
         file.unlink(missing_ok=True)

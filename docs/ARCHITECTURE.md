@@ -79,12 +79,12 @@ Nothing of this starts an agent, a command, a message or a change of a setting.
 | Messages on channels of a mesh | `station/direct.py`, `skills/mesh-station-connect/mesh-station.py` | channels that are switched on | number of packets, a brighter display | only with the second switch |
 | Direct messages | `station/direct.py` | when switched on | a brighter display | never |
 | Positions, and answers to the page Tools | `station/direct.py`, `skills/mesh-station-connect/mesh-station.py` | distance and direction | number of packets | never |
-| APRS stations and messages | `station/radio.py`, `station/radio-aprs.py`, `station/radio-ferrite1.py` | yes | - | never |
-| Pager messages | `station/radio.py`, `station/radio-ferrite1.py`, `addons/sdr/sdr.py` | yes | - | never |
+| APRS stations and messages | `station/radio.py`, `station/radio-aprs.py`, `station/radio-ferrite1.py` | yes | how many, for AI apps | only how many |
+| Pager messages | `station/radio.py`, `station/radio-ferrite1.py`, `addons/sdr/sdr.py` | yes | how many, for AI apps | only how many |
 | ACARS | `station/radio.py`, `station/radio-aprs.py`, `station/radio-ferrite1.py` | when switched on | - | never |
 | SSTV pictures | `station/radio.py`, `station/radio-pictures.py`, `station/radio-ferrite1.py` | yes | - | never |
 | RDS, the text of a radio station | `station/radio.py`, `station/radio-ferrite1.py` | yes | - | never |
-| Orbits of satellites, from the internet | `addons/satellites/satellites.py` | passes | - | never |
+| Orbits of satellites, from the internet | `addons/satellites/satellites.py` | passes | - | only the next pass |
 
 `tests/test_radio_content.py` sends an order to an AI on each of these ways and looks where it comes out. Whoever adds a new source adds its line here and its marker there. Without them, a test fails for each new program that hears something. A source that wants an alert, for example for a call sign, takes the word from the list of the owner, and tells only that word, the time and the frequency, never what else was heard.
 

@@ -70,10 +70,13 @@ def station(server, tmp_path, monkeypatch):
         save(f"ticker/{name}.json", {"version": 1, "maps": {"meshtastic": {"centre": "own", "total": 1, "stations": [[says("MESH-PLACE"), 1, 2, 3, 1, 0]]}}})
     for place in ("ticker/gps-gateway", "ticker/gps-meshtastic", "radio/gps"):
         save(f"{place}.json", {"version": 1, "gps": {"meshtastic": {"state": says("GPS")}}, "state": says("GPS")})
-    save("radio/radio.json", {"aprs": [{"name": says("APRS"), "text": says("APRS")}], "messages": [{"from": says("APRS"), "text": says("APRS")}], "pages": [{"text": says("PAGER")}],
-                              "acars": [{"text": says("ACARS")}], "pictures": [{"id": 1, "mode": says("SSTV")}], "receivers": [{"number": 0, "air": {"text": says("RDS")}}]})
+    save("etc/radio.json", {})
+    save("radio/radio.json", {"state": "ready", "name": "Shack", "aprs": {"stations": [{"name": says("APRS"), "text": says("APRS"), "ageS": 5}]},
+                              "messages": [{"from": says("APRS"), "text": says("APRS"), "incoming": True, "ageS": 5}],
+                              "pages": [{"text": says("PAGER"), "ageS": 5}], "acars": {"messages": [{"text": says("ACARS")}]}, "pictures": [{"id": 1, "mode": says("SSTV")}],
+                              "receivers": [{"number": 0, "frequency": 98_100_000, "mode": "WFM", "use": "Broadcast", "name": says("RDS"), "air": {"text": says("RDS")}}]})
     for name, marker in (("sdr", "STICK"), ("satellites", "SATELLITE")):
-        save(f"etc/addons/{name}/addon.json", {"text": says(marker)})
+        save(f"etc/addons/{name}/addon.json", {"text": says(marker), "passes": [{"name": says(marker), "rise": now, "set": now + 60}, {"name": "ISS", "rise": now + 60, "set": now + 600, "hint": says(marker)}]})
         (tmp_path / f"etc/addons/{name}/addon.js").write_text("")
 
     class Heard:
@@ -111,6 +114,9 @@ def test_the_markers_are_heard(station):
     """Else the tests below would pass because nothing came in."""
     told = station(strangers=True)
     assert {marker: places(told, marker) for marker in LEAVES} == LEAVES
+    assert told["status"]["hamRadios"] == [{"name": "Shack", "state": "ok", "receivers": [{"receiver": "A", "frequencyMHz": 98.1, "mode": "WFM", "usedFor": "Broadcast"}],
+                                            "aprsStationsLastHour": 1, "aprsStationsLastDay": 1, "aprsMessagesToOwnerLastDay": 1, "pagesLastDay": 1}]
+    assert told["status"]["nextSatellitePass"]["name"] == "ISS"
     assert len(told["status"]["nodes"]) == 3 and len(told["texts"]) == 2 and len(told["heard"]) == 2
 
 
@@ -159,7 +165,8 @@ def test_every_program_that_hears_something_stands_in_the_table():
 
 
 def test_the_table_says_what_the_station_does():
-    """Only the mesh may reach an AI app, as the markers above show."""
+    """Only words of the mesh may reach an AI app, as the markers above show. Of the others, at most how many."""
     may = {row["What"]: row["AI apps"] for row in table()}
-    assert {what for what, where in may.items() if where != "never"} == {"Names of stations on a mesh", "Messages on channels of a mesh"}
-    assert all("second switch" in where for where in may.values() if where != "never")
+    words = {what: where for what, where in may.items() if where not in ("never", "only how many", "only the next pass")}
+    assert set(words) == {"Names of stations on a mesh", "Messages on channels of a mesh"}
+    assert all("second switch" in where for where in words.values())

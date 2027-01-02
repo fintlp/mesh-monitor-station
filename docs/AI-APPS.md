@@ -31,12 +31,23 @@ ChatGPT and the connectors of the Claude app ask from the internet. They cannot 
 
 | Tool | What it tells |
 | --- | --- |
-| `station_status` | how the station is, and each node: noise, load of the channel, airtime, battery, stations heard. With `history` also the last day |
+| `station_status` | how the station is, and each node: noise, load of the channel, airtime, battery, stations heard. With `history` also the last day. For a [ham radio](#ham-radios), its state in numbers |
 | `station_events` | what is on the page What happened. With the second switch, also the names of new stations |
 | `station_heard` | the names of the stations and how they were heard, only with the second switch |
 | `station_texts` | the messages on the channels that the display shows, only with the second switch |
 
 It never gets direct messages, ids and keys of nodes, positions, distances, directions, the PIN, your WiFi or an address in your network.
+
+## Ham radios
+
+If a radio is on the cable, `station_status` also tells:
+
+- is it connected, the level of its battery, and whether Dry TX is on
+- frequency and mode of each receiver, and whether the radio holds it for APRS or the pager
+- how many APRS stations, APRS messages to you and pages it has heard
+- with the add-on Satellites, the name and the time of the next pass, to the minute
+
+It never tells what was heard: no call sign, no text, no picture, and no name of a channel. Distances and directions stay at the station, too. There is no switch that changes this.
 
 ## Names and texts from the air
 
