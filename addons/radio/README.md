@@ -12,6 +12,7 @@ This page shows the receivers of an amateur radio on the display of the Mesh Mon
 - **A page for each receiver:** frequency, name of the channel, zone, mode, tone, signal, and the activity of the last minute. The line at the top always shows all of them, with a green light on the one that receives right now. A tap goes to another one.
 - **Who was heard:** the last three calls of this receiver, and behind a tap the last 24 hours of all, with name, signal and length. So you see what happened while nobody was in the room. No sound is recorded, also not while you listen, and the list is gone after a restart.
 - **Tuning:** one channel or step up or down, another zone or band, scanning, muting, switching a receiver off, a channel from the list, or type a frequency.
+- **The saved name of a frequency:** if you type a frequency on which the radio has a channel, its name appears in italics. Then you know what you hear, but the channel is not loaded: the receiver keeps its own offset and tone, so a repeater may not hear you. **Load channel** shows where the receiver sends now and where the channel would send, each with the tone, and a tap loads it. If several channels have this frequency, the name is the one with the same mode that stands nearest to you, and **+2** says that there are two more. The station cannot know which one you hear. A name in normal letters is a channel that is loaded. The names come when the list of channels has been read completely. Reverse, set by hand on the radio, is not in what the radio tells about a typed frequency.
 - **Listen:** the key with the loudspeaker plays what the receivers hear on a headphone or a speaker of the station. See [Listen](#listen).
 - **Scope:** the key **Scope** shows how strong everything around a frequency is, as bars and as a waterfall. See [Scope](#scope).
 - **Mode:** the key with FM, NFM, AM or NAM beside the frequency changes it. A stored channel is never changed: the receiver leaves the channel and stays on its frequency, in the new mode. Look at the radio before you transmit afterwards, because a frequency without its channel has another tone and offset.
@@ -28,7 +29,7 @@ This page shows the receivers of an amateur radio on the display of the Mesh Mon
 - **On the map:** the APRS stations as blue triangles, and the channels whose place is stored in the radio as grey squares, each with a key that switches them on and off. A tap on a square tunes a receiver to that channel. It needs a station with layers on the map, and the switch **It stands beside this station**, because only you know that the radio stands where the node of the first mesh stands.
 - **Along with a satellite:** an add-on that knows the passes can hand over a plan for one receiver, a few frequencies with their times, because the frequency of a satellite drifts while it passes (Doppler). The station then tunes that receiver step by step, also when the display shows another page, and brings it back to its old channel or frequency at the end. It only listens. Off until somebody taps, and only for FM: this radio has no SSB on 2 m and 70 cm. The rules are in [DRIVERS.md](DRIVERS.md#along-with-a-satellite).
 - **ACARS:** the messages between aircraft and their airlines. Off at first, see [ACARS](#acars).
-- **Let go:** while the station is connected, the radio itself refuses its own transmit key. **Let go** ends the connection, and 10 seconds later the key works again. It then sends where the radio is tuned, also when somebody has tuned it at the display. Look at the radio first. While a receiver goes along with a satellite, **Let go** first brings it back. That takes a second or two, and at most 14 if the radio does not take it at once. If it does not work, the page says which receiver may still be on the frequency of the satellite. If the cable is pulled out or the station is switched off during a pass, the receiver stays on the frequency of the satellite, so look before you transmit.
+- **Let go:** while the station is connected, the radio itself refuses its own transmit key. **Let go** ends the connection, and 10 seconds later the key works again. It then sends where the radio is tuned, also when somebody has tuned it at the display. Look at the radio first. While a receiver goes along with a satellite, or hears a signal from the scope, **Let go** first brings it back. That takes a second or two, and at most 14 if the radio does not take it at once. If it does not work, the page says which receiver may still be on the frequency of the satellite. If the cable is pulled out or the station is switched off during a pass, the receiver stays on the frequency of the satellite, so look before you transmit.
 - **Dry TX, for tests:** the key beside **Let go** switches Dry TX of the radio on, after a page that says what it does. The radio then does everything as if it were sending, but holds the power of its transmitter at zero, so nobody hears you. The key is dark while it is on. **Only the radio can switch it off again:** Menu 0 8 8 5, or switch it off and on. The station can neither switch it off nor switch it on by itself, so look at the key again after the radio was off. It believes what the radio says and measures nothing. With Dry TX on, the transmit key of the radio works while the station is connected, but without power.
 
 ![The radio beside two meshes on the overview. All values are invented](../../docs/images/radio-overview.png)
@@ -36,6 +37,10 @@ This page shows the receivers of an amateur radio on the display of the Mesh Mon
 ![The map with APRS stations and repeaters. All of them are invented](../../docs/images/radio-map.png)
 
 ![The channels of one zone](../../docs/images/radio-tune.png)
+
+![A typed frequency with the saved name in italics](../../docs/images/radio-saved-name.png)
+
+![The channels that are saved on this frequency](../../docs/images/radio-saved-load.png)
 
 ![The APRS stations. All of them are invented](../../docs/images/radio-aprs.png)
 
@@ -175,8 +180,9 @@ In trial, tried with a pretend radio and the simulator of the firmware. It needs
 
 ![The scope pauses while you hear a signal. All signals are invented](../../docs/images/radio-scope-hear.png)
 
-- While the scope runs, the radio only measures, one frequency after the other. You hear nothing, and APRS and the other receivers pause. While you hear a signal, they work.
-- A receives it in the mode that it has there, for example FM. In the airband it has to be AM: **Tune A**, then choose the mode. A few seconds after the page is gone, they go on by themselves.
+- While the scope runs, the radio only measures, one frequency after the other. You hear nothing, and APRS and the other receivers pause. While you hear a signal, they work. A few seconds after the page is gone, they go on by themselves.
+- A receives it in the mode that it has there, for example FM. In the airband it has to be AM: **Tune A**, then choose the mode.
+- **While you hear a signal, receiver A really is on that frequency,** without the tone and the offset of its channel. While the station is connected, the radio refuses its own transmit key, and **Let go** first brings A back. But if the cable is pulled out or the station is switched off in that moment, A stays on the frequency of the signal, and the transmit key works again after 10 seconds. So look at the radio before you transmit.
 - One sweep has 120 steps and takes a bit more than a second, so a short signal can be missed.
 - A signal shows with the width of the filter of the radio. With **Wider**, the steps are larger, and a narrow signal between two of them can look weaker or be missing.
 - A signal beside your channels is as exact as the steps: 5, 12.5, 25 or 50 kHz. Tap **Narrower** before you tune to it.

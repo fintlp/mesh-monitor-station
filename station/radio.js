@@ -13,7 +13,7 @@
   let store = { ageS: null, data: null };
   let where = null; // what the radio says about its GPS, only while that page is open
   let looked = 0;
-  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "mode", "use", "sure", "pin", "squelch", "how", "sound", "dry", "scope", "display", "onAprs"
+  let view = "receiver"; // or "channels", "type", "log", "pictures", "station", "messages", "gps", "mode", "use", "sure", "pin", "squelch", "how", "sound", "dry", "scope", "display", "onAprs", "saved"
   let station = null; // the APRS station that somebody has opened, by its name
   let post = false; // the page Messages of the station shows what this radio has read
   let receiver = null; // the one that the radio itself has chosen, until somebody taps
@@ -280,6 +280,9 @@
 
   const cut = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
   const upright = () => (root.parentElement || document.getElementById("main")).clientWidth < 600; // at the first look, root has no place on the page yet
+  const nameOf = ([channel, name]) => name || `Channel ${channel + 1}`;
+  /** The name of a receiver. In italics: a channel is saved on this frequency, but the receiver has not loaded it. */
+  const named = (s) => (s.name || !s.saved ? [label(s)] : [tools.el("em", "", said(nameOf(s.saved.channels[0]))), s.saved.count > 1 ? ` +${s.saved.count - 1}` : ""]);
   const label = (s) => (s.name ? said(s.name) : s.use || s.zoneName || "no channel");
 
   /** ACARS is no receiver of its own. While it is open on the radio, it stands in the place of the last one, and the others pause. */
@@ -297,10 +300,10 @@
         { height: "58px", padding: upright() ? "0 8px" : "0 12px", display: "flex", alignItems: "center", gap: upright() ? "6px" : "10px", textAlign: "left", minWidth: "0", opacity: s.off || pauses ? ".55" : "1" });
       if (here) Object.assign(button.style, { background: "var(--ink)", color: "var(--bg)" });
       const live = !air && (hears(s) || s.sends);
-      const [at, name] = plane ? [mhz(air.frequency), "ACARS"] : [mhz(s.frequency), pauses ? "pauses" : label(s)];
+      const [at, name] = plane ? [mhz(air.frequency), ["ACARS"]] : [mhz(s.frequency), pauses ? ["pauses"] : named(s)];
       button.setAttribute("aria-label", `${s.label}, ${at}, ${plane ? "ACARS" : pauses ? "pauses" : word(s)}`);
       button.append(styled(tools.el("span", "", s.label), { fontSize: "24px", fontWeight: "600" }),
-        box({ flex: "1", minWidth: "0", lineHeight: "1.25" }, box({ fontSize: upright() ? "16px" : "19px", fontWeight: "600", ...cut }, at), box({ fontSize: "14px", fontWeight: "400", opacity: ".8", ...cut }, name)),
+        box({ flex: "1", minWidth: "0", lineHeight: "1.25" }, box({ fontSize: upright() ? "16px" : "19px", fontWeight: "600", ...cut }, at), box({ fontSize: "14px", fontWeight: "400", opacity: ".8", ...cut }, ...name)),
         ...(air ? [] : [upright() || broadcast(s) ? "" : styled(minute(s, 28, 3, "currentColor"), { width: ear ? "48px" : "74px", flex: "none" }),
           box({ width: "11px", height: "11px", flex: "none", borderRadius: "50%", boxSizing: "border-box", background: s.sends ? "var(--warn)" : live ? GREEN : "transparent", border: `2px solid ${s.sends ? "var(--warn)" : live ? GREEN : "currentColor"}`, opacity: live ? "1" : ".45" })]));
       return button;
@@ -406,7 +409,7 @@
     const { can, tune: may } = store.data;
     const locked = !may || Boolean(s.locked) || s.sends;
     const wish = (what) => () => ask({ receiver, ...what });
-    const small = (name, action, off = locked) => styled(key(name, action, "word", off), { height: upright() ? "50px" : can.pictures ? "40px" : "48px", padding: "0", fontSize: "16px" }); // six rows have to fit
+    const small = (name, action, off = locked) => styled(key(name, action, "word", off), { height: upright() ? (document.querySelector("#bar.many") ? "44px" : "50px") : can.pictures ? "40px" : "48px", padding: "0", fontSize: "16px" }); // six rows have to fit, also below two lines of names
     const step = s.channel === null ? "Step" : "Channel";
     const ends = [can.off ? small(s.off ? "Switch on" : "Switch off", wish({ do: "off", on: !s.off }), locked || s.scans) : "", can.rest ? small("Let go", () => ask({ do: "rest", on: true }), false) : ""].filter(Boolean);
     const pair = [can.channel ? small("Channels", () => { // a receiver that is tuned by frequency has no zone, so the list opens where it was, or at the first one
@@ -892,6 +895,35 @@
       box({ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", padding: "8px 2px 2px", flex: "none" }, styled(key("No", go("use"), "word"), { height: "54px" }), styled(key("Yes, APRS", go("pin"), "word main", s.sends), { height: "54px" }))];
   }
 
+  /** The key to the channels that are saved on this frequency. */
+  function loader(s) {
+    const button = styled(key(upright() ? "Load ▾" : "Load channel ▾", go("saved"), "small"), { height: "38px", margin: "-6px 0", padding: upright() ? "0 9px" : "0 12px", flex: "none" });
+    button.setAttribute("aria-label", `Load a channel of this frequency: ${nameOf(s.saved.channels[0])}${s.saved.count > 1 ? ` or ${s.saved.count - 1} more` : ""}`);
+    return button;
+  }
+
+  /** What is saved on the frequency of a receiver, and what a channel would change. */
+  function saved() {
+    const s = chosen();
+    if (!s.saved) { // it is on another frequency now, or a channel is loaded
+      view = "receiver";
+      return page();
+    }
+    const { can, tune: may } = store.data;
+    const sends = (frequency, tone) => `sends on ${mhz(frequency)}, ${tone ? `tone ${tone}` : "no tone"}`;
+    const list = s.saved.channels.map((one) => {
+      const [channel, , zone, kind, out, tone] = one;
+      const about = [zone, kind, isNumber(out) ? sends(out, tone) : ""].filter(Boolean).join(", ");
+      const button = styled(key([box({ ...cut }, said(nameOf(one))), box({ fontSize: "15px", fontWeight: "400", opacity: ".75", ...cut }, about)],
+        () => { ask({ do: "channel", receiver, channel }); go("receiver")(); }, "wide", !may || !can.channel || Boolean(s.locked) || s.sends), { height: "62px", minWidth: "0", display: "block", textAlign: "left", lineHeight: "1.3", fontSize: "19px", flex: "none" });
+      return button;
+    });
+    return [title(`Saved on ${mhz(s.frequency)}`, key("Back", go("receiver"), "small")),
+      tools.el("p", "text", `${s.label} is tuned by frequency${s.out ? `. It ${sends(s.out.frequency, s.out.tone)}` : ""}. Tap a channel to load it with its mode, tone and offset.`),
+      many(box({ display: "grid", gap: "8px", padding: "2px", marginTop: "10px" }, ...list)),
+      s.saved.count > 1 ? tools.el("p", "note", "Several channels have this frequency. The station cannot know which one you hear.") : ""];
+  }
+
   /** FM, AM and the like for one receiver. */
   function mode() {
     const s = chosen();
@@ -949,10 +981,11 @@
 
   function single(s) {
     const why = hurdle(s);
+    const { can, tune: may } = store.data;
     const calls = store.data.heard.filter((c) => c.receiver === s.number).slice(0, upright() && store.data.can.pictures ? 1 : notice() || store.data.caller ? 2 : 3); // six rows of keys leave room for one
     const plan = store.data.follows;
     const time = plan && new Date(plan.until * 1000).toTimeString().slice(0, 5);
-    const where = plan && plan.receiver === s.number ? `Follows ${plan.name} until ${time}` : s.channel === null ? "Tuned by frequency" : `Channel ${s.channel + 1}${s.zoneName ? `, ${s.zoneName}` : ""}`;
+    const where = plan && plan.receiver === s.number ? `Follows ${plan.name} until ${time}` : s.channel === null ? (s.saved ? "Saved channel, not loaded" : "Tuned by frequency") : `Channel ${s.channel + 1}${s.zoneName ? `, ${s.zoneName}` : ""}`;
     const signal = s.open && isNumber(s.signal);
     const heard = broadcast(s) ? sentAlong(s) : tools.el("div", "", calls.map((c) => box({ display: "flex", gap: "10px", padding: "3px 0", borderTop: "1px solid var(--line)", fontSize: "16px" },
       box({ flex: "1", minWidth: "0", ...cut }, said(c.name || mhz(c.frequency))), box({ width: "56px" }, isNumber(c.signal) ? strength(c.signal) : "–"), box({ width: "54px" }, long(c.lastS)), box({ width: "88px", textAlign: "right", color: "var(--muted)" }, c.on ? "now" : ago(c.ageS)))),
@@ -962,9 +995,9 @@
     heard.addEventListener("click", go("log"));
     return [line(), box({ display: "grid", gridTemplateColumns: upright() ? "minmax(0, 1fr)" : "minmax(0, 1fr) 262px", gap: "12px 24px", alignContent: "start", flex: "1", minHeight: "0", marginTop: "10px" },
       box({ minWidth: "0" },
-        box({ display: "flex", justifyContent: "space-between", gap: "12px", ...MUTED }, why ? styled(tools.el("span", "warn", why), { ...cut }) : styled(tools.el("span", "", s.use || said(where)), cut), why ? "" : sort(s)),
+        box({ display: "flex", justifyContent: "space-between", gap: "12px", ...MUTED }, why ? styled(tools.el("span", "warn", why), { ...cut }) : s.saved && may && can.channel && !s.locked ? loader(s) : styled(tools.el("span", "", s.use || said(where)), cut), why ? "" : sort(s)),
         box({ display: "flex", alignItems: "baseline", gap: "12px", lineHeight: "1.15", margin: "1px 0 7px" }, styled(tools.el("span", "", mhz(s.frequency)), { fontSize: "42px", fontWeight: "600" }),
-          box({ flex: "1", minWidth: "0", fontSize: "21px", ...cut }, s.name ? said(s.name) : ""), styled(tools.el("span", "", signal ? strength(s.signal) : word(s)), { fontSize: signal ? "24px" : "19px", fontWeight: signal ? "600" : "400", flex: "none" }),
+          box({ flex: "1", minWidth: "0", fontSize: "21px", ...cut }, ...(s.name || s.saved ? named(s) : [])), styled(tools.el("span", "", signal ? strength(s.signal) : word(s)), { fontSize: signal ? "24px" : "19px", fontWeight: signal ? "600" : "400", flex: "none" }),
           signal ? styled(tools.el("span", "", `${s.signal} dBm`.replace("-", "−")), { ...MUTED, flex: "none" }) : ""),
         ...(broadcast(s) ? [] : [meter(s),
           box({ display: "flex", justifyContent: "space-between", fontSize: "14px", color: "var(--muted)", margin: "4px 0 3px" }, tools.el("span", "", "Last minute"), tools.el("span", "", "now")),
@@ -1335,7 +1368,7 @@
       store.data && store.data.state === "resting" ? styled(key("Connect again", () => ask({ do: "rest", on: false }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && store.data.state === "swapped" ? styled(key("It belongs here", () => ask({ do: "keep" }), "word main"), { height: "60px", width: "260px", marginTop: "20px" }) : null,
       store.data && (store.data.pictures || []).length ? styled(key("Pictures", go("pictures"), "word"), { height: "60px", width: "260px", marginTop: "12px" }) : null]
-      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how, paging, pagerType, sound, dry, scope, display, onAprs }[view]();
+      : post ? mailbox() : { receiver: page, channels, type, log, pictures, station: about, messages, gps, mode, use, sure, pin: pinPage, squelch, how, paging, pagerType, sound, dry, scope, display, onAprs, saved }[view]();
     const shown = pageName();
     (tools.steady || ((change) => change()))(() => root.replaceChildren(...nodes.filter(Boolean))); // an older station has no `steady`
     if (shown === root.dataset.page) for (const [name, at] of scrolled) if (at && root.querySelector(name)) [root.querySelector(name).scrollTop, root.querySelector(name).scrollLeft] = at;
@@ -1398,9 +1431,21 @@
         const color = s.sends ? "var(--warn)" : live ? GREEN : "var(--muted)";
         return box({ display: "flex", alignItems: "center", gap: "12px", padding: "8px 0", borderBottom: "1px solid var(--line)", opacity: s.off ? ".55" : "1" },
           styled(tools.el("span", "", s.label), { fontSize: "21px", fontWeight: "600", width: "18px" }),
-          box({ flex: "1", minWidth: "0", lineHeight: "1.25" }, box({ fontSize: "21px", fontWeight: "600", ...cut }, mhz(s.frequency)), box({ ...MUTED, fontSize: "14px", ...cut }, label(s))),
+          box({ flex: "1", minWidth: "0", lineHeight: "1.25" }, box({ fontSize: "21px", fontWeight: "600", ...cut }, mhz(s.frequency)), box({ ...MUTED, fontSize: "14px", ...cut }, ...named(s))),
           box({ width: "11px", height: "11px", flex: "none", borderRadius: "50%", boxSizing: "border-box", background: live ? color : "transparent", border: `2px solid ${color}` }));
       }), air ? tools.row("APRS heard 24 h", tools.value(air.stations.length)) : null];
+    },
+    /** The same on a small card: one line for each receiver. */
+    small({ data }, helpers) {
+      tools = helpers;
+      return ((data && data.receivers) || []).map((s) => {
+        const live = hears(s) || s.sends;
+        const color = s.sends ? "var(--warn)" : live ? GREEN : "var(--muted)";
+        return box({ display: "flex", alignItems: "baseline", gap: "9px", height: "31px", lineHeight: "31px", borderBottom: "1px solid var(--line)", whiteSpace: "nowrap", opacity: s.off ? ".55" : "1" },
+          styled(tools.el("span", "", s.label), { fontSize: "16px", fontWeight: "600" }), styled(tools.el("span", "", mhz(s.frequency)), { fontSize: "18px", fontWeight: "500" }),
+          box({ ...MUTED, fontSize: "14px", flex: "1", minWidth: "0", ...cut }, ...named(s)),
+          box({ width: "11px", height: "11px", flex: "none", alignSelf: "center", borderRadius: "50%", boxSizing: "border-box", background: live ? color : "transparent", border: `2px solid ${color}` }));
+      });
     },
     messages(found, helpers) {
       [tools, store, post] = [helpers, found, true];

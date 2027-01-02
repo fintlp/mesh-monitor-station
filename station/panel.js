@@ -73,7 +73,7 @@
   const warned = (network, kind) => openWarnings(network).some((w) => w.kind === kind && !w.node);
   const events = () => store.events || [];
   /** What is wrong now, of all meshes: radio warnings, and what the station has seen itself. */
-  const openCount = () => networks().reduce((sum, n) => sum + openWarnings(n).length, 0) + events().filter((e) => e.open).length;
+  const openCount = () => networks().reduce((sum, n) => sum + openWarnings(n).length, 0) + events().filter((e) => e.open).length + radioFaults().length;
   /** The limit that an open warning is about. Without a warning, or from an older skill, there is none. */
   const limitOf = (network, kind) => (openWarnings(network).find((w) => w.kind === kind && !w.node && isNumber(w.limit)) || {}).limit;
 
@@ -128,6 +128,9 @@
     });
   }
 
+  /** Nodes that the station reads itself and that have said nothing yet, so they have no name at the top either. */
+  const silent = () => (store.configured || { direct: [] }).direct.filter((id) => !networks().some((n) => n.id === id));
+
   /** One light for everything: grey not set up, green all fine, orange some trouble, red no node gives data. */
   function overall() {
     const seen = networks();
@@ -135,7 +138,7 @@
     if (health.power === "low") return ["some", "Low power"]; // first, because it can be the cause of the rest
     if (health.hot) return ["some", "Too hot"];
     const nodes = store.configured || { direct: [], gateway: true };
-    const missing = nodes.direct.filter((id) => !seen.some((n) => n.id === id));
+    const missing = silent();
     const others = receiving();
     const waiting = seen.length + missing.length === 0 && nodes.gateway ? ["OpenClaw: no data"] : [];
     const count = seen.length + missing.length + waiting.length + others.length;
@@ -198,7 +201,7 @@
   /** An envelope with the number of new messages of all meshes. It says how many, never who or what. A tap opens them. */
   function mail() {
     const count = unreadHere();
-    if (!count || onlyBoard() || current === "messages") return null; // the page Messages says it itself
+    if (!count || onlyBoard() || (many() && choosing()) || current === "messages") return null; // the page Messages says it itself
     const picture = svg("svg", { viewBox: "0 0 24 18", "aria-hidden": "true" });
     picture.append(svg("path", { d: "M2 2 H22 V16 H2 Z" }), svg("path", { d: "M2.5 2.5 L12 10.5 L21.5 2.5" }));
     const button = key("", () => { mesh = thread = ""; reply = tool = null; current = "messages"; lastTouch = Date.now(); draw(); }, "mail");
@@ -269,6 +272,10 @@
   const sources = () => [...networks().map((n) => ({ id: n.id, kind: "mesh", label: n.label, network: n })),
     ...[...addons].filter(([, one]) => one.page.source).sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, one]) => ({ id, kind: String(one.page.source), label: nameOf(one), one }))];
   const several = () => sources().length > 1;
+  /** From four on, three cards side by side are not enough. The overview then has small cards or two pages of large ones, and each source has its own light at the top. The example has only its two meshes. */
+  const many = () => !demo && sources().length > 3;
+  /** The pages that are about one source or about all of them, so the line at the top has the choice. */
+  const choosing = () => several() && ["overview", "messages", "map", "happened"].includes(current) && !onlyBoard();
 
   /** The add-on that the pages are about: chosen at the top, or the only thing that this station listens to. null while that is a mesh, or all together. */
   function heard() {
@@ -293,12 +300,19 @@
 
   /** The choice at the top. While one mesh is shown, the others say here what is new or wrong there. */
   function meshTabs() {
-    if (!several() || !["overview", "messages", "map", "happened"].includes(current) || onlyBoard()) return null;
+    if (!choosing()) return null;
     const tab = (id, label, ...marks) => {
       const button = el("button", id === mesh ? "on" : "", label, ...marks);
-      button.addEventListener("click", () => { mesh = id; reply = tool = null; startAgain(); draw(); });
+      button.addEventListener("click", () => turnTo(id));
       return button;
     };
+    if (many()) return el("div", "meshes many", tab("", el("span", "", "All")), sources().map((s) => {
+      const [state, word] = health(s);
+      const count = s.id === mesh ? 0 : s.one ? Number(tell(s.one, "news", 0)) || 0 : unreadIn(s.id);
+      const button = tab(s.id, el("i", state), el("span", "", s.label), count ? el("em", "", String(count)) : null);
+      button.setAttribute("aria-label", [s.label, word, count ? `${count} new` : ""].filter(Boolean).join(", ")); // the whole name, also when it is cut
+      return button;
+    }));
     return el("div", "meshes", tab("", "Overview"), sources().map(({ id, label, network: n, one }) => {
       if (one) {
         const count = id === mesh ? 0 : Number(tell(one, "news", 0)) || 0;
@@ -308,6 +322,97 @@
       const wrong = !inView(n.id) && (trouble(n) || openWarnings(n).length > 0);
       return tab(n.id, n.label, news ? el("em", "", String(news)) : null, wrong ? el("i", "") : null);
     }));
+  }
+
+  /* From four sources on. Each has a light of its own: green is fine, orange needs somebody soon, red gives no data. */
+  const SHORT = { noise: "High noise", battery: "Low battery", reception: "Hears less", quiet: "Node quiet" };
+
+  /** All that is wrong with a source, each with its colour. What gives no data has only that, because the rest follows from it. */
+  function faults({ network, one }) {
+    const first = (words) => { const text = String(words).slice(0, 24); return text && text[0].toUpperCase() + text.slice(1); };
+    if (!one) return trouble(network) ? [["bad", trouble(network)]] : openWarnings(network).map((w) => ["some", SHORT[w.kind] || "Warning"]);
+    if (!one.seen) return [];
+    const [fault, warning] = [first(tell(one, "fault", "")), first(tell(one, "warning", ""))];
+    return fault ? [["bad", fault]] : warning ? [["some", warning]] : [];
+  }
+
+  /** The light of a source and its word. An add-on that has just been loaded has neither yet. */
+  const health = (s) => (s.one && !s.one.seen ? ["", ""] : faults(s)[0] || ["ok", "Link OK"]);
+
+  /** The worst in words, and how many more there are. It does not change by itself, or the word is gone when somebody looks up. */
+  function stateOf(s) {
+    const [state, word] = health(s), more = faults(s).length - 1;
+    return word ? el("span", `state ${state}`, word, more > 0 ? el("em", "", `+${more}`) : null) : null;
+  }
+
+  /** The line below the cards says what is wrong with which source, red first. fitFaults() counts what has no room, and a tap shows all of it. */
+  function faultLine() {
+    const all = [...silent().map((id) => [meshName(id), [["bad", "No data"]]]), ...sources().map((s) => [s.label, faults(s)])].filter(([, wrong]) => wrong.length);
+    if (!all.length) return null;
+    const red = ([, wrong]) => wrong[0][0] === "bad";
+    const line = el("button", "note ticker faults", el("b", "warn", "Warning "), [...all.filter(red), ...all.filter((one) => !red(one))].map(([name, wrong], i) => {
+      const part = el("span", "", i ? ". " : "", said(name), `: ${wrong.map(([, word]) => word.toLowerCase()).join(", ")}`);
+      part.dataset.faults = wrong.length;
+      return part;
+    }), el("b", "left", ""));
+    line.addEventListener("click", () => { mesh = ""; current = "happened"; draw(); });
+    return line;
+  }
+
+  function fitFaults() {
+    const line = document.querySelector("#main .faults");
+    if (!line) return;
+    const parts = [...line.querySelectorAll("span")], left = line.querySelector(".left");
+    const over = () => line.scrollWidth > line.clientWidth + 1 || line.scrollHeight > line.clientHeight + 1;
+    for (let hidden = 0; over() && parts.length > 1;) {
+      const part = parts.pop();
+      hidden += Number(part.dataset.faults);
+      part.remove();
+      left.textContent = ` +${hidden} more`;
+    }
+  }
+
+  /** What is wrong with the radios, for the page What happened. The station stores no events of them, so this is only what is wrong now. */
+  const radioFaults = () => (many() ? sources().filter((s) => s.one && inView(s.id)).flatMap((s) => faults(s).map(([, word]) => ({ open: true, at: Date.now(), text: [said(s.label), `: ${word.toLowerCase()}`], when: "now" }))) : []);
+
+  const isUpright = () => $("stage").classList.contains("upright");
+
+  /** Names that are too long together. First each one is only its first word, as long as no two are the same then. What is still too long is cut, the longest first.
+      The one that is chosen counts like the others, so the line does not jump with a tap. */
+  function cutNames(tabs) {
+    if (!tabs || !many()) return;
+    const names = [...tabs.querySelectorAll("button > span")].slice(1);
+    const over = () => (isUpright() ? names.some((n) => n.scrollWidth > n.clientWidth) : tabs.scrollWidth > tabs.clientWidth);
+    if (!over()) return;
+    const first = names.map((n) => n.textContent.split(" ")[0]);
+    names.forEach((n, i) => { if (first.filter((f) => f === first[i]).length === 1) n.textContent = first[i]; });
+    if (isUpright()) return; // there each name has its own column, with dots at the end
+    for (let most = Math.max(...names.map((n) => n.offsetWidth)); most > 40 && over(); most -= 2) names.forEach((n) => { n.style.maxWidth = `${most}px`; });
+  }
+
+  /** Another source, or all of them. `way` is 1 or -1 when a finger has turned the page. */
+  function turnTo(id, way = 0) {
+    if (way && !mesh) page = "live";
+    mesh = id;
+    reply = tool = null;
+    startAgain();
+    draw();
+    if (way) slideIn(way);
+  }
+
+  let sheet = 0; // of the large cards: the first three sources, or the others
+  function turnSheet(to) {
+    if (to < 0 || to > 1 || to === sheet) return;
+    const way = to > sheet ? 1 : -1;
+    sheet = to;
+    draw();
+    slideIn(way);
+  }
+
+  /** Short, so that it shows the direction and nobody waits for it. */
+  function slideIn(way) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    $("main").animate([{ transform: `translateX(${way * 90}px)`, opacity: 0.2 }, { transform: "none", opacity: 1 }], { duration: 180, easing: "ease-out" });
   }
 
   const FADE = 40; // pixels at the end of the line, where more is hidden
@@ -324,7 +429,10 @@
     const tabs = meshTabs();
     bar.className = tabs ? "tabbed" : "";
     const note = waiting ? key(tabs ? "Update" : waiting, () => { current = "settings"; lastTouch = Date.now(); draw(); }, "waiting") : null;
-    bar.replaceChildren(...[tabs, el("span", `light ${state}`.trim(), word), note, barEnd()].filter(Boolean));
+    const lights = Boolean(tabs) && many(); // each source has its own, so beside them there is only room for what none of them says
+    bar.classList.toggle("many", lights);
+    bar.replaceChildren(...[tabs, !lights || isUpright() || ownTrouble() || silent().length ? el("span", `light ${state}`.trim(), word) : null, note, barEnd()].filter(Boolean));
+    cutNames(tabs);
     slide(tabs);
   }
 
@@ -366,6 +474,7 @@
     page = "live";
     only = "all";
     menuOpen = false;
+    sheet = 0;
     map.reset();
   }
 
@@ -534,34 +643,81 @@
       return [head("Mesh status", null), el("p", "hint", store.settings ? "No data yet. The setup assistant helps you to connect your nodes. Without a node, you can look around with example data." : "Waiting for data from the gateway."),
         store.settings ? el("div", "choices gap", key("Show example data", startDemo, "word"), key("Set up", () => { leaveSettings(); settings.start = true; current = "settings"; draw(); }, "word main")) : null];
     }
-    const columns = list.map((network) => {
-      const hours = hourly(network);
-      const chosen = store.show && store.show.numbers[network.id];
-      const shows = (part) => !chosen || chosen.includes(part);
-      const card = el("section", "card",
-        head([network.label, el("i", "more", "›")], linkState(network)),
-        shows("day") ? el("div", "big", el("div", "", el("div", "k", "Heard 24 h"), el("b", "", isNumber(network.heard24h) ? String(network.heard24h) : "–")), hours ? spark(hours) : null) : null,
-        shows("hour") ? row("Heard 1 h", value(network.heard1h)) : null,
-        shows("noise") ? row("Noise", value(network.noiseDbm, "dBm", warned(network, "noise"))) : null,
-        shows("channel") ? row("Channel busy", value(network.channelPercent, "%")) : null,
-        shows("airtime") ? botAirtime(network) : null,
-        shows("battery") ? row("Battery", batteryValue(network)) : null);
-      card.setAttribute("role", "button");
-      card.addEventListener("click", () => openMesh(network.id));
+    if (many()) return manyCards(list);
+    const columns = list.map((network) => meshCard(network, linkState(network)));
+    if (list.length + others.length === 1) columns.push(beside(list[0]));
+    columns.push(...others.map((s) => sourceCard(s)));
+    return [el("div", `cols${columns.length > 2 ? " three" : ""}`, columns), note(list)];
+  }
+
+  /** Which numbers of a mesh the overview has, see What to show. */
+  const showsOf = (network) => {
+    const chosen = store.show && store.show.numbers[network.id];
+    return (part) => !chosen || chosen.includes(part);
+  };
+
+  function meshCard(network, state) {
+    const [hours, shows] = [hourly(network), showsOf(network)];
+    const card = el("section", "card",
+      head([network.label, el("i", "more", "›")], state),
+      shows("day") ? el("div", "big", el("div", "", el("div", "k", "Heard 24 h"), el("b", "", isNumber(network.heard24h) ? String(network.heard24h) : "–")), hours ? spark(hours) : null) : null,
+      shows("hour") ? row("Heard 1 h", value(network.heard1h)) : null,
+      shows("noise") ? row("Noise", value(network.noiseDbm, "dBm", warned(network, "noise"))) : null,
+      shows("channel") ? row("Channel busy", value(network.channelPercent, "%")) : null,
+      shows("airtime") ? botAirtime(network) : null,
+      shows("battery") ? row("Battery", batteryValue(network)) : null);
+    card.setAttribute("role", "button");
+    card.addEventListener("click", () => openMesh(network.id));
+    return card;
+  }
+
+  /** All sources at once as small cards, or the large cards of three of them and the keys to the others. */
+  function manyCards(list) {
+    const all = sources();
+    if (!(store.show && store.show.large)) return [el("div", `small-cards of${all.length}`, all.map(smallCard)), note(list)];
+    const cards = (sheet ? all.slice(3) : all.slice(0, 3)).map((s) => {
+      const card = s.one ? sourceCard(s, stateOf(s)) : meshCard(s.network, stateOf(s));
+      card.setAttribute("aria-label", [s.label, health(s)[1]].filter(Boolean).join(", "));
       return card;
     });
-    if (list.length + others.length === 1) columns.push(beside(list[0]));
-    columns.push(...others.map(sourceCard));
-    const cards = el("div", `cols${columns.length > 2 ? " three" : ""}`, columns);
-    return [columns.length > 3 ? el("div", "list", cards) : cards, note(list)]; // more than three do not fit, so they move
+    const turn = (label, name, to) => {
+      const button = key(label, () => turnSheet(to), "small");
+      button.setAttribute("aria-label", name);
+      button.disabled = sheet === to;
+      return button;
+    };
+    return [el("div", "cols three sheet", cards), el("div", "turning", note(list) || el("span", ""),
+      el("div", "pages-of", turn("◂", "First cards", 0), el("i", sheet ? "" : "on"), el("i", sheet ? "on" : ""), turn("▸", "More cards", 1)))];
+  }
+
+  /** What fits on a sixth of the display. Of the chosen numbers these are the first ones, in the order of what tells most about a node. */
+  function smallCard(s) {
+    const [state, word] = health(s);
+    const { network: n } = s;
+    const card = el("section", "card small", el("div", "head", el("h2", "", s.label), stateOf(s)), n ? smallNumbers(n)
+      : state === "bad" ? el("p", "hint", "Tap to see what to do.") : tell(s.one, "small", null) || tell(s.one, "card", null));
+    card.setAttribute("role", "button");
+    card.setAttribute("aria-label", [s.label, word].filter(Boolean).join(", "));
+    card.addEventListener("click", () => openMesh(s.id));
+    return card;
+  }
+
+  function smallNumbers(network) {
+    const [hours, shows] = [hourly(network), showsOf(network)];
+    const own = network.direct ? network.ownPercent : network.botPercent;
+    const facts = [["noise", "Noise", value(network.noiseDbm, "", warned(network, "noise"))], ["channel", "Busy", value(network.channelPercent, "%")], ["battery", "Battery", batteryValue(network)],
+      ["hour", "Last hour", value(network.heard1h)], ["airtime", network.direct ? "Own air" : "Bot air", value(own, "%")]].filter(([part]) => shows(part)).slice(0, shows("day") ? 2 : 4);
+    return [shows("day") ? el("div", "day", el("b", "", isNumber(network.heard24h) ? String(network.heard24h) : "–"), el("small", "", "heard", el("br", ""), "in 24 h"), hours ? spark(hours) : null) : null,
+      facts.length ? el("div", "pair", facts.map(([, label, content]) => el("div", "", el("span", "k", label), content))) : null];
   }
 
   const chosenMesh = () => networks().find((n) => n.id === mesh) || networks()[0];
 
   /** A radio beside the meshes: its name, how it is, and what it says about itself. */
-  function sourceCard({ id, label, one }) {
+  function sourceCard({ id, label, one }, state) {
     const fault = one.seen ? tell(one, "fault", "") || tell(one, "warning", "") : "";
-    const card = el("section", "card", head([label, el("i", "more", "›")], fault ? el("span", "state off", fault[0].toUpperCase() + fault.slice(1)) : el("span", "state", "Link OK")), tell(one, "card", null));
+    const card = el("section", "card", head([label, el("i", "more", "›")], state !== undefined ? state : fault ? el("span", "state off", fault[0].toUpperCase() + fault.slice(1)) : el("span", "state", "Link OK")),
+      (many() && isUpright() && tell(one, "small", null)) || tell(one, "card", null)); // upright, three cards and the keys below them have to fit
     card.setAttribute("role", "button");
     card.addEventListener("click", () => openMesh(id));
     return card;
@@ -621,6 +777,8 @@
     if (offline()) {
       return el("div", "note", el("b", "warn", "Warning "), (store.network || {}).state === "no-wifi" ? "The WiFi is gone. The station tries again by itself." : "No network. Check the cable.");
     }
+    const wrong = many() && faultLine();
+    if (wrong) return wrong;
     const stale = list.find(isStale);
     if (stale) return el("div", "note", el("b", "warn", "Warning "), `${stale.label}: no new data for ${duration(stale.ageS || 0)}`);
     const broken = list.find((n) => n.error);
@@ -1431,7 +1589,7 @@
     const own = events().filter((e) => (e.mesh ? inView(e.mesh) : !several() || !mesh)).map((e) => ({ open: e.open, at: (e.open ? e.since : e.until) * 1000, text: eventText(e), when: eventWhen(e) })).filter((e) => e.text);
     // An event without a time stays where the station has put it, next to the one before.
     own.forEach((e, i) => { if (!e.at) e.at = i ? own[i - 1].at : Date.now(); });
-    const all = [...own, ...on.flatMap((n) => [...openWarnings(n).map(warning(n, true)), ...(n.warnings.past || []).map(warning(n, false))])].sort((a, b) => b.at - a.at);
+    const all = [...own, ...radioFaults(), ...on.flatMap((n) => [...openWarnings(n).map(warning(n, true)), ...(n.warnings.past || []).map(warning(n, false))])].sort((a, b) => b.at - a.at);
     const open = all.filter((e) => e.open);
     const past = all.filter((e) => !e.open);
     const item = (e) => el("div", e.open ? "item open" : "item", e.text, el("span", "when", e.when));
@@ -1887,6 +2045,8 @@
     return [head("What to show", back("menu")), s.message ? message : null, el("div", "list gap",
       el("div", "first", el("div", "", el("b", "", "First page"), el("small", "", empty || "The display returns here after two minutes")),
         el("div", "which", first("numbers", numbers), first("messages", "Messages"), first("map", "Map", !plan.map && plan.first !== "map"))),
+      sources().length > 3 ? el("div", "first", el("div", "", el("b", "", "Cards on the overview"), el("small", "", plan.large ? "Three at a time, a swipe shows the others" : "All at once, with the most important numbers")),
+        el("div", "which", [["Small", false], ["Large", true]].map(([label, large]) => key(label, () => setShow({ large }), `word${(plan.large === true) === large ? " main" : ""}`)))) : null,
       meshes.length === 0 ? null : wideKey(s, "Numbers on the overview", [...new Set(meshes.map((mesh) => plan.numbers[mesh].length))].join(" and ") + ` of ${NUMBERS.length}`, go("overview")),
       wideKey(s, "Map", !plan.map ? "off" : store.mapSent || drawn().length ? "on" : "on, no stations yet", go("map")),
       throughOpenClaw() ? wideKey(s, "List of stations", !plan.stations ? "off" : store.stationsSent ? "on" : "on, nothing sent", go("stations")) : null,
@@ -3445,6 +3605,7 @@
     applyLook();
     drawBar();
     $("main").replaceChildren(...screen.render().filter(Boolean));
+    fitFaults();
     const title = demo && $("bar").hidden && current !== "settings" ? document.querySelector("#main h2") : null;
     if (title) title.prepend(el("span", "example", "Example")); // the bar with the mark is not on this page
     const again = document.querySelector(".list");
@@ -3462,7 +3623,7 @@
       button.addEventListener("click", () => {
         if (current === "settings" && s.id !== "settings") leaveSettings();
         reply = tool = null;
-        if (s.id === "overview") { mesh = thread = ""; startAgain(); } // home is the way out of everything
+        if (s.id === "overview") { mesh = thread = ""; sheet = 0; startAgain(); } // home is the way out of everything
         current = s.id;
         draw();
       });
@@ -3520,6 +3681,7 @@
       mesh = thread = "";
       current = firstPage(); // after mesh, because Messages may belong to the radio that was chosen until now
       only = "all";
+      sheet = 0;
       startAgain();
     }
     closeBind();
@@ -3562,7 +3724,7 @@
     if (shown || (current === "map" && one.page.layers && map.asks())) draw(); // an open card on the map tells what a tap has done
   }
 
-  /** For addon.js: { label, render(store, helpers) => nodes, isActive?(store), layers?(store), source?, card?, messages?, news?, reset? }, see docs/ADDONS.md. helpers has el, head, row and value, and the
+  /** For addon.js: { label, render(store, helpers) => nodes, isActive?(store), layers?(store), source?, card?, small?, messages?, news?, reset? }, see docs/ADDONS.md. helpers has el, head, row and value, and the
       addresses of this add-on: data to read its numbers, ask to hand its program what somebody has tapped. */
   window.statusPanelAddon = (page) => {
     const name = ((document.currentScript && document.currentScript.src) || "").match(/\/addons\/([a-z0-9-]+)\/addon\.js$/);
@@ -3628,6 +3790,32 @@
   });
   addEventListener("pointerup", () => { pull = null; setTimeout(() => { pulled = false; }); });
   addEventListener("click", (event) => { if (pulled) event.stopPropagation(); }, true); // whoever has pulled did not mean the key under the mouse
+  /* From four sources on, a finger that goes sideways turns to the next one, in the order of the line at the top, or to the next large cards. Pictures, lines that move by themselves and keys to type with keep their own moves. */
+  const SWIPE_FROM = 60; // pixels
+  let swipe = null;
+  let swiped = false;
+  addEventListener("pointerdown", (event) => {
+    const free = event.isPrimary && event.target.closest("#main") && !event.target.closest("canvas, input, .threads, .pad, .keyboard");
+    swipe = free && many() && choosing() && current !== "map" && !reply && !tool ? [event.clientX, event.clientY] : null;
+  });
+  addEventListener("pointercancel", () => { swipe = null; });
+  addEventListener("pointerup", (event) => {
+    if (!swipe || !event.isPrimary) return;
+    const scale = ($("stage").getBoundingClientRect().width / $("stage").offsetWidth || 1) * (store.turned ? -1 : 1);
+    const [x, y] = [(event.clientX - swipe[0]) / scale, (event.clientY - swipe[1]) / scale];
+    swipe = null;
+    if (Math.abs(x) < SWIPE_FROM || Math.abs(x) < 2 * Math.abs(y)) return;
+    const way = x < 0 ? 1 : -1;
+    swiped = true; // a mouse still clicks at the end, and did not mean the card under it
+    setTimeout(() => {
+      swiped = false;
+      if (current === "overview" && !mesh && store.show && store.show.large) return turnSheet(sheet + way);
+      const ids = ["", ...sources().map((s) => s.id)];
+      const next = ids[ids.indexOf(mesh) + way];
+      if (next !== undefined) turnTo(next, way);
+    }, AFTER_MS); // until then nothing is drawn
+  });
+  addEventListener("click", (event) => { if (swiped) event.stopPropagation(); }, true);
   /* A list that is longer than its place gets keys for up and down beside it, on every page and for every add-on. They stay while the page is drawn again, so no tap gets lost. */
   const rail = $("rail");
   let gliding = 0; // counts up, so that a new tap ends the old way

@@ -267,6 +267,62 @@ def test_the_tone_of_a_receiver(table):
     assert table.view["receivers"][0]["tone"] == ""
 
 
+def test_the_saved_name_of_a_frequency(table):
+    """A receiver that is tuned by frequency stays without a name, and the page gets what is saved there, with what a channel would change."""
+    assert table.view["receivers"][0]["saved"] is None, "its channel is loaded"
+    table.tell({A: slot(None, 14560000)})
+    table.run(1)
+    a = table.view["receivers"][0]
+    assert a["name"] == "" and a["channel"] is None
+    assert a["saved"] == {"count": 1, "channels": [[0, "Hilltop", "Repeaters", "NFM", 145_000_000, "88.5"]]}
+    assert a["out"] == {"frequency": 145_600_000, "tone": ""}
+    assert table.wish(do="channel", receiver=0, channel=0) == [(0x35, b"\0\1\0\0")], "one tap loads it, with a request that is allowed already"
+    table.tell({A: slot(None, 14561000)})
+    assert table.view["receivers"][0]["saved"] is None, "10 kHz beside it is something else"
+
+
+def test_what_a_channel_sets(table):
+    """Split: it sends on a frequency of its own. Reversed: it listens where the others send."""
+    table.pretend.sets = {**table.pretend.sets, 1: (-60000, 885, 1, 1)}
+    table.radio.connect()
+    table.run(3)
+    for frequency, row in ((43910000, [3, "Old Tower", "Repeaters", "FM", 432_000_000, "D023N"]), (43877500, [2, "North Ridge", "Repeaters", "NFM", 431_175_000, "103.5"]),
+                           (14512500, [1, "Lakeside", "Repeaters", "NFM", 145_725_000, ""]), (14480000, [40, "Data", "", "NFM", 144_800_000, ""])):
+        table.tell({A: slot(None, frequency)})
+        assert table.view["receivers"][0]["saved"] == {"count": 1, "channels": [row]}
+
+
+def test_several_channels_on_one_frequency(program, talk):
+    """The same mode counts most, then the nearest. One that stands in two zones counts once."""
+    table = Table(program, talk, connect=False)
+    table.pretend.zones = {0: "Home", 1: "Far"}
+    table.pretend.channels = {0: (1, 14560000, "Near"), 1: (0, 14560000, "Near"), 2: (1, 14560000, "Wide"), 3: (1, 14560000, "Farther"), 4: (1, 14560000, "No place"), 5: (1, 14562500, "Beside")}
+    table.pretend.sets = {2: (0, 0, 0, 0)}
+    table.run(3)
+    table.tell({"radio": radio(), A: slot(None, 14560000), B: slot(None, 14562500), C: slot(None, 14560000, flags=16)})
+    a, b, c = table.view["receivers"]
+    assert a["saved"]["count"] == 4 and [row[1] for row in a["saved"]["channels"]] == ["Near", "Farther", "No place", "Wide"]
+    assert b["saved"]["channels"][0][:2] == [5, "Beside"] and c["saved"] is None, "C is used for APRS"
+    table.tell({A: slot(None, 14560000, flags=2)})
+    assert table.view["receivers"][0]["saved"] is None, "it scans"
+    table.radio.driver.complete = False
+    assert table.view["receivers"][1]["saved"] is None, "a better one can still come"
+
+
+def test_where_a_receiver_sends_is_looked_at_again(table):
+    """Somebody can set an offset on the radio itself. That is no news of the radio, so the station looks."""
+    table.tell({A: slot(None, 14560000)})
+    table.run(1)
+    table.pretend.out[0] = -60000, 0
+    table.run(12)
+    assert table.view["receivers"][0]["out"]["frequency"] == 145_000_000
+    table.pretend.out[0] = 14510000, 1
+    table.run(12)
+    assert table.view["receivers"][0]["out"]["frequency"] == 145_100_000
+    asked = [one for one in table.pretend.heard if one[0] == 0x16]
+    assert asked and all(len(payload) == 1 for _, payload in asked), "only looks"
+
+
 def test_the_last_minute(table):
     table.run(60)
     assert table.view["receivers"][0]["minute"] == [None] * 60
