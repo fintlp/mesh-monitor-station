@@ -278,7 +278,7 @@ def pulled(table, until):  # noqa: F811
 
 def test_a_cable_pulled_during_the_first_step_of_the_squelch_is_told(table):  # noqa: F811
     table.pretend.own = {0: 3}
-    assert pulled(table, lambda: table.pretend.own[0] == 4) == "The connection broke during Squelch. Look at the squelch of A: it was 3."
+    assert pulled(table, lambda: table.pretend.own[0] == 4) == "Squelch was interrupted. Look at the squelch of channel 1 (Hilltop): it was 3."
     table.run(60)
     assert "it was 3" in table.view["message"], "until somebody looks"
     assert at_squelch(table, seconds=4)["level"] == 4
@@ -288,7 +288,7 @@ def test_a_cable_pulled_during_the_first_step_of_the_squelch_is_told(table):  # 
 
 
 def test_the_same_when_the_level_belongs_to_the_receiver(table):  # noqa: F811
-    assert pulled(table, lambda: table.pretend.level[A] == 5) == "The connection broke during Squelch. Look at the squelch of A, it may be a step higher."
+    assert pulled(table, lambda: table.pretend.level[A] == 5) == "Squelch was interrupted. Look at the squelch of A, it may be a step higher."
 
 
 def test_the_same_when_the_key_is_pressed_again(table):  # noqa: F811
@@ -356,14 +356,17 @@ def test_a_radio_that_is_always_too_slow_is_not_tuned(table):  # noqa: F811
 
 # Which radio is it
 
-def test_a_radio_that_never_says_which_it_is_can_be_tuned_after_some_seconds(program, talk, tmp_path):  # noqa: F811
-    for alone, taps in ((False, []), (True, [(0x35, bytes([A, 2, 1]))])):
+def test_a_radio_without_a_number_can_be_tuned_as_soon_as_it_has_answered(program, talk, tmp_path):  # noqa: F811
+    for alone in (False, True):
         table = Table(program, talk, connect=False)  # noqa: F811
         table.pretend.unit, table.radio.unit = None, program.Unit(tmp_path, lambda alone=alone: alone)
-        table.run(2)
+        table.radio.connect()
+        while table.radio.driver.state != "ready":
+            table.run(0.1)
         table.tell({"radio": radio(), A: slot(0), B: slot(11), C: slot(30)})
-        assert table.wish(do="step", receiver=A, by=1) == taps and bool(table.view["message"]) is not alone
-        table.run(4)
+        table.radio.driver.introduced = False
+        assert table.radio.unsure(table.now + 60) is not alone
+        table.radio.driver.introduced = True
         assert table.wish(do="step", receiver=A, by=1) == [(0x35, bytes([A, 2, 1]))]
 
 
