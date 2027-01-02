@@ -95,7 +95,7 @@ Nothing of this starts an agent, a command, a message or a change of a setting.
 | `/opt/mesh-station/releases/`, `current` | the program, one folder per version, owned by root | yes |
 | `/opt/mesh-station/setup/` | the installer and the system files of the same versions, for the way back | yes |
 | `/opt/mesh-station/previous`, `came-from` | the version that **Earlier version** goes back to. The second file counts while a version is put in place | yes |
-| `/opt/mesh-station/venv` | the Python libraries | yes |
+| `/opt/mesh-station/libraries/`, `venv` | the Python libraries, one folder for each set that a version here needs, and a link to the one in use | yes |
 | `/etc/mesh-station` | the settings, the hash of the PIN, the key of the gateway | yes |
 | `/etc/mesh-station/addon`, `/etc/mesh-station/addons/NAME` | the pages of [add-ons](ADDONS.md), only root can write there | yes |
 | `/var/lib/mesh-station` | the latest numbers, and an hourly history of 90 days for nodes read directly. The street map and the satellite picture, if you asked for them. No messages. The latest station names are in the file with the current numbers. `events.json` is the list of what happened, 30 days, with fingerprints of the known stations instead of names | yes |

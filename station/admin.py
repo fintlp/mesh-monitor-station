@@ -1825,6 +1825,8 @@ def activate(version, before):
             except (Problem, subprocess.TimeoutExpired) as again:  # panel_answers() tells
                 print(repr(again), file=sys.stderr)
         (OPT / "came-from").unlink(missing_ok=True)
+        if setup_waits(before):  # its installer could not put them back. The mark is missing, so the update is offered again
+            reason += f". Not all system files of {before} are back, so start the update again later"
         raise Problem(f"{reason}. {before} is running again." if panel_answers() else f"{reason}. {before} is back in place, but does not answer yet. Restart the station.")
     if before != version or back:
         save(OPT / "previous", before if before != version else back, 0o644)

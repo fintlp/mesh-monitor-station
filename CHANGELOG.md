@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Safer updates after a power cut, second part.** A station update now leaves the Debian packages that are already there at their version. Newer ones come with the daily security updates and with **System update**, as before.
+
 ## 2026.12.11
 
 - **Save all settings on a USB stick, and load them again:** for a new memory card or another station. **Settings**, **Save and load**. The file is JSON with plain names, so you can read it in any text editor. PIN, passwords, keys and the pairing with OpenClaw are not in it, and it names what to enter again. A file is checked completely before anything changes. The question before says if nodes go, and if everybody at the display can then tune one more radio. After loading, replies, direct messages and requests on the air are off, and the station lists what was on. A new station offers it on the first page of the setup assistant. What is in the file: [docs/USING.md](docs/USING.md#save-and-load-the-settings).
