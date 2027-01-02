@@ -747,9 +747,6 @@ def test_a_link_in_the_folder_of_an_add_on_is_not_followed(admin, tmp_path):
     (admin.ETC / "addon").mkdir(parents=True, exist_ok=True)
     (admin.ETC / "addon/ask").symlink_to(run)
     (run / "allowed.json").symlink_to(secret)
-    (run / f".allowed.json.{os.getpid()}").symlink_to(secret)
-    with pytest.raises(admin.Problem):
-        ask(admin, "addon-wish", addon="", wish={"do": "use"})
-    (run / f".allowed.json.{os.getpid()}").unlink()
+    (run / f".allowed.json.{os.getpid()}").symlink_to(secret)  # the name of the unfinished file in earlier versions. Nobody can guess it now
     ask(admin, "addon-wish", addon="", wish={"do": "use"})
     assert secret.read_text() == "mine" and not (run / "allowed.json").is_symlink()

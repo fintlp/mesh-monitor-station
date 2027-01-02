@@ -119,12 +119,21 @@ def run(*cmd, timeout=60, check=True):
     return done.stdout
 
 
+def sibling(name):
+    """Another file of the station. Python does not look in this folder by itself (-I), so it is named here."""
+    sys.dont_write_bytecode = True
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().with_name(f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+writer = sibling("writer")  # at the start: an update or a way back changes the folder behind `current`, and saving goes on after that
+
+
 def save(path, text, mode=0o600):
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(f".{path.name}.{os.getpid()}")
-    with os.fdopen(os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, mode), "w") as out:
-        out.write(text)
-    os.replace(temp, path)
+    writer.write(path, text, mode, mark=".admin-")
 
 
 # ---- PIN ---------------------------------------------------------------
@@ -836,15 +845,6 @@ def show_set(first=None, part=None, on=None, channel=None, around=None, quiet=No
         now["large"] = large
     save(ETC / "show.json", json.dumps(now), 0o644)
     return {"message": "", "show": now}
-
-
-def sibling(name):
-    """Another file of the station. Python does not look in this folder by itself (-I), so it is named here."""
-    sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().with_name(f"{name}.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def radio_settings():

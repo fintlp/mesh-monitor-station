@@ -43,6 +43,7 @@ Each mesh takes one way: through OpenClaw (1, 2, 3) or directly (4). A node serv
 | `station/audit.py` | Raspberry Pi, root | the security check |
 | `station/settings-file.py` | Raspberry Pi, root | [all settings as a file](USING.md#save-and-load-the-settings) on a USB stick, and back. Whoever adds a setting adds it here, too. A test looks for new files in `/etc/mesh-station` |
 | `station/nodes.py` | Raspberry Pi | the ids and the names of the nodes, and where their settings are, for `admin.py`, `direct.py` and `server.py` |
+| `station/writer.py` | Raspberry Pi | writes a file whole or not at all, for `admin.py`, `certificate.py`, `direct.py` and `server.py` |
 | `station/usb.py` | Raspberry Pi | a name for each USB device that stays the same, for `admin.py`, `direct.py` and add-ons |
 | `station/flash.py` | Raspberry Pi, optional | works on a node on USB, with `esptool` as a separate program |
 | `card/vendor-data` | memory card, first start only | downloads the latest release, checks its signature and runs `install.sh`. cloud-init of Raspberry Pi OS starts it. It removes itself |

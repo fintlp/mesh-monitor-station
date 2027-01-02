@@ -8,9 +8,7 @@ The rule (docs/ARCHITECTURE.md): what came over the radio may be shown, counted 
 what an agent does. Names and texts of strangers leave only in `heard`, `texts` and the `names` of an event, and only with the second switch.
 """
 import json
-import os
 import re
-import tempfile
 import time
 import unicodedata
 
@@ -137,16 +135,3 @@ def allowed(etc):
         return {"on": stored["on"] is True, "strangers": stored["strangers"] is True}
     except (OSError, ValueError, KeyError, TypeError):
         return {"on": False, "strangers": False}
-
-
-def write(file, told):
-    """apps.py has a user of its own, so everybody on this computer may read this file."""
-    handle, temp = tempfile.mkstemp(dir=file.parent, prefix=".view-")
-    try:
-        with os.fdopen(handle, "w") as out:
-            json.dump(told, out, ensure_ascii=False)
-        os.chmod(temp, 0o644)
-        os.replace(temp, file)
-    except BaseException:
-        os.unlink(temp)
-        raise
