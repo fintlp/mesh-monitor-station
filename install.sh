@@ -65,13 +65,54 @@ if [ ! -f /etc/mesh-station/installed ] && ! systemctl is-enabled --quiet ssh.se
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
 say "Looking for the programs that the station needs"
 dpkg --force-confold --configure -a  # an earlier run may have been cut off, for example by a power cut
-for try in 1 2 3 4 5 6; do
-  apt-get update && break
-  [ "$try" -lt 6 ] || exit 1
-  sleep 20
-done
-say "Downloading and installing the browser and the fonts"
-apt-get -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confold install -y python3-venv sudo curl cage chromium fonts-noto-color-emoji fonts-noto-core fonts-noto-cjk openssh-server network-manager unattended-upgrades nftables iproute2 systemd-timesyncd dehydrated alsa-utils
+PACKAGES=(python3-venv sudo curl cage chromium fonts-noto-color-emoji fonts-noto-core fonts-noto-cjk openssh-server network-manager unattended-upgrades nftables iproute2 systemd-timesyncd dehydrated alsa-utils)
+# With all of them here, this works without the internet, also on the way back. Newer versions come with the updates of the system.
+if [ "$(dpkg-query -W -f '${db:Status-Status}\n' "${PACKAGES[@]}" 2> /dev/null | grep -cx installed)" != "${#PACKAGES[@]}" ]; then
+  for try in 1 2 3 4 5 6; do
+    apt-get update && break
+    [ "$try" -lt 6 ] || exit 1
+    sleep 20
+  done
+  say "Downloading and installing the browser and the fonts"
+fi
+apt-get -o DPkg::Lock::Timeout=900 -o Dpkg::Options::=--force-confold install -y --no-upgrade "${PACKAGES[@]}"
+
+# The libraries, one folder for each set of them, so the ones of the version before stay for the way back. Nothing of the system has changed yet.
+say "Installing the libraries for the nodes"
+set_of() {
+  local lists=("$1/requirements-direct.txt")
+  if [ -n "$FLASH" ]; then lists+=("$1/requirements-build.txt" "$1/requirements-flash.txt"); fi
+  { python3 -c 'import sys; print(sys.version_info[:2])'; cat "${lists[@]}"; } | sha256sum | cut -c 1-16
+}
+LIBRARIES="/opt/mesh-station/libraries/$(set_of "$HERE")"
+# Are the libraries as pip has installed them? Its lists have a checksum for each file.
+whole() {
+  python3 -I - "$LIBRARIES" <<'EOF'
+import base64, csv, hashlib, sys
+from pathlib import Path
+
+top = Path(sys.argv[1])
+packages = list(top.glob("lib/python3*/site-packages/[!~]*.dist-info"))
+good = (top / "pyvenv.cfg").read_text().strip() and any(place.name.startswith("pip-") for place in packages)
+for place in packages:
+    lines = list(csv.reader((place / "RECORD").read_text().splitlines()))
+    good = good and lines
+    for name, want, _ in lines:
+        kind, _, value = want.partition("=")
+        if value:
+            good = good and base64.urlsafe_b64encode(hashlib.new(kind, (place.parent / name).read_bytes()).digest()).decode().rstrip("=") == value
+sys.exit(not good)
+EOF
+}
+install -d -m 755 /opt/mesh-station /opt/mesh-station/libraries
+whole 2> /dev/null || python3 -m venv --clear "$LIBRARIES"
+export PIP_DISABLE_PIP_VERSION_CHECK=1
+"$LIBRARIES/bin/pip" install --quiet --require-hashes --only-binary :all: -r "$HERE/requirements-direct.txt"
+if [ -n "$FLASH" ]; then
+  # esptool comes only as source, so the tool that builds it is pinned too.
+  "$LIBRARIES/bin/pip" install --quiet --require-hashes --only-binary :all: -r "$HERE/requirements-build.txt"
+  "$LIBRARIES/bin/pip" install --quiet --require-hashes --only-binary :all: --no-binary esptool --no-build-isolation -r "$HERE/requirements-flash.txt"
+fi
 
 # From here on the system changes. The mark comes back at the end, so a run that was cut off is noticed.
 rm -f /etc/mesh-station/setup-files.txt
@@ -91,7 +132,7 @@ for group in video input render; do
 done
 
 install -d -o mesh-station -g mesh-station -m 700 /var/lib/mesh-station
-install -d -m 755 /etc/mesh-station /etc/mesh-station/addon /opt/mesh-station /opt/mesh-station/releases
+install -d -m 755 /etc/mesh-station /etc/mesh-station/addon /opt/mesh-station/releases
 
 # The program, one folder per version. Root owns it, the station cannot change it.
 NEW="/opt/mesh-station/releases/$VERSION"
@@ -104,9 +145,15 @@ done < "$HERE/station/MANIFEST"
 put_folder "$NEW.new" "$NEW"
 # For "Earlier version", also when the power goes before the end.
 BEFORE="$(basename "$(readlink /opt/mesh-station/current || true)")"
-if [ -n "$BEFORE" ] && [ "$BEFORE" != "$VERSION" ]; then
+CAME="$(cat /opt/mesh-station/came-from 2> /dev/null || true)"
+if [ -n "$UPDATE" ] && [ "$CAME" = "$VERSION" ]; then
+  :  # admin.py undoes an update that failed: the version that is left now is no way back
+elif [ -n "$BEFORE" ] && [ "$BEFORE" != "$VERSION" ]; then
   echo "$BEFORE" | put 644 /dev/stdin /opt/mesh-station/came-from
 fi
+rm -rf /opt/mesh-station/venv.new  # from a run that was cut off. Until 2026.12.11, venv was the folder itself
+ln -s "$LIBRARIES" /opt/mesh-station/venv.new
+put_folder /opt/mesh-station/venv.new /opt/mesh-station/venv
 sync
 ln -sfn "$NEW" /opt/mesh-station/current  # in one step: ln makes the new link beside the old one
 sync
@@ -124,36 +171,10 @@ if [ "$HERE" != "$KEEP" ]; then
   put_folder "$KEEP.new" "$KEEP"
 fi
 
-say "Installing the libraries for the nodes"
-# Are the libraries as pip has installed them? Its lists have a checksum for each file.
-whole() {
-  python3 -I - /opt/mesh-station/venv <<'EOF'
-import base64, csv, hashlib, sys
-from pathlib import Path
-
-top = Path(sys.argv[1])
-packages = list(top.glob("lib/python3*/site-packages/[!~]*.dist-info"))
-good = (top / "pyvenv.cfg").read_text().strip() and any(place.name.startswith("pip-") for place in packages)
-for place in packages:
-    lines = list(csv.reader((place / "RECORD").read_text().splitlines()))
-    good = good and lines
-    for name, want, _ in lines:
-        kind, _, value = want.partition("=")
-        if value:
-            good = good and base64.urlsafe_b64encode(hashlib.new(kind, (place.parent / name).read_bytes()).digest()).decode().rstrip("=") == value
-sys.exit(not good)
-EOF
-}
-whole 2> /dev/null || python3 -m venv --clear /opt/mesh-station/venv
-/opt/mesh-station/venv/bin/pip install --quiet --require-hashes --only-binary :all: -r "$HERE/requirements-direct.txt"
-
 if [ -n "$FLASH" ]; then
   id mesh-flash > /dev/null 2>&1 || useradd --system --home-dir /var/lib/mesh-flash --shell /usr/sbin/nologin mesh-flash
   install -d -o mesh-flash -g mesh-flash -m 755 /var/lib/mesh-flash
   install -d -o mesh-flash -g mesh-flash -m 700 /var/lib/mesh-flash/backups /var/lib/mesh-flash/firmware
-  # esptool comes only as source, so the tool that builds it is pinned too.
-  /opt/mesh-station/venv/bin/pip install --quiet --require-hashes --only-binary :all: -r "$HERE/requirements-build.txt"
-  /opt/mesh-station/venv/bin/pip install --quiet --require-hashes --only-binary :all: --no-binary esptool --no-build-isolation -r "$HERE/requirements-flash.txt"
 fi
 
 say "Setting up the services and the firewall"
@@ -249,6 +270,12 @@ bash "$NEW/radio-install.sh" refresh quiet || echo "The page of the radio was no
 sync
 put 644 "$HERE/station/setup-files.txt" /etc/mesh-station/setup-files.txt
 sync
+
+# Libraries that none of the versions here needs.
+NEEDED="$(for setup in /opt/mesh-station/setup/v*/; do set_of "$setup" 2> /dev/null || true; done)"
+for folder in /opt/mesh-station/libraries/*/; do
+  if ! grep -qx "$(basename "$folder")" <<< "$NEEDED"; then rm -rf "$folder"; fi
+done
 
 say "Starting the display"
 systemctl restart mesh-station-server.service mesh-station-direct.service

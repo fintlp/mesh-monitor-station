@@ -16,9 +16,17 @@ from conftest import ROOT, load
 STUBS = {
     "id": "echo 0", "dpkg": '[ "$1" != --print-architecture ] || echo arm64', "systemctl": '[ "$1" != is-active ]', "sshd": '[ "$1" != -T ] || echo "port 22"',
     "install": 'words=(); while [ $# -gt 0 ]; do case "$1" in -o | -g) shift ;; *) words+=("$1") ;; esac; shift; done; /usr/bin/install "${words[@]}" || { echo "failed: install ${words[*]}" >&2; exit 1; }',
-    "python3": 'case "$*" in "-m venv"*) for last; do :; done; mkdir -p "$last/bin"; printf "#!/bin/sh\\n" > "$last/bin/pip"; chmod 755 "$last/bin/pip" ;; '
-               '*quiet-start*) ;; *) exec /usr/bin/env -S PATH="$REAL" python3 "$@" ;; esac',
-    **dict.fromkeys(("sync", "apt-get", "ssh-keygen", "useradd", "usermod", "getent", "visudo", "nft", "modprobe", "udevadm", "pkill"), "true"),
+    "python3": """case "$*" in
+        "-m venv --clear "*) rm -rf "$4"; mkdir -p "$4/bin" "$4/lib/python3.13/site-packages/pip-1.dist-info"; echo home > "$4/pyvenv.cfg"; echo "x,," > "$4/lib/python3.13/site-packages/pip-1.dist-info/RECORD"
+            cp "$(dirname "$0")/pip" "$4/bin/pip" ;;
+        *quiet-start*) ;;
+        *) exec /usr/bin/env -S PATH="$REAL" python3 "$@" ;;
+    esac""",
+    # Like the real ones: what is there needs no internet, and what is missing does.
+    "pip": 'for list; do :; done; cmp -s "$list" "$0.${list##*/}" || { [ -z "$OFFLINE" ] && cp "$list" "$0.${list##*/}"; }',
+    "dpkg-query": 'shift 3; for name; do [ "$name" = "$MISSING" ] || echo installed; done',
+    "apt-get": 'if [ -n "$OFFLINE" ]; then case "$*" in *--no-upgrade*) [ -z "$MISSING" ] ;; *) false ;; esac; fi',
+    **dict.fromkeys(("sync", "sleep", "ssh-keygen", "useradd", "usermod", "getent", "visudo", "nft", "modprobe", "udevadm", "pkill"), "true"),
 }
 # Writes each command down, and stops the script before the one with this number, as a power cut would.
 WATCH = """set -o functrace
@@ -46,7 +54,7 @@ def pi(tmp_path_factory):
             (here / "station").mkdir(parents=True)
             shutil.copytree(ROOT / "system", here / "system", ignore=shutil.ignore_patterns("__pycache__"))
             for file in ROOT.glob("requirements-*.txt"):
-                shutil.copy(file, here)
+                (here / file.name).write_text(f"{file.read_text()}# {version}\n")
             (here / "VERSION").write_text(version + "\n")
             (here / "station/server.py").write_text(f"# {version}\n" * 1000)
             (here / "station/radio-install.sh").write_text("")
@@ -61,12 +69,12 @@ def pi(tmp_path_factory):
                 (here / "station/MANIFEST").write_text(lists.manifest())
         return top
 
-    def install(top, version, stop=None):
+    def install(top, version, *words, stop=None, works=True, **more):
         trace = top / "trace"
         trace.unlink(missing_ok=True)
-        env = {"PATH": f"{top}/bin:{os.environ['PATH']}", "REAL": os.environ["PATH"], "TRACE": str(trace), "STOP": str(stop or "")}
-        done = subprocess.run(["bash", str(top / version / "install.sh")], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
-        assert stop or done.returncode == 0, done.stdout + done.stderr
+        env = {"PATH": f"{top}/bin:{os.environ['PATH']}", "REAL": os.environ["PATH"], "TRACE": str(trace), "STOP": str(stop or ""), **more}
+        done = subprocess.run(["bash", str(top / version / "install.sh"), *words], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        assert stop or (done.returncode == 0) == works, done.stdout + done.stderr
         return trace.read_text().splitlines()
 
     return SimpleNamespace(start=start, install=install, base=base)
@@ -87,7 +95,20 @@ def copy(pi, top, name):
     version = os.path.basename(os.readlink(current))
     current.unlink()
     current.symlink_to(other / "opt/mesh-station/releases" / version)
+    venv = other / "opt/mesh-station/venv"
+    libraries = os.path.basename(os.readlink(venv))
+    venv.unlink()
+    venv.symlink_to(other / "opt/mesh-station/libraries" / libraries)
     return other
+
+
+def running(top):
+    return os.path.basename(os.readlink(top / "opt/mesh-station/current"))[1:]
+
+
+def libraries(top):
+    """The version whose libraries are in use."""
+    return (top / "opt/mesh-station/venv/bin/pip.requirements-direct.txt").read_text().splitlines()[-1][2:]
 
 
 def test_each_file_is_on_the_card_before_it_takes_its_place(pi):
@@ -137,8 +158,10 @@ def test_a_stop_anywhere_leaves_a_station_that_starts(pi):
         pi.install(top, NEW, stop=n)
         at = f"before {n}: {trace[n - 1]}"
         current = top / "opt/mesh-station/current"
-        running = os.path.basename(os.readlink(current))[1:]
-        assert (current / "server.py").read_text() == (top / running / "station/server.py").read_text(), at
+        now = running(top)
+        assert (current / "server.py").read_text() == (top / now / "station/server.py").read_text(), at
+        if 'mv -T "$1" "$2"' not in at:  # only where the file system cannot exchange two folders
+            assert libraries(top) in (now, NEW), at
         files = system_files(top)
         for name in old:
             if name == "etc/mesh-station/setup-files.txt" and name not in files:
@@ -147,7 +170,7 @@ def test_a_stop_anywhere_leaves_a_station_that_starts(pi):
                 assert files[name][0], at  # the checksums in them belong to the folder of this test
                 continue
             assert same(files, name) in (same(old, name), same(new, name)), f"{name} {at}"
-        if running == NEW:
+        if now == NEW:
             assert (top / "opt/mesh-station/came-from").read_text() == f"v{OLD}\n", at
         pi.install(top, NEW)
         after = system_files(top)
@@ -166,7 +189,7 @@ def test_the_version_that_runs_is_never_gone(pi):
     pi.install(first, NEW)
     trace = pi.install(copy(pi, first, "again-whole"), NEW)
     start = next(n for n, line in enumerate(trace, 1) if line.startswith("put_folder"))
-    for n in range(start, next(n for n, line in enumerate(trace, 1) if line.startswith("say \"Installing the lib"))):
+    for n in range(start, next(n for n, line in enumerate(trace, 1) if line.startswith("say \"Setting up the serv"))):
         if not re.match("(mv|rm|ln) ", trace[n - 1]) or 'mv -T "$1" "$2"' in trace[n - 1]:
             continue  # only where the file system cannot exchange two folders. tests/pi looks at the usual way
         top = copy(pi, first, f"again-{n}")
@@ -175,7 +198,7 @@ def test_the_version_that_runs_is_never_gone(pi):
 
 
 def test_libraries_that_are_not_whole_are_noticed(tmp_path):
-    script = re.search(r"^whole\(\) \{\n.*?^\}$", (ROOT / "install.sh").read_text(), re.M | re.S)[0].replace("/opt/mesh-station/venv", str(tmp_path))
+    script = re.search(r"^whole\(\) \{\n.*?^\}$", (ROOT / "install.sh").read_text(), re.M | re.S)[0].replace("$LIBRARIES", str(tmp_path))
     place = tmp_path / "lib/python3.13/site-packages"
     (place / "pip-1.dist-info").mkdir(parents=True)
     (tmp_path / "pyvenv.cfg").write_text("home = /usr/bin\n")
@@ -196,3 +219,59 @@ def test_libraries_that_are_not_whole_are_noticed(tmp_path):
         assert not whole(), file
         file.write_text(text)
         assert whole()
+
+
+def test_the_way_back_without_the_internet(pi):
+    top = pi.start("offline")
+    pi.install(top, OLD)
+    old = system_files(top)
+    pi.install(top, NEW)
+    assert libraries(top) == NEW
+    pi.install(top, OLD, "--update", OFFLINE="yes")
+    assert running(top) == libraries(top) == OLD
+    assert system_files(top) == old
+
+
+@pytest.mark.parametrize("missing", ["", "chromium"])
+def test_an_update_without_the_internet_changes_nothing(pi, missing):
+    top = pi.start(f"no-update{missing}")
+    pi.install(top, OLD)
+    old = system_files(top)
+    pi.install(top, NEW, "--update", works=False, OFFLINE="yes", MISSING=missing)
+    assert running(top) == libraries(top) == OLD
+    assert system_files(top) == old  # the mark, too
+    pi.install(top, NEW, "--update", MISSING=missing)
+    assert running(top) == libraries(top) == NEW
+
+
+def test_only_the_libraries_that_a_version_here_needs(pi):
+    top = pi.start("libraries")
+    pi.install(top, OLD)
+    folder = top / "opt/mesh-station"
+    (folder / "venv").unlink()
+    for name in ("venv", "venv.new"):  # a folder, as until 2026.12.11, and one that a run left behind
+        (folder / name).mkdir()
+        (folder / name / "a").write_text("a")
+    pi.install(top, NEW)
+    assert (folder / "venv").is_symlink() and libraries(top) == NEW
+    assert not list(folder.glob("venv.*")) and len(list((folder / "libraries").iterdir())) == 2
+    shutil.rmtree(folder / f"setup/v{OLD}")  # as admin.py does with versions that are no way back
+    pi.install(top, NEW)
+    assert len(list((folder / "libraries").iterdir())) == 1 and libraries(top) == NEW
+
+
+def test_a_stop_while_a_failed_update_is_undone(pi, monkeypatch):
+    """The version that failed is no way back."""
+    top = pi.start("undo")
+    pi.install(top, OLD)
+    pi.install(top, NEW, "--update")  # and then it did not start
+    folder = top / "opt/mesh-station"
+    (folder / "releases/v2026.1.0").mkdir()
+    (folder / "previous").write_text("v2026.1.0")
+    assert (folder / "came-from").read_text().strip() == f"v{OLD}"
+    trace = pi.install(copy(pi, top, "undo-whole"), OLD, "--update")
+    switch = next(n for n, line in enumerate(trace, 1) if line.startswith("ln -sfn"))
+    pi.install(top, OLD, "--update", stop=switch + 2)
+    admin = load("station/admin.py", "admin_after_a_stop")
+    monkeypatch.setattr(admin, "OPT", folder)
+    assert running(top) == OLD and admin.earlier() == "v2026.1.0"

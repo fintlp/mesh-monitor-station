@@ -302,6 +302,23 @@ def test_an_installer_that_stops_goes_back(admin, monkeypatch):
     assert admin.installed() == "v2026.12.2"
 
 
+def test_it_says_when_system_files_are_not_back(admin, monkeypatch):
+    install(admin, "v2026.12.2")
+    monkeypatch.setattr(admin, "panel_answers", lambda: True)
+    offer(admin, monkeypatch, "v2026.12.3")
+    admin.panel_update()
+    offer(admin, monkeypatch, "v2026.12.4", unit=b"[Service]\n")
+
+    def setup(version):  # stops after its first change, for both versions
+        (admin.ETC / "setup-files.txt").unlink(missing_ok=True)
+        raise admin.Problem("The installer stopped: E: no space")
+
+    monkeypatch.setattr(admin, "run_setup", setup)
+    with pytest.raises(admin.Problem, match=r"Not all system files of v2026.12.3 are back, so start the update again later. v2026.12.3 is running again\."):
+        admin.panel_update()
+    assert admin.installed() == "v2026.12.3" and admin.station_check()["newer"]
+
+
 def slow(admin, monkeypatch, times):
     """The restart of the services takes too long, so many times."""
     real, left = admin.run, [times]
