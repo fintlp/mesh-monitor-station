@@ -8,7 +8,10 @@ The name points to the address of the station in the home network. Let's Encrypt
 a word that DuckDNS holds for this name. So no port has to be open. It runs as a user of its own and sees none of the
 settings but the name and its token. The certificate goes into its own folder, and admin.py brings it to apps.py.
 """
+import contextlib
+import functools
 import http.client
+import importlib.util
 import ipaddress
 import json
 import os
@@ -31,6 +34,17 @@ CREDENTIAL = Path(os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent")) / "na
 HOME = [ipaddress.ip_network(net) for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]  # privacy-guard: allow
 DAY = 24 * 3600
 AGAIN_S = (15 * 60, 3600, 6 * 3600, DAY)  # after a fault. Let's Encrypt allows only a few tries in an hour
+
+
+def part(name):
+    """Another file of the station. The programs run isolated, so Python does not look beside them."""
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().with_name(f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+write = functools.partial(part("writer").write, mark=".new-")
 
 
 class Fault(Exception):
@@ -103,14 +117,10 @@ def fetch(name):
     write(STATE / "live.pem", (folder / "privkey.pem").read_text() + (folder / "fullchain.pem").read_text())
 
 
-def write(file, text):
-    new = file.with_suffix(".new")
-    new.touch(0o600)
-    new.write_text(text)
-    new.replace(file)
-
-
 def look(now):
+    for left in STATE.glob(".new-*"):  # of a write that was cut off by a power cut. It can hold the private key. Not in main(): the hook runs while this program works
+        with contextlib.suppress(OSError):
+            left.unlink()
     try:
         kept = json.loads((STATE / "status.json").read_text())
     except (OSError, ValueError):

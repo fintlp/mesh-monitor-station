@@ -8,7 +8,6 @@ setup() { echo "== Installing $1"; (cd "/root/$1" && ANY_ARCH=yes bash install.s
 # The content, the owner and the rights of every file with a setting. What the station has found out itself is not one.
 files() { find "$etc" -maxdepth 1 -name '*.json' ! -name updates-found.json -print0 | sort -z | xargs -0 -I {} sh -c 'echo "$(stat --format "%U %G %a %n" "$1") $(sha256sum < "$1")"' - {}; }
 seen() { python3 /repository/tests/pi/seen.py "$@"; }
-pin() { ask "{\"pin\": \"123456\", $1}"; }
 
 same() {
   files > /tmp/files-now

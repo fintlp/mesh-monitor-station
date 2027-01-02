@@ -26,11 +26,12 @@ jobs:
       - run: '.venv/bin/pip install --require-hashes --only-binary :all: --no-binary esptool --no-build-isolation -r requirements-flash.txt'
       - run: .venv/bin/esptool version
       - run: .venv/bin/ruff check .
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - run: npm ci --prefix scripts/lint --ignore-scripts --no-audit --no-fund
+      - run: npm run --prefix scripts/lint lint
       - run: .venv/bin/pytest -q
-      - run: node --check station/panel.js
-      - run: node --check station/radio.js
-      - run: node --check addons/satellites/addon.js
-      - run: node --check addons/sdr/addon.js
       - run: bash -n tests/click/run.sh install.sh station/radio-install.sh addons/radio/install.sh addons/satellites/install.sh addons/sdr/install.sh scripts/sign-release.sh station/starting.sh
       - run: sudo visudo -cf system/sudoers
       - run: sed s/SSH_PORTS/22/ system/firewall.nft | sudo nft --check -f -
