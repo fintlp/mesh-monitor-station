@@ -376,6 +376,30 @@ def test_a_certificate_is_fetched_once_and_renewed_in_time(certificate):
     assert len(certificate.fetched) == 2
 
 
+def test_what_a_power_cut_left_is_gone_at_the_next_look(certificate, monkeypatch):
+    """It can hold the private key. The hook runs in the middle of the work, so it clears up nothing."""
+    def cut(*_):
+        raise KeyboardInterrupt
+    now = time.time()
+    with monkeypatch.context() as power:
+        power.setattr(certificate.os, "replace", cut)
+        power.setattr(certificate.os, "unlink", cut)  # nothing runs after it, so the writer does not clear up either
+        for _ in range(3):
+            with pytest.raises(KeyboardInterrupt):
+                certificate.write(certificate.STATE / "live.pem", "the private key")
+    left = lambda: [file.read_text() for file in certificate.STATE.glob(".new-*")]  # noqa: E731
+    assert left() == ["the private key"] * 3
+    monkeypatch.setattr(certificate.sys, "argv", ["certificate.py", "hook", "clean_challenge"])
+    monkeypatch.setattr(certificate.os, "umask", lambda mask: None)  # not for the other tests
+    certificate.main()
+    assert len(left()) == 3
+    certificate.look(now)
+    assert left() == [] and {file.name for file in certificate.STATE.iterdir()} == {"certs", "live.pem", "status.json"}
+    (certificate.STATE / ".new-again").write_text("the private key")
+    certificate.look(now + 600)  # also when there is nothing else to do
+    assert left() == []
+
+
 def test_after_a_fault_it_waits_longer_and_longer(certificate, monkeypatch):
     tries = []
 
